@@ -469,14 +469,69 @@ def _extract_sidecar_resolution_hash(cert: dict[str, Any]) -> str | None:
     return None
 
 
+def _extract_target_max_log10(cert: dict[str, Any]) -> int | None:
+    telemetry = cert.get("telemetry")
+    tel_dict = telemetry if isinstance(telemetry, dict) else {}
+    raw = tel_dict.get("target_max_log10")
+    if raw is None:
+        raw = cert.get("target_max_log10")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    return None
+
+
+def _sidecar_has_records(sidecar_path: str) -> bool:
+    with open(sidecar_path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                return True
+    return False
+
+
 def verify_sidecar_resolution_bundle(
     bundle_path: str,
     raw_sidecar_path: str | None = None,
     expected_sha256: str | None = None,
     validator_bin: str | None = None,
+    target_max_log10: int | None = None,
+    target_bound: int | None = None,
 ) -> None:
     """Verify a sidecar resolution witness bundle's digest, schema, and Lean 4 proofs."""
     print("\n--- Verifying Sidecar Resolution Witness Bundle ---")
+    if (target_max_log10 is None) == (target_bound is None):
+        print(
+            "ERROR: Sidecar resolution bundle verification requires exactly one of "
+            "target_max_log10 or target_bound.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    if target_max_log10 is not None:
+        if (
+            not isinstance(target_max_log10, int)
+            or isinstance(target_max_log10, bool)
+            or target_max_log10 < 0
+        ):
+            print(
+                f"ERROR: Invalid target_max_log10 for sidecar resolution verification: {target_max_log10!r}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        effective_target_bound = 10**target_max_log10
+    else:
+        assert target_bound is not None
+        if (
+            not isinstance(target_bound, int)
+            or isinstance(target_bound, bool)
+            or target_bound < 0
+        ):
+            print(
+                f"ERROR: Invalid target_bound for sidecar resolution verification: {target_bound!r}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        effective_target_bound = target_bound
+
     if not os.path.exists(bundle_path):
         print(
             f"ERROR: Sidecar resolution bundle '{bundle_path}' not found.",
@@ -500,7 +555,9 @@ def verify_sidecar_resolution_bundle(
         sys.exit(1)
 
     try:
-        cert_util.validate_sidecar_resolution_bundle_schema(bundle_path)
+        cert_util.validate_sidecar_resolution_bundle_schema(
+            bundle_path, min_target_bound=effective_target_bound
+        )
     except cert_util.CertificateValidationError as e:
         print(
             f"ERROR: Sidecar resolution bundle schema validation failed: {e}",
@@ -519,6 +576,11 @@ def verify_sidecar_resolution_bundle(
         sys.exit(1)
 
     cmd = [vbin, "--sidecar-resolution", bundle_path]
+    if target_max_log10 is not None:
+        cmd.extend(["--target-max-log10", str(target_max_log10)])
+    else:
+        assert target_bound is not None
+        cmd.extend(["--target-bound", str(target_bound)])
     if raw_sidecar_path:
         cmd.extend(["--raw-sidecar", raw_sidecar_path])
     if expected_sha256:
@@ -587,13 +649,33 @@ def verify_sidecar_file(
     print(f"✓ Sidecar log digest and schema verified ({computed_hash}).")
 
     expected_resolution_hash = _extract_sidecar_resolution_hash(cert)
-    if expected_resolution_hash:
-        resolution_path = f"{sidecar_path}.resolution.json"
-        verify_sidecar_resolution_bundle(
-            resolution_path,
-            raw_sidecar_path=sidecar_path,
-            expected_sha256=expected_resolution_hash,
+    has_records = _sidecar_has_records(sidecar_path)
+    if not expected_resolution_hash:
+        if has_records or require_sidecar:
+            print(
+                "ERROR: Sidecar log requires Lean 4 witness resolution, but certificate "
+                "does not contain 'sidecar_resolution_hash'.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        return
+
+    target_max_log10 = _extract_target_max_log10(cert)
+    if target_max_log10 is None:
+        print(
+            "ERROR: Certificate is missing a valid non-negative integer 'target_max_log10' "
+            "required to verify sidecar resolution overflow bounds.",
+            file=sys.stderr,
         )
+        sys.exit(1)
+
+    resolution_path = f"{sidecar_path}.resolution.json"
+    verify_sidecar_resolution_bundle(
+        resolution_path,
+        raw_sidecar_path=sidecar_path,
+        expected_sha256=expected_resolution_hash,
+        target_max_log10=target_max_log10,
+    )
 
 
 def verify_meta_certificate_sidecars(

@@ -261,7 +261,8 @@ pub(crate) fn resolve_merged_sidecar_and_hash(
         Ok(summary) => {
             telemetry_data.math_interruptions = telemetry_data
                 .math_interruptions
-                .saturating_add(summary.unresolved_count);
+                .saturating_add(summary.unresolved_count)
+                .saturating_add(summary.matches_found);
             Some(summary)
         }
         Err(e) => {
@@ -340,6 +341,66 @@ mod tests {
         assert!(
             readiness.is_err(),
             "validate_certificate_readiness must reject signing when sidecar post-pass leaves unresolved candidates"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_resolve_merged_sidecar_match_blocks_certificate_readiness() {
+        let dir = std::env::temp_dir().join(format!(
+            "ualbf_cert_sidecar_match_gate_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let sidecar_path = dir.join("match_sidecar.log");
+
+        // z = 5 -> sigma(25) = 1 + 5 + 25 = 31, so required_s_r = 31 produces a Match.
+        let rec = UnresolvedCandidateRecord {
+            n_l: "9".to_string(),
+            z: "5".to_string(),
+            required_s_r: "31".to_string(),
+            reason: "synthetic_match_test".to_string(),
+        };
+        crate::distributed::write_sidecar_records_atomic(&sidecar_path, 1, &[rec]).unwrap();
+
+        let mut telemetry = dfs_tree::DfsTelemetry {
+            total_branches: 1,
+            abundance_pruned: 0,
+            raycast_pruned: 0,
+            search_space_density: 0.0,
+            math_interruptions: 0,
+            boundary_pruned: 0,
+        };
+
+        crate::sidecar_resolver::clear_pending_unresolved_candidates();
+        let (summary_opt, sidecar_hash) = resolve_merged_sidecar_and_hash(
+            &sidecar_path.to_string_lossy(),
+            SidecarResolutionBudget::default(),
+            None,
+            &mut telemetry,
+        );
+
+        let summary = summary_opt.expect("Sidecar post-pass should return a summary");
+        assert_eq!(summary.total_candidates, 1);
+        assert_eq!(summary.matches_found, 1);
+        assert_eq!(summary.unresolved_count, 0);
+        assert!(summary.blocks_non_existence_certificate());
+        assert!(
+            summary.resolution_bundle_sha256.is_none(),
+            "Must not emit a discharge resolution bundle when a match is found"
+        );
+        assert_eq!(telemetry.math_interruptions, 1);
+        assert!(!sidecar_hash.is_empty());
+
+        let readiness = validate_certificate_readiness(
+            telemetry.math_interruptions,
+            telemetry.math_interruptions > 0,
+        );
+        assert!(
+            readiness.is_err(),
+            "validate_certificate_readiness must reject signing when sidecar post-pass finds a match"
         );
 
         let _ = std::fs::remove_dir_all(&dir);

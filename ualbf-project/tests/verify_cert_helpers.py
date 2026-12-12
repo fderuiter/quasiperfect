@@ -238,6 +238,11 @@ def write_files(manifest: dict, cert: dict) -> tuple[str, str]:
     )
     if sidecar_hash:
         map_obj["sidecar_hash"] = sidecar_hash
+    sidecar_resolution_hash = tel.get("sidecar_resolution_hash") or cert.get(
+        "sidecar_resolution_hash"
+    )
+    if sidecar_resolution_hash:
+        map_obj["sidecar_resolution_hash"] = sidecar_resolution_hash
     if "path_ranges" in tel:
         map_obj["path_ranges"] = tel["path_ranges"]
     elif "inner_paths" in tel:

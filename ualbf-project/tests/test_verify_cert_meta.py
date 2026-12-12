@@ -167,13 +167,42 @@ class TestAggregationE2E:
                 }
 
             sidecar_hash = None
+            sidecar_resolution_hash = None
             if sidecar_bytes is not None:
                 sidecar_hash = hashlib.sha256(sidecar_bytes).hexdigest()
                 tel["sidecar_hash"] = sidecar_hash
+                entries = []
+                for raw_line in sidecar_bytes.decode("utf-8").splitlines():
+                    stripped = raw_line.strip()
+                    if not stripped:
+                        continue
+                    rec = json.loads(stripped)
+                    if rec.get("event") == "overflow":
+                        p_val = int(rec["p"])
+                        pow_val = int(rec["pow"])
+                        entries.append(
+                            {
+                                "kind": "overflow",
+                                "p": str(p_val),
+                                "pow": pow_val,
+                                "p_pow": str(p_val**pow_val),
+                                "sigma_p_pow": str(
+                                    (p_val ** (pow_val + 1) - 1) // (p_val - 1)
+                                ),
+                                "threshold_bound": str(10**t_max),
+                            }
+                        )
+                bundle_bytes = json.dumps(
+                    {"raw_sidecar_sha256": sidecar_hash, "entries": entries}
+                ).encode("utf-8")
+                sidecar_resolution_hash = hashlib.sha256(bundle_bytes).hexdigest()
+                tel["sidecar_resolution_hash"] = sidecar_resolution_hash
                 if write_sidecar:
                     sidecar_path = os.path.join(sidecar_dir, f"sidecar_{idx}.log")
                     with open(sidecar_path, "wb") as sf:
                         sf.write(sidecar_bytes)
+                    with open(f"{sidecar_path}.resolution.json", "wb") as rf:
+                        rf.write(bundle_bytes)
 
             map_obj = {
                 "manifest_hash": manifest_hash,
@@ -188,6 +217,8 @@ class TestAggregationE2E:
             }
             if sidecar_hash is not None:
                 map_obj["sidecar_hash"] = sidecar_hash
+            if sidecar_resolution_hash is not None:
+                map_obj["sidecar_resolution_hash"] = sidecar_resolution_hash
             if sampling_rate is not None:
                 map_obj["sampling_rate"] = sampling_rate
                 map_obj["deterministic_seed"] = 42 + idx
@@ -212,13 +243,13 @@ class TestAggregationE2E:
     def test_aggregation_integration(self, tmp_path):
         tmpdir = str(tmp_path)
         sidecar_1 = (
-            json.dumps({"event": "overflow", "p": "3", "pow": 2}) + "\n"
+            json.dumps({"event": "overflow", "p": "1000003", "pow": 30}) + "\n"
         ).encode("utf-8")
         sidecar_2 = (
-            json.dumps({"event": "overflow", "p": "5", "pow": 2}) + "\n"
+            json.dumps({"event": "overflow", "p": "1000033", "pow": 30}) + "\n"
         ).encode("utf-8")
         sidecar_3 = (
-            json.dumps({"event": "overflow", "p": "7", "pow": 2}) + "\n"
+            json.dumps({"event": "overflow", "p": "1000037", "pow": 30}) + "\n"
         ).encode("utf-8")
         # Contiguous sequence OUT OF ORDER, with distinct sampling rates & sidecars
         specs = [
@@ -504,10 +535,10 @@ class TestAggregationE2E:
     def test_aggregation_and_meta_fail_on_bad_or_missing_sidecar(self, tmp_path):
         tmpdir = str(tmp_path)
         sidecar_1 = (
-            json.dumps({"event": "overflow", "p": "3", "pow": 2}) + "\n"
+            json.dumps({"event": "overflow", "p": "1000003", "pow": 30}) + "\n"
         ).encode("utf-8")
         sidecar_2 = (
-            json.dumps({"event": "overflow", "p": "5", "pow": 4}) + "\n"
+            json.dumps({"event": "overflow", "p": "1000033", "pow": 30}) + "\n"
         ).encode("utf-8")
         specs = [
             {

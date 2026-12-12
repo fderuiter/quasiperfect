@@ -699,8 +699,8 @@ def usageText : String :=
     "                                                          Verify Pocklington/BLS primality certificate(s)",
     "  validator --compositeness-witness <path> [--expected-sha256 <hex>]",
     "                                                          Verify arbitrary-precision compositeness witness(es)",
-    "  validator --sidecar-resolution <bundle-path> [--raw-sidecar <sidecar-path>] [--expected-sha256 <hex>]",
-    "                                                          Verify a sidecar resolution witness bundle and optional raw sidecar log",
+    "  validator --sidecar-resolution <bundle-path> (--target-max-log10 <n> | --target-bound <nat>) [--raw-sidecar <sidecar-path>] [--expected-sha256 <hex>]",
+    "                                                          Verify a sidecar resolution witness bundle against a target bound and optional raw sidecar log",
     "  validator <certificate-json>                            Verify a signed certificate JSON string against proof_manifest.json",
     "  validator --help | -h                                   Show this help message and exit",
     "  validator --version                                     Show validator version and exit"
@@ -770,8 +770,10 @@ instance : FromJson SidecarResolutionBundleFile where
       | _ => Except.error "Expected JSON array for 'entries' in sidecar resolution bundle"
     pure { rawSidecarSha256 := rawSha, entries := entries }
 
-private def verifyOptionalFileDigest (filePath : String) (expectedSha : Option String) :
-    IO (Except String String) := do
+/-- Read a file once via `IO.FS.readBinFile`, verify its optional SHA-256 digest,
+    and decode UTF-8 from the same verified `ByteArray` buffer to prevent TOCTOU. -/
+private def readFileWithVerifiedDigest (filePath : String) (expectedSha : Option String) :
+    IO (Except String (String × String)) := do
   let path : System.FilePath := filePath
   if !(← path.pathExists) then
     return Except.error s!"ERROR: File not found: {filePath}"
@@ -787,9 +789,12 @@ private def verifyOptionalFileDigest (filePath : String) (expectedSha : Option S
   | some exp =>
     if computedSha != exp then
       return Except.error s!"ERROR: SHA-256 digest mismatch for '{filePath}'. Expected: {exp}, Computed: {computedSha}"
-    return Except.ok computedSha
+  | none => pure ()
+  match String.fromUTF8? bytes with
   | none =>
-    return Except.ok computedSha
+    return Except.error s!"ERROR: Invalid UTF-8 encoding in file '{filePath}'."
+  | some content =>
+    return Except.ok (computedSha, content)
 
 private def decodePrimalityCertList (j : Json) : Except String (List PrimalityCert) :=
   match j with
@@ -822,14 +827,9 @@ private def decodeCompositenessList (j : Json) : Except String (List Compositene
 /-- Verify one or more Pocklington/BLS primality certificates from a JSON file. -/
 def verifyPrimalityWitnessFile (filePath : String) (expectedSha : Option String) :
     IO (Except String String) := do
-  match ← verifyOptionalFileDigest filePath expectedSha with
+  match ← readFileWithVerifiedDigest filePath expectedSha with
   | Except.error err => return Except.error err
-  | Except.ok computedSha =>
-    let content ←
-      try
-        IO.FS.readFile filePath
-      catch e =>
-        return Except.error s!"ERROR: Failed to read primality witness file '{filePath}': {e}"
+  | Except.ok (computedSha, content) =>
     match Json.parse content with
     | Except.error err =>
       return Except.error s!"ERROR: Failed to parse primality witness JSON in '{filePath}': {err}"
@@ -850,14 +850,9 @@ def verifyPrimalityWitnessFile (filePath : String) (expectedSha : Option String)
 /-- Verify arbitrary-precision compositeness witness(es) from a JSON file. -/
 def verifyCompositenessWitnessFile (filePath : String) (expectedSha : Option String) :
     IO (Except String String) := do
-  match ← verifyOptionalFileDigest filePath expectedSha with
+  match ← readFileWithVerifiedDigest filePath expectedSha with
   | Except.error err => return Except.error err
-  | Except.ok computedSha =>
-    let content ←
-      try
-        IO.FS.readFile filePath
-      catch e =>
-        return Except.error s!"ERROR: Failed to read compositeness witness file '{filePath}': {e}"
+  | Except.ok (computedSha, content) =>
     match Json.parse content with
     | Except.error err =>
       return Except.error s!"ERROR: Failed to parse compositeness witness JSON in '{filePath}': {err}"
@@ -873,17 +868,21 @@ def verifyCompositenessWitnessFile (filePath : String) (expectedSha : Option Str
           idx := idx + 1
         return Except.ok s!"✓ Verified {witnesses.length} compositeness witness(es) (sha256={computedSha})."
 
-/-- Check that every raw sidecar JSONL record is covered by a verified entry in `entries`. -/
+/-- Check that every raw sidecar JSONL record is covered by a verified entry in `entries`
+    in linear `O(R + E)` time using `Std.HashSet` membership lookups. -/
 private def verifyRawSidecarCoverage (rawPath : String) (expectedRawSha : String)
     (entries : List SidecarResolutionEntry) : IO (Except String Nat) := do
-  match ← verifyOptionalFileDigest rawPath (some expectedRawSha) with
+  match ← readFileWithVerifiedDigest rawPath (some expectedRawSha) with
   | Except.error err => return Except.error err
-  | Except.ok _ =>
-    let content ←
-      try
-        IO.FS.readFile rawPath
-      catch e =>
-        return Except.error s!"ERROR: Failed to read raw sidecar file '{rawPath}': {e}"
+  | Except.ok (_, content) =>
+    let mut unresolvedSet : Std.HashSet (Nat × Nat × Nat) :=
+      Std.HashSet.emptyWithCapacity entries.length
+    let mut overflowSet : Std.HashSet (Nat × Nat) :=
+      Std.HashSet.emptyWithCapacity entries.length
+    for e in entries do
+      match e with
+      | .unresolved w => unresolvedSet := unresolvedSet.insert (w.nL, w.z, w.requiredSR)
+      | .overflow w => overflowSet := overflowSet.insert (w.p, w.pow)
     let lines := content.splitOn "\n"
     let mut lineNum : Nat := 0
     let mut checkedCount : Nat := 0
@@ -908,11 +907,7 @@ private def verifyRawSidecarCoverage (rawPath : String) (expectedRawSha : String
           | Except.error err =>
             return Except.error s!"ERROR: Malformed unresolved_candidate on line {lineNum} of '{rawPath}': {err}"
           | Except.ok (nL, z, req) =>
-            let covered := entries.any fun e =>
-              match e with
-              | .unresolved w => w.nL == nL && w.z == z && w.requiredSR == req
-              | .overflow _ => false
-            if !covered then
+            if !unresolvedSet.contains (nL, z, req) then
               return Except.error s!"ERROR: Raw sidecar unresolved_candidate on line {lineNum} (z={z}) has no matching resolution witness."
             checkedCount := checkedCount + 1
         | Except.ok "overflow" =>
@@ -923,28 +918,20 @@ private def verifyRawSidecarCoverage (rawPath : String) (expectedRawSha : String
           | Except.error err =>
             return Except.error s!"ERROR: Malformed overflow record on line {lineNum} of '{rawPath}': {err}"
           | Except.ok (p, pow) =>
-            let covered := entries.any fun e =>
-              match e with
-              | .overflow w => w.p == p && w.pow == pow
-              | .unresolved _ => false
-            if !covered then
+            if !overflowSet.contains (p, pow) then
               return Except.error s!"ERROR: Raw sidecar overflow record on line {lineNum} (p={p}, pow={pow}) has no matching resolution witness."
             checkedCount := checkedCount + 1
         | Except.ok other =>
           return Except.error s!"ERROR: Unexpected event '{other}' on line {lineNum} of raw sidecar '{rawPath}'."
     return Except.ok checkedCount
 
-/-- Verify a sidecar resolution witness bundle (and optional raw sidecar log coverage + SHA-256). -/
+/-- Verify a sidecar resolution witness bundle against `targetBound`
+    (and optional raw sidecar log coverage + SHA-256). -/
 def verifySidecarResolutionFile (bundlePath : String) (rawSidecarPath : Option String)
-    (expectedSha : Option String) : IO (Except String String) := do
-  match ← verifyOptionalFileDigest bundlePath expectedSha with
+    (expectedSha : Option String) (targetBound : Nat) : IO (Except String String) := do
+  match ← readFileWithVerifiedDigest bundlePath expectedSha with
   | Except.error err => return Except.error err
-  | Except.ok computedSha =>
-    let content ←
-      try
-        IO.FS.readFile bundlePath
-      catch e =>
-        return Except.error s!"ERROR: Failed to read sidecar resolution bundle '{bundlePath}': {e}"
+  | Except.ok (computedSha, content) =>
     match Json.parse content with
     | Except.error err =>
       return Except.error s!"ERROR: Failed to parse sidecar resolution JSON in '{bundlePath}': {err}"
@@ -955,8 +942,8 @@ def verifySidecarResolutionFile (bundlePath : String) (rawSidecarPath : Option S
       | Except.ok bundle =>
         let mut idx : Nat := 0
         for entry in bundle.entries do
-          if !checkSidecarResolution entry then
-            return Except.error s!"ERROR: Sidecar resolution entry #{idx} failed mathematical verification."
+          if !checkSidecarResolution targetBound entry then
+            return Except.error s!"ERROR: Sidecar resolution entry #{idx} failed mathematical verification against target_bound={targetBound}."
           idx := idx + 1
         match rawSidecarPath with
         | some rawPath =>
@@ -2121,6 +2108,52 @@ where
     | other :: _, _, _ =>
       Except.error s!"ERROR: Unexpected extra arguments: '{other}'."
 
+private def parseSidecarResolutionOptions (args : List String) :
+    Except String (Option String × Option String × Nat) :=
+  go args none none none
+where
+  go : List String → Option String → Option String → Option Nat →
+      Except String (Option String × Option String × Nat)
+    | [], rawOpt, shaOpt, some bound => Except.ok (rawOpt, shaOpt, bound)
+    | [], _, _, none =>
+      Except.error "ERROR: '--sidecar-resolution' requires either '--target-max-log10 <n>' or '--target-bound <nat>'."
+    | "--raw-sidecar" :: rawPath :: rest, rawOpt, shaOpt, boundOpt =>
+      if rawOpt.isSome then
+        Except.error "ERROR: Duplicate '--raw-sidecar' option."
+      else
+        go rest (some rawPath) shaOpt boundOpt
+    | ["--raw-sidecar"], _, _, _ =>
+      Except.error "ERROR: Missing file path after '--raw-sidecar'."
+    | "--expected-sha256" :: hex :: rest, rawOpt, shaOpt, boundOpt =>
+      if shaOpt.isSome then
+        Except.error "ERROR: Duplicate '--expected-sha256' option."
+      else
+        go rest rawOpt (some hex) boundOpt
+    | ["--expected-sha256"], _, _, _ =>
+      Except.error "ERROR: Missing hex digest after '--expected-sha256'."
+    | "--target-bound" :: bStr :: rest, rawOpt, shaOpt, boundOpt =>
+      if boundOpt.isSome then
+        Except.error "ERROR: Duplicate or conflicting target bound option ('--target-bound' / '--target-max-log10')."
+      else
+        match bStr.toNat? with
+        | some b => go rest rawOpt shaOpt (some b)
+        | none =>
+          Except.error s!"ERROR: Invalid non-negative integer for '--target-bound': '{bStr}'."
+    | ["--target-bound"], _, _, _ =>
+      Except.error "ERROR: Missing integer bound after '--target-bound'."
+    | "--target-max-log10" :: expStr :: rest, rawOpt, shaOpt, boundOpt =>
+      if boundOpt.isSome then
+        Except.error "ERROR: Duplicate or conflicting target bound option ('--target-bound' / '--target-max-log10')."
+      else
+        match expStr.toNat? with
+        | some exp => go rest rawOpt shaOpt (some (Nat.pow 10 exp))
+        | none =>
+          Except.error s!"ERROR: Invalid non-negative integer for '--target-max-log10': '{expStr}'."
+    | ["--target-max-log10"], _, _, _ =>
+      Except.error "ERROR: Missing integer exponent after '--target-max-log10'."
+    | other :: _, _, _, _ =>
+      Except.error s!"ERROR: Unexpected argument for '--sidecar-resolution': '{other}'."
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | "--help" :: _ | "-h" :: _ =>
@@ -2240,27 +2273,20 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln "ERROR: Invalid arguments for '--compositeness-witness <path> [--expected-sha256 <hex>]'."
     IO.eprintln usageText
     return 1
-  | ["--sidecar-resolution", bundlePath] =>
-    match ← verifySidecarResolutionFile bundlePath none none with
-    | Except.ok msg => IO.println msg; return 0
-    | Except.error err => IO.eprintln err; return 1
-  | ["--sidecar-resolution", bundlePath, "--raw-sidecar", rawPath] =>
-    match ← verifySidecarResolutionFile bundlePath (some rawPath) none with
-    | Except.ok msg => IO.println msg; return 0
-    | Except.error err => IO.eprintln err; return 1
-  | ["--sidecar-resolution", bundlePath, "--expected-sha256", expSha] =>
-    match ← verifySidecarResolutionFile bundlePath none (some expSha) with
-    | Except.ok msg => IO.println msg; return 0
-    | Except.error err => IO.eprintln err; return 1
-  | ["--sidecar-resolution", bundlePath, "--raw-sidecar", rawPath, "--expected-sha256", expSha]
-  | ["--sidecar-resolution", bundlePath, "--expected-sha256", expSha, "--raw-sidecar", rawPath] =>
-    match ← verifySidecarResolutionFile bundlePath (some rawPath) (some expSha) with
-    | Except.ok msg => IO.println msg; return 0
-    | Except.error err => IO.eprintln err; return 1
-  | "--sidecar-resolution" :: _ =>
-    IO.eprintln "ERROR: Invalid arguments for '--sidecar-resolution <bundle-path> [--raw-sidecar <sidecar-path>] [--expected-sha256 <hex>]'."
+  | ["--sidecar-resolution"] =>
+    IO.eprintln "ERROR: Missing bundle path after '--sidecar-resolution'."
     IO.eprintln usageText
     return 1
+  | "--sidecar-resolution" :: bundlePath :: rest =>
+    match parseSidecarResolutionOptions rest with
+    | Except.error err =>
+      IO.eprintln err
+      IO.eprintln usageText
+      return 1
+    | Except.ok (rawPath, expSha, targetBound) =>
+      match ← verifySidecarResolutionFile bundlePath rawPath expSha targetBound with
+      | Except.ok msg => IO.println msg; return 0
+      | Except.error err => IO.eprintln err; return 1
   | flag :: _ =>
     if flag.startsWith "-" then
       IO.eprintln s!"ERROR: Unknown option '{flag}'."
