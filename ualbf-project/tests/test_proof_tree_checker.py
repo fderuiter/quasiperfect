@@ -950,6 +950,160 @@ class TestShardedProofTreeBundleVerification:
             "shard_000001",
         }
 
+    def test_streaming_shard_rejects_duplicate_keys_and_parameter_forgeries(
+        self, tmp_path
+    ):
+        """Regression tests proving forged duplicate-key shards are rejected across all sharded modes."""
+        validator_bin = find_lean_validator()
+        if not validator_bin:
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env = _build_validator_env(base_dir)
+
+        ctx_excluded_3 = (
+            '{"exact_vals":[],"higher_divs":[],"excluded":[3],'
+            '"prefix_prod":"1","sigma_prefix":"1","min_prime":1,"fixed_suffix":null}'
+        )
+
+        def _make_forged_bundle(case_name: str, raw_shard0_json: str) -> Path:
+            bundle_dir = tmp_path / f"forged_{case_name}"
+            manifest_path = _write_valid_sharded_bundle(bundle_dir)
+            shard0_bytes = raw_shard0_json.encode("utf-8")
+            (bundle_dir / "shards" / "shard_000000.json").write_bytes(shard0_bytes)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["shards"][0]["sha256"] = hashlib.sha256(shard0_bytes).hexdigest()
+            manifest_path.write_text(
+                json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+            )
+            return manifest_path
+
+        def _wrap_shard0(tree_json: str) -> str:
+            return (
+                '{"shard_id":"shard_000000","bound":"100",'
+                f'"ctx":{ctx_excluded_3},"tree":{tree_json}}}'
+            )
+
+        forged_cases: list[tuple[str, str]] = [
+            # 1. Exact split_min_prime duplicate p_max overwrite PoC
+            (
+                "dup_pmax_split_min_prime",
+                _wrap_shard0(
+                    '{"node":"split_min_prime","p_max":1000000000000,'
+                    '"no_more":{"node":"leaf","reason":{"kind":"direct_check"}},'
+                    '"tail":{"node":"leaf","reason":{"kind":"target_bound"}},'
+                    '"p_max":2,"children":[]}'
+                ),
+            ),
+            # 2. branch_next_prime duplicate p_max overwrite
+            (
+                "dup_pmax_branch_next_prime",
+                _wrap_shard0(
+                    '{"node":"branch_next_prime","p_max":1000000000000,'
+                    '"no_more":{"node":"leaf","reason":{"kind":"direct_check"}},'
+                    '"tail":{"node":"leaf","reason":{"kind":"target_bound"}},'
+                    '"p_max":2,"children":[]}'
+                ),
+            ),
+            # 3. split_prime_power duplicate p
+            (
+                "dup_p_split_prime_power",
+                _wrap_shard0(
+                    '{"node":"split_prime_power","p":5,"e":1,'
+                    '"not_div":{"node":"leaf","reason":{"kind":"abundancy_tail_bound","k":1}},'
+                    '"exact":{"node":"leaf","reason":{"kind":"sieve_mod8","p":5,"e":1,"sigma":31}},'
+                    '"higher":{"node":"leaf","reason":{"kind":"target_bound"}},'
+                    '"p":7}'
+                ),
+            ),
+            # 4. split_prime_power duplicate e
+            (
+                "dup_e_split_prime_power",
+                _wrap_shard0(
+                    '{"node":"split_prime_power","p":5,"e":1,'
+                    '"not_div":{"node":"leaf","reason":{"kind":"abundancy_tail_bound","k":1}},'
+                    '"exact":{"node":"leaf","reason":{"kind":"sieve_mod8","p":5,"e":1,"sigma":31}},'
+                    '"higher":{"node":"leaf","reason":{"kind":"target_bound"}},'
+                    '"e":2}'
+                ),
+            ),
+            # 5. split_min_prime child duplicate p
+            (
+                "dup_child_p_min_prime",
+                _wrap_shard0(
+                    '{"node":"split_min_prime","p_max":5,'
+                    '"no_more":{"node":"leaf","reason":{"kind":"direct_check"}},'
+                    '"children":[{"p":5,'
+                    '"tree":{"node":"leaf","reason":{"kind":"target_bound"}},"p":5}],'
+                    '"tail":{"node":"leaf","reason":{"kind":"target_bound"}}}'
+                ),
+            ),
+            # 6. split_bipartition child duplicate z
+            (
+                "dup_child_z_bipartition",
+                _wrap_shard0(
+                    '{"node":"split_bipartition","z_max":10,'
+                    '"children":[{"z":1,'
+                    '"tree":{"node":"leaf","reason":{"kind":"direct_check"}},"z":5}]}'
+                ),
+            ),
+            # 7. ShardFile root duplicate shard_id / bound / ctx / tree
+            (
+                "dup_root_shard_id",
+                '{"shard_id":"shard_000000","shard_id":"shard_000000","bound":"100",'
+                f'"ctx":{ctx_excluded_3},'
+                '"tree":{"node":"leaf","reason":{"kind":"target_bound"}}}',
+            ),
+            # 8. Non-canonical key order (child before p_max)
+            (
+                "noncanonical_tail_before_pmax",
+                _wrap_shard0(
+                    '{"node":"split_min_prime",'
+                    '"no_more":{"node":"leaf","reason":{"kind":"direct_check"}},'
+                    '"tail":{"node":"leaf","reason":{"kind":"target_bound"}},'
+                    '"p_max":2,"children":[]}'
+                ),
+            ),
+        ]
+
+        for case_name, raw_json in forged_cases:
+            manifest_path = _make_forged_bundle(case_name, raw_json)
+
+            # Mode 1: --proof-tree-shard
+            proc_shard = _run_validator(
+                ["--proof-tree-shard", str(manifest_path), "shard_000000"]
+            )
+            assert proc_shard.returncode != 0, (
+                f"--proof-tree-shard unexpectedly accepted forged case '{case_name}'"
+            )
+
+            # Mode 2: --proof-tree-shards-batch
+            proc_batch = subprocess.run(
+                [validator_bin, "--proof-tree-shards-batch", str(manifest_path)],
+                input="shard_000000\n",
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            assert proc_batch.returncode != 0, (
+                f"--proof-tree-shards-batch unexpectedly accepted forged case '{case_name}'"
+            )
+            batch_res = json.loads(proc_batch.stdout.strip())
+            assert batch_res["ok"] is False
+
+            # Mode 3: --proof-tree-bundle
+            proc_bundle = _run_validator(["--proof-tree-bundle", str(manifest_path)])
+            assert proc_bundle.returncode != 0, (
+                f"--proof-tree-bundle unexpectedly accepted forged case '{case_name}'"
+            )
+
+            # Mode 4: Python verifier_lib.proof_tree.verify_proof_tree_bundle
+            with pytest.raises(cli_util.CLIInputError) as exc_info:
+                verify_proof_tree_bundle(str(manifest_path.parent), workers=1)
+            assert exc_info.value.error_code == "proof_tree_shard_rejected", (
+                f"Expected proof_tree_shard_rejected for '{case_name}', got {exc_info.value.error_code}"
+            )
+
 
 class TestValidatorDiscovery:
     @staticmethod

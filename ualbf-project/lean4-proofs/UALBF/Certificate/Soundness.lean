@@ -14,6 +14,7 @@ import UALBF.Engine.TouchardBridge
 import UALBF.Engine.Bipartition
 import UALBF.Certificate.Schema
 import UALBF.Certificate.Checker
+import UALBF.Certificate.StreamChecker
 import UALBF.Certificate.WitnessSoundness
 
 /-!
@@ -4853,6 +4854,33 @@ theorem checkShardedCert_sound (root : CertTree) (bound : Nat)
       split at hsp
       · exact ⟨st, rfl, checkShardTree_imp_withSpecs st spec.expectedCtx bound (sortShardSpecs specs) spec.level hsp⟩
       · exact ⟨st, rfl, hsp⟩
+  intro N hN_le h_qpn
+  exact checkSkeletonNode_sound root BranchCtx.root bound N specs shards hskel hshards
+    (ctxHolds_root (qpn_is_odd_square h_qpn).1) hN_le h_qpn
+
+/--
+  Global Compositional Soundness Theorem for Streaming Sharded Proof-Tree Bundles.
+  If the skeleton passes `checkSkeletonNode` and every shard's event stream passes
+  `UALBF.Certificate.StreamChecker.runStreamCheck`, then no quasiperfect number
+  `N ≤ bound` exists.
+-/
+theorem checkShardedStreamCert_sound (root : CertTree) (bound : Nat)
+    (specs : List ShardSpec) (shardEvents : String → Option (List StreamChecker.ShardEvent))
+    (hskel : checkSkeletonNode root BranchCtx.root bound specs = true)
+    (hstreams : ∀ spec ∈ specs,
+      ∃ evs, shardEvents spec.shardId = some evs ∧
+        StreamChecker.runStreamCheck spec.expectedCtx bound (sortShardSpecs specs) spec.level evs = .ok ()) :
+    ∀ N ≤ bound, ¬ IsQuasiperfect N := by
+  let shards : String → Option CertTree := fun id =>
+    (shardEvents id).bind StreamChecker.parseTreeEvents
+  have hshards : ∀ spec ∈ specs, ∃ shardTree, shards spec.shardId = some shardTree ∧
+      checkShardTreeWithSpecs shardTree spec.expectedCtx bound (sortShardSpecs specs) spec.level = true := by
+    intro spec hmem
+    rcases hstreams spec hmem with ⟨evs, hevs, hok⟩
+    rcases StreamChecker.runStream_sound spec.expectedCtx bound (sortShardSpecs specs) spec.level evs hok with
+      ⟨tree, hparse, hcheck⟩
+    refine ⟨tree, ?_, hcheck⟩
+    simp [shards, hevs, hparse]
   intro N hN_le h_qpn
   exact checkSkeletonNode_sound root BranchCtx.root bound N specs shards hskel hshards
     (ctxHolds_root (qpn_is_odd_square h_qpn).1) hN_le h_qpn

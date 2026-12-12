@@ -1283,13 +1283,25 @@
       "name": "UALBF.Certificate.Soundness.checkCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "c2af86486c9ab391bc172ec63449404d7937fcc6dc3a50bb3e7d2153d13af720"
+      "checksum": "2f86d93ffd51580fbc0aed4bfb37fde2e704c7a4f865da90881dbe1a14747efa"
     },
     {
       "name": "UALBF.Certificate.Soundness.checkShardedCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "c2af86486c9ab391bc172ec63449404d7937fcc6dc3a50bb3e7d2153d13af720"
+      "checksum": "2f86d93ffd51580fbc0aed4bfb37fde2e704c7a4f865da90881dbe1a14747efa"
+    },
+    {
+      "name": "UALBF.Certificate.StreamChecker.runStream_sound",
+      "file": "UALBF/Certificate/StreamChecker.lean",
+      "status": "proven",
+      "checksum": "297cfea889ef00e42d6de434a0648b44619cf251ca325ff70c24a658b397a16a"
+    },
+    {
+      "name": "UALBF.Certificate.Soundness.checkShardedStreamCert_sound",
+      "file": "UALBF/Certificate/Soundness.lean",
+      "status": "proven",
+      "checksum": "2f86d93ffd51580fbc0aed4bfb37fde2e704c7a4f865da90881dbe1a14747efa"
     },
     {
       "name": "UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound",
@@ -2188,7 +2200,7 @@
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "6c6099157280d178ea45a68b606bbd480054eb6a46f62540d431404444f365fd"
+      "checksum": "eaba5792d88eec33d3a888c5fbb3783e54a4de960922b7dd79a807d10332fed4"
     },
     {
       "file": "UALBF/Basic.lean",
@@ -2228,7 +2240,11 @@
     },
     {
       "file": "UALBF/Certificate/Soundness.lean",
-      "checksum": "c2af86486c9ab391bc172ec63449404d7937fcc6dc3a50bb3e7d2153d13af720"
+      "checksum": "2f86d93ffd51580fbc0aed4bfb37fde2e704c7a4f865da90881dbe1a14747efa"
+    },
+    {
+      "file": "UALBF/Certificate/StreamChecker.lean",
+      "checksum": "297cfea889ef00e42d6de434a0648b44619cf251ca325ff70c24a658b397a16a"
     },
     {
       "file": "UALBF/Certificate/WitnessCore.lean",
@@ -3451,6 +3467,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "41a9903a00e51497033b2dc5fca7242bba8077535fd5ed2528d90e1d755d0deb",
+  "verified_logic_hash": "20bd8f85a6a47dbc6c385409bdf9e63a1b761275ed182128d2d087fef100cab7",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

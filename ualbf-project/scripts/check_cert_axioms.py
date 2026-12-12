@@ -44,6 +44,8 @@ TYPE_CHECK_STMT = (
 TARGET_THEOREMS = (
     "UALBF.Certificate.Soundness.checkCert_sound",
     "UALBF.Certificate.Soundness.checkShardedCert_sound",
+    "UALBF.Certificate.StreamChecker.runStream_sound",
+    "UALBF.Certificate.Soundness.checkShardedStreamCert_sound",
     "UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10",
     "UALBF.Pure.Arithmetic.chi16_mul_hom",
     "UALBF.Pure.Arithmetic.prod_mod_16_of_mod_8",

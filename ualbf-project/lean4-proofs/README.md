@@ -174,8 +174,11 @@ lean4-proofs/
 - **`UALBF/Certificate/Checker.lean`**
   Re-exports `UALBF/Certificate/Core.lean` and provides diagnostic failure-reporting checkers invoked by `Validator.lean` to validate emitted JSON proof trees and unconditionally reject unsound leaves.
 
+- **`UALBF/Certificate/StreamChecker.lean`**
+  Zero-Mathlib pure streaming shard state machine (`stepStream`, `runStreamCheck`) with explicit-stack $O(\text{depth})$ memory, unique-key and canonical parameter-before-children enforcement, and machine-checked soundness theorem (`runStream_sound`) proving acceptance implies `checkShardTreeWithSpecs` holds.
+
 - **`UALBF/Certificate/Soundness.lean`**
-  Proves kernel-checked soundness of `checkCert` and `checkShardedCert`: whenever accepted for bound $B$, no quasiperfect number $N \le B$ exists (zero custom axioms, zero Lean.ofReduceBool, zero sorry).
+  Proves kernel-checked soundness of `checkCert`, `checkShardedCert`, and `checkShardedStreamCert_sound`: whenever accepted for bound $B$, no quasiperfect number $N \le B$ exists (zero custom axioms, zero Lean.ofReduceBool, zero sorry).
 
 - **`UALBF/Certificate/Bound10Cert.lean`**, **`UALBF/Certificate/Bound10CertShard0.lean`**..**`UALBF/Certificate/Bound10CertShard2.lean`**
   Pure-kernel sharded Lean 4 certificate proving `no_qpn_lt_10_10` ($\forall N < 10^{10}, \neg \text{IsQuasiperfect } N$) using only kernel decide (zero Mathlib imports in shards, zero native_decide, zero sorry).
@@ -197,6 +200,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Certificate/Core.lean`
 - `UALBF/Certificate/Schema.lean`
 - `UALBF/Certificate/Soundness.lean`
+- `UALBF/Certificate/StreamChecker.lean`
 - `UALBF/Certificate/WitnessCore.lean`
 - `UALBF/Certificate/WitnessSoundness.lean`
 - `UALBF/Engine/Bipartition.lean`
