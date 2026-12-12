@@ -147,6 +147,15 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     imports: [],
   },
   {
+    id: 'ProductMinimization',
+    label: 'Pure.ProductMinimization',
+    file: 'UALBF/Pure/ProductMinimization.lean',
+    layer: 'Layer 1: Pure',
+    col: 1,
+    summary: 'Pure rational threshold and Euler-product-coupled Lagrangian product minimization lemmas over Finset.',
+    imports: [],
+  },
+  {
     id: 'BasicProperties',
     label: 'QPN.BasicProperties',
     file: 'UALBF/QPN/BasicProperties.lean',
@@ -185,14 +194,24 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     imports: ['BasicProperties'],
   },
   {
+    id: 'BaselineLowerBound',
+    label: 'QPN.BaselineLowerBound',
+    file: 'UALBF/QPN/BaselineLowerBound.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Lightweight pure odd-square baseline lower bounds (N >= 2.35e13 unconditionally, >= 1.52e43 when gcd(N,15)=1).',
+    imports: ['Basic', 'BasicProperties', 'PrasadSunitha'],
+  },
+  {
     id: 'AbundancyBound',
     label: 'QPN.AbundancyBound',
     file: 'UALBF/QPN/AbundancyBound.lean',
     layer: 'Layer 2: QPN',
     col: 2,
     summary:
-      'Integrated abundancy bounds N/phi(N) < 2.0069 (coprime to 3) and < 2.0094 (3 | N), offset Fixed64 starvation pruning, and overflow kill soundness.',
-    imports: ['BasicProperties', 'PrasadSunitha', 'AnalyticalLowerBound'],
+      'Integrated abundancy bounds N/phi(N) < 2.0069 (coprime to 3) and < 2.0094 (3 | N), E(N) > 2, and Fixed64 starvation pruning.',
+    imports: ['BasicProperties', 'PrasadSunitha', 'BaselineLowerBound'],
   },
   {
     id: 'Valuation',
@@ -241,8 +260,18 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     layer: 'Layer 2: QPN',
     col: 2,
     summary:
-      'Pure odd-square and valuation-floor analytical lower bounds (N >= 5.56e20 unconditionally, >= 1.06e52 when gcd(N,15)=1).',
-    imports: ['Basic', 'BasicProperties', 'Valuation', 'PrasadSunitha'],
+      'Abundancy-coupled valuation-floor lower bounds (N >= 5.89e22 unconditionally, >= 1.93e41 for gcd(N,3)=1, >= 9.44e118 for gcd(N,15)=1).',
+    imports: [
+      'Basic',
+      'ProductMinimization',
+      'BasicProperties',
+      'Valuation',
+      'ValuationOrderCert',
+      'PrasadSunitha',
+      'BaselineLowerBound',
+      'AbundancyBound',
+      'Coprime3Omega9Cert',
+    ],
   },
   {
     id: 'SmallestPrimeBound',

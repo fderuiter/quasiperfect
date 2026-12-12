@@ -4,7 +4,7 @@ import UALBF.Pure.RationalBounds
 import UALBF.Pure.Fixed64
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.PrasadSunitha
-import UALBF.QPN.AnalyticalLowerBound
+import UALBF.QPN.BaselineLowerBound
 import UALBF.ManifestConstants
 import Mathlib.Data.Rat.Defs
 import Mathlib.Data.Nat.Totient
@@ -604,13 +604,13 @@ theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_corr := correction_factor_bound h_qpn h_coprime
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
   have hN_gt : ((10 : ℚ) ^ 6) < (N : ℚ) := by
-    have h_bound : 10685282602669324523155836166608201329511475446500449 ≤ N :=
-      qpn_lower_bound_coprime_15 h_qpn h_coprime
+    have h_bound : 15285071557677427358507559514565648611799881 ≤ N :=
+      qpn_lower_bound_coprime_15_sq h_qpn h_coprime
     have h_cast :
-        (10685282602669324523155836166608201329511475446500449 : ℚ) ≤ (N : ℚ) := by
+        (15285071557677427358507559514565648611799881 : ℚ) ≤ (N : ℚ) := by
       exact_mod_cast h_bound
     calc ((10 : ℚ) ^ 6)
-        < (10685282602669324523155836166608201329511475446500449 : ℚ) := by norm_num
+        < (15285071557677427358507559514565648611799881 : ℚ) := by norm_num
       _ ≤ (N : ℚ) := h_cast
   have h_abund_bound : abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
     rw [h_abund]
@@ -640,11 +640,11 @@ theorem qpn_totient_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_corr := correction_factor_bound_div_5_coprime_3 h_qpn h_coprime_3 h_div_5
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
   have h_N_ge : ((10 : ℚ) ^ 6) < (N : ℚ) := by
-    have h_bound : 2105586731733234000015625 ≤ N :=
-      qpn_lower_bound_div_5_coprime_3 h_qpn h_coprime_3 h_div_5
-    have h_cast : (2105586731733234000015625 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
+    have h_bound : 23520996524025 ≤ N :=
+      qpn_lower_bound_unconditional_sq h_qpn
+    have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
     calc ((10 : ℚ) ^ 6)
-        < (2105586731733234000015625 : ℚ) := by norm_num
+        < (23520996524025 : ℚ) := by norm_num
       _ ≤ (N : ℚ) := h_cast
   have h_abund_bound : abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
     rw [h_abund]
@@ -696,11 +696,11 @@ theorem qpn_totient_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_corr := correction_factor_bound_div_3 h_qpn h_div_3
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
   have h_N_ge : ((10 : ℚ) ^ 6) < (N : ℚ) := by
-    have h_bound : 556558500778302984129 ≤ N :=
-      qpn_lower_bound_div_3 h_qpn h_div_3
-    have h_cast : (556558500778302984129 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
+    have h_bound : 23520996524025 ≤ N :=
+      qpn_lower_bound_unconditional_sq h_qpn
+    have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
     calc ((10 : ℚ) ^ 6)
-        < (556558500778302984129 : ℚ) := by norm_num
+        < (23520996524025 : ℚ) := by norm_num
       _ ≤ (N : ℚ) := h_cast
   have h_abund_bound : abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
     rw [h_abund]
@@ -842,7 +842,7 @@ private lemma euler_factor_pos {p : ℕ} (hp : p.Prime) :
   exact div_pos (by linarith) (by linarith)
 
 /-- For any positive integer `N`, `abundancy_index N ≤ ∏ p ∈ N.primeFactors, p / (p - 1)`. -/
-private lemma abundancy_index_le_euler_prod {N : ℕ} (hN : N > 0) :
+theorem abundancy_index_le_euler_prod {N : ℕ} (hN : N > 0) :
     abundancy_index N ≤ ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
   by_cases h1 : N = 1
   · subst h1
@@ -901,6 +901,18 @@ private lemma abundancy_index_le_euler_prod {N : ℕ} (hN : N > 0) :
           mul_le_mul_of_nonneg_left h_corr_ge1 h_abund_nonneg
       _ = (N : ℚ) / (N.totient : ℚ) := h_decomp.symm
       _ = ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := h_tot_eq
+
+/-- Every quasiperfect number `N` satisfies strict Euler-product abundancy:
+    `2 < ∏ p ∈ N.primeFactors, p / (p - 1)`. -/
+theorem qpn_two_lt_euler_prod {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    (2 : ℚ) < ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
+  have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr h_qpn.1
+  have h_inv_pos : (0 : ℚ) < 1 / (N : ℚ) := div_pos one_pos hN_pos
+  calc (2 : ℚ)
+      < 2 + 1 / (N : ℚ) := by linarith
+    _ = abundancy_index N := (qpn_abundancy_target h_qpn).symm
+    _ ≤ ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) :=
+        abundancy_index_le_euler_prod h_qpn.1
 
 /-- For any strictly increasing list `ps` of odd primes, the `i`-th element is at least
     the `i`-th odd prime `oddPrime i`. -/

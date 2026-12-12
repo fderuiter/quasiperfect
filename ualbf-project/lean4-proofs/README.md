@@ -87,6 +87,9 @@ lean4-proofs/
 - **`UALBF/Pure/DiophantinePower.lean`**
   Self-contained Euclidean domain (`instEuclideanDomainZsqrtdNegTwo`) and unique factorization monoid (`instUniqueFactorizationMonoidZsqrtdNegTwo`) instances on $\mathbb{Z}[\sqrt{-2}]$ via nearest-integer division, unit characterization (`isUnit_iff_eq_one_or_neg_one`), exact $\mathbb{N}$ solutions to $2m^2 + 1 = y^3$ (`two_mul_sq_add_one_eq_cube_iff`) and $2m^2 + 1 = y^5$ (`two_mul_sq_add_one_eq_pow_five_iff`), and local prime-power non-square theorems (`sigma_prime_sq_not_square`, `sigma_prime_pow_four_isSquare_iff`).
 
+- **`UALBF/Pure/ProductMinimization.lean`**
+  Pure rational threshold and Euler-product-coupled Lagrangian product minimization lemmas (`prod_ge_of_winner_set`, `prod_ge_of_winner_set_rat`, `prod_ge_of_sub_one_set_rat`, `prod_weight_ge_of_euler_and_card`, `prod_weight_ge_of_euler`) plus exact `Nat`-to-`ℚ` cross-multiplication bridges with zero `IsQuasiperfect` hypotheses.
+
 ---
 
 ### Layer 2: QPN (`UALBF/QPN/`)
@@ -107,8 +110,11 @@ lean4-proofs/
 - **`UALBF/QPN/PrasadSunitha.lean`**
   Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the kernel-checked coprime-to-3 bound ($\omega(N) \ge 8$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
 
+- **`UALBF/QPN/BaselineLowerBound.lean`**
+  Lightweight Layer 2 module proving the pure odd-square baseline lower bounds (`qpn_lower_bound_unconditional_sq`: $N \ge 23\,520\,996\,524\,025 \approx 2.35 \times 10^{13}$; `qpn_lower_bound_coprime_15_sq`: $N \ge 1.52 \times 10^{43}$) directly from `UALBF/QPN/BasicProperties.lean` and `UALBF/QPN/PrasadSunitha.lean`, enabling `UALBF/QPN/AbundancyBound.lean` to prove $10^6 < N$ without import cycles.
+
 - **`UALBF/QPN/AnalyticalLowerBound.lean`**
-  Formalizes both pure odd-square baseline lower bounds (`qpn_lower_bound_unconditional_sq`: $N \ge 23\,520\,996\,524\,025 \approx 2.35 \times 10^{13}$; `qpn_lower_bound_coprime_15_sq`: $N \ge 1.52 \times 10^{43}$) and exact valuation-floor analytical lower bounds across all divisibility branches via finite-threshold product minimization at cutoff $p = 131$ (`qpn_lower_bound_div_3`: $N \ge 556{,}558{,}500{,}778{,}302{,}984{,}129$; `qpn_lower_bound_div_5_coprime_3` and `qpn_lower_bound_coprime_3`: $N \ge 2{,}105{,}586{,}731{,}733{,}234{,}000{,}015{,}625$; `qpn_lower_bound_coprime_15`: $N \ge 10^{51} \cdot 10.685\ldots$; and `qpn_lower_bound_unconditional`: $N \ge 556{,}558{,}500{,}778{,}302{,}984{,}129$).
+  Formalizes abundancy-coupled valuation-floor analytical lower bounds across all divisibility branches by combining the modular rules, all 70 pure-kernel certified floors in `improvedPrimeFloorTable_sound`, `qpn_coprime_3_omega_ge_9`, and Euler-product abundancy (`qpn_two_lt_euler_prod`: $E(N) > 2$) via pure-kernel Lagrangian product minimization (`qpn_lower_bound_div_3` and `qpn_lower_bound_unconditional`: $N \ge 58{,}946{,}696{,}576{,}293{,}112{,}015{,}625 > 5.89 \times 10^{22}$; `qpn_lower_bound_div_5_coprime_3` and `qpn_lower_bound_coprime_3`: $N \ge 1.939 \times 10^{41}$; `qpn_lower_bound_coprime_15`: $N \ge 9.449 \times 10^{118}$).
 
 - **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**, **`UALBF/QPN/Coprime3Omega8Cert.lean`**, **`UALBF/QPN/Coprime3Omega9Cert.lean`**
   Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`), the coprime-to-3 8-factor bootstrap lower bound (`qpn_coprime_3_omega_ge_8`), and the coprime-to-3 9-factor lower bound (`qpn_coprime_3_omega_ge_9`, `qpn_coprime_3_omega_bound`, `qpn_div_5_coprime_3_omega_bound`) via a generalized pure-kernel certificate verifier (with last-prime discriminant witness, multilinear resolver, and Euler-ceiling verification via `verifyCertWithCeiling`) and independently kernel-checked certificate modules (zero custom axioms, zero sorry, zero native_decide).
@@ -208,12 +214,14 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/EulerProduct.lean`
 - `UALBF/Pure/Fixed64.lean`
 - `UALBF/Pure/MultiplicativeOrder.lean`
+- `UALBF/Pure/ProductMinimization.lean`
 - `UALBF/Pure/QuadraticObstruction.lean`
 - `UALBF/Pure/RationalBounds.lean`
 - `UALBF/Pure/Zsigmondy.lean`
 - `UALBF/QPN/ABCBridge.lean`
 - `UALBF/QPN/AbundancyBound.lean`
 - `UALBF/QPN/AnalyticalLowerBound.lean`
+- `UALBF/QPN/BaselineLowerBound.lean`
 - `UALBF/QPN/BasicProperties.lean`
 - `UALBF/QPN/Coprime3Omega8Cert.lean`
 - `UALBF/QPN/Coprime3Omega9Cert.lean`
