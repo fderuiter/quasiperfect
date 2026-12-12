@@ -18,7 +18,10 @@ from verifier_lib.certificate import (
     verify_telemetry_paths,
 )
 from verifier_lib.manifest import build_verified_manifest_context
-from verifier_lib.proof_tree import _verify_combined_proof_tree
+from verifier_lib.proof_tree import (
+    _verify_combined_proof_tree,
+    reconcile_proof_tree_bindings,
+)
 
 MAX_RECURSION_DEPTH = 5
 
@@ -451,7 +454,15 @@ def _aggregate_node_certs(
         if c.get("compositeness_witnesses"):
             all_comp_witnesses.extend(c["compositeness_witnesses"])
 
-    master_cert = {
+    emb_path, emb_pt_sha, emb_bm_sha = reconcile_proof_tree_bindings(loaded_certs)
+    agg_tel.pop("proof_tree_sha256", None)
+    agg_tel.pop("bundle_manifest_sha256", None)
+    if emb_pt_sha is not None:
+        agg_tel["proof_tree_sha256"] = emb_pt_sha
+    if emb_bm_sha is not None:
+        agg_tel["bundle_manifest_sha256"] = emb_bm_sha
+
+    master_cert: dict[str, Any] = {
         "meta_manifest_hash": loaded_certs[0]["manifest_hash"],
         "aggregated_signatures": agg_sigs,
         "telemetry": agg_tel,
@@ -461,6 +472,12 @@ def _aggregate_node_certs(
         "conjecture": conjecture_info,
         "compositeness_witnesses": (all_comp_witnesses if all_comp_witnesses else None),
     }
+    if emb_path is not None:
+        master_cert["proof_tree_path"] = emb_path
+    if emb_pt_sha is not None:
+        master_cert["proof_tree_sha256"] = emb_pt_sha
+    if emb_bm_sha is not None:
+        master_cert["bundle_manifest_sha256"] = emb_bm_sha
 
     try:
         cert_util.verify_meta_certificate_envelope(
@@ -480,5 +497,11 @@ def _aggregate_node_certs(
     summary["target_min_log10"] = agg_tel["target_min_log10"]
     summary["target_max_log10"] = agg_tel["target_max_log10"]
     summary["output_path"] = "meta_certificate.json"
-    _verify_combined_proof_tree(args, summary)
+    _verify_combined_proof_tree(
+        args,
+        summary,
+        embedded_proof_tree_path=emb_path,
+        embedded_proof_tree_sha256=emb_pt_sha,
+        embedded_bundle_manifest_sha256=emb_bm_sha,
+    )
     sys.exit(0)

@@ -245,7 +245,10 @@ class TestProofTreeEmissionAndVerification:
         assert reloaded["bound"] == str(bound)
 
         if find_lean_validator():
-            assert verify_proof_tree_file(str(out_file)) is True
+            result = verify_proof_tree_file(str(out_file))
+            assert isinstance(result, dict)
+            assert result["bound"] == str(bound)
+            assert len(result["sha256"]) == 64
 
     def test_emit_proof_tree_10_to_10_passes_verification(self, tmp_path: Path) -> None:
         bound = 10**10
@@ -255,7 +258,10 @@ class TestProofTreeEmissionAndVerification:
         assert out_file.stat().st_size > 0
 
         if find_lean_validator():
-            assert verify_proof_tree_file(str(out_file)) is True
+            result = verify_proof_tree_file(str(out_file))
+            assert isinstance(result, dict)
+            assert result["bound"] == str(bound)
+            assert len(result["sha256"]) == 64
         else:
             ok, msg = rs.verify_tree_locally(cert)
             assert ok, msg
