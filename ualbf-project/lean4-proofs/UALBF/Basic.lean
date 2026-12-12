@@ -6,6 +6,7 @@ import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.GCD.Basic
 import Mathlib.Data.Rat.Defs
 import Mathlib.Tactic.Ring
+import UALBF.Attributes
 
 /-!
 # UALBF Core Definitions

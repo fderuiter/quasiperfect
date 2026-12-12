@@ -140,6 +140,7 @@ theorem exists_prime_dvd_sigma_of_valuation {N p : ℕ} (h_qpn : IsQuasiperfect 
 
 /-- Valuation-driven lower bound on `P^+(2N + 1)`: for any prime factor `p` of a
     quasiperfect number `N`, `2 * v_p(N) + 3 ≤ largestPrimeFactor (2 * N + 1)`. -/
+@[ualbf_core_theorem]
 theorem largestPrimeFactor_sigma_ge_of_valuation {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) :
     2 * N.factorization p + 3 ≤ largestPrimeFactor (2 * N + 1) := by
@@ -181,6 +182,7 @@ theorem exists_prime_dvd_sigma_ge_19 {N : ℕ} (h_qpn : IsQuasiperfect N) :
       norm_num at hq_prime
 
 /-- Unconditional lower bound `19 ≤ P^+(2N + 1)` for every quasiperfect number `N`. -/
+@[ualbf_core_theorem]
 theorem largestPrimeFactor_sigma_ge_19 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     19 ≤ largestPrimeFactor (2 * N + 1) := by
   obtain ⟨q, hq_prime, hq_dvd, hq_ge⟩ := exists_prime_dvd_sigma_ge_19 h_qpn
@@ -190,6 +192,7 @@ theorem largestPrimeFactor_sigma_ge_19 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 
 /-- If `3 ∣ N` and `12 ≤ v_3(N)` for a quasiperfect number `N`, then
     `43 ≤ largestPrimeFactor (2 * N + 1)`. -/
+@[ualbf_core_theorem]
 theorem largestPrimeFactor_sigma_ge_43_of_val3_ge_12 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (hval : 12 ≤ N.factorization 3) :
     43 ≤ largestPrimeFactor (2 * N + 1) := by
@@ -476,6 +479,7 @@ private theorem smoothness59Cert_ok :
 /-- Unconditional lower bound `59 ≤ P^+(N)` for every quasiperfect number `N`,
     proved purely by Lean 4 kernel reduction (`rfl`) with zero custom axioms,
     zero `sorry`, and zero `native_decide`. -/
+@[ualbf_core_theorem]
 theorem largestPrimeFactor_ge_59 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     59 ≤ largestPrimeFactor N := by
   obtain ⟨p, hp_mem, hp_ge⟩ :=
@@ -485,6 +489,7 @@ theorem largestPrimeFactor_ge_59 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 
 /-- Unconditional existential prime witness for `P^+(N) ≥ 59`:
     every quasiperfect number `N` has a prime factor `p ∣ N` with `59 ≤ p`. -/
+@[ualbf_core_theorem]
 theorem exists_prime_dvd_ge_59 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ p : ℕ, p.Prime ∧ p ∣ N ∧ 59 ≤ p := by
   obtain ⟨p, hp_mem, hp_ge⟩ :=
@@ -493,18 +498,21 @@ theorem exists_prime_dvd_ge_59 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   exact ⟨p, Nat.prime_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hp_mem, hp_ge⟩
 
 /-- Unconditional lower bound `53 ≤ P^+(N)` for every quasiperfect number `N`. -/
+@[ualbf_core_theorem]
 theorem largestPrimeFactor_ge_53 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     53 ≤ largestPrimeFactor N :=
   le_trans (by decide : 53 ≤ 59) (largestPrimeFactor_ge_59 h_qpn)
 
 /-- Unconditional existential prime witness for `P^+(N) ≥ 53`:
     every quasiperfect number `N` has a prime factor `p ∣ N` with `53 ≤ p`. -/
+@[ualbf_core_theorem]
 theorem exists_prime_dvd_ge_53 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ p : ℕ, p.Prime ∧ p ∣ N ∧ 53 ≤ p := by
   obtain ⟨p, hp_prime, hp_dvd, hp_ge⟩ := exists_prime_dvd_ge_59 h_qpn
   exact ⟨p, hp_prime, hp_dvd, le_trans (by decide : 53 ≤ 59) hp_ge⟩
 
 /-- Unconditional lower bound `29 ≤ P^+(N)` for every quasiperfect number `N`. -/
+@[ualbf_core_theorem]
 theorem largestPrimeFactor_ge_29 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     29 ≤ largestPrimeFactor N :=
   le_trans (by decide : 29 ≤ 59) (largestPrimeFactor_ge_59 h_qpn)
@@ -1167,6 +1175,7 @@ private lemma sum_union_le_of_nonneg {α : Type*} [DecidableEq α] {s₁ s₂ : 
   linarith
 
 /-- Unconditional lower bound `43 ≤ P^+(2N + 1)` for every quasiperfect number `N`. -/
+@[ualbf_core_theorem]
 theorem largestPrimeFactor_sigma_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     43 ≤ largestPrimeFactor (2 * N + 1) := by
   classical
@@ -1629,6 +1638,7 @@ theorem largestPrimeFactor_sigma_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 
 /-- Unconditional existential prime witness for `P^+(2N + 1) ≥ 43`:
     every quasiperfect number `N` has a prime `q ∣ 2 * N + 1` with `43 ≤ q`. -/
+@[ualbf_core_theorem]
 theorem exists_prime_dvd_sigma_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ q : ℕ, q.Prime ∧ q ∣ 2 * N + 1 ∧ 43 ≤ q := by
   have hge := largestPrimeFactor_sigma_ge_43 h_qpn

@@ -15,6 +15,7 @@ open UALBF.QPN.Div3Omega8
 /-- Conditional pure-kernel machine-checked lower bound: every 3-divisible quasiperfect
     number outside the isolated high-exponent Fermat-stem predicate `FermatStemHighExp N`
     has at least `8` distinct prime factors. -/
+@[ualbf_conjectural_theorem]
 theorem qpn_div_3_omega_ge_8_outside_fermat_high_exp {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (hnot : ¬ FermatStemHighExp N) :
     8 ≤ N.primeFactors.card := by

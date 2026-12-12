@@ -60,23 +60,27 @@ private lemma qpn_mod_8_and_3 {N : ℕ} (h_qpn : IsQuasiperfect N) :
       exact h_val
   exact ⟨h_N_mod_8, h_N_mod_3⟩
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_16 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 16 = 3 := by
   have _h_mod8 : N % 8 = 1 := (qpn_mod_8_and_3 h_qpn).1
   have _h_sigma : sigma N = 2 * N + 1 := h_qpn.2
   omega
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_48 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 48 = 3 ∨ sigma N % 48 = 19 := by
   have ⟨_h_mod8, h_mod3⟩ := qpn_mod_8_and_3 h_qpn
   have _h_sigma : sigma N = 2 * N + 1 := h_qpn.2
   rcases h_mod3 with _h0 | _h1 <;> omega
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_24 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 24 = 3 ∨ sigma N % 24 = 19 := by
   have h48 := qpn_sigma_mod_48 h_qpn
   rcases h48 with _h3 | _h19 <;> omega
 
+@[ualbf_core_theorem]
 theorem screen_mod_8 {N : ℕ} (h_qpn : IsQuasiperfect N) : sigma N % 24 = 3 ∨ sigma N % 24 = 19 :=
   qpn_sigma_mod_24 h_qpn
 

@@ -128,7 +128,7 @@ macro_rules
             for j in range(limb_count)
         )
         theorems.append(
-            f"""@[simp] theorem U512.w{idx}_mk ({thm_args} : UInt64) : U512.w{idx} (U512.mk {thm_args}) = w{idx} := by
+            f"""@[simp, ualbf_core_theorem] theorem U512.w{idx}_mk ({thm_args} : UInt64) : U512.w{idx} (U512.mk {thm_args}) = w{idx} := by
   apply UInt64.ext
   simp [U512.w{idx}, U512.mk]
   {h_decl}
@@ -149,6 +149,7 @@ macro_rules
     with open(lean_generated_path, "w", encoding="utf-8") as f:
         f.write(f"""import Mathlib.Data.UInt
 import Mathlib.Tactic.Ring
+import UALBF.Attributes
 -- AUTO-GENERATED from schema_manifest.json. DO NOT EDIT.
 set_option linter.all false
 set_option exponentiation.threshold 512
@@ -177,7 +178,7 @@ def fromU512 (u : U512) : Nat :=
   {from_u512_expr}
 
 set_option exponentiation.threshold 512 in
-@[csimp] theorem fromU512_eq_fromU512Fast : @fromU512 = @fromU512Fast := by
+@[csimp, ualbf_core_theorem] theorem fromU512_eq_fromU512Fast : @fromU512 = @fromU512Fast := by
   funext u
   unfold fromU512 fromU512Fast
   simp only [Nat.shiftLeft_eq]

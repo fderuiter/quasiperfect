@@ -49,6 +49,7 @@ open Nat Finset
 /-! ### QPN Abundancy Target -/
 
 /-- If N is a QPN, its abundancy index is exactly 2 + 1/N. -/
+@[ualbf_core_theorem]
 theorem qpn_abundancy_target {N : ℕ} (h : IsQuasiperfect N) :
   abundancy_index N = 2 + 1 / (N : ℚ) := by
   have hn_pos : N > 0 := h.1
@@ -745,6 +746,7 @@ lemma correction_factor_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
 /-- Partitioned correction factor bound for `3 ∤ N ∧ 5 ∣ N`:
     using `v_5(N) ≥ 6` (`val_5_ge_6`), the factor at `p = 5` is `≤ 5^7 / (5^7 - 1)`
     and all remaining prime factors satisfy `p ≥ 7`, yielding `C < 100334 / 100000`. -/
+@[ualbf_core_theorem]
 lemma correction_factor_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime_3 : N.gcd 3 = 1) (h_div_5 : 5 ∣ N) :
     ∏ p ∈ N.primeFactors,
@@ -805,6 +807,7 @@ lemma correction_factor_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect 
 /-- Partitioned correction factor bound for `3 ∣ N`:
     using `v_3(N) ≥ 4` (`val_3_ge_4`), `v_5(N) ≥ 6` (`val_5_ge_6`) when `5 ∣ N`,
     and partition-aware valuation floors for `p ≥ 7`, yielding `C < 100458 / 100000`. -/
+@[ualbf_core_theorem]
 lemma correction_factor_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_div_3 : 3 ∣ N) :
     ∏ p ∈ N.primeFactors,
@@ -918,6 +921,7 @@ lemma correction_factor_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     Chain: σ(N)/N = 2 + 1/N < 2 + 1/10^6,
            C < 100333/100000,
            product < 2.0067. -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
   (N : ℚ) / (N.totient : ℚ) < ((UALBF.Manifest.EULER_CEILING_NUM : ℚ) / (UALBF.Manifest.EULER_CEILING_DEN : ℚ)) := by
@@ -952,6 +956,7 @@ theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
 /-- Partitioned Euler ceiling for QPNs with `3 ∤ N ∧ 5 ∣ N`:
     uses `val_5_ge_6` (`correction_factor_bound_div_5_coprime_3`) and
     the mod-6 prime tail bound to prove `N / φ(N) < 20067 / 10000`. -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime_3 : N.gcd 3 = 1) (h_div_5 : 5 ∣ N) :
     (N : ℚ) / (N.totient : ℚ) <
@@ -986,6 +991,7 @@ theorem qpn_totient_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
           UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN]
 
 /-- Combined Euler ceiling for all QPNs coprime to 3 (regardless of divisibility by 5). -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime_3 : N.gcd 3 = 1) :
     (N : ℚ) / (N.totient : ℚ) <
@@ -1008,6 +1014,7 @@ theorem qpn_totient_bound_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
 /-- Partitioned Euler ceiling for QPNs with `3 ∣ N`:
     uses `val_3_ge_4`, `val_5_ge_6` (`correction_factor_bound_div_3`), and
     the mod-6 prime tail bound to prove `N / φ(N) < 20092 / 10000`. -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_div_3 : 3 ∣ N) :
     (N : ℚ) / (N.totient : ℚ) <
@@ -1041,6 +1048,7 @@ theorem qpn_totient_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
         norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN]
 
 /-- Unconditional Euler ceiling for any QPN `N`: `N / φ(N) < EULER_CEILING_DIV_3_NUM / EULER_CEILING_DIV_3_DEN`. -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound_unconditional {N : ℕ} (h_qpn : IsQuasiperfect N) :
     (N : ℚ) / (N.totient : ℚ) <
       ((UALBF.Manifest.EULER_CEILING_DIV_3_NUM : ℚ) /
@@ -1179,6 +1187,7 @@ lemma correction_factor_bound_div_33_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
   exact lt_trans h_mul (by norm_num)
 
 /-- Sub-partition Euler ceiling for `33 ∣ N` at `T = 61`: `N / φ(N) < 20018 / 10000`. -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound_div_33_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h33 : 33 ∣ N) :
     (N : ℚ) / (N.totient : ℚ) < 20018 / 10000 := by
@@ -1400,6 +1409,7 @@ lemma correction_factor_bound_div_33 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Sub-partition Euler ceiling for `33 ∣ N` at `T = 251`:
     `N / φ(N) < EULER_CEILING_DIV_33_NUM / EULER_CEILING_DIV_33_DEN (= 200171 / 100000)`. -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound_div_33 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h33 : 33 ∣ N) :
     (N : ℚ) / (N.totient : ℚ) <
@@ -1438,6 +1448,7 @@ private lemma qpn_coprime_105_primes_ge_11 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (hnot 3 (by decide)) (hnot 5 (by decide)) (hnot 7 (by decide))
 
 /-- Sub-partition Euler ceiling for `gcd(N, 105) = 1` at `T = 61`: `N / φ(N) < 200080 / 100000`. -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound_coprime_105_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h105 : N.gcd 105 = 1) :
     (N : ℚ) / (N.totient : ℚ) < 200080 / 100000 := by
@@ -1465,6 +1476,7 @@ theorem qpn_totient_bound_coprime_105_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Sub-partition Euler ceiling for `gcd(N, 105) = 1` at `T = 251`:
     `N / φ(N) < EULER_CEILING_COPRIME_105_NUM / EULER_CEILING_COPRIME_105_DEN (= 200074 / 100000)`. -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h105 : N.gcd 105 = 1) :
     (N : ℚ) / (N.totient : ℚ) <
@@ -1593,6 +1605,7 @@ private lemma correction_factor_bound_coprime_3_div_19_gen {N : ℕ} (h_qpn : Is
       _ < _ := mul_lt_mul' h_one_le h_rest (le_of_lt full_correction_factor_pos) (by positivity)
 
 /-- Sub-partition Euler ceiling for `3 ∤ N ∧ 19 ∣ N` at `T = 61`: `N / φ(N) < 200094 / 100000`. -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound_coprime_3_div_19_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime_3 : N.gcd 3 = 1) (h19 : 19 ∣ N) :
     (N : ℚ) / (N.totient : ℚ) < 200094 / 100000 := by
@@ -1618,6 +1631,7 @@ theorem qpn_totient_bound_coprime_3_div_19_t61 {N : ℕ} (h_qpn : IsQuasiperfect
 
 /-- Sub-partition Euler ceiling for `3 ∤ N ∧ 19 ∣ N` at `T = 251`:
     `N / φ(N) < EULER_CEILING_COPRIME_3_DIV_19_NUM / EULER_CEILING_COPRIME_3_DIV_19_DEN (= 200088 / 100000)`. -/
+@[ualbf_core_theorem]
 theorem qpn_totient_bound_coprime_3_div_19 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime_3 : N.gcd 3 = 1) (h19 : 19 ∣ N) :
     (N : ℚ) / (N.totient : ℚ) <
@@ -1648,6 +1662,7 @@ theorem qpn_totient_bound_coprime_3_div_19 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Monotonicity of partial Euler products: for any subset `S ⊆ N.primeFactors`
     of `N > 1`, `∏ p ∈ S, p / (p - 1) ≤ N / φ(N)`. -/
+@[ualbf_core_theorem]
 theorem prefix_euler_prod_le_totient_ratio {N : ℕ} (hN : N > 1)
     {S : Finset ℕ} (hS : S ⊆ N.primeFactors) :
     (∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1))) ≤ (N : ℚ) / (N.totient : ℚ) := by
@@ -2606,6 +2621,7 @@ Not proven: that the bound the Rust engine uses for `static_suffix_bound k` actu
 satisfies `h_suffix_bound` for every suffix it skips. That invariant is assumed, not
 verified, so a prune justified by this lemma is only as sound as the Rust bound.
 -/
+@[ualbf_core_theorem]
 theorem abundancy_starvation (b : UALBF.Bipartition) (k : ℕ)
   (h_bound : abundancy_index b.N_L * static_suffix_bound k ≤ 2)
   (h_target : abundancy_index b.N > 2)
@@ -2615,6 +2631,7 @@ theorem abundancy_starvation (b : UALBF.Bipartition) (k : ℕ)
 /-- Unconditional static starvation pruning theorem.
     Discharges `h_suffix_bound` via `static_suffix_bound_sound` for every odd suffix `b.N_R`
     with at most `k` distinct odd prime factors. -/
+@[ualbf_core_theorem]
 theorem abundancy_starvation_unconditional (b : UALBF.Bipartition) (k : ℕ)
     (h_odd : Odd b.N_R)
     (h_card : b.N_R.primeFactors.card ≤ k)
@@ -2647,6 +2664,7 @@ theorem abundancy_starvation_fixed64_unconditional (b : UALBF.Bipartition) (k : 
 /-- Unconditional offset-indexed fixed-point static starvation theorem directly justifying
     the Q64.64 fixed-point bound returned by `UALBF.Fixed64.getStaticSuffixBoundFrom`
     for odd suffixes whose prime factors are all at least `oddPrime offset`. -/
+@[ualbf_core_theorem]
 theorem abundancy_starvation_offset_fixed64_unconditional (b : UALBF.Bipartition)
     (offset k : UInt32)
     (hoff : offset.toNat < UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET.size)
@@ -2841,6 +2859,7 @@ private lemma abundancy_index_ge_one {N : ℕ} (hN : N > 0) :
 /-- Unconditional omitted-tail starvation pruning theorem directly justifying the
     Q64.64 fixed-point bound `compute_pure_tail_best_achievable_fp` in
     `rust-engine/src/dfs_tree/lean_callbacks.rs` (including the `u128::MAX` saturation path). -/
+@[ualbf_core_theorem]
 theorem abundancy_starvation_omitted_tail_unconditional (b : UALBF.Bipartition)
     (max_p k : ℕ)
     (h_odd : Odd b.N_R)
@@ -2874,18 +2893,21 @@ theorem abundancy_starvation_omitted_tail_unconditional (b : UALBF.Bipartition)
     have h_sat_gt2 : (2 : ℚ) < (((2 ^ 128 - 1 : ℕ) : ℚ) / (2 ^ 64 : ℚ)) := by norm_num
     nlinarith
 
+@[ualbf_core_theorem]
 theorem lean_abundancy_starvation_theorem (b : UALBF.Bipartition) (k : ℕ)
     (h_bound : abundancy_index b.N_L * static_suffix_bound k ≤ 2)
     (h_target : abundancy_index b.N > 2)
     (h_suffix_bound : abundancy_index b.N_R ≤ static_suffix_bound k) : False :=
   abundancy_starvation b k h_bound h_target h_suffix_bound
 
+@[ualbf_core_theorem]
 theorem verify_starvation_pruning (b : UALBF.Bipartition) (k : ℕ)
     (h_bound : abundancy_index b.N_L * static_suffix_bound k ≤ 2)
     (h_target : abundancy_index b.N > 2)
     (h_suffix_bound : abundancy_index b.N_R ≤ static_suffix_bound k) : False :=
   abundancy_starvation b k h_bound h_target h_suffix_bound
 
+@[ualbf_core_theorem]
 theorem is_starved_bound (sl nl best_num best_den : ℕ) (hnl : 0 < nl) (hbd : 0 < best_den)
     (h_starved : sl * best_num < 2 * nl * best_den) :
     (sl : ℚ) / (nl : ℚ) * ((best_num : ℚ) / (best_den : ℚ)) < 2 := by
@@ -2901,6 +2923,7 @@ If a prefix `b.N_L` satisfies `sigma b.N_L * target_den > b.N_L * target_num + t
 for the quasiperfect target ratio `target_num = 2 * target_den` (`target_den > 0`),
 then no bipartition `b.N = b.N_L * b.N_R` can be a quasiperfect number.
 -/
+@[ualbf_core_theorem]
 theorem abundancy_overflow_kill_sound (b : UALBF.Bipartition) (target_num target_den : ℕ)
     (h_den_pos : 0 < target_den)
     (h_target : target_num = 2 * target_den)

@@ -57,7 +57,7 @@ Every job in the CI workflow (`.github/workflows/ci.yml`) has a matching local c
 
 ### Changed-Path Gate Classification (`ci.yml: detect-changes`)
 
-Run from the repository root to preview how `ualbf-project/scripts/classify_ci_paths.py` classifies a newline-delimited list of changed files into the four `detect-changes` outputs (`core`, `python`, `paper`, `frontend`). Unrecognized, empty, or invalid paths fail closed with all four pipeline gates enabled:
+Run from the repository root to preview how `ualbf-project/scripts/classify_ci_paths.py` classifies a newline-delimited list of changed files into the five `detect-changes` outputs (`core`, `python`, `paper`, `frontend_static`, `frontend_full`). Unrecognized, empty, or invalid paths fail closed with all five pipeline gates enabled:
 
 ```bash
 git diff --name-only origin/main...HEAD | python3 ualbf-project/scripts/classify_ci_paths.py

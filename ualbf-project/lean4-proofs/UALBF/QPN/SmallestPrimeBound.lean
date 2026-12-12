@@ -88,6 +88,7 @@ lemma qpn_prime_ge_3 {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeF
   omega
 
 /-- The smallest prime factor of any quasiperfect number is at least 3 (`2 ∉ N.primeFactors`). -/
+@[ualbf_core_theorem]
 theorem qpn_minPrime_ge_3 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     3 ≤ minPrime h_qpn :=
   qpn_prime_ge_3 h_qpn (Finset.min'_mem _ _)
@@ -95,6 +96,7 @@ theorem qpn_minPrime_ge_3 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 /-- General unconditional upper bound on the smallest prime factor of any quasiperfect
     number `N`: `3 * p₁(N) < 2 * ω(N) + 6`. Follows from `qpn_prod_ratio_gt_two` (`2 < ∏ p/(p-1)`)
     and the Layer 1 odd-integer telescoping bound `odd_euler_prod_sq_lt`. -/
+@[ualbf_core_theorem]
 theorem qpn_minPrime_general_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     3 * minPrime h_qpn < 2 * N.primeFactors.card + 6 := by
   have h_ne : N.primeFactors.Nonempty := qpn_primeFactors_nonempty h_qpn
@@ -124,6 +126,7 @@ theorem qpn_minPrime_general_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
 
 /-- If `N` is quasiperfect with `ω(N) = 7`, then its smallest prime factor is `p₁(N) = 3`.
     Follows by contraposition of `qpn_coprime_3_omega_ge_9` together with `qpn_minPrime_ge_3`. -/
+@[ualbf_core_theorem]
 theorem qpn_omega_eq_7_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
     minPrime h_qpn = 3 := by
@@ -141,6 +144,7 @@ theorem qpn_omega_eq_7_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- If `N` is quasiperfect with `ω(N) ≤ 14`, then `p₁(N) ≤ 5`.
     Follows by contraposition of `qpn_coprime_15_omega_bound`, which forces `3 ∣ N ∨ 5 ∣ N`. -/
+@[ualbf_core_theorem]
 theorem qpn_omega_le_14_minPrime_le_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card ≤ 14) :
     minPrime h_qpn ≤ 5 := by
@@ -191,6 +195,7 @@ private lemma P7_p2_ge_17_prod_lt_2 :
     satisfies `p₂(N) ≤ 13`. Otherwise `p₂(N) ≥ 17`, and Euler monotonicity with
     `P = {3, 17, 19, 23, 29, 31, 37}` at `T = 41` gives `∏ p/(p-1) ≤ 1.934577 < 2`,
     contradicting `qpn_prod_ratio_gt_two`. -/
+@[ualbf_core_theorem]
 theorem qpn_omega_eq_7_secondPrime_le_13 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
     secondPrime h_qpn ≤ 13 := by
@@ -219,6 +224,7 @@ theorem qpn_omega_eq_7_secondPrime_le_13 {N : ℕ} (h_qpn : IsQuasiperfect N)
   linarith
 
 /-- Combined smallest-prime bounds for `ω(N) = 7`: `p₁(N) = 3 ∧ p₂(N) ≤ 13`. -/
+@[ualbf_core_theorem]
 theorem qpn_omega_eq_7_bounds {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
     minPrime h_qpn = 3 ∧ secondPrime h_qpn ≤ 13 :=
@@ -251,6 +257,7 @@ private lemma P7_p3_ge_71_prod_lt_2 :
     satisfies `p₃(N) ≤ 67`. Otherwise `p₃(N) ≥ 71`, and since `p₁(N) = 3` and `p₂(N) ≥ 5`,
     Euler monotonicity with `{3, 5, 71, 73, 79, 83, 89}` gives
     `∏ p/(p-1) ≤ 3024658859/1512935424 < 2`, contradicting `qpn_prod_ratio_gt_two`. -/
+@[ualbf_core_theorem]
 theorem qpn_omega_eq_7_thirdPrime_le_67 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
     thirdPrime h_qpn ≤ 67 := by
@@ -331,6 +338,7 @@ theorem qpn_omega_eq_7_thirdPrime_le_67 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- If `N` is quasiperfect with `ω(N) = 8`, then its smallest prime factor is `p₁(N) = 3`.
     Follows by contraposition of `qpn_coprime_3_omega_ge_9` together with `qpn_minPrime_ge_3`. -/
+@[ualbf_core_theorem]
 theorem qpn_omega_eq_8_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 8) :
     minPrime h_qpn = 3 := by
@@ -374,6 +382,7 @@ private lemma P8_p2_ge_17_prod_lt_2 :
     satisfies `p₂(N) ≤ 13`. Otherwise `p₂(N) ≥ 17`, and Euler monotonicity with
     `P = {3, 17, 19, 23, 29, 31, 37, 41}` at `T = 43` gives
     `∏ p/(p-1) ≤ 10131543907/5109350400 < 2`, contradicting `qpn_prod_ratio_gt_two`. -/
+@[ualbf_core_theorem]
 theorem qpn_omega_eq_8_secondPrime_le_13 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 8) :
     secondPrime h_qpn ≤ 13 := by
@@ -402,6 +411,7 @@ theorem qpn_omega_eq_8_secondPrime_le_13 {N : ℕ} (h_qpn : IsQuasiperfect N)
   linarith
 
 /-- Combined smallest-prime bounds for `ω(N) = 8`: `p₁(N) = 3 ∧ p₂(N) ≤ 13`. -/
+@[ualbf_core_theorem]
 theorem qpn_omega_eq_8_bounds {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 8) :
     minPrime h_qpn = 3 ∧ secondPrime h_qpn ≤ 13 :=
@@ -491,6 +501,7 @@ private lemma qpn_coprime_3_omega_eq_9_mem_5_7 {N : ℕ} (h_qpn : IsQuasiperfect
 
 /-- If `N` is quasiperfect with `gcd(N, 3) = 1` and `ω(N) = 9`, then `35 ∣ N`
     (`5 ∣ N` and `7 ∣ N`). -/
+@[ualbf_core_theorem]
 theorem qpn_coprime_3_omega_eq_9_dvd_35 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card = 9) :
     35 ∣ N := by
@@ -500,6 +511,7 @@ theorem qpn_coprime_3_omega_eq_9_dvd_35 {N : ℕ} (h_qpn : IsQuasiperfect N)
   exact (by decide : Nat.Coprime 5 7).mul_dvd_of_dvd_of_dvd h5_dvd h7_dvd
 
 /-- If `N` is quasiperfect with `gcd(N, 3) = 1` and `ω(N) = 9`, then `p₁(N) = 5`. -/
+@[ualbf_core_theorem]
 theorem qpn_coprime_3_omega_eq_9_minPrime_eq_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card = 9) :
     minPrime h_qpn = 5 := by
@@ -510,6 +522,7 @@ theorem qpn_coprime_3_omega_eq_9_minPrime_eq_5 {N : ℕ} (h_qpn : IsQuasiperfect
   omega
 
 /-- If `N` is quasiperfect with `gcd(N, 3) = 1` and `ω(N) = 9`, then `p₂(N) = 7`. -/
+@[ualbf_core_theorem]
 theorem qpn_coprime_3_omega_eq_9_secondPrime_eq_7 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card = 9) :
     secondPrime h_qpn = 7 := by
@@ -535,6 +548,7 @@ theorem qpn_coprime_3_omega_eq_9_secondPrime_eq_7 {N : ℕ} (h_qpn : IsQuasiperf
     Otherwise `p₃(N) ≥ 17`, and Euler monotonicity with
     `P = {5, 7, 17, 19, 23, 29, 31, 37, 41}` at `T = 43` gives
     `∏ p/(p-1) ≤ 10131543907/5255331840 < 2`, contradicting `qpn_prod_ratio_gt_two`. -/
+@[ualbf_core_theorem]
 theorem qpn_coprime_3_omega_eq_9_thirdPrime_le_13 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card = 9) :
     thirdPrime h_qpn ≤ 13 := by

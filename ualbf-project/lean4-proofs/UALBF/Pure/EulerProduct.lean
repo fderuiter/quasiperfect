@@ -226,6 +226,7 @@ private lemma odd_euler_prod_sq_lt_aux :
 /-- Pure odd-integer telescoping bound: for any nonempty finite set `S` of odd integers
     `≥ m ≥ 3` of cardinality `k = S.card ≥ 1`,
     `(∏ p ∈ S, p / (p - 1)) ^ 2 < (m + 2 * k - 2) / (m - 2)`. -/
+@[ualbf_core_theorem]
 theorem odd_euler_prod_sq_lt (S : Finset ℕ) (m : ℕ) (hm : 3 ≤ m)
     (h_ne : S.Nonempty) (h_odd : ∀ p ∈ S, p % 2 = 1) (h_ge : ∀ p ∈ S, m ≤ p) :
     (∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1))) ^ 2 <

@@ -117,6 +117,7 @@ lemma qpn_prod_sq_ge_of_prime_chain {N lb : ℕ} (h_qpn : IsQuasiperfect N)
     `N ≥ 23520996524025` (`3^2 * 5^2 * 7^2 * 11^2 * 13^2 * 17^2 * 19^2`),
     combining `qpn_is_odd_square`, `qpn_factorization_ge_two`, and
     `qpn_hagis1982_omega_bound` (`ω(N) ≥ 7`) without valuation floors. -/
+@[ualbf_core_theorem]
 theorem qpn_lower_bound_unconditional_sq {N : ℕ} (h_qpn : IsQuasiperfect N) :
     23520996524025 ≤ N := by
   have h_odd : Odd N := (qpn_is_odd_square h_qpn).1
@@ -134,6 +135,7 @@ theorem qpn_lower_bound_unconditional_sq {N : ℕ} (h_qpn : IsQuasiperfect N) :
     `N ≥ 15285071557677427358507559514565648611799881` (`7^2 * 11^2 * ... * 61^2`),
     combining `qpn_is_odd_square`, `qpn_factorization_ge_two`, and
     `qpn_coprime_15_omega_bound` (`ω(N) ≥ 15`) without valuation floors. -/
+@[ualbf_core_theorem]
 theorem qpn_lower_bound_coprime_15_sq {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
     15285071557677427358507559514565648611799881 ≤ N :=

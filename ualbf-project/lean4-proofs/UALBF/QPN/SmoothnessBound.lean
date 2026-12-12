@@ -55,6 +55,7 @@ open UALBF.Pure.Zsigmondy
 
 /-- Every prime factor of `σ(N)` for a quasiperfect number `N` satisfies
     `q ≡ 1 or 3 (mod 8)`. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_prime_factor_mod_8 {N q : ℕ} (h_qpn : IsQuasiperfect N)
     (hq : q ∈ (sigma N).primeFactors) :
     q % 8 = 1 ∨ q % 8 = 3 := by
@@ -268,6 +269,7 @@ private lemma eleven_pow_mod_24 (k : ℕ) : 11 ^ k % 24 = 1 ∨ 11 ^ k % 24 = 11
 
 /-- Unconditional smoothness exclusion: for any quasiperfect number `N`,
     `σ(N) = 2N + 1` cannot be 18-smooth. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_not_18_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ¬ (∀ q ∈ (sigma N).primeFactors, q < 19) := by
   intro h_smooth
@@ -319,6 +321,7 @@ theorem qpn_sigma_not_18_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
 /-- Unconditional lower bound on the largest prime factor of `σ(N)`:
     for every quasiperfect number `N`, there exists a prime factor `q` of `σ(N)`
     with `q ≥ 19`. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_largest_prime_factor_ge_19 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ q ∈ (sigma N).primeFactors, 19 ≤ q := by
   by_contra h_no
@@ -327,6 +330,7 @@ theorem qpn_sigma_largest_prime_factor_ge_19 {N : ℕ} (h_qpn : IsQuasiperfect N
 
 /-- Equivalent form stated directly in terms of `2 * N + 1`:
     for every quasiperfect number `N`, `2 * N + 1` has a prime factor `q ≥ 19`. -/
+@[ualbf_core_theorem]
 theorem qpn_two_mul_add_one_prime_factor_ge_19 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ q ∈ (2 * N + 1).primeFactors, 19 ≤ q := by
   rw [← h_qpn.2]
@@ -334,6 +338,7 @@ theorem qpn_two_mul_add_one_prime_factor_ge_19 {N : ℕ} (h_qpn : IsQuasiperfect
 
 /-- Unconditional 42-smoothness exclusion: for every quasiperfect number `N`,
     `σ(N) = 2N + 1` cannot be 42-smooth. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_not_42_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ¬ (∀ q ∈ (sigma N).primeFactors, q < 43) := by
   intro h_smooth
@@ -347,6 +352,7 @@ theorem qpn_sigma_not_42_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
 /-- Unconditional lower bound on the largest prime factor of `σ(N)`:
     for every quasiperfect number `N`, there exists a prime factor `q` of `σ(N)`
     with `q ≥ 43`. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_largest_prime_factor_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ q ∈ (sigma N).primeFactors, 43 ≤ q := by
   by_contra h_no
@@ -355,6 +361,7 @@ theorem qpn_sigma_largest_prime_factor_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N
 
 /-- Equivalent form stated directly in terms of `2 * N + 1`:
     for every quasiperfect number `N`, `2 * N + 1` has a prime factor `q ≥ 43`. -/
+@[ualbf_core_theorem]
 theorem qpn_two_mul_add_one_prime_factor_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ q ∈ (2 * N + 1).primeFactors, 43 ≤ q := by
   rw [← h_qpn.2]

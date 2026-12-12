@@ -213,6 +213,7 @@ theorem abc_two_mul_sq_succ_radical_lower_bound
 /-- Pure rational upper bound on `2 * m^2 + 1` under ABC when `m` and `2 * m^2 + 1`
     satisfy `(α, β)`-powerful radical bounds with `(1 + ε)(α + 2β) < 2`,
     retaining the sharp `2 ^ (num * p_a * q_b)` factor from `2 * m^2 ≤ 2 * m^2 + 1`. -/
+@[ualbf_conjectural_theorem]
 theorem abc_two_mul_sq_succ_powerful_bound
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
     (_hε_pos : 0 < ε) (hK_pos : 0 < K)
@@ -378,6 +379,7 @@ def natRootFloor (e : ℕ) (B : ℚ) : ℕ :=
     0
 
 /-- For `e > 0` and `B ≥ 0`, `(natRootFloor e B) ^ e ≤ B < (natRootFloor e B + 1) ^ e`. -/
+@[ualbf_core_theorem]
 theorem natRootFloor_spec {e : ℕ} {B : ℚ} (he : 0 < e) (hB : 0 ≤ B) :
     ((natRootFloor e B : ℕ) : ℚ) ^ e ≤ B ∧
       B < ((natRootFloor e B + 1 : ℕ) : ℚ) ^ e := by
@@ -398,6 +400,7 @@ theorem natRootFloor_spec {e : ℕ} {B : ℚ} (he : 0 < e) (hB : 0 ≤ B) :
   exact natRootFloorAux_spec e B 0 (Nat.floor B + 1) (Nat.succ_pos _) hlo hhi
 
 /-- Exact `e`-th root extraction: if `0 < e` and `(C : ℚ) ^ e ≤ B`, then `C ≤ natRootFloor e B`. -/
+@[ualbf_core_theorem]
 theorem le_natRootFloor_of_pow_le {C e : ℕ} {B : ℚ} (he : 0 < e) (hpow : (C : ℚ) ^ e ≤ B) :
     C ≤ natRootFloor e B := by
   have hB : 0 ≤ B := le_trans (by positivity) hpow
@@ -411,6 +414,7 @@ theorem le_natRootFloor_of_pow_le {C e : ℕ} {B : ℚ} (he : 0 < e) (hpow : (C 
 
 /-- Upper bound certification for `natRootFloor`: if `0 < e`, `0 ≤ B`, and
     `B < (M + 1 : ℚ) ^ e`, then `natRootFloor e B ≤ M`. -/
+@[ualbf_core_theorem]
 theorem natRootFloor_le_of_lt_pow {M e : ℕ} {B : ℚ}
     (he : 0 < e) (hB : 0 ≤ B) (hlt : B < ((M + 1 : ℕ) : ℚ) ^ e) :
     natRootFloor e B ≤ M := by
@@ -454,6 +458,7 @@ lemma radical_prime_pow {p k : ℕ} (hp : p.Prime) (hk : 0 < k) :
 
 /-- Valuation-weighted radical bound: if every prime factor of `n > 0` has valuation at least `k`,
     then `(radical n) ^ k ≤ n`. -/
+@[ualbf_core_theorem]
 theorem radical_pow_le_of_factorization_ge {n k : ℕ} (hn : 0 < n)
     (hval : ∀ p ∈ n.primeFactors, k ≤ n.factorization p) :
     radical n ^ k ≤ n := by
@@ -481,6 +486,7 @@ lemma radical_sq_le_of_isSquarefull {n : ℕ} (h : IsSquarefull n) :
 /-! ### Local Prime-Power ABC Triples for `σ(p^(2e))` -/
 
 /-- Pure geometric-sum identity: `(p - 1) * sigma (p ^ k) + 1 = p ^ (k + 1)` for any prime `p`. -/
+@[ualbf_core_theorem]
 theorem prime_sub_one_mul_sigma_prime_pow_add_one {p : ℕ} (hp : p.Prime) (k : ℕ) :
     (p - 1) * sigma (p ^ k) + 1 = p ^ (k + 1) := by
   have h1 : 1 ≤ p := hp.one_le
@@ -502,6 +508,7 @@ theorem prime_sub_one_mul_sigma_prime_pow_add_one {p : ℕ} (hp : p.Prime) (k : 
     omega
 
 /-- Coprimality of `(p - 1) * sigma (p ^ (2 * e))` with `p ^ (2 * e + 1)` for any prime `p`. -/
+@[ualbf_core_theorem]
 theorem coprime_prime_sub_one_mul_sigma_prime_pow {p : ℕ} (hp : p.Prime) (e : ℕ) :
     Nat.Coprime ((p - 1) * sigma (p ^ (2 * e))) (p ^ (2 * e + 1)) := by
   rw [← prime_sub_one_mul_sigma_prime_pow_add_one hp (2 * e)]
@@ -534,6 +541,7 @@ lemma six_mul_num_lt_seven_mul_den {ε : ℚ} (hε_pos : 0 < ε) (hε_lt : ε < 
 /-- Pure Layer 1 conditional radical lower bound for `sigma (p ^ (2 * e))` from the local
     ABC triple `((p - 1) * sigma (p ^ (2 * e)), 1, p ^ (2 * e + 1))` for any odd prime `p`
     and `e ≥ 2`, under `ABCConjectureStatement ε K` with `0 < ε < 1 / 6` and `0 < K`. -/
+@[ualbf_conjectural_theorem]
 theorem abc_prime_pow_sigma_radical_lower_bound
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
     (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K)
@@ -615,6 +623,7 @@ theorem abc_prime_pow_sigma_radical_lower_bound
 
 /-- Pure Layer 1 conditional finiteness of pairs `(p, e)` with odd prime `p`, `e ≥ 2`,
     and squarefull `sigma (p ^ (2 * e))` under `ABCConjectureStatement ε K` with `0 < ε < 1 / 6`. -/
+@[ualbf_conjectural_theorem]
 theorem abc_prime_pow_sigma_squarefull_finiteness
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
     (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K) :
@@ -728,6 +737,7 @@ theorem abc_prime_pow_sigma_squarefull_finiteness
 
 /-- Pure Layer 1 Chebyshev primorial bound: if every prime factor of `n` is at most `B`,
     then `radical n ≤ 4 ^ B`. -/
+@[ualbf_core_theorem]
 theorem radical_le_four_pow_of_primeFactors_le {n B : ℕ}
     (hB : ∀ p ∈ n.primeFactors, p ≤ B) :
     radical n ≤ 4 ^ B := by
@@ -749,6 +759,7 @@ theorem radical_le_four_pow_of_primeFactors_le {n B : ℕ}
 
 /-- Pure Layer 1 Chebyshev primorial bound in terms of the largest prime factor
     `n.primeFactors.sup id`: `radical n ≤ 4 ^ (n.primeFactors.sup id)`. -/
+@[ualbf_core_theorem]
 theorem radical_le_four_pow_sup_primeFactors (n : ℕ) :
     radical n ≤ 4 ^ (n.primeFactors.sup id) :=
   radical_le_four_pow_of_primeFactors_le (fun _ hp => Finset.le_sup (f := id) hp)

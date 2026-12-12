@@ -33,7 +33,8 @@ jobs:
       core: ${{ steps.changes.outputs.core }}
       python: ${{ steps.changes.outputs.python }}
       paper: ${{ steps.changes.outputs.paper }}
-      frontend: ${{ steps.changes.outputs.frontend }}
+      frontend_static: ${{ steps.changes.outputs.frontend_static }}
+      frontend_full: ${{ steps.changes.outputs.frontend_full }}
     steps:
       - name: Checkout Base Branch Classifier
         if: github.event_name == 'pull_request'
@@ -58,7 +59,8 @@ jobs:
               echo "core=true"
               echo "python=true"
               echo "paper=true"
-              echo "frontend=true"
+              echo "frontend_static=true"
+              echo "frontend_full=true"
             } >> "$GITHUB_OUTPUT"
             exit 0
           }
@@ -137,6 +139,7 @@ jobs:
           ruff check .
           mypy .
           python3 scripts/validate_docs.py --check-specs
+          python3 scripts/sync_active_file_indices.py --check
           python3 scripts/validate_tuning_guide.py
           python3 scripts/validate_paper.py
           python3 scripts/check_readme_humanization.py
@@ -235,12 +238,85 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  frontend:
-    name: Verify Frontend (Static, Playwright Axe, Lighthouse)
+  frontend-static:
+    name: Verify Frontend Static Build & Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: "22"
+          cache-dependency-path: |
+            site/package-lock.json
+
+      - name: Install Biome
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: biome@2.5.0
+
+      - name: Install Site Dependencies
+        working-directory: site
+        run: npm ci
+
+      - name: Run Site Biome Formatting & Linting
+        working-directory: site
+        run: npm run lint
+
+      - name: Run Astro & TypeScript Typecheck
+        working-directory: site
+        run: npm run typecheck
+
+      - name: Build Static Site & Run Static Checks
+        working-directory: site
+        env:
+          ASTRO_TELEMETRY_DISABLED: "1"
+          UALBF_PROOF_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/proof_manifest.json
+          UALBF_BOUNDS_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/bounds_manifest.json
+          UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}/ualbf-project/lean4-proofs
+        run: |
+          set -euo pipefail
+          npm run build
+          npm run check
+          npm run check:static
+
+      - name: Package Static Site Artifact
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          rm -rf "${RUNNER_TEMP}/static-site"
+          mkdir -p "${RUNNER_TEMP}/static-site/dist"
+          cp -a site/dist/. "${RUNNER_TEMP}/static-site/dist/"
+          (
+            cd "${RUNNER_TEMP}/static-site/dist"
+            find . -type f -print0 \
+              | LC_ALL=C sort -z \
+              | xargs -0 -r sha256sum \
+              | sed 's|  \./|  |' > ../site.sha256
+            sha256sum -c --quiet ../site.sha256
+          )
+
+      - name: Upload Static Site Artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: static-site
+          path: ${{ runner.temp }}/static-site
+          retention-days: 1
+          if-no-files-found: error
+
+  frontend-full:
+    name: Verify Frontend (Playwright Axe & Lighthouse)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [detect-changes]
-    if: needs.detect-changes.outputs.frontend == 'true'
+    needs: [detect-changes, frontend-static]
+    if: needs.detect-changes.outputs.frontend_full == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -259,21 +335,11 @@ jobs:
         with:
           tool: biome@2.5.0
 
-      - name: Install Site Dependencies
-        working-directory: site
-        run: npm ci
+      - name: Run Site-Audit Biome Formatting & Linting
+        working-directory: site-audit
+        run: npm run lint
 
-      - name: Run Biome Formatting & Linting
-        run: |
-          set -euo pipefail
-          (cd site && npm run lint)
-          (cd site-audit && npm run lint)
-
-      - name: Run Astro & TypeScript Typecheck
-        working-directory: site
-        run: npm run typecheck
-
-      - name: Build Static Site & Run Static Checks
+      - name: Install Site Dependencies & Build Static Site
         working-directory: site
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
@@ -282,9 +348,8 @@ jobs:
           UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}/ualbf-project/lean4-proofs
         run: |
           set -euo pipefail
+          npm ci
           npm run build
-          npm run check
-          npm run check:static
 
       - name: Cache Playwright Browsers
         id: playwright-cache
@@ -320,31 +385,6 @@ jobs:
           CHROME_BIN="$(node -e "import('@playwright/test').then(m => console.log(m.chromium.executablePath()))")"
           CHROME_PATH="$CHROME_BIN" npm run test:lighthouse
 
-      - name: Package Static Site Artifact
-        if: github.event_name != 'pull_request'
-        run: |
-          set -euo pipefail
-          rm -rf "${RUNNER_TEMP}/static-site"
-          mkdir -p "${RUNNER_TEMP}/static-site/dist"
-          cp -a site/dist/. "${RUNNER_TEMP}/static-site/dist/"
-          (
-            cd "${RUNNER_TEMP}/static-site/dist"
-            find . -type f -print0 \
-              | LC_ALL=C sort -z \
-              | xargs -0 -r sha256sum \
-              | sed 's|  \./|  |' > ../site.sha256
-            sha256sum -c --quiet ../site.sha256
-          )
-
-      - name: Upload Static Site Artifact
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: static-site
-          path: ${{ runner.temp }}/static-site
-          retention-days: 1
-          if-no-files-found: error
-
       - name: Write Frontend Audit Summary
         if: always()
         continue-on-error: true
@@ -353,8 +393,7 @@ jobs:
           LIGHTHOUSE_OUTCOME: ${{ steps.lighthouse.outcome }}
         run: |
           {
-            echo "### Frontend Verification Summary"
-            echo "- Static site build, Biome, typecheck & \`check-frontend-static.mjs\`: completed"
+            echo "### Frontend Full Audit Summary"
             echo "- Playwright WCAG 2.1 AA, keyboard & reduced-motion: \`${PLAYWRIGHT_OUTCOME}\`"
             echo "- Lighthouse CI (3-run median CWV & transfer budgets): \`${LIGHTHOUSE_OUTCOME}\`"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -601,7 +640,8 @@ jobs:
       - rust
       - python
       - paper
-      - frontend
+      - frontend-static
+      - frontend-full
     if: always()
     steps:
       - name: Evaluate Verification Results
@@ -613,11 +653,13 @@ jobs:
           RUST_RESULT: ${{ needs.rust.result }}
           PYTHON_RESULT: ${{ needs.python.result }}
           PAPER_RESULT: ${{ needs.paper.result }}
-          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          FRONTEND_STATIC_RESULT: ${{ needs.frontend-static.result }}
+          FRONTEND_FULL_RESULT: ${{ needs.frontend-full.result }}
           OUT_CORE: ${{ needs.detect-changes.outputs.core }}
           OUT_PYTHON: ${{ needs.detect-changes.outputs.python }}
           OUT_PAPER: ${{ needs.detect-changes.outputs.paper }}
-          OUT_FRONTEND: ${{ needs.detect-changes.outputs.frontend }}
+          OUT_FRONTEND_STATIC: ${{ needs.detect-changes.outputs.frontend_static }}
+          OUT_FRONTEND_FULL: ${{ needs.detect-changes.outputs.frontend_full }}
         run: |
           set -euo pipefail
 
@@ -668,7 +710,7 @@ jobs:
           check_job "detect-changes" "true" "${DETECT_CHANGES_RESULT}"
           check_job "lint" "true" "${LINT_RESULT}"
 
-          for flag_name in OUT_CORE OUT_PYTHON OUT_PAPER OUT_FRONTEND; do
+          for flag_name in OUT_CORE OUT_PYTHON OUT_PAPER OUT_FRONTEND_STATIC OUT_FRONTEND_FULL; do
             flag_val="${!flag_name}"
             if [ "${flag_val}" != "true" ] && [ "${flag_val}" != "false" ]; then
               echo "::error::Verification Gate failed: detect-changes output '${flag_name}' has invalid value '${flag_val}'."
@@ -686,12 +728,18 @@ jobs:
             req_build_vlib="true"
           fi
 
+          req_frontend_static="false"
+          if [ "${OUT_FRONTEND_STATIC}" = "true" ] || [ "${OUT_FRONTEND_FULL}" = "true" ]; then
+            req_frontend_static="true"
+          fi
+
           check_job "lean" "${req_lean}" "${LEAN_RESULT}"
           check_job "build-vlib" "${req_build_vlib}" "${BUILD_VLIB_RESULT}"
           check_job "rust" "${OUT_CORE}" "${RUST_RESULT}"
           check_job "python" "${OUT_PYTHON}" "${PYTHON_RESULT}"
           check_job "paper" "${OUT_PAPER}" "${PAPER_RESULT}"
-          check_job "frontend" "${OUT_FRONTEND}" "${FRONTEND_RESULT}"
+          check_job "frontend-static" "${req_frontend_static}" "${FRONTEND_STATIC_RESULT}"
+          check_job "frontend-full" "${OUT_FRONTEND_FULL}" "${FRONTEND_FULL_RESULT}"
 
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             {

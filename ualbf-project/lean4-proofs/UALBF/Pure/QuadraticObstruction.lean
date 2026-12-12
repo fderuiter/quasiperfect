@@ -3,6 +3,7 @@ import Mathlib.Data.Finset.Card
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Data.Nat.ModEq
 import Mathlib.Tactic
+import UALBF.Attributes
 
 /-!
 # Pure Quadratic-Residue and Prime-Power Survival Cardinality
@@ -104,6 +105,7 @@ private lemma card_nonzero_squares_zmod {q : ℕ} (hq : q.Prime) (hq_odd : q ≠
 
 /-- For every odd prime `q`, the image of `m ↦ 2 * m^2 + 1` over `m ≠ 0` in `ZMod q`
     has cardinality `(q - 1) / 2`. -/
+@[ualbf_core_theorem]
 theorem card_quadImageNonzero {q : ℕ} (hq : q.Prime) (hq_odd : q ≠ 2) :
     haveI : NeZero q := ⟨hq.ne_zero⟩
     (quadImageNonzero q).card = (q - 1) / 2 := by
@@ -154,6 +156,7 @@ theorem quadImage_eq_insert_one {q : ℕ} [NeZero q] :
 
 /-- For every odd prime `q`, the image of `m ↦ 2 * m^2 + 1` in `ZMod q`
     has cardinality `(q + 1) / 2`. -/
+@[ualbf_core_theorem]
 theorem card_quadImage {q : ℕ} (hq : q.Prime) (hq_odd : q ≠ 2) :
     haveI : NeZero q := ⟨hq.ne_zero⟩
     (quadImage q).card = (q + 1) / 2 := by
@@ -217,6 +220,7 @@ private lemma quadResiduesNonzero_eq_image_val {q : ℕ} [NeZero q] :
     rw [← hcast, ZMod.val_natCast]
 
 /-- Exact cardinality of `quadResidues q` is `(q + 1) / 2` for every odd prime `q`. -/
+@[ualbf_core_theorem]
 theorem card_quadResidues {q : ℕ} (hq : q.Prime) (hq_odd : q ≠ 2) :
     (quadResidues q).card = (q + 1) / 2 := by
   haveI : NeZero q := ⟨hq.ne_zero⟩
@@ -224,6 +228,7 @@ theorem card_quadResidues {q : ℕ} (hq : q.Prime) (hq_odd : q ≠ 2) :
   exact card_quadImage hq hq_odd
 
 /-- Exact cardinality of `quadResiduesNonzero q` is `(q - 1) / 2` for every odd prime `q`. -/
+@[ualbf_core_theorem]
 theorem card_quadResiduesNonzero {q : ℕ} (hq : q.Prime) (hq_odd : q ≠ 2) :
     (quadResiduesNonzero q).card = (q - 1) / 2 := by
   haveI : NeZero q := ⟨hq.ne_zero⟩
@@ -313,6 +318,7 @@ theorem card_range_mul_filter_mod {a b : ℕ} (ha : 0 < a) (S : Finset ℕ)
     for any odd prime `p` and `1 ≤ f ≤ e`, the set
     `{r < p^e | r % p^f = 1 ∨ r % p ∈ quadResiduesNonzero p}`
     has exact cardinality `p^(e - f) + ((p - 1) / 2) * p^(e - 1)`. -/
+@[ualbf_core_theorem]
 theorem card_lifted_prime_pow_survival_gen {p e f : ℕ}
     (hp : p.Prime) (hp_odd : p ≠ 2) (hf : 1 ≤ f) (hfe : f ≤ e) :
     ((Finset.range (p ^ e)).filter
@@ -363,6 +369,7 @@ theorem card_lifted_prime_pow_survival_gen {p e f : ℕ}
     for any odd prime `p` and `e ≥ 1`, the set
     `{r < p^e | r = 1 ∨ r % p ∈ quadResiduesNonzero p}`
     has exact cardinality `1 + ((p - 1) / 2) * p^(e - 1)`. -/
+@[ualbf_core_theorem]
 theorem card_lifted_prime_pow_survival {p e : ℕ}
     (hp : p.Prime) (hp_odd : p ≠ 2) (he : 1 ≤ e) :
     ((Finset.range (p ^ e)).filter
@@ -391,6 +398,7 @@ theorem card_lifted_prime_pow_survival {p e : ℕ}
     `(P₁ (r % a) ∧ P₂ (r % b)) ∨ (Q₁ (r % a) ∧ Q₂ (r % b))`
     has exact cardinality
     `card(P₁) * card(P₂) + card(Q₁) * card(Q₂)`. -/
+@[ualbf_core_theorem]
 theorem card_crt_disjoint_union_survival {a b : ℕ}
     (ha : 0 < a) (hb : 0 < b) (hcop : Nat.Coprime a b)
     (P₁ Q₁ P₂ Q₂ : ℕ → Prop)

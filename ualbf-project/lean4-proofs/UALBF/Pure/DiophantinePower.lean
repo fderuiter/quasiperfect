@@ -158,6 +158,7 @@ instance instUniqueFactorizationMonoidZsqrtdNegTwo :
   inferInstance
 
 /-- Unit characterization in `Zsqrtd (-2)`: the only units are `1` and `-1`. -/
+@[ualbf_core_theorem]
 theorem isUnit_iff_eq_one_or_neg_one (z : Zsqrtd (-2)) :
     IsUnit z ↔ z = 1 ∨ z = -1 := by
   constructor
@@ -263,6 +264,7 @@ lemma exists_pow_eq_one_add_sqrtd {m y n : ℕ} (hn_odd : Odd n)
     rw [hneg_w, hn_odd.neg_pow, ← hu, hneg1, mul_neg_one]
 
 /-- Exact integer solutions to `2 * m ^ 2 + 1 = y ^ 3` over `ℕ`: only `(m, y) = (0, 1)`. -/
+@[ualbf_core_theorem]
 theorem two_mul_sq_add_one_eq_cube_iff {m y : ℕ} :
     2 * m ^ 2 + 1 = y ^ 3 ↔ m = 0 ∧ y = 1 := by
   constructor
@@ -307,6 +309,7 @@ theorem two_mul_sq_add_one_eq_cube_iff {m y : ℕ} :
 
 /-- Exact integer solutions to `2 * m ^ 2 + 1 = y ^ 5` over `ℕ`:
     only `(m, y) = (0, 1)` and `(m, y) = (11, 3)`. -/
+@[ualbf_core_theorem]
 theorem two_mul_sq_add_one_eq_pow_five_iff {m y : ℕ} :
     2 * m ^ 2 + 1 = y ^ 5 ↔ (m = 0 ∧ y = 1) ∨ (m = 11 ∧ y = 3) := by
   constructor
@@ -390,6 +393,7 @@ theorem two_mul_sq_add_one_eq_pow_five_iff {m y : ℕ} :
 /-! ### Part 3: Local Prime-Power Non-Square Theorems -/
 
 /-- For every prime `p`, `σ(p ^ 2) = p ^ 2 + p + 1` is never a perfect square. -/
+@[ualbf_core_theorem]
 theorem sigma_prime_sq_not_square {p : ℕ} (hp : p.Prime) :
     ¬ IsSquare (sigma (p ^ 2)) := by
   have hsigma : sigma (p ^ 2) = p ^ 2 + p + 1 := by
@@ -406,6 +410,7 @@ theorem sigma_prime_sq_not_square {p : ℕ} (hp : p.Prime) :
 
 /-- For a prime `p`, `σ(p ^ 4) = p ^ 4 + p ^ 3 + p ^ 2 + p + 1` is a perfect square
     if and only if `p = 3` (where `σ(3 ^ 4) = 121 = 11 ^ 2`). -/
+@[ualbf_core_theorem]
 theorem sigma_prime_pow_four_isSquare_iff {p : ℕ} (hp : p.Prime) :
     IsSquare (sigma (p ^ 4)) ↔ p = 3 := by
   have hsigma : sigma (p ^ 4) = p ^ 4 + p ^ 3 + p ^ 2 + p + 1 := by

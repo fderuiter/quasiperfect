@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -504,3 +505,204 @@ def _run_lean_verification_stage(
     return _parse_lean_axiom_output(
         output, result, lean_timed_out, core_theorems, allowed_axioms, record_failure
     )
+
+
+def _find_query_theorems_script(cwd: str, repo_root: str | None = None) -> str | None:
+    """Locate `scripts/query_lean_theorems.lean` near repo_root or cwd."""
+    candidates: list[str] = []
+    if repo_root is not None:
+        candidates.append(
+            os.path.join(
+                os.path.abspath(repo_root), "scripts", "query_lean_theorems.lean"
+            )
+        )
+    candidates.extend(
+        [
+            os.path.join(
+                os.path.dirname(os.path.abspath(cwd)),
+                "scripts",
+                "query_lean_theorems.lean",
+            ),
+            os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "scripts",
+                "query_lean_theorems.lean",
+            ),
+        ]
+    )
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+_STANDALONE_CERT_FILES = (os.path.join("UALBF", "QPN", "Div3Omega8Cert.lean"),)
+_STANDALONE_ATTR_RE = re.compile(
+    r"@\[[^\]]*\b(ualbf_core_theorem|ualbf_conjectural_theorem)\b[^\]]*\]"
+    r"(?:\s*(?:/-[\s\S]*?-/|--[^\n]*|@\[[^\]]*\]|set_option[^\n]*\bin))*"
+    r"\s*(?:(?:private|protected|noncomputable|partial|unsafe)\s+)*"
+    r"(?:theorem|lemma|def|abbrev|structure|class|inductive)\s+([A-Za-z_][A-Za-z0-9_']*)",
+    re.MULTILINE,
+)
+_NAMESPACE_RE = re.compile(r"^\s*namespace\s+([A-Za-z0-9_.']+)", re.MULTILINE)
+
+
+def _discover_standalone_tagged_theorems(cwd: str) -> tuple[list[str], list[str]]:
+    """Collect tagged theorems from standalone cert root files not imported by UALBF.lean."""
+    extra_core: list[str] = []
+    extra_conj: list[str] = []
+    for rel_path in _STANDALONE_CERT_FILES:
+        full_path = os.path.join(cwd, rel_path)
+        if not os.path.isfile(full_path):
+            continue
+        try:
+            with open(full_path, encoding="utf-8") as fh:
+                content = fh.read()
+        except OSError:
+            continue
+        ns_match = _NAMESPACE_RE.search(content)
+        ns_prefix = f"{ns_match.group(1)}." if ns_match else ""
+        for match in _STANDALONE_ATTR_RE.finditer(content):
+            attr_name, decl_name = match.group(1), match.group(2)
+            full_name = f"{ns_prefix}{decl_name}"
+            if attr_name == "ualbf_conjectural_theorem":
+                extra_conj.append(full_name)
+            else:
+                extra_core.append(full_name)
+    return extra_core, extra_conj
+
+
+def _parse_lean_theorem_registry_output(
+    stdout: str,
+) -> tuple[list[str], list[str]] | None:
+    """Extract `(core_theorems, conjectural_theorems)` from JSON output of query_lean_theorems.lean."""
+    for line in reversed(stdout.splitlines()):
+        stripped = line.strip()
+        if not stripped.startswith("{"):
+            continue
+        try:
+            payload = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if (
+            isinstance(payload, dict)
+            and isinstance(payload.get("core_theorems"), list)
+            and isinstance(payload.get("conjectural_theorems"), list)
+        ):
+            core = [
+                str(x) for x in payload["core_theorems"] if isinstance(x, str) and x
+            ]
+            conj = [
+                str(x)
+                for x in payload["conjectural_theorems"]
+                if isinstance(x, str) and x
+            ]
+            return core, conj
+    return None
+
+
+def query_lean_theorem_registries(
+    cwd: str,
+    record_failure: FailureRecorder,
+    repo_root: str | None = None,
+    *,
+    read_only: bool = False,
+) -> tuple[list[str], list[str]] | None:
+    """
+    Query compiled Lean 4 `.olean` files for all declarations tagged with
+    `@[ualbf_core_theorem]` and `@[ualbf_conjectural_theorem]`.
+
+    Returns `(core_theorems, conjectural_theorems)` when compiled `.olean`s and
+    the query script are available, or `None` when `.olean`s are absent (e.g.
+    mocked unit tests without a Lean build tree).
+    """
+    ualbf_olean = os.path.join(cwd, ".lake", "build", "lib", "lean", "UALBF.olean")
+    if not os.path.isfile(ualbf_olean):
+        return None
+
+    script_path = _find_query_theorems_script(cwd, repo_root=repo_root)
+    if script_path is None:
+        return None
+
+    env = os.environ.copy()
+    lean_sysroot = env_util.get_env_var("LEAN_SYSROOT")
+    if lean_sysroot:
+        env["LEAN_SYSROOT"] = lean_sysroot
+        env["PATH"] = f"{os.path.join(lean_sysroot, 'bin')}:{env.get('PATH', '')}"
+
+    dynlib_args = _build_lean_env_and_dynlibs(
+        cwd, env, lean_sysroot, repo_root=repo_root
+    )
+
+    result: subprocess.CompletedProcess[str] | None = None
+    lake_ctx = contextlib.nullcontext() if read_only else offline_lake_manifest(cwd)
+    with lake_ctx:
+        _emit_stage(
+            "Stage: Querying Lean 4 theorem registries from compiled .olean files..."
+        )
+        try:
+            if dynlib_args:
+                res_direct = subprocess.run(
+                    ["lean"] + dynlib_args + [script_path],
+                    cwd=cwd,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS,
+                )
+                if res_direct.returncode == 0:
+                    result = res_direct
+            if result is None:
+                res_direct = subprocess.run(
+                    ["lean", script_path],
+                    cwd=cwd,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS,
+                )
+                if res_direct.returncode == 0:
+                    result = res_direct
+        except Exception:
+            pass
+
+        if result is None:
+            try:
+                result = subprocess.run(
+                    ["lake", "env", "lean", script_path],
+                    cwd=cwd,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS,
+                )
+            except subprocess.TimeoutExpired:
+                record_failure(
+                    "lean_timeout",
+                    f"'lake env lean {script_path}' timed out after {LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS} seconds",
+                )
+                return None
+
+    if result.returncode != 0:
+        print(
+            f"Error querying Lean theorem registries: {result.stderr or result.stdout}",
+            file=sys.stderr,
+        )
+        record_failure("lean_resolution", "query_lean_theorems.lean failed")
+        return None
+
+    parsed = _parse_lean_theorem_registry_output(result.stdout)
+    if parsed is None:
+        print(
+            "Error parsing JSON output from query_lean_theorems.lean",
+            file=sys.stderr,
+        )
+        record_failure(
+            "lean_resolution", "query_lean_theorems.lean invalid JSON output"
+        )
+        return None
+    core_list, conj_list = parsed
+    extra_core, extra_conj = _discover_standalone_tagged_theorems(cwd)
+    merged_core = sorted(set(core_list) | set(extra_core))
+    merged_conj = sorted(set(conj_list) | set(extra_conj))
+    return merged_core, merged_conj

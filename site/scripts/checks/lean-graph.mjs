@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
-async function loadLeanGraphModule(siteDir, proofManifestPath) {
+async function loadLeanGraphModule(siteDir, proofManifestPath, leanProofsDir) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ualbf-lean-graph-check-'));
   try {
     const transpile = (srcPath) => {
@@ -36,7 +36,9 @@ async function loadLeanGraphModule(siteDir, proofManifestPath) {
     fs.writeFileSync(leanGraphTmp, leanGraphJs, 'utf-8');
 
     const prevManifestEnv = process.env.UALBF_PROOF_MANIFEST_PATH;
+    const prevLeanDirEnv = process.env.UALBF_LEAN_PROOFS_DIR;
     process.env.UALBF_PROOF_MANIFEST_PATH = proofManifestPath;
+    process.env.UALBF_LEAN_PROOFS_DIR = leanProofsDir;
     try {
       const leanGraph = await import(pathToFileURL(leanGraphTmp).href);
       const graphNodes = leanGraph.buildLeanProofGraph();
@@ -46,6 +48,11 @@ async function loadLeanGraphModule(siteDir, proofManifestPath) {
         delete process.env.UALBF_PROOF_MANIFEST_PATH;
       } else {
         process.env.UALBF_PROOF_MANIFEST_PATH = prevManifestEnv;
+      }
+      if (prevLeanDirEnv === undefined) {
+        delete process.env.UALBF_LEAN_PROOFS_DIR;
+      } else {
+        process.env.UALBF_LEAN_PROOFS_DIR = prevLeanDirEnv;
       }
     }
   } finally {
@@ -84,7 +91,7 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, proofManifestPath
     return imports;
   }
 
-  const { leanGraph, graphNodes } = await loadLeanGraphModule(siteDir, proofManifestPath);
+  const { leanGraph, graphNodes } = await loadLeanGraphModule(siteDir, proofManifestPath, leanProofsDir);
 
   // a. Every theorem in proof_manifest.json maps to exactly one node in buildLeanProofGraph()
   const theoremOwners = new Map();
@@ -101,9 +108,7 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, proofManifestPath
   for (const thm of proofManifest.theorems) {
     const owners = theoremOwners.get(thm.name) ?? [];
     if (owners.length === 0) {
-      fail(
-        `Manifest theorem "${thm.name}" (${thm.file}) is not mapped to any node in buildLeanProofGraph() (add a spec to MODULE_SPECS)`,
-      );
+      fail(`Manifest theorem "${thm.name}" (${thm.file}) is not mapped to any node in buildLeanProofGraph()`);
     } else if (owners.length > 1) {
       fail(
         `Manifest theorem "${thm.name}" (${thm.file}) is mapped to multiple nodes in buildLeanProofGraph(): ${owners.join(', ')}`,
@@ -131,24 +136,39 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, proofManifestPath
     }
   }
 
-  // c. Every declared edge in MODULE_SPECS matches an `import UALBF.*` line in the corresponding Lean file
+  // c. Unique node IDs, valid 5-column (col, row) coordinates, and bidirectional Lean source import parity
   const specById = new Map();
+  const specByModule = new Map();
   const specByCoord = new Map();
   for (const spec of leanGraph.MODULE_SPECS) {
     if (specById.has(spec.id)) {
-      fail(`Duplicate MODULE_SPECS node id "${spec.id}"`);
+      fail(`Duplicate derived graph node id "${spec.id}"`);
     }
     specById.set(spec.id, spec);
+    specByModule.set(leanFileToModuleName(spec.file), spec);
+    if (!Number.isInteger(spec.col) || spec.col < 0 || spec.col > 4) {
+      fail(`Graph node "${spec.id}" has out-of-range column index col=${spec.col} (expected 0..4)`);
+    }
+    if (!Number.isInteger(spec.row) || spec.row < 0) {
+      fail(`Graph node "${spec.id}" has invalid row index row=${spec.row}`);
+    }
     const coordKey = `${spec.col},${spec.row}`;
     const existingAtCoord = specByCoord.get(coordKey);
     if (existingAtCoord) {
       fail(
-        `Duplicate MODULE_SPECS grid coordinate (col=${spec.col}, row=${spec.row}) shared by "${existingAtCoord}" and "${spec.id}"`,
+        `Duplicate graph grid coordinate (col=${spec.col}, row=${spec.row}) shared by "${existingAtCoord}" and "${spec.id}"`,
       );
     } else {
       specByCoord.set(coordKey, spec.id);
     }
   }
+  for (const ffiFile of leanGraph.EXTRA_FFI_FILES) {
+    const ffiSpec = specById.get('FFI');
+    if (ffiSpec) {
+      specByModule.set(leanFileToModuleName(ffiFile), ffiSpec);
+    }
+  }
+
   for (const spec of leanGraph.MODULE_SPECS) {
     const sourceFiles = spec.id === 'FFI' ? [...leanGraph.EXTRA_FFI_FILES] : [spec.file];
     const actualImports = new Set();
@@ -165,16 +185,32 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, proofManifestPath
     }
     if (missingSource) continue;
 
+    const expectedTargetIds = new Set();
+    for (const impMod of actualImports) {
+      const targetSpec = specByModule.get(impMod);
+      if (targetSpec && targetSpec.id !== spec.id) {
+        expectedTargetIds.add(targetSpec.id);
+      }
+    }
+
+    const declaredTargetIds = new Set(spec.imports);
     for (const impId of spec.imports) {
       const targetSpec = specById.get(impId);
       if (!targetSpec) {
-        fail(`MODULE_SPECS node "${spec.id}" declares unknown import "${impId}"`);
+        fail(`Graph node "${spec.id}" declares unknown import "${impId}"`);
         continue;
       }
-      const expectedLeanModule = leanFileToModuleName(targetSpec.file);
-      if (!actualImports.has(expectedLeanModule)) {
+      if (!expectedTargetIds.has(impId)) {
+        const expectedLeanModule = leanFileToModuleName(targetSpec.file);
         fail(
-          `MODULE_SPECS edge "${spec.id}" -> "${impId}" does not match any "import ${expectedLeanModule}" in ${sourceFiles.join(', ')}`,
+          `Graph edge "${spec.id}" -> "${impId}" does not match any "import ${expectedLeanModule}" in ${sourceFiles.join(', ')}`,
+        );
+      }
+    }
+    for (const expectedId of expectedTargetIds) {
+      if (!declaredTargetIds.has(expectedId)) {
+        fail(
+          `Graph node "${spec.id}" is missing derived import edge to "${expectedId}" present in ${sourceFiles.join(', ')}`,
         );
       }
     }

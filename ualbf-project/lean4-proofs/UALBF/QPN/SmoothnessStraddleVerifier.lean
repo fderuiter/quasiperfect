@@ -1167,6 +1167,7 @@ private lemma checkSmoothnessDFS_sound
 /-- Pure-kernel soundness theorem for `verifySmoothnessBound`:
     if `verifySmoothnessBound B primes fuel certs = true`, then every quasiperfect
     number `N` has a prime factor `p ≥ B`. -/
+@[ualbf_core_theorem]
 theorem verifySmoothnessBound_sound (B : ℕ) (primes : List ℕ) (fuel : ℕ)
     (certs : BTree SubsetStraddleCert)
     (hcheck : verifySmoothnessBound B primes fuel certs = true) :

@@ -78,6 +78,7 @@ private lemma qpn_abc_triple {N : ℕ} (h_qpn : IsQuasiperfect N) :
 /-- Unconditional Layer 2 valuation-weighted radical bound for 4-full quasiperfect numbers:
     if `N` is a 4-full quasiperfect number, then `N = m^2` with `(radical m : ℚ) ^ 2 ≤ (m : ℚ) ^ 1`
     (yielding `α = 1/2`). -/
+@[ualbf_core_theorem]
 theorem qpn_four_full_radical_sq_le_sqrt
     {N : ℕ} (h_qpn : IsQuasiperfect N) (h_4full : IsFourFull N) :
     ∃ m : ℕ, N = m ^ 2 ∧ (radical m : ℚ) ^ 2 ≤ (m : ℚ) ^ 1 := by
@@ -100,6 +101,7 @@ theorem qpn_four_full_radical_sq_le_sqrt
 /-- Unconditional Layer 2 bridge: every 4-full quasiperfect number with squarefull `σ(N)`
     is `(1/2, 1/2)`-powerful (`IsAlphaBetaPowerful N 1 2 1 2`), breaking the global `β = 1/2`
     wall since `α + 2β = 3/2 < 2`. -/
+@[ualbf_core_theorem]
 theorem qpn_four_full_squarefull_sigma_is_alpha_beta_powerful
     {N : ℕ} (h_qpn : IsQuasiperfect N) (h_4full : IsFourFull N)
     (h_sqf : IsSquarefull (sigma N)) :
@@ -118,6 +120,7 @@ theorem qpn_four_full_squarefull_sigma_is_alpha_beta_powerful
     `den = (1 + ε).den`, this proves:
     `2 ^ (2 * den) * (N : ℚ) ^ (2 * den - num) ≤ K ^ (2 * den) * 2 ^ (2 * num) * (radical (sigma N) : ℚ) ^ (2 * num)`,
     which is equivalent to `rad(σ(N)) ≥ c · N ^ ((1 - ε) / (2 * (1 + ε)))`. -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_radical_sigma_lower_bound
     {N : ℕ} (h_qpn : IsQuasiperfect N)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
@@ -133,6 +136,7 @@ theorem qpn_abc_radical_sigma_lower_bound
 /-- Conditional upper bound on `2 * N + 1` for an `(α, β)`-powerful quasiperfect number `N`
     under the ABC conjecture when `(1 + ε)(α + 2β) < 2`, retaining the sharp
     `2 ^ (num * p_a * q_b)` factor from `2 * m^2 ≤ 2 * m^2 + 1`. -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_powerful_bound
     {N p_a q_a p_b q_b : ℕ}
     (h_qpn : IsQuasiperfect N)
@@ -159,6 +163,7 @@ theorem qpn_abc_powerful_bound
 /-- Effective conditional integer ceiling on `(α, β)`-powerful quasiperfect numbers `N`
     under the ABC conjecture via exact `E_gap`-th root extraction (`natRootFloor`),
     eliminating the `C^1 ≤ C^E_gap` and `m^2 ≤ C` bound-inflation defects. -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_powerful_effective_ceiling
     {N p_a q_a p_b q_b : ℕ}
     (h_qpn : IsQuasiperfect N)
@@ -190,6 +195,7 @@ theorem qpn_abc_powerful_effective_ceiling
 /-- Concrete instantiation of `qpn_abc_powerful_effective_ceiling` at test parameters
     `ε = 1/10`, `K = 1`, `α = 1` (`p_a = 1, q_a = 1`), `β = 1/3` (`p_b = 1, q_b = 3`):
     proves the sharp ceiling `N ≤ 48` (down from `2^66`). -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_powerful_effective_ceiling_example
     {N : ℕ}
     (h_qpn : IsQuasiperfect N)
@@ -220,6 +226,7 @@ theorem qpn_abc_powerful_effective_ceiling_example
 /-- Conditional finiteness of `(α, β)`-powerful quasiperfect numbers under the ABC conjecture
     whenever `(1 + ε)(α + 2β) < 2` (equivalently
     `num * (p_a * q_b + 2 * p_b * q_a) < 2 * den * q_a * q_b`). -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_powerful_finiteness
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
     (hε_pos : 0 < ε) (hK_pos : 0 < K)
@@ -239,6 +246,7 @@ theorem qpn_abc_powerful_finiteness
     the ABC conjecture with `0 < ε < 1/3` and `0 < K`, obtained by instantiating
     `qpn_abc_powerful_finiteness` with `α = 1/2` (`p_a = 1, q_a = 2`) and
     `β = 1/2` (`p_b = 1, q_b = 2`). -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_four_full_squarefull_sigma_finiteness
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
     (hε_pos : 0 < ε) (hε_lt : ε < 1 / 3) (hK_pos : 0 < K) :
@@ -276,6 +284,7 @@ theorem qpn_abc_four_full_squarefull_sigma_finiteness
 /-- Local prime-power ABC radical lower bound for any prime factor `p ∈ N.primeFactors`
     of a quasiperfect number `N` with `4 ≤ v_p(N)` under `ABCConjectureStatement ε K`
     (`0 < ε < 1/6`, `0 < K`). -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_local_sigma_radical_lower_bound
     {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors)
     (hval : 4 ≤ N.factorization p)
@@ -295,6 +304,7 @@ theorem qpn_abc_local_sigma_radical_lower_bound
 
 /-- Valuation bridge via `val_3_ge_4`: local prime-power ABC radical lower bound on
     `σ(3 ^ v_3(N))` whenever `3 ∈ N.primeFactors`. -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_local_sigma_radical_lower_bound_div_3
     {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∈ N.primeFactors)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
@@ -308,6 +318,7 @@ theorem qpn_abc_local_sigma_radical_lower_bound_div_3
 
 /-- Valuation bridge via `val_5_ge_6`: local prime-power ABC radical lower bound on
     `σ(5 ^ v_5(N))` whenever `5 ∈ N.primeFactors`. -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_local_sigma_radical_lower_bound_div_5
     {N : ℕ} (h_qpn : IsQuasiperfect N) (h5 : 5 ∈ N.primeFactors)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
@@ -322,6 +333,7 @@ theorem qpn_abc_local_sigma_radical_lower_bound_div_5
 
 /-- Valuation bridge via `qpn_exp_mod8_3`: local prime-power ABC radical lower bound on
     `σ(p ^ v_p(N))` whenever `p ∈ N.primeFactors` and `p ≡ 3 (mod 8)`. -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_local_sigma_radical_lower_bound_mod8_3
     {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors) (hmod : p % 8 = 3)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
@@ -338,6 +350,7 @@ theorem qpn_abc_local_sigma_radical_lower_bound_mod8_3
 
 /-- Valuation bridge via `val_ge_6_of_mod8_5`: local prime-power ABC radical lower bound on
     `σ(p ^ v_p(N))` whenever `p ∈ N.primeFactors` and `p ≡ 5 (mod 8)`. -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_local_sigma_radical_lower_bound_mod8_5
     {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors) (hmod : p % 8 = 5)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
@@ -354,6 +367,7 @@ theorem qpn_abc_local_sigma_radical_lower_bound_mod8_5
 /-- Conditional finiteness of squarefull local prime-power divisor sums `σ(p^(2e))`
     arising from quasiperfect prime factors with `v_p(N) ≥ 4`, under `ABCConjectureStatement ε K`
     with `0 < ε < 1/6` and `0 < K`. -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_local_squarefull_finiteness
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
     (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K) :
@@ -374,6 +388,7 @@ theorem qpn_abc_local_squarefull_finiteness
     the ABC conjecture with `0 < ε < 1` and `0 < K`, expressed with cleared integer exponents
     in `ℚ` via the Layer 1 Chebyshev primorial bound `radical n ≤ 4 ^ (P^+(n))`:
     `2 ^ (2 * den) * N ^ (2 * den - num) ≤ K ^ (2 * den) * 2 ^ (2 * num) * 4 ^ (2 * num * P^+(2N+1))`. -/
+@[ualbf_conjectural_theorem]
 theorem qpn_abc_sigma_largest_prime_factor_log_lower_bound
     {N : ℕ} (h_qpn : IsQuasiperfect N)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)

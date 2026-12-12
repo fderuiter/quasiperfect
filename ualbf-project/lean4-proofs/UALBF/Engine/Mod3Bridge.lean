@@ -68,6 +68,7 @@ private lemma ualbf_check_mod_3_loop_spec (p_mod : UInt64) (hp_mod : p_mod.toNat
             ∑ x ∈ Finset.range k, (p_mod.toNat : ZMod 3) ^ x := by ring
       _ = 0 := h_ih
 
+@[ualbf_core_theorem]
 theorem ualbf_check_mod_3_soundness_ffi (p : UInt64) (two_e : UInt32) (hp : p.toNat.Prime)
     (h_even : two_e.toNat % 2 = 0)
     (h_ffi : UALBF.FFI.ualbf_check_mod_3_impl p two_e = true)
@@ -109,6 +110,7 @@ theorem ualbf_check_mod_3_soundness_ffi (p : UInt64) (two_e : UInt32) (hp : p.to
   `N = m^2` with `3 ∤ m` implies `N ≡ 1 (mod 3)`, so
   `σ(N) = 2N + 1 ≡ 0 (mod 3)`.
 -/
+@[ualbf_core_theorem]
 theorem qpn_coprime_3_sigma_mod_3 {N : ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_cop3 : N % 3 ≠ 0) :
@@ -137,6 +139,7 @@ theorem qpn_coprime_3_sigma_mod_3 {N : ℕ}
   Consequently, if `3 ∤ σ(n_l)` and no remaining active component can supply a factor
   of 3 to `σ(n_r)`, the entire subtree under `n_l` contains no quasiperfect number.
 -/
+@[ualbf_core_theorem]
 theorem coprime_3_reachability_soundness {N n_l n_r : ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_cop3 : N % 3 ≠ 0)

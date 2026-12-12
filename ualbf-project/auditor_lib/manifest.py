@@ -41,6 +41,7 @@ from auditor_lib.manifest_lean import (
     _load_existing_manifest,
     _run_lean_verification_stage,
     _touch_lean_sources,
+    query_lean_theorem_registries,
 )
 from verify_metadata import extract_axioms_from_lean_source
 
@@ -854,6 +855,19 @@ def _generate_manifest_body(
         "CONJECTURAL_THEOREMS", CONJECTURAL_THEOREMS
     )
     allowed_axioms = resolve_auditor_attr("ALLOWED_AXIOMS", ALLOWED_AXIOMS)
+
+    if has_lean and (
+        core_theorems is CORE_THEOREMS or conjectural_theorems is CONJECTURAL_THEOREMS
+    ):
+        queried = query_lean_theorem_registries(
+            cwd, record_failure, repo_root=resolved_root
+        )
+        if queried is not None:
+            queried_core, queried_conjectural = queried
+            if core_theorems is CORE_THEOREMS:
+                core_theorems = queried_core
+            if conjectural_theorems is CONJECTURAL_THEOREMS:
+                conjectural_theorems = queried_conjectural
 
     theorem_statuses = (
         _run_lean_verification_stage(

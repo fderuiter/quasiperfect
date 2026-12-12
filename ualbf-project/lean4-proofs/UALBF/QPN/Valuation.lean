@@ -242,6 +242,7 @@ lemma qpn_exp_ge_four_of_mod {N p : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Cattaneo (1951) / Hagis & Cohen (1982): if `3 ∣ N` for a QPN `N`, then `v_3(N) ≥ 4`
     (since `3 ≡ 3 (mod 8)`, equivalently `σ(3^2) = 13 ≡ 5 (mod 8)` is obstructed). -/
+@[ualbf_core_theorem]
 theorem val_3_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3 : 3 ∈ N.primeFactors) :
     N.factorization 3 ≥ 4 := by
   have hge2 := qpn_factorization_ge_two h_qpn h_3
@@ -250,6 +251,7 @@ theorem val_3_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3 : 3 ∈ N.primeFact
 
 /-- Cattaneo (1951): if `p ∣ N` for a QPN `N` with `p ≡ 5 (mod 8)`, then `v_p(N) ≥ 6`
     (directly from `qpn_exp_mod8_5`, which proves `v_p(N) % 8 ∈ {0, 6}`). -/
+@[ualbf_core_theorem]
 theorem val_ge_6_of_mod8_5 {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (hmod : p % 8 = 5) :
     N.factorization p ≥ 6 := by
@@ -259,12 +261,14 @@ theorem val_ge_6_of_mod8_5 {N p : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Cattaneo (1951) / Hagis & Cohen (1982): if `5 ∣ N` for a QPN `N`, then `v_5(N) ≥ 6`
     (since `5 ≡ 5 (mod 8)`). -/
+@[ualbf_core_theorem]
 theorem val_5_ge_6 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N.primeFactors) :
     N.factorization 5 ≥ 6 :=
   val_ge_6_of_mod8_5 h_qpn h_5 (by decide)
 
 /-- Cattaneo (1951) / Hagis & Cohen (1982): if `5 ∣ N` for a QPN `N`, then `v_5(N) ≥ 4`
     (retained for backward compatibility; see `val_5_ge_6` for the sharper bound). -/
+@[ualbf_core_theorem]
 theorem val_5_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N.primeFactors) :
     N.factorization 5 ≥ 4 := by
   have h6 := val_5_ge_6 h_qpn h_5
@@ -272,6 +276,7 @@ theorem val_5_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N.primeFact
 
 /-- Hagis & Cohen (1982): if `3 ∣ N` and `7 ∣ N` for a QPN `N`, then `v_7(N) ≥ 4`
     (since `7 ≡ 1 (mod 3)`, equivalently `3 ∣ σ(7^2) = 57` contradicts `3 ∤ σ(N)`). -/
+@[ualbf_core_theorem]
 theorem val_7_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
     (h_7 : 7 ∈ N.primeFactors) :
     N.factorization 7 ≥ 4 := by
@@ -283,6 +288,7 @@ theorem val_7_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
 /-- Relational valuation upgrade for `33 ∣ N`: if `33 ∣ N` for a QPN `N`, then `v_3(N) ≥ 6`.
     From `val_3_ge_4` we have `v_3(N) ≥ 4`, and `v_3(N) = 4` is excluded via
     `qpn_exact_val_sigma_not_dvd` since `11 ∣ σ(3^4) = 121` contradicts `11 ∣ N`. -/
+@[ualbf_core_theorem]
 theorem val_3_ge_6_of_div_33 {N : ℕ} (h_qpn : IsQuasiperfect N) (h33 : 33 ∣ N) :
     N.factorization 3 ≥ 6 := by
   have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 33) h33
@@ -304,6 +310,7 @@ theorem val_3_ge_6_of_div_33 {N : ℕ} (h_qpn : IsQuasiperfect N) (h33 : 33 ∣ 
 /-- Relational valuation upgrade for `7 ∣ N ∧ 19 ∣ N`: if `7 ∣ N` and `19 ∣ N` for a QPN `N`,
     then `v_7(N) ≥ 4`. Since `19 ∣ σ(7^2) = 57`, `v_7(N) = 2` is excluded via
     `qpn_exact_val_sigma_not_dvd`. -/
+@[ualbf_core_theorem]
 theorem val_7_ge_4_of_div_19 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h7 : 7 ∣ N) (h19 : 19 ∣ N) :
     N.factorization 7 ≥ 4 := by
@@ -324,6 +331,7 @@ theorem val_7_ge_4_of_div_19 {N : ℕ} (h_qpn : IsQuasiperfect N)
 /-- Relational valuation upgrade for `5 ∣ N ∧ 11 ∣ N`: if `5 ∣ N` and `11 ∣ N` for a QPN `N`,
     then `v_11(N) ≥ 6`. From `qpn_exp_mod8_3` we have `v_11(N) ≥ 4`, and `v_11(N) = 4` is
     excluded via `qpn_exact_val_sigma_not_dvd` since `5 ∣ σ(11^4) = 16105`. -/
+@[ualbf_core_theorem]
 theorem val_11_ge_6_of_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h5 : 5 ∣ N) (h11 : 11 ∣ N) :
     N.factorization 11 ≥ 6 := by
@@ -382,6 +390,7 @@ private lemma qpn_not_exact_val_of_prime_cyclotomic_witness {N p e d q : ℕ}
     if `11 ∣ N` for a quasiperfect `N`, then `v_11(N) ≥ 16`.
     Combines `qpn_exp_mod8_3` (`4 ∣ v_11(N)`) with the cyclotomic prime witnesses
     `5 ∣ Φ_5(11) = 16105`, `7 ∣ Φ_3(11) = 133`, and `1093 ∣ Φ_13(11)`. -/
+@[ualbf_core_theorem]
 theorem val_11_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeFactors) :
     N.factorization 11 ≥ 16 := by
   have hge2 := qpn_factorization_ge_two h_qpn h_11
@@ -402,6 +411,7 @@ theorem val_11_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.prime
 
 /-- Cattaneo (1951) / Hagis & Cohen (1982): if `11 ∣ N` for a QPN `N`, then `v_11(N) ≥ 4`
     (retained for backward compatibility; see `val_11_ge_16` for the sharper bound). -/
+@[ualbf_core_theorem]
 theorem val_11_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeFactors) :
     N.factorization 11 ≥ 4 := by
   have h16 := val_11_ge_16 h_qpn h_11
@@ -411,6 +421,7 @@ theorem val_11_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeF
     if `19 ∣ N` for a quasiperfect `N`, then `v_19(N) ≥ 16`.
     Combines `qpn_exp_mod8_3` (`4 ∣ v_19(N)`) with the cyclotomic prime witnesses
     `151 ∣ Φ_5(19) = 137561`, `127 ∣ Φ_3(19) = 381`, and `599 ∣ Φ_13(19)`. -/
+@[ualbf_core_theorem]
 theorem val_19_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_19 : 19 ∈ N.primeFactors) :
     N.factorization 19 ≥ 16 := by
   have hge2 := qpn_factorization_ge_two h_qpn h_19
@@ -431,12 +442,14 @@ theorem val_19_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_19 : 19 ∈ N.prime
 
 /-- Cattaneo (1951) / Hagis & Cohen (1982): if `13 ∣ N` for a QPN `N`, then `v_13(N) ≥ 6`
     (since `13 ≡ 5 (mod 8)`). -/
+@[ualbf_core_theorem]
 theorem val_13_ge_6 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_13 : 13 ∈ N.primeFactors) :
     N.factorization 13 ≥ 6 :=
   val_ge_6_of_mod8_5 h_qpn h_13 (by decide)
 
 /-- Cattaneo (1951) / Hagis & Cohen (1982): if `13 ∣ N` for a QPN `N`, then `v_13(N) ≥ 4`
     (retained for backward compatibility; see `val_13_ge_6` for the sharper bound). -/
+@[ualbf_core_theorem]
 theorem val_13_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_13 : 13 ∈ N.primeFactors) :
     N.factorization 13 ≥ 4 := by
   have h6 := val_13_ge_6 h_qpn h_13
@@ -458,6 +471,7 @@ private lemma qpn_sigma_pp_dvd_sigma {N p : ℕ}
 /-- Universal multiplicative-order obstruction for mod-8 forbidden primes:
     if `q` is a prime with `q ≡ 5` or `7 (mod 8)`, `q ≠ p`, and `q ∤ (p - 1)`, then
     `orderOf (p : ZMod q) ∤ (v_p(N) + 1)` for every quasiperfect `N` with `p ∈ N.primeFactors`. -/
+@[ualbf_core_theorem]
 theorem qpn_not_orderOf_dvd_val_succ {N p q : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
@@ -478,6 +492,7 @@ theorem qpn_not_orderOf_dvd_val_succ {N p q : ℕ}
 /-- Universal `q ∣ (p - 1)` obstruction for mod-8 forbidden primes:
     if `q` is a prime with `q ≡ 5` or `7 (mod 8)` and `q ∣ (p - 1)`, then
     `q ∤ (v_p(N) + 1)` for every quasiperfect `N` with `p ∈ N.primeFactors`. -/
+@[ualbf_core_theorem]
 theorem qpn_not_prime_dvd_val_succ_of_dvd_sub_one {N p q : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
@@ -497,6 +512,7 @@ theorem qpn_not_prime_dvd_val_succ_of_dvd_sub_one {N p q : ℕ}
 /-- Universal multiplicative-order obstruction for prime divisors `q ∣ N`:
     since `gcd(N, σ(N)) = 1`, if `q ∣ N` with `q ≠ p` and `q ∤ (p - 1)`, then
     `orderOf (p : ZMod q) ∤ (v_p(N) + 1)`. -/
+@[ualbf_core_theorem]
 theorem qpn_not_orderOf_dvd_val_succ_of_dvd_N {N p q : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
@@ -513,6 +529,7 @@ theorem qpn_not_orderOf_dvd_val_succ_of_dvd_N {N p q : ℕ}
 
 /-- Universal `q ∣ (p - 1)` obstruction for prime divisors `q ∣ N`, generalizing
     `qpn_exp_mod3_rule` to every prime `q ∣ N`. -/
+@[ualbf_core_theorem]
 theorem qpn_not_prime_dvd_val_succ_of_dvd_sub_one_of_dvd_N {N p q : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
@@ -531,6 +548,7 @@ theorem qpn_not_prime_dvd_val_succ_of_dvd_sub_one_of_dvd_N {N p q : ℕ}
 /-- Infinite family via `q = 7 ≡ 7 (mod 8)`: if `p ∈ N.primeFactors` with `p ≡ 2` or `4 (mod 7)`,
     then `orderOf (p : ZMod 7) ∣ 3`, ruling out `v_p(N) = 2` and yielding `v_p(N) ≥ 4`
     (the first unconditional valuation floor covering primes `p ≡ 7 (mod 8)` such as `p = 23`). -/
+@[ualbf_core_theorem]
 theorem val_ge_4_of_mod7_2_or_4 {N p : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
@@ -560,6 +578,7 @@ theorem val_ge_4_of_mod7_2_or_4 {N p : ℕ}
 
 /-- Infinite family via `q = 13 ≡ 5 (mod 8)`: if `p ∈ N.primeFactors` with `p ≡ 3` or `9 (mod 13)`,
     then `orderOf (p : ZMod 13) ∣ 3`, ruling out `v_p(N) = 2` and yielding `v_p(N) ≥ 4`. -/
+@[ualbf_core_theorem]
 theorem val_ge_4_of_mod13_3_or_9 {N p : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
@@ -590,6 +609,7 @@ theorem val_ge_4_of_mod13_3_or_9 {N p : ℕ}
 /-- Infinite family via Cattaneo `p ≡ 3 (mod 8)` and `q = 5 ∣ (p - 1)`:
     if `p ∈ N.primeFactors` with `p ≡ 11 (mod 40)`, then `4 ∣ v_p(N)` and `5 ∤ (v_p(N) + 1)`,
     ruling out `v_p(N) = 4` and yielding `v_p(N) ≥ 8`. -/
+@[ualbf_core_theorem]
 theorem val_ge_8_of_mod40_11 {N p : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
@@ -611,6 +631,7 @@ theorem val_ge_8_of_mod40_11 {N p : ℕ}
 /-- Infinite family via Cattaneo `p ≡ 5 (mod 8)` and `q = 7 ∣ (p - 1)`:
     if `p ∈ N.primeFactors` with `p ≡ 29 (mod 56)`, then `v_p(N) % 8 ∈ {0, 6}` and
     `7 ∤ (v_p(N) + 1)`, ruling out `v_p(N) = 6` and yielding `v_p(N) ≥ 8`. -/
+@[ualbf_core_theorem]
 theorem val_ge_8_of_mod56_29 {N p : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
@@ -633,6 +654,7 @@ theorem val_ge_8_of_mod56_29 {N p : ℕ}
 
 /-- Periodic congruence rule for `p = 3`: combining `4 ∣ v_3(N)` with `orderOf (3 : ZMod 13) = 3`
     (`13 ≡ 5 (mod 8)`) rules out `3 ∣ (v_3(N) + 1)`, leaving `v_3(N) ≡ 0` or `4 (mod 12)`. -/
+@[ualbf_core_theorem]
 theorem val_3_mod_12 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3 : 3 ∈ N.primeFactors) :
     N.factorization 3 % 12 = 0 ∨ N.factorization 3 % 12 = 4 := by
   have h4 := qpn_exp_mod8_3 h_qpn h_3 (by decide)
@@ -649,6 +671,7 @@ theorem val_3_mod_12 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3 : 3 ∈ N.primeFa
 /-- Periodic congruence rule for `p = 5`: combining `v_5(N) % 8 ∈ {0, 6}` with
     `orderOf (5 : ZMod 31) = 3` (`31 ≡ 7 (mod 8)`) and `orderOf (5 : ZMod 71) = 5`
     (`71 ≡ 7 (mod 8)`) leaves exactly 16 surviving residue classes modulo 120. -/
+@[ualbf_core_theorem]
 theorem val_5_mod_120 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N.primeFactors) :
     N.factorization 5 % 120 ∈
       ({0, 6, 16, 22, 30, 40, 46, 48, 70, 72, 78, 88, 96, 102, 112, 118} : Finset ℕ) := by

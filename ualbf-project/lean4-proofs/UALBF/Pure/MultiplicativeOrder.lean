@@ -23,6 +23,7 @@ open UALBF.Pure.Arithmetic
 
 /-- When `q ∣ (p - 1)`, `p ≡ 1 (mod q)`, so `σ(p^k) = ∑_{i=0}^k p^i ≡ k + 1 (mod q)`,
     and therefore `q ∣ σ(p^k) ↔ q ∣ (k + 1)`. -/
+@[ualbf_core_theorem]
 theorem prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one
     {p q k : ℕ} (hp : p.Prime) (_hq : q.Prime) (hdvd : q ∣ p - 1) :
     q ∣ sigma (p ^ k) ↔ q ∣ k + 1 := by
@@ -45,6 +46,7 @@ theorem prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one
 /-- When `q ≠ p` and `¬ (q ∣ (p - 1))`, the geometric-sum identity
     `(p - 1) * σ(p^k) + 1 = p^(k + 1)` in `ZMod q` yields
     `q ∣ σ(p^k) ↔ orderOf (p : ZMod q) ∣ (k + 1)`. -/
+@[ualbf_core_theorem]
 theorem prime_dvd_sigma_prime_pow_iff_orderOf_dvd
     {p q k : ℕ} (hp : p.Prime) (hq : q.Prime) (_hne : q ≠ p) (hndvd : ¬ (q ∣ p - 1)) :
     q ∣ sigma (p ^ k) ↔ orderOf (p : ZMod q) ∣ k + 1 := by
@@ -75,6 +77,7 @@ theorem prime_dvd_sigma_prime_pow_iff_orderOf_dvd
 
 /-- Sufficient modular-power criterion for `q ∣ σ(p^k)`:
     if `q` is prime with `¬ (q ∣ (p - 1))` and `p^(k + 1) % q = 1`, then `q ∣ σ(p^k)`. -/
+@[ualbf_core_theorem]
 theorem prime_dvd_sigma_prime_pow_of_mod_pow_eq_one
     {p q k : ℕ} (hp : p.Prime) (hq : q.Prime) (hndvd : ¬ (q ∣ p - 1))
     (hpow : p ^ (k + 1) % q = 1) :

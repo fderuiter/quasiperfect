@@ -552,10 +552,12 @@ lemma nat_geom_sum (p n : ℕ) (hp : 1 ≤ p) :
 lemma lemma_x_y_ge_x_add_y {x y : ℕ} (hx : 2 ≤ x) (hy : 2 ≤ y) : x + y ≤ x * y := by
   nlinarith
 
+@[ualbf_core_theorem]
 theorem lemma_divisibility_transitive (n d c : ℕ) (_hc : 0 < c) (_hd : 0 < d) (hnd : d ∣ n) (hdc : c ∣ d) :
     c ∣ n :=
   dvd_trans hdc hnd
 
+@[ualbf_core_theorem]
 theorem lemma_smallest_factor_is_prime (n d : ℕ) (_hn : 1 < n) (hd : 1 < d) (hdvd : d ∣ n)
     (hmin : ∀ c, 1 < c ∧ c < d → ¬ c ∣ n) : d.Prime := by
   refine Nat.prime_def_minFac.mpr ⟨hd, ?_⟩
@@ -570,12 +572,14 @@ theorem lemma_smallest_factor_is_prime (n d : ℕ) (_hn : 1 < n) (hd : 1 < d) (h
     exfalso
     exact hmin d.minFac ⟨h_minFac_gt1, h_lt⟩ h_dvd_n
 
+@[ualbf_core_theorem]
 theorem lemma_composite_has_prime_factor_le_sqrt (n : ℕ) (hn : 1 < n) (hnot : ¬ n.Prime) :
     ∃ p, p.Prime ∧ p ∣ n ∧ p * p ≤ n :=
   ⟨n.minFac, Nat.minFac_prime (by omega), Nat.minFac_dvd n, by
     have h := Nat.minFac_sq_le_self (by omega : 0 < n) hnot
     rwa [sq] at h⟩
 
+@[ualbf_core_theorem]
 theorem lemma_modpow_mod_divisibility (a m n p : ℕ) (_hn : 0 < n) (hp : 1 < p) (hdiv : p ∣ n) (hpow : a ^ m % n = 1) :
     a ^ m % p = 1 := by
   have h_base : n * (a ^ m / n) + 1 = a ^ m := by
@@ -587,6 +591,7 @@ theorem lemma_modpow_mod_divisibility (a m n p : ℕ) (_hn : 0 < n) (hp : 1 < p)
   have h_eq : a ^ m = p * k + 1 := by omega
   rw [h_eq, Nat.add_mod, Nat.mul_mod_right, zero_add, Nat.mod_mod, Nat.mod_eq_of_lt hp]
 
+@[ualbf_core_theorem]
 theorem lemma_modpow_add_mul (a q d r p : ℕ) (hp : 1 < p) (hpow : a ^ d % p = 1) :
     a ^ (q * d + r) % p = a ^ r % p := by
   rw [pow_add, pow_mul']
@@ -598,6 +603,7 @@ theorem lemma_modpow_add_mul (a q d r p : ℕ) (hp : 1 < p) (hpow : a ^ d % p = 
       simp [Nat.mod_eq_of_lt hp]
   rw [Nat.mul_mod, h_mod, one_mul, Nat.mod_mod]
 
+@[ualbf_core_theorem]
 theorem lemma_order_exists (a m p : ℕ) (hp : 1 < p) (hm : 0 < m) (hpow : a ^ m % p = 1) :
     ∃ d, 0 < d ∧ a ^ d % p = 1 ∧ (∀ k, 0 < k ∧ k < d → a ^ k % p ≠ 1) ∧ d ∣ m := by
   have h_ex : ∃ k, 0 < k ∧ a ^ k % p = 1 := ⟨m, hm, hpow⟩
@@ -622,6 +628,7 @@ theorem lemma_order_exists (a m p : ℕ) (hp : 1 < p) (hm : 0 < m) (hpow : a ^ m
     exact hd_least (m % d) ⟨hr_pos, hr_lt⟩ h_r_pow
   exact ⟨d, hd_pos, hd_pow, hd_least, hd_dvd⟩
 
+@[ualbf_core_theorem]
 theorem lemma_order_prime_factor (d f r_val _p : ℕ) (_hd : 0 < d) (hf : 0 < f) (_hr : 0 < r_val)
     (h_dvd : d ∣ f * r_val) (h_not : ∀ q, q.Prime ∧ q ∣ f → ¬ (d ∣ (f * r_val) / q)) : f ∣ d := by
   by_contra h_not_dvd
@@ -665,9 +672,11 @@ theorem lemma_order_prime_factor (d f r_val _p : ℕ) (_hd : 0 < d) (hf : 0 < f)
     rw [hd']
     exact Nat.mul_dvd_mul_left _ h3
 
+@[ualbf_core_theorem]
 theorem lemma_divisibility_bounds (a b : ℕ) (_ha : 0 < a) (hb : 0 < b) (hdvd : a ∣ b) : a ≤ b :=
   Nat.le_of_dvd hb hdvd
 
+@[ualbf_core_theorem]
 theorem lemma_fermat_little_theorem (a p : ℕ) (hp : p.Prime) (hcop : ¬ p ∣ a) :
     a ^ (p - 1) % p = 1 := by
   have h_coprime : Nat.Coprime a p := ((Nat.Prime.coprime_iff_not_dvd hp).mpr hcop).symm
@@ -676,6 +685,7 @@ theorem lemma_fermat_little_theorem (a p : ℕ) (hp : p.Prime) (hcop : ¬ p ∣ 
   rw [h_totient]
   exact Nat.mod_eq_of_lt hp.one_lt
 
+@[ualbf_core_theorem]
 theorem lemma_order_le_p_minus_1 (a d p : ℕ) (hp : p.Prime) (hd_pos : 0 < d)
     (hd_least : ∀ k, 0 < k ∧ k < d → a ^ k % p ≠ 1) (hd_dvd : a ^ d % p = 1) :
     d ≤ p - 1 := by
@@ -691,14 +701,17 @@ theorem lemma_order_le_p_minus_1 (a d p : ℕ) (hp : p.Prime) (hd_pos : 0 < d)
   have := hd_least (p - 1) ⟨hp1_pos, h_lt⟩
   exact this h_flt
 
+@[ualbf_core_theorem]
 theorem lemma_square_comparison_contradiction (p f n : ℕ) (hp : p * p ≤ n) (hf : n - 1 < f * f) (hfp : f < p) : False := by
   have h1 : f * f < p * p := by nlinarith
   have h2 : f * f ≤ n - 1 := by omega
   omega
 
+@[ualbf_core_theorem]
 theorem lemma_f_squared_gt_n_minus_1 (f r_val n : ℕ) (h_eq : n - 1 = f * r_val) (h_gt : r_val < f) : n - 1 < f * f := by
   nlinarith
 
+@[ualbf_core_theorem]
 theorem lemma_pocklington_certificate (n a f r_val : ℕ) (hn : 1 < n) (h_eq : n - 1 = f * r_val) (h_gt : r_val < f)
     (h_pow : a ^ (n - 1) % n = 1)
     (h_gcd : ∀ q, q.Prime ∧ q ∣ f → a ^ ((n - 1) / q) % n ≠ 1 ∧ Nat.gcd (a ^ ((n - 1) / q) % n - 1) n = 1) :
@@ -836,6 +849,7 @@ theorem lemma_pocklington_prime_factor_dvd (n a f r_val p : ℕ) (hn : 1 < n)
     Given `n - 1 = f * r_val` with `2 ∣ f`, `r_val` odd, `n - 1 < f^3`, Pocklington base
     conditions for `a`, and Euclidean quotient/remainder `s = r_val / (2 * f)`,
     `r = r_val % (2 * f)` ruling out `n = (c_1 * f + 1)(c_2 * f + 1)`, `n` is prime. -/
+@[ualbf_core_theorem]
 theorem lemma_bls_certificate (n a f r_val : ℕ) (hn : 1 < n) (h_eq : n - 1 = f * r_val)
     (hf_even : 2 ∣ f) (hr_odd : r_val % 2 = 1) (h_cube : n - 1 < f * f * f)
     (h_pow : a ^ (n - 1) % n = 1)
@@ -998,6 +1012,7 @@ theorem lemma_bls_certificate (n a f r_val : ℕ) (hn : 1 < n) (h_eq : n - 1 = f
       ring
 
 /-- Any nontrivial divisor `1 < d < n` proves `n` is not prime. -/
+@[ualbf_core_theorem]
 theorem lemma_divisor_composite (n d : ℕ) (hd1 : 1 < d) (hdn : d < n) (hdvd : d ∣ n) :
     ¬ n.Prime := by
   intro hp
@@ -1006,6 +1021,7 @@ theorem lemma_divisor_composite (n d : ℕ) (hd1 : 1 < d) (hdn : d < n) (hdvd : 
 /-- Miller–Rabin compositeness witness soundness:
     if `n > 2` with `n - 1 = 2^s * d` (`s ≥ 1`), `1 < a < n`, `a^d % n ≠ 1`,
     and `∀ r < s, a^(2^r * d) % n ≠ n - 1`, then `n` is not prime. -/
+@[ualbf_core_theorem]
 theorem lemma_miller_rabin_composite (n a s d : ℕ) (hn : 2 < n) (_hs : 1 ≤ s)
     (heq : n - 1 = 2 ^ s * d) (ha1 : 1 < a) (han : a < n)
     (h0 : a ^ d % n ≠ 1)
@@ -1176,6 +1192,7 @@ def chi16 (x : ℕ) : ℕ :=
   | _ => 0
 
 /-- `χ₁₆` is a group homomorphism from `{1, 3, 9, 11} ⊂ (ℤ/16ℤ)*` onto `ℤ/4ℤ`. -/
+@[ualbf_core_theorem]
 theorem chi16_mul_hom {a b : ℕ}
     (ha : a % 8 = 1 ∨ a % 8 = 3) (hb : b % 8 = 1 ∨ b % 8 = 3) :
     chi16 (a * b) = (chi16 a + chi16 b) % 4 := by
@@ -1202,6 +1219,7 @@ private lemma prod_mod_8_one_or_three {α : Type*} (S : Finset α) (f : α → �
     rcases hfa with h1 | h1 <;> rcases hs with h2 | h2 <;> simp [h1, h2]
 
 /-- Homomorphism lifting `χ₁₆` to finite products of elements congruent to `1` or `3 (mod 8)`. -/
+@[ualbf_core_theorem]
 theorem prod_mod_16_of_mod_8 {α : Type*} (S : Finset α) (f : α → ℕ)
     (hf : ∀ x ∈ S, f x % 8 = 1 ∨ f x % 8 = 3) :
     chi16 (∏ x ∈ S, f x) = (∑ x ∈ S, chi16 (f x)) % 4 := by
@@ -1227,6 +1245,7 @@ theorem two_mul_odd_sq_add_one_mod_16 {m : ℕ} (hm : m % 2 = 1) :
   omega
 
 /-- `9` never divides `p ^ 2 + p + 1` for any natural number `p`. -/
+@[ualbf_core_theorem]
 theorem not_nine_dvd_sq_add_self_add_one (p : ℕ) : ¬ (9 ∣ p ^ 2 + p + 1) := by
   intro h
   have hmod : (p ^ 2 + p + 1) % 9 = 0 := Nat.mod_eq_zero_of_dvd h
@@ -1244,6 +1263,7 @@ theorem not_nine_dvd_sq_add_self_add_one (p : ℕ) : ¬ (9 ∣ p ^ 2 + p + 1) :=
   interval_cases r <;> simp at hmod
 
 /-- If `p ≥ 1` and `p ^ 2 + p + 1 = R`, then `Nat.sqrt R ≤ p` (in fact `Nat.sqrt R = p`). -/
+@[ualbf_core_theorem]
 theorem nat_sqrt_le_of_sq_add_self_add_one_eq {p R : ℕ} (hp : 1 ≤ p)
     (h : p ^ 2 + p + 1 = R) : Nat.sqrt R ≤ p := by
   have hlt : R < (p + 1) * (p + 1) := by nlinarith
@@ -1257,6 +1277,7 @@ theorem le_of_sq_le_sq_add_self_add_one {p R M : ℕ} (hp : 1 ≤ p)
   exact le_trans h1 (nat_sqrt_le_of_sq_add_self_add_one_eq hp h)
 
 /-- If `p ≥ 1` and `p ^ 4 + p ^ 3 + p ^ 2 + p + 1 = R`, then `Nat.sqrt (Nat.sqrt R) ≤ p`. -/
+@[ualbf_core_theorem]
 theorem nat_sqrt_sqrt_le_of_pow_four_sum_eq {p R : ℕ} (hp : 1 ≤ p)
     (h : p ^ 4 + p ^ 3 + p ^ 2 + p + 1 = R) : Nat.sqrt (Nat.sqrt R) ≤ p := by
   have hlt1 : R < ((p + 1) ^ 2) * ((p + 1) ^ 2) := by nlinarith

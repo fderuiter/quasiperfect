@@ -388,6 +388,7 @@ theorem W_div3_euler_gt_two :
     `N ≥ 3^4 * 5^6 * 7^4 * 17^2 * 41^2 * 71^2 * 89^2 = 58946696576293112015625`
     (`> 5.89 × 10^22`), enforcing all 70 certified floors in `improvedPrimeFloorTable`
     with an abundancy-feasible winner set (`E > 2`). -/
+@[ualbf_core_theorem]
 theorem qpn_lower_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
     58946696576293112015625 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
@@ -456,6 +457,7 @@ theorem W_div5_euler_gt_two :
     `N ≥ 193920778993454537999640799081183774772950` (`> 1.939 × 10^41`),
     combining `qpn_coprime_3_omega_ge_9` (`ω(N) ≥ 9`), all 70 certified floors in
     `improvedPrimeFloorTable`, and `qpn_two_lt_euler_prod` (`E(N) > 2`). -/
+@[ualbf_core_theorem]
 theorem qpn_lower_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_cop3 : N.gcd 3 = 1) (h5 : 5 ∣ N) :
     193920778993454537999640799081183774772950 ≤ N := by
@@ -575,6 +577,7 @@ theorem W_cop15_euler_gt_two :
 /-- Abundancy-coupled analytical lower bound for quasiperfect numbers with `gcd(N, 15) = 1`:
     `N ≥ 9.449 × 10^118`, combining all 70 certified floors in `improvedPrimeFloorTable`
     with `qpn_two_lt_euler_prod` (`E(N) > 2`) via pure-kernel Lagrangian minimization. -/
+@[ualbf_core_theorem]
 theorem qpn_lower_bound_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_cop15 : N.gcd 15 = 1) :
     94494015070552410639987199339340265527697389318559236957135451346242737496294269945644605654584000563553006922911974497 ≤ N := by
@@ -638,6 +641,7 @@ theorem qpn_lower_bound_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
 /-- Abundancy-coupled analytical lower bound for any quasiperfect number coprime to 3:
     `N ≥ 193920778993454537999640799081183774772950` (`> 1.939 × 10^41`,
     minimum of the `5 ∣ N` and `gcd(N, 15) = 1` branches). -/
+@[ualbf_core_theorem]
 theorem qpn_lower_bound_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_cop3 : N.gcd 3 = 1) :
     193920778993454537999640799081183774772950 ≤ N := by
@@ -654,6 +658,7 @@ theorem qpn_lower_bound_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     `N ≥ 58946696576293112015625` (`> 5.89 × 10^22`), combining all 70 certified
     valuation floors, `qpn_coprime_3_omega_ge_9`, and Euler-product abundancy (`E(N) > 2`)
     with zero computational search certificates. -/
+@[ualbf_core_theorem]
 theorem qpn_lower_bound_unconditional {N : ℕ} (h_qpn : IsQuasiperfect N) :
     58946696576293112015625 ≤ N := by
   by_cases h3 : 3 ∣ N

@@ -69,6 +69,52 @@ def test_sync_active_file_indices_updates_and_preserves_prose(tmp_path: Path) ->
     assert readme.read_text(encoding="utf-8") == expected
 
 
+def test_sync_ualbf_root_imports_groups_by_layer_and_excludes_standalone(
+    tmp_path: Path,
+) -> None:
+    """Syncing generates layer-grouped imports in UALBF.lean and skips standalone cert roots."""
+    lean_dir = tmp_path / "ualbf-project" / "lean4-proofs"
+    for rel_file in (
+        "UALBF/Attributes.lean",
+        "UALBF/Basic.lean",
+        "UALBF/Pure/Arithmetic.lean",
+        "UALBF/QPN/BasicProperties.lean",
+        "UALBF/QPN/Div3Omega8Cert.lean",
+        "UALBF/QPN/Div3Omega8/Shard00.lean",
+        "UALBF/Engine/Core.lean",
+        "UALBF/Certificate/Checker.lean",
+        "UALBF/Certificate/Bound10Cert.lean",
+        "UALBF/Certificate/Bound10/Shard00.lean",
+        "UALBF/FFI.lean",
+        "UALBF/FFI_generated.lean",
+    ):
+        target = lean_dir / rel_file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("-- stub\n", encoding="utf-8")
+
+    ualbf_root = lean_dir / "UALBF.lean"
+    ualbf_root.write_text("import UALBF.Basic\n", encoding="utf-8")
+
+    assert sync_script.main(["--check", "--repo-root", str(tmp_path)]) == 1
+    assert sync_script.main(["--repo-root", str(tmp_path)]) == 0
+    assert sync_script.main(["--check", "--repo-root", str(tmp_path)]) == 0
+
+    content = ualbf_root.read_text(encoding="utf-8")
+    assert "import UALBF.Attributes" in content
+    assert "import UALBF.Basic" in content
+    assert "import UALBF.Pure.Arithmetic" in content
+    assert "import UALBF.QPN.BasicProperties" in content
+    assert "import UALBF.Engine.Core" in content
+    assert "import UALBF.Certificate.Bound10Cert" in content
+    assert "import UALBF.Certificate.Checker" in content
+    assert "import UALBF.FFI" in content
+    # Standalone cert roots and shards must not be pulled into UALBF.lean
+    assert "Bound10.Shard00" not in content
+    assert "Div3Omega8Cert" not in content
+    assert "Div3Omega8.Shard00" not in content
+    assert "FFI_generated" not in content
+
+
 def test_live_repository_active_file_indices_in_sync() -> None:
     """The live repository passes sync_active_file_indices --check."""
     assert sync_script.main(["--check", "--repo-root", str(REPO_ROOT)]) == 0

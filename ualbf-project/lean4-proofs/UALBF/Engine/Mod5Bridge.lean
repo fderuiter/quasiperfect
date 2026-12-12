@@ -49,6 +49,7 @@ theorem mod5_bridge (p e : ℕ) (hp : p.Prime)
   rw [ZMod.val_natCast, ZMod.val_zero] at h3
   exact h3
 
+@[ualbf_core_theorem]
 theorem ualbf_check_mod_5_soundness_ffi (p : UInt64) (two_e : UInt32) (hp : p.toNat.Prime)
   (_h_even : two_e.toNat % 2 = 0)
   (h_ffi : UALBF.FFI.ualbf_check_mod_5_impl p two_e = true)

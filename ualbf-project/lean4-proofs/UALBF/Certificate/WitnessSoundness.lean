@@ -363,6 +363,7 @@ private lemma checkBlsNoSquare_sound (f blsS blsR : Nat) (h : checkBlsNoSquare f
 
 mutual
   /-- Global soundness theorem for the pure-Init Pocklington/BLS primality certificate checker. -/
+  @[ualbf_core_theorem]
   theorem checkPrimalityCert_sound :
       ∀ cert : PrimalityCert, checkPrimalityCert cert = true → cert.target.Prime
     | .smallPrime n, h => isPrimeBool_sound n h
@@ -515,6 +516,7 @@ private lemma mrNoNeg1_sound (n a d steps : Nat) :
         rwa [show k + 1 + j' = k + (j' + 1) by omega] at hstep
 
 /-- Global soundness theorem for the pure-Init arbitrary-precision compositeness witness checker. -/
+@[ualbf_core_theorem]
 theorem checkCompositenessWitness_sound (w : CompositenessWitness)
     (h : checkCompositenessWitness w = true) : ¬ w.candidate.Prime := by
   unfold checkCompositenessWitness at h
@@ -683,6 +685,7 @@ private lemma shiftLeft_one_eq_pow (k : Nat) : Nat.shiftLeft 1 k = 2 ^ k := by
   rw [Nat.shiftLeft_eq, one_mul]
 
 /-- Global soundness theorem for a single sidecar resolution witness entry against `targetBound`. -/
+@[ualbf_core_theorem]
 theorem checkSidecarResolution_sound (targetBound : Nat) (entry : SidecarResolutionEntry)
     (h : checkSidecarResolution targetBound entry = true) :
     SidecarResolutionValid targetBound entry := by
@@ -741,6 +744,7 @@ theorem checkSidecarResolution_sound (targetBound : Nat) (entry : SidecarResolut
     · simp at h
 
 /-- Soundness theorem for a complete sidecar resolution witness bundle against `targetBound`. -/
+@[ualbf_core_theorem]
 theorem checkSidecarResolutionBundle_sound (targetBound : Nat)
     (entries : List SidecarResolutionEntry)
     (h : checkSidecarResolutionBundle targetBound entries = true) :

@@ -12,6 +12,7 @@ import Mathlib.Tactic.NormNum
 import Mathlib.Order.Interval.Finset.Nat
 import Mathlib.Data.Finset.Max
 import UALBF.ManifestConstants
+import UALBF.Attributes
 
 /-!
 # Pure Rational Bounds
@@ -560,6 +561,7 @@ lemma finite_sum_inv_cube_sq_le (S : Finset ℕ) (K : ℕ) (hK : K ≥ 2)
     `1 / (6j - 1)^3 + 1 / (6j + 1)^3 ≤ (1 / 6) * (1 / (6(j - 1))^2 - 1 / (6j)^2)`.
     Shifting `j = u + 2` (`u ≥ 0`) yields a degree-6 polynomial numerator with strictly
     positive coefficients. -/
+@[ualbf_core_theorem]
 theorem mod6_pair_inv_cube_le_telescope (j : ℕ) (hj : j ≥ 2) :
     (1 : ℚ) / (6 * (j : ℚ) - 1) ^ 3 + 1 / (6 * (j : ℚ) + 1) ^ 3 ≤
       (1 : ℚ) / 6 * (1 / (6 * ((j : ℚ) - 1)) ^ 2 - 1 / (6 * (j : ℚ)) ^ 2) := by
@@ -730,6 +732,7 @@ theorem finite_sum_prime_inv_cube_mod6_le (S : Finset ℕ) (K : ℕ) (hK : K ≥
 
 /-- Mod-6 tail correction product bound: for any finite set `S` of primes `p ≥ 6 * K + 5`
     with `K ≥ 1`, `∏ p ∈ S, p^3 / (p^3 - 1) ≤ (6 * (6 * K)^2) / (6 * (6 * K)^2 - 1)`. -/
+@[ualbf_core_theorem]
 theorem tail_correction_bound_mod6 (K : ℕ) (hK : K ≥ 1) (S : Finset ℕ)
     (hS_ge : ∀ p ∈ S, p ≥ 6 * K + 5)
     (hS_prime : ∀ p ∈ S, Nat.Prime p) :
@@ -796,6 +799,7 @@ theorem tail_correction_bound_mod6 (K : ℕ) (hK : K ≥ 1) (S : Finset ℕ)
     Uses `tail_correction_bound_mod6`, exploiting the `Nat.Prime` hypothesis since every
     prime `p ≥ 5` satisfies `p ≡ 1` or `5 (mod 6)`. At `T = 61` (`K = 10`), this gives
     `21600 / 21599` (tightening the all-integer bound `7442 / 7441`). -/
+@[ualbf_core_theorem]
 lemma tail_correction_bound_generic (T : ℕ) (hT : T ≥ 60 + 1) (S : Finset ℕ)
     (hS : ∀ p ∈ S, p ≥ T + 1)
     (hS_prime : ∀ p ∈ S, Nat.Prime p) :
@@ -828,6 +832,7 @@ instance (T : ℕ) [h2 : Fact ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (
 
 /-- At `T = 61`, the mod-6 prime tail correction factor over any finite set of primes `≥ 62`
     is at most `21600 / 21599` (tightened from the all-integer bound `7442 / 7441`). -/
+@[ualbf_core_theorem]
 lemma tail_correction_bound (S : Finset ℕ)
     (hS : ∀ p ∈ S, p ≥ 62)
     (hS_prime : ∀ p ∈ S, Nat.Prime p) :
@@ -855,6 +860,7 @@ lemma one_sub_mul_geom_sum_range (r : ℚ) (n : ℕ) :
     ring
 
 /-- For `0 ≤ r < 1` and any `n : ℕ`, `∑_{k < n} r ^ k ≤ 1 / (1 - r)`. -/
+@[ualbf_core_theorem]
 theorem geom_sum_range_le_inv {r : ℚ} (hr0 : 0 ≤ r) (hr1 : r < 1) (n : ℕ) :
     ∑ k ∈ Finset.range n, r ^ k ≤ 1 / (1 - r) := by
   have hpos : (0 : ℚ) < 1 - r := by linarith
@@ -864,6 +870,7 @@ theorem geom_sum_range_le_inv {r : ℚ} (hr0 : 0 ≤ r) (hr1 : r < 1) (n : ℕ) 
 
 /-- For any finite set `S` and a map `f : ι → ℕ` that is injective on `S`,
     `∑ i ∈ S, r ^ (f i) ≤ 1 / (1 - r)` whenever `0 ≤ r < 1`. -/
+@[ualbf_core_theorem]
 theorem sum_pow_le_inv_of_injOn {ι : Type*} [DecidableEq ι]
     (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S)
     {r : ℚ} (hr0 : 0 ≤ r) (hr1 : r < 1) :
@@ -884,6 +891,7 @@ theorem sum_pow_le_inv_of_injOn {ι : Type*} [DecidableEq ι]
 /-- Two-variable geometric tail bound: for any finite set `S` and `f : ι → ℕ × ℕ`
     injective on `S`, `∑ i ∈ S, r₁ ^ (f i).1 * r₂ ^ (f i).2 ≤ (1 / (1 - r₁)) * (1 / (1 - r₂))`
     whenever `0 ≤ r₁ < 1` and `0 ≤ r₂ < 1`. -/
+@[ualbf_core_theorem]
 theorem sum_pow_mul_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
     (S : Finset ι) (f : ι → ℕ × ℕ) (hf : Set.InjOn f S)
     {r₁ r₂ : ℚ} (hr₁0 : 0 ≤ r₁) (hr₁1 : r₁ < 1) (hr₂0 : 0 ≤ r₂) (hr₂1 : r₂ < 1) :
