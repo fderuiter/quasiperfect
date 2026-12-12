@@ -31,6 +31,7 @@ from verifier_lib.meta import (
 )
 from verifier_lib.proof_tree import (
     _verify_combined_proof_tree,
+    reconcile_proof_tree_bindings,
     verify_proof_tree_bundle,
     verify_proof_tree_file,
 )
@@ -253,6 +254,34 @@ def _try_handle_single_meta_cert(
             allow_truncated_bounds=args.allow_truncated_bounds,
         )
         summary["verified_leaves"] = len(verified_leaves)
+        leaf_mins = [
+            leaf["telemetry"]["target_min_log10"]
+            for leaf in verified_leaves
+            if isinstance(leaf, dict)
+            and isinstance(leaf.get("telemetry"), dict)
+            and isinstance(leaf["telemetry"].get("target_min_log10"), int)
+            and not isinstance(leaf["telemetry"].get("target_min_log10"), bool)
+        ]
+        leaf_maxs = [
+            leaf["telemetry"]["target_max_log10"]
+            for leaf in verified_leaves
+            if isinstance(leaf, dict)
+            and isinstance(leaf.get("telemetry"), dict)
+            and isinstance(leaf["telemetry"].get("target_max_log10"), int)
+            and not isinstance(leaf["telemetry"].get("target_max_log10"), bool)
+        ]
+        if leaf_mins:
+            summary["target_min_log10"] = min(leaf_mins)
+        elif isinstance(content_json.get("telemetry"), dict):
+            summary["target_min_log10"] = content_json["telemetry"].get(
+                "target_min_log10"
+            )
+        if leaf_maxs:
+            summary["target_max_log10"] = max(leaf_maxs)
+        elif isinstance(content_json.get("telemetry"), dict):
+            summary["target_max_log10"] = content_json["telemetry"].get(
+                "target_max_log10"
+            )
         audit_fn(
             verified_leaves,
             min_rigor=min_rigor,
@@ -266,10 +295,15 @@ def _try_handle_single_meta_cert(
             summary=summary,
             single_mode=False,
         )
+        emb_path, emb_pt_sha, emb_bm_sha = reconcile_proof_tree_bindings(
+            verified_leaves, container=content_json
+        )
         _verify_combined_proof_tree(
             args,
             summary,
-            embedded_proof_tree_path=content_json.get("proof_tree_path"),
+            embedded_proof_tree_path=emb_path,
+            embedded_proof_tree_sha256=emb_pt_sha,
+            embedded_bundle_manifest_sha256=emb_bm_sha,
         )
         sys.exit(0)
     except cert_util.CertificateError as e:
@@ -308,13 +342,17 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
         run_state["mode"] = "proof_tree"
         summary["proof_tree_path"] = args.proof_tree
         if args.proof_tree_timeout is not None:
-            verify_proof_tree_fn(
+            pt_summary = verify_proof_tree_fn(
                 args.proof_tree,
                 validator_bin=args.validator_bin,
                 timeout=args.proof_tree_timeout,
             )
         else:
-            verify_proof_tree_fn(args.proof_tree, validator_bin=args.validator_bin)
+            pt_summary = verify_proof_tree_fn(
+                args.proof_tree, validator_bin=args.validator_bin
+            )
+        if isinstance(pt_summary, dict):
+            summary["proof_tree"] = pt_summary
         sys.exit(0)
 
     allow_logic_mismatch = args.allow_logic_mismatch or cli_util.get_env_var(
@@ -427,10 +465,13 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
         single_mode=True,
     )
 
+    emb_path, emb_pt_sha, emb_bm_sha = reconcile_proof_tree_bindings([cert])
     _verify_combined_proof_tree(
         args,
         summary,
-        embedded_proof_tree_path=cert.get("proof_tree_path"),
+        embedded_proof_tree_path=emb_path,
+        embedded_proof_tree_sha256=emb_pt_sha,
+        embedded_bundle_manifest_sha256=emb_bm_sha,
     )
 
 

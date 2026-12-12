@@ -397,6 +397,8 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
             outcome,
             sidecar_hash,
             sidecar_resolution_hash,
+            None,
+            None,
             bounds_exceeded,
             phase2_elapsed,
             total_start,

@@ -252,7 +252,7 @@ class TestProofTreeWorkflowDiscovery:
 
 
 def _run_validator(
-    args: list[str], cwd: str | None = None
+    args: list[str], cwd: str | None = None, input_text: str | None = None
 ) -> subprocess.CompletedProcess[str]:
     validator_bin = find_lean_validator()
     if not validator_bin:
@@ -263,6 +263,7 @@ def _run_validator(
         [validator_bin, *args],
         cwd=cwd,
         env=env,
+        input=input_text,
         capture_output=True,
         text=True,
     )
@@ -459,15 +460,21 @@ class TestProofTreeWrapperCertificateModes:
         tree_file = tmp_path / "tree.json"
         tree_file.write_text(json.dumps(_valid_small_tree()), encoding="utf-8")
 
-        called: list[str] = []
+        called: list[tuple[str, dict]] = []
 
-        monkeypatch.setattr(verify_cert, "verify_meta_certificate", lambda *a, **k: [])
+        monkeypatch.setattr(
+            verify_cert,
+            "verify_meta_certificate",
+            lambda *a, **k: [
+                {"telemetry": {"target_min_log10": 35, "target_max_log10": 37}}
+            ],
+        )
         monkeypatch.setattr(
             verify_cert, "audit_verified_certificates", lambda *a, **k: None
         )
 
-        def _fake_verify_proof_tree(path, validator_bin=None, timeout=300):
-            called.append(path)
+        def _fake_verify_proof_tree(path, **kwargs):
+            called.append((path, kwargs))
             raise cli_util.CLIInputError("ERROR: invalid proof tree")
 
         monkeypatch.setattr(
@@ -487,7 +494,9 @@ class TestProofTreeWrapperCertificateModes:
 
         with pytest.raises(cli_util.CLIInputError, match="invalid proof tree"):
             verify_cert.main()
-        assert called == [str(tree_file)]
+        assert called == [
+            (str(tree_file), {"validator_bin": None, "min_bound": 10**37})
+        ]
 
     def test_multi_certificate_runs_proof_tree_check(self, tmp_path, monkeypatch):
         cert1 = tmp_path / "cert1.json"
@@ -517,7 +526,7 @@ class TestProofTreeWrapperCertificateModes:
             }
 
         certs_iter = iter([_fake_cert(35, 36), _fake_cert(36, 37)])
-        called: list[str] = []
+        called: list[tuple[str, dict]] = []
 
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(
@@ -534,8 +543,8 @@ class TestProofTreeWrapperCertificateModes:
             verify_cert, "audit_verified_certificates", lambda *a, **k: None
         )
 
-        def _fake_verify_proof_tree(path, validator_bin=None, timeout=300):
-            called.append(path)
+        def _fake_verify_proof_tree(path, **kwargs):
+            called.append((path, kwargs))
             raise cli_util.CLIInputError("ERROR: invalid proof tree")
 
         monkeypatch.setattr(
@@ -556,7 +565,9 @@ class TestProofTreeWrapperCertificateModes:
 
         with pytest.raises(cli_util.CLIInputError, match="invalid proof tree"):
             verify_cert.main()
-        assert called == [str(tree_file)]
+        assert called == [
+            (str(tree_file), {"validator_bin": None, "min_bound": 10**37})
+        ]
 
 
 def _write_valid_sharded_bundle(bundle_dir: Path) -> Path:
@@ -753,6 +764,176 @@ class TestShardedProofTreeBundleVerification:
         with pytest.raises(cli_util.CLIInputError) as exc_info:
             verify_proof_tree_bundle(str(bundle_dir), workers=2)
         assert exc_info.value.error_code == "proof_tree_skeleton_rejected"
+
+    def test_validator_cli_digest_pinning_and_min_bound_all_modes(self, tmp_path):
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        # 1) Standalone --proof-tree with --expected-sha256 and --min-bound
+        tree_file = tmp_path / "tree_8.json"
+        tree_bytes = json.dumps(_valid_small_tree()).encode("utf-8")
+        tree_file.write_bytes(tree_bytes)
+        tree_sha = hashlib.sha256(tree_bytes).hexdigest()
+
+        ok_pt = _run_validator(
+            [
+                "--proof-tree",
+                str(tree_file),
+                "--expected-sha256",
+                tree_sha,
+                "--min-bound",
+                "8",
+            ]
+        )
+        assert ok_pt.returncode == 0, ok_pt.stderr
+        assert f"sha256={tree_sha}" in ok_pt.stdout
+
+        bad_pt_sha = _run_validator(
+            ["--proof-tree", str(tree_file), "--expected-sha256", "0" * 64]
+        )
+        assert bad_pt_sha.returncode != 0
+        assert "SHA-256 mismatch" in bad_pt_sha.stderr
+
+        bad_pt_bound = _run_validator(
+            ["--proof-tree", str(tree_file), "--min-bound", "9"]
+        )
+        assert bad_pt_bound.returncode != 0
+        assert "below required minimum bound" in bad_pt_bound.stderr
+
+        # 2) Bundle modes (--proof-tree-bundle, --proof-tree-skeleton, --proof-tree-shard, --proof-tree-shards-batch)
+        bundle_dir = tmp_path / "bundle_pinned"
+        manifest_path = _write_valid_sharded_bundle(bundle_dir)
+        manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+
+        for mode_args in (
+            ["--proof-tree-bundle", str(manifest_path)],
+            ["--proof-tree-skeleton", str(manifest_path)],
+            ["--proof-tree-shard", str(manifest_path), "shard_000000"],
+        ):
+            ok_proc = _run_validator(
+                mode_args
+                + ["--expected-manifest-sha256", manifest_sha, "--min-bound", "100"]
+            )
+            assert ok_proc.returncode == 0, f"{mode_args}: {ok_proc.stderr}"
+
+            bad_sha_proc = _run_validator(
+                mode_args + ["--expected-manifest-sha256", "f" * 64]
+            )
+            assert bad_sha_proc.returncode != 0
+            assert "SHA-256 mismatch" in bad_sha_proc.stderr
+
+            bad_bound_proc = _run_validator(mode_args + ["--min-bound", "101"])
+            assert bad_bound_proc.returncode != 0
+            assert "below required minimum bound" in bad_bound_proc.stderr
+
+        # Batch mode with matching and mismatched digest / min-bound
+        ok_batch = _run_validator(
+            [
+                "--proof-tree-shards-batch",
+                str(manifest_path),
+                "--expected-manifest-sha256",
+                manifest_sha,
+                "--min-bound",
+                "100",
+            ],
+            input_text="shard_000000\n",
+        )
+        assert ok_batch.returncode == 0, ok_batch.stderr
+        assert json.loads(ok_batch.stdout.strip())["ok"] is True
+
+        bad_batch_sha = _run_validator(
+            [
+                "--proof-tree-shards-batch",
+                str(manifest_path),
+                "--expected-manifest-sha256",
+                "f" * 64,
+            ],
+            input_text="shard_000000\n",
+        )
+        assert bad_batch_sha.returncode != 0
+        assert "SHA-256 mismatch" in bad_batch_sha.stderr
+
+        bad_batch_bound = _run_validator(
+            [
+                "--proof-tree-shards-batch",
+                str(manifest_path),
+                "--min-bound",
+                "101",
+            ],
+            input_text="shard_000000\n",
+        )
+        assert bad_batch_bound.returncode != 0
+        assert "below required minimum bound" in bad_batch_bound.stderr
+
+    def test_verify_proof_tree_bundle_swapped_manifest_between_skeleton_and_batch_fails(
+        self, tmp_path, monkeypatch
+    ):
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        bundle_dir = tmp_path / "bundle_toctou"
+        manifest_path = _write_valid_sharded_bundle(bundle_dir)
+        real_popen = subprocess.Popen
+
+        def _swap_manifest_then_popen(cmd, *args, **kwargs):
+            # Swap bundle_manifest.json right after skeleton succeeded and before batch worker starts
+            if "--proof-tree-shards-batch" in cmd:
+                manifest_path.write_text(
+                    manifest_path.read_text(encoding="utf-8") + " ",
+                    encoding="utf-8",
+                )
+            return real_popen(cmd, *args, **kwargs)
+
+        monkeypatch.setattr(verify_cert.subprocess, "Popen", _swap_manifest_then_popen)
+        with pytest.raises(cli_util.CLIInputError) as exc_info:
+            verify_proof_tree_bundle(str(bundle_dir), workers=1)
+        assert exc_info.value.error_code == "proof_tree_shard_rejected"
+
+    def test_verify_proof_tree_file_and_bundle_digest_and_bound_guards(self, tmp_path):
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        tree_file = tmp_path / "tree_8.json"
+        tree_bytes = json.dumps(_valid_small_tree()).encode("utf-8")
+        tree_file.write_bytes(tree_bytes)
+        tree_sha = hashlib.sha256(tree_bytes).hexdigest()
+
+        res = verify_proof_tree_file(
+            str(tree_file), expected_sha256=tree_sha, min_bound=8
+        )
+        assert res["bound"] == "8"
+        assert res["sha256"] == tree_sha
+
+        with pytest.raises(cli_util.CLIInputError) as bad_sha:
+            verify_proof_tree_file(str(tree_file), expected_sha256="0" * 64)
+        assert bad_sha.value.error_code == "proof_tree_digest_mismatch"
+
+        with pytest.raises(cli_util.CLIInputError) as bad_bound:
+            verify_proof_tree_file(str(tree_file), min_bound=9)
+        assert bad_bound.value.error_code == "proof_tree_rejected"
+
+        bundle_dir = tmp_path / "bundle_guards"
+        manifest_path = _write_valid_sharded_bundle(bundle_dir)
+        manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+
+        bundle_res = verify_proof_tree_bundle(
+            str(bundle_dir),
+            workers=1,
+            expected_manifest_sha256=manifest_sha,
+            min_bound=100,
+        )
+        assert bundle_res["bound"] == "100"
+        assert bundle_res["manifest_sha256"] == manifest_sha
+
+        with pytest.raises(cli_util.CLIInputError) as bad_bm_sha:
+            verify_proof_tree_bundle(
+                str(bundle_dir), workers=1, expected_manifest_sha256="1" * 64
+            )
+        assert bad_bm_sha.value.error_code == "proof_tree_bundle_digest_mismatch"
+
+        with pytest.raises(cli_util.CLIInputError) as bad_bm_bound:
+            verify_proof_tree_bundle(str(bundle_dir), workers=1, min_bound=101)
+        assert bad_bm_bound.value.error_code == "proof_tree_bound_mismatch"
 
     def test_monolithic_validator_rejects_shard_ref(self, tmp_path):
         if not find_lean_validator():

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import select
 import shutil
 import subprocess
@@ -375,11 +376,139 @@ def _run_validator_cmd(
         ) from exc
 
 
+_PROOF_TREE_BOUND_RE = re.compile(r"N\s*(?:≤|<=)\s*(\d+)")
+_PROOF_TREE_SHA_RE = re.compile(r"sha256=([0-9a-fA-F]{64})")
+
+
+def _parse_non_negative_int(
+    value: Any,
+    label: str,
+    *,
+    error_code: str,
+    exit_code: int,
+) -> int:
+    """Parse a non-negative integer from an int or decimal string, rejecting bools."""
+    if isinstance(value, bool):
+        raise cli_util.CLIInputError(
+            f"ERROR: Invalid {label}: boolean value {value!r} is not allowed.",
+            error_code=error_code,
+            exit_code=exit_code,
+        )
+    if isinstance(value, int):
+        if value < 0:
+            raise cli_util.CLIInputError(
+                f"ERROR: Invalid {label}: expected non-negative integer, got {value}.",
+                error_code=error_code,
+                exit_code=exit_code,
+            )
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    raise cli_util.CLIInputError(
+        f"ERROR: Invalid {label}: expected non-negative integer, got {value!r}.",
+        error_code=error_code,
+        exit_code=exit_code,
+    )
+
+
+def _extract_cert_proof_tree_bindings(
+    cert: dict[str, Any],
+) -> tuple[str | None, str | None, str | None]:
+    """Extract (proof_tree_path, proof_tree_sha256, bundle_manifest_sha256) from a cert."""
+    tel = cert.get("telemetry")
+    tel_dict = tel if isinstance(tel, dict) else {}
+
+    path = cert.get("proof_tree_path")
+    if path is not None and not isinstance(path, str):
+        raise cli_util.CLIInputError(
+            f"ERROR: Invalid 'proof_tree_path' in certificate: expected string, got {type(path).__name__}.",
+            error_code="proof_tree_invalid_binding",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+
+    def _pick_digest(field: str) -> str | None:
+        top_val = cert.get(field)
+        tel_val = tel_dict.get(field)
+        for v in (top_val, tel_val):
+            if v is not None and (not isinstance(v, str) or not v):
+                raise cli_util.CLIInputError(
+                    f"ERROR: Invalid '{field}' in certificate: expected non-empty string.",
+                    error_code="proof_tree_invalid_binding",
+                    exit_code=cli_util.EXIT_CONFIG_ERROR,
+                )
+        if top_val is not None and tel_val is not None and top_val != tel_val:
+            raise cli_util.CLIInputError(
+                f"ERROR: Conflicting '{field}' between certificate top-level and telemetry.",
+                error_code="proof_tree_conflicting_binding",
+                exit_code=cli_util.EXIT_CONFIG_ERROR,
+            )
+        return top_val if top_val is not None else tel_val
+
+    return (
+        path,
+        _pick_digest("proof_tree_sha256"),
+        _pick_digest("bundle_manifest_sha256"),
+    )
+
+
+def reconcile_proof_tree_bindings(
+    certs: list[dict[str, Any]],
+    *,
+    container: dict[str, Any] | None = None,
+) -> tuple[str | None, str | None, str | None]:
+    """Reconcile proof-tree path and digest bindings across a container and leaf certs."""
+    sources: list[dict[str, Any]] = []
+    if container is not None:
+        sources.append(container)
+    sources.extend(certs)
+
+    paths: set[str] = set()
+    pt_shas: set[str] = set()
+    bm_shas: set[str] = set()
+    for src in sources:
+        if not isinstance(src, dict):
+            continue
+        p, pt_sha, bm_sha = _extract_cert_proof_tree_bindings(src)
+        if p is not None:
+            paths.add(p)
+        if pt_sha is not None:
+            pt_shas.add(pt_sha)
+        if bm_sha is not None:
+            bm_shas.add(bm_sha)
+
+    if len(paths) > 1:
+        raise cli_util.CLIInputError(
+            "ERROR: Conflicting 'proof_tree_path' values across certificates.",
+            error_code="proof_tree_conflicting_binding",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if len(pt_shas) > 1:
+        raise cli_util.CLIInputError(
+            "ERROR: Conflicting 'proof_tree_sha256' values across certificates.",
+            error_code="proof_tree_conflicting_binding",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if len(bm_shas) > 1:
+        raise cli_util.CLIInputError(
+            "ERROR: Conflicting 'bundle_manifest_sha256' values across certificates.",
+            error_code="proof_tree_conflicting_binding",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+
+    return (
+        next(iter(paths), None),
+        next(iter(pt_shas), None),
+        next(iter(bm_shas), None),
+    )
+
+
 def verify_proof_tree_file(
     proof_tree_path: str,
     validator_bin: str | None = None,
     timeout: float | None = 300,
-) -> bool:
+    expected_sha256: str | None = None,
+    min_bound: int | None = None,
+) -> dict[str, Any]:
     """
     Verify a standalone proof-tree certificate using the formally verified Lean 4
     `validator --proof-tree` checker (`UALBF.Certificate.Checker.checkCert` /
@@ -389,6 +518,21 @@ def verify_proof_tree_file(
     if timeout is not None and (isinstance(timeout, bool) or not (timeout > 0)):
         raise cli_util.CLIInputError(
             f"ERROR: --proof-tree-timeout must be > 0, got {timeout}.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if min_bound is not None:
+        min_bound = _parse_non_negative_int(
+            min_bound,
+            "min_bound",
+            error_code="proof_tree_invalid_min_bound",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if expected_sha256 is not None and (
+        not isinstance(expected_sha256, str) or not expected_sha256
+    ):
+        raise cli_util.CLIInputError(
+            "ERROR: expected_sha256 must be a non-empty hex string.",
+            error_code="proof_tree_invalid_digest",
             exit_code=cli_util.EXIT_CONFIG_ERROR,
         )
     if not os.path.exists(proof_tree_path):
@@ -404,10 +548,35 @@ def verify_proof_tree_file(
             f"ERROR: Proof-tree certificate path '{proof_tree_path}' is not a regular file."
         )
 
+    try:
+        with open(proof_tree_path, "rb") as handle:
+            raw_bytes = handle.read()
+    except OSError as exc:
+        raise cli_util.CLIInputError(
+            f"ERROR: Failed to read proof-tree certificate '{proof_tree_path}': {exc}",
+            error_code="proof_tree_read_error",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+        ) from exc
+
+    computed_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    if expected_sha256 is not None and computed_sha256 != expected_sha256:
+        raise cli_util.CLIInputError(
+            f"ERROR: Proof-tree SHA-256 mismatch for '{proof_tree_path}'. "
+            f"Expected: {expected_sha256}, Computed: {computed_sha256}",
+            error_code="proof_tree_digest_mismatch",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+        )
+
     base_dir, validator_path = _resolve_validator_binary(validator_bin)
     env = _build_validator_env(base_dir)
+    cmd = [validator_path, "--proof-tree", proof_tree_path]
+    if expected_sha256 is not None:
+        cmd.extend(["--expected-sha256", expected_sha256])
+    if min_bound is not None:
+        cmd.extend(["--min-bound", str(min_bound)])
+
     proc = _run_validator_cmd(
-        [validator_path, "--proof-tree", proof_tree_path],
+        cmd,
         env=env,
         timeout=timeout,
         context_label=f"'{proof_tree_path}'",
@@ -423,7 +592,46 @@ def verify_proof_tree_file(
             error_code="proof_tree_rejected",
             exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         )
-    return True
+
+    verified_bound: int | None = None
+    bound_match = _PROOF_TREE_BOUND_RE.search(proc.stdout or "")
+    if bound_match:
+        verified_bound = int(bound_match.group(1))
+    else:
+        try:
+            parsed_tree = json.loads(raw_bytes.decode("utf-8"))
+            if isinstance(parsed_tree, dict) and "bound" in parsed_tree:
+                verified_bound = _parse_non_negative_int(
+                    parsed_tree["bound"],
+                    "proof-tree bound",
+                    error_code="proof_tree_invalid_bound",
+                    exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+                )
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            verified_bound = None
+
+    sha_match = _PROOF_TREE_SHA_RE.search(proc.stdout or "")
+    verified_sha256 = sha_match.group(1).lower() if sha_match else computed_sha256
+
+    if min_bound is not None:
+        if verified_bound is None:
+            raise cli_util.CLIInputError(
+                f"ERROR: Unable to determine verified bound for '{proof_tree_path}' to satisfy min_bound={min_bound}.",
+                error_code="proof_tree_bound_mismatch",
+                exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+            )
+        if verified_bound < min_bound:
+            raise cli_util.CLIInputError(
+                f"ERROR: Proof-tree bound ({verified_bound}) is below required minimum bound ({min_bound}).",
+                error_code="proof_tree_bound_mismatch",
+                exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+            )
+
+    return {
+        "proof_tree_path": proof_tree_path,
+        "bound": str(verified_bound) if verified_bound is not None else None,
+        "sha256": verified_sha256,
+    }
 
 
 def verify_proof_tree_bundle(
@@ -432,6 +640,8 @@ def verify_proof_tree_bundle(
     workers: int | None = None,
     checkpoint_path: str | None = None,
     timeout: float | None = None,
+    expected_manifest_sha256: str | None = None,
+    min_bound: int | None = None,
 ) -> dict[str, Any]:
     """
     Verify a sharded proof-tree certificate bundle in parallel using the formally
@@ -462,18 +672,45 @@ def verify_proof_tree_bundle(
             f"ERROR: --proof-tree-timeout must be > 0, got {timeout}.",
             exit_code=cli_util.EXIT_CONFIG_ERROR,
         )
+    if min_bound is not None:
+        min_bound = _parse_non_negative_int(
+            min_bound,
+            "min_bound",
+            error_code="proof_tree_invalid_min_bound",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if expected_manifest_sha256 is not None and (
+        not isinstance(expected_manifest_sha256, str) or not expected_manifest_sha256
+    ):
+        raise cli_util.CLIInputError(
+            "ERROR: expected_manifest_sha256 must be a non-empty hex string.",
+            error_code="proof_tree_invalid_digest",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
     effective_workers = workers if workers is not None else max(1, os.cpu_count() or 1)
 
     try:
-        manifest_sha256 = _sha256_file(manifest_path)
-        with open(manifest_path, encoding="utf-8") as handle:
-            manifest = json.load(handle)
+        with open(manifest_path, "rb") as handle:
+            manifest_bytes = handle.read()
+        manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
     except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise cli_util.CLIInputError(
             f"ERROR: Failed to read bundle manifest '{manifest_path}': {exc}",
             error_code="proof_tree_bundle_invalid_manifest",
             exit_code=cli_util.EXIT_CONFIG_ERROR,
         ) from exc
+
+    if (
+        expected_manifest_sha256 is not None
+        and manifest_sha256 != expected_manifest_sha256
+    ):
+        raise cli_util.CLIInputError(
+            f"ERROR: Bundle manifest SHA-256 mismatch for '{manifest_path}'. "
+            f"Expected: {expected_manifest_sha256}, Computed: {manifest_sha256}",
+            error_code="proof_tree_bundle_digest_mismatch",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+        )
 
     if not isinstance(manifest, dict):
         raise cli_util.CLIInputError(
@@ -489,6 +726,19 @@ def verify_proof_tree_bundle(
                 error_code="proof_tree_bundle_invalid_manifest",
                 exit_code=cli_util.EXIT_CONFIG_ERROR,
             )
+
+    manifest_bound_int = _parse_non_negative_int(
+        manifest["bound"],
+        f"bundle manifest bound in '{manifest_path}'",
+        error_code="proof_tree_bundle_invalid_manifest",
+        exit_code=cli_util.EXIT_CONFIG_ERROR,
+    )
+    if min_bound is not None and manifest_bound_int < min_bound:
+        raise cli_util.CLIInputError(
+            f"ERROR: Bundle manifest bound ({manifest_bound_int}) is below required minimum bound ({min_bound}).",
+            error_code="proof_tree_bound_mismatch",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+        )
 
     root_file = manifest["root_file"]
     root_sha256 = manifest["root_sha256"]
@@ -550,9 +800,18 @@ def verify_proof_tree_bundle(
     base_dir, validator_path = _resolve_validator_binary(validator_bin)
     env = _build_validator_env(base_dir)
 
-    # Step 1: Always verify root skeleton + root SHA-256 via Lean 4.
+    # Step 1: Always verify root skeleton + root SHA-256 via Lean 4 with pinned manifest digest.
+    skel_cmd = [
+        validator_path,
+        "--proof-tree-skeleton",
+        manifest_path,
+        "--expected-manifest-sha256",
+        manifest_sha256,
+    ]
+    if min_bound is not None:
+        skel_cmd.extend(["--min-bound", str(min_bound)])
     skel_proc = _run_validator_cmd(
-        [validator_path, "--proof-tree-skeleton", manifest_path],
+        skel_cmd,
         env=env,
         timeout=timeout,
         context_label=f"skeleton '{manifest_path}'",
@@ -622,9 +881,18 @@ def verify_proof_tree_bundle(
 
         def _worker_loop() -> None:
             nonlocal newly_verified_count
+            batch_cmd = [
+                validator_path,
+                "--proof-tree-shards-batch",
+                manifest_path,
+                "--expected-manifest-sha256",
+                manifest_sha256,
+            ]
+            if min_bound is not None:
+                batch_cmd.extend(["--min-bound", str(min_bound)])
             try:
                 proc = subproc_mod.Popen(
-                    [validator_path, "--proof-tree-shards-batch", manifest_path],
+                    batch_cmd,
                     env=env,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
@@ -806,6 +1074,8 @@ def _verify_combined_proof_tree(
     summary: dict[str, Any],
     *,
     embedded_proof_tree_path: str | None = None,
+    embedded_proof_tree_sha256: str | None = None,
+    embedded_bundle_manifest_sha256: str | None = None,
 ) -> None:
     """Run optional proof-tree or proof-tree-bundle verification for combined --cert runs."""
     cli_proof_tree = getattr(args, "proof_tree", None)
@@ -820,39 +1090,161 @@ def _verify_combined_proof_tree(
             "ERROR: --proof-tree and --proof-tree-bundle are mutually exclusive.",
             exit_code=cli_util.EXIT_CONFIG_ERROR,
         )
+    if embedded_proof_tree_sha256 and embedded_bundle_manifest_sha256:
+        raise cli_util.CLIInputError(
+            "ERROR: Certificate cannot embed both 'proof_tree_sha256' and 'bundle_manifest_sha256'.",
+            error_code="proof_tree_conflicting_binding",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if embedded_proof_tree_path and embedded_bundle_manifest_sha256:
+        raise cli_util.CLIInputError(
+            "ERROR: Certificate cannot embed both 'proof_tree_path' and 'bundle_manifest_sha256'.",
+            error_code="proof_tree_conflicting_binding",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
     if cli_bundle and embedded_proof_tree_path:
         raise cli_util.CLIInputError(
             "ERROR: --proof-tree-bundle cannot be combined with a certificate that embeds 'proof_tree_path'.",
             exit_code=cli_util.EXIT_CONFIG_ERROR,
         )
+    if cli_proof_tree and embedded_proof_tree_path:
+        raise cli_util.CLIInputError(
+            "ERROR: --proof-tree cannot override a certificate that embeds 'proof_tree_path'.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if cli_bundle and embedded_proof_tree_sha256:
+        raise cli_util.CLIInputError(
+            "ERROR: --proof-tree-bundle cannot be combined with a certificate that embeds signed 'proof_tree_sha256'.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if cli_proof_tree and embedded_bundle_manifest_sha256:
+        raise cli_util.CLIInputError(
+            "ERROR: --proof-tree cannot be combined with a certificate that embeds signed 'bundle_manifest_sha256'.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if embedded_bundle_manifest_sha256 and not cli_bundle:
+        raise cli_util.CLIInputError(
+            "ERROR: Certificate embeds signed 'bundle_manifest_sha256'; supply --proof-tree-bundle to verify it.",
+            error_code="proof_tree_missing_artifact",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if (
+        embedded_proof_tree_sha256
+        and not embedded_proof_tree_path
+        and not cli_proof_tree
+    ):
+        raise cli_util.CLIInputError(
+            "ERROR: Certificate embeds signed 'proof_tree_sha256'; supply --proof-tree to verify it.",
+            error_code="proof_tree_missing_artifact",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+
+    proof_tree_path = embedded_proof_tree_path or cli_proof_tree
+    if not cli_bundle and not proof_tree_path:
+        return
+
+    target_max_log10 = summary.get("target_max_log10")
+    if (
+        target_max_log10 is None
+        or isinstance(target_max_log10, bool)
+        or not isinstance(target_max_log10, int)
+        or target_max_log10 < 0
+    ):
+        raise cli_util.CLIInputError(
+            "ERROR: Combined proof-tree verification requires a valid non-negative integer 'target_max_log10' in certificate telemetry.",
+            error_code="proof_tree_missing_target_bound",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    required_bound = 10**target_max_log10
 
     if cli_bundle:
         verify_proof_tree_bundle_fn = resolve_verify_cert_attr(
             "verify_proof_tree_bundle", verify_proof_tree_bundle
         )
         summary["proof_tree_bundle_path"] = cli_bundle
-        bundle_summary = verify_proof_tree_bundle_fn(
-            cli_bundle,
-            validator_bin=validator_bin,
-            workers=workers,
-            checkpoint_path=checkpoint,
-            timeout=timeout,
+        bundle_kwargs: dict[str, Any] = {
+            "validator_bin": validator_bin,
+            "workers": workers,
+            "checkpoint_path": checkpoint,
+            "timeout": timeout,
+            "min_bound": required_bound,
+        }
+        if embedded_bundle_manifest_sha256 is not None:
+            bundle_kwargs["expected_manifest_sha256"] = embedded_bundle_manifest_sha256
+        bundle_summary = verify_proof_tree_bundle_fn(cli_bundle, **bundle_kwargs)
+        if not isinstance(bundle_summary, dict) or "bound" not in bundle_summary:
+            raise cli_util.CLIInputError(
+                "ERROR: Sharded proof-tree bundle verifier did not return a verified 'bound'.",
+                error_code="proof_tree_bound_mismatch",
+                exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+            )
+        verified_bound = _parse_non_negative_int(
+            bundle_summary["bound"],
+            "verified bundle bound",
+            error_code="proof_tree_bound_mismatch",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         )
-        if isinstance(bundle_summary, dict):
-            summary["bundle"] = bundle_summary
+        if verified_bound < required_bound:
+            raise cli_util.CLIInputError(
+                f"ERROR: Proof-tree bundle bound ({verified_bound}) is below certificate target bound "
+                f"10^{target_max_log10} ({required_bound}).",
+                error_code="proof_tree_bound_mismatch",
+                exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+            )
+        if (
+            embedded_bundle_manifest_sha256 is not None
+            and bundle_summary.get("manifest_sha256") != embedded_bundle_manifest_sha256
+        ):
+            raise cli_util.CLIInputError(
+                f"ERROR: Verified bundle manifest SHA-256 ({bundle_summary.get('manifest_sha256')}) "
+                f"does not match signed 'bundle_manifest_sha256' ({embedded_bundle_manifest_sha256}).",
+                error_code="proof_tree_bundle_digest_mismatch",
+                exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+            )
+        summary["bundle"] = bundle_summary
         return
 
-    proof_tree_path = cli_proof_tree or embedded_proof_tree_path
-    if proof_tree_path:
-        verify_proof_tree_fn = resolve_verify_cert_attr(
-            "verify_proof_tree_file", verify_proof_tree_file
+    assert proof_tree_path is not None
+    verify_proof_tree_fn = resolve_verify_cert_attr(
+        "verify_proof_tree_file", verify_proof_tree_file
+    )
+    summary["proof_tree_path"] = proof_tree_path
+    pt_kwargs: dict[str, Any] = {
+        "validator_bin": validator_bin,
+        "min_bound": required_bound,
+    }
+    if timeout is not None:
+        pt_kwargs["timeout"] = timeout
+    if embedded_proof_tree_sha256 is not None:
+        pt_kwargs["expected_sha256"] = embedded_proof_tree_sha256
+    pt_result = verify_proof_tree_fn(proof_tree_path, **pt_kwargs)
+    if not isinstance(pt_result, dict) or pt_result.get("bound") is None:
+        raise cli_util.CLIInputError(
+            "ERROR: Proof-tree verifier did not return a verified 'bound'.",
+            error_code="proof_tree_bound_mismatch",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         )
-        summary["proof_tree_path"] = proof_tree_path
-        if timeout is not None:
-            verify_proof_tree_fn(
-                proof_tree_path,
-                validator_bin=validator_bin,
-                timeout=timeout,
-            )
-        else:
-            verify_proof_tree_fn(proof_tree_path, validator_bin=validator_bin)
+    verified_pt_bound = _parse_non_negative_int(
+        pt_result["bound"],
+        "verified proof-tree bound",
+        error_code="proof_tree_bound_mismatch",
+        exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+    )
+    if verified_pt_bound < required_bound:
+        raise cli_util.CLIInputError(
+            f"ERROR: Proof-tree bound ({verified_pt_bound}) is below certificate target bound "
+            f"10^{target_max_log10} ({required_bound}).",
+            error_code="proof_tree_bound_mismatch",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+        )
+    if (
+        embedded_proof_tree_sha256 is not None
+        and pt_result.get("sha256") != embedded_proof_tree_sha256
+    ):
+        raise cli_util.CLIInputError(
+            f"ERROR: Verified proof-tree SHA-256 ({pt_result.get('sha256')}) "
+            f"does not match signed 'proof_tree_sha256' ({embedded_proof_tree_sha256}).",
+            error_code="proof_tree_digest_mismatch",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+        )
+    summary["proof_tree"] = pt_result

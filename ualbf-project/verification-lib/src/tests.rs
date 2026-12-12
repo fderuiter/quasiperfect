@@ -484,6 +484,8 @@ fn test_verify_certificate_core_and_ffi_upfront_checks_and_valid_flow() {
         Some(0),
         None,
         None,
+        None,
+        None,
     );
     let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
     let valid_cert_json = serde_json::json!({
@@ -565,6 +567,8 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
         Some(0),
         Some(true),
         None,
+        None,
+        None,
     );
     let bad_sig = hex::encode(signing_key.sign(bad_payload.as_bytes()).to_bytes());
     let bad_cert = serde_json::json!({
@@ -608,6 +612,8 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
         Some(0),
         Some(false),
         Some(&sidecar_resolution_hash),
+        None,
+        None,
     );
     assert!(good_payload.contains("\"math_interruptions\":0"));
     assert!(good_payload.contains("\"bounds_exceeded\":false"));
@@ -687,6 +693,8 @@ fn test_verify_certificate_core_with_expected_manifest_hash_skips_disk_read() {
         Some(0),
         None,
         None,
+        None,
+        None,
     );
     let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
     let valid_cert_json = serde_json::json!({
@@ -742,6 +750,8 @@ fn test_verify_certificate_core_binds_is_synthetic() {
         None,
         None,
         None,
+        None,
+        None,
         Some(true),
     );
     assert!(payload.contains("\"is_synthetic\":true"));
@@ -782,6 +792,201 @@ fn test_verify_certificate_core_binds_is_synthetic() {
     assert!(flipped_err
         .message()
         .contains("Invalid cryptographic signature"));
+}
+
+#[cfg(feature = "signing")]
+#[test]
+fn test_verify_certificate_core_binds_proof_tree_and_bundle_manifest_digests() {
+    use ed25519_dalek::{Signer, SigningKey};
+
+    let manifest_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let verified_logic_hash = "deadbeef";
+    let signing_key = SigningKey::from_bytes(&[13u8; 32]);
+    let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
+    let proof_tree_sha = "11".repeat(32);
+    let bundle_manifest_sha = "22".repeat(32);
+
+    // 1. Legacy certificate omitting proof_tree_sha256 and bundle_manifest_sha256 still verifies
+    let legacy_payload = format_payload(
+        manifest_hash,
+        verified_logic_hash,
+        None,
+        10,
+        35,
+        37,
+        "",
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(0),
+        Some(false),
+        None,
+        None,
+        None,
+    );
+    assert!(!legacy_payload.contains("proof_tree_sha256"));
+    assert!(!legacy_payload.contains("bundle_manifest_sha256"));
+    let legacy_sig = hex::encode(signing_key.sign(legacy_payload.as_bytes()).to_bytes());
+    let legacy_cert = serde_json::json!({
+        "manifest_hash": manifest_hash,
+        "verified_logic_hash": verified_logic_hash,
+        "public_key": pub_hex,
+        "signature": legacy_sig,
+        "telemetry": {
+            "total_branches_searched": 10,
+            "target_min_log10": 35,
+            "target_max_log10": 37,
+            "trace_hash": "",
+            "factorization_depth": 0,
+            "math_interruptions": 0,
+            "bounds_exceeded": false
+        }
+    });
+    assert!(
+        verify_certificate_core(&legacy_cert.to_string(), &pub_hex, Some(manifest_hash)).is_ok()
+    );
+
+    // 2. Certificate binding proof_tree_sha256 verifies and rejects tampering or stripping
+    let pt_payload = format_payload(
+        manifest_hash,
+        verified_logic_hash,
+        None,
+        10,
+        35,
+        37,
+        "",
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(0),
+        Some(false),
+        None,
+        Some(&proof_tree_sha),
+        None,
+    );
+    assert!(pt_payload.contains(&proof_tree_sha));
+    assert!(!pt_payload.contains("bundle_manifest_sha256"));
+    let pt_sig = hex::encode(signing_key.sign(pt_payload.as_bytes()).to_bytes());
+    let pt_cert = serde_json::json!({
+        "manifest_hash": manifest_hash,
+        "verified_logic_hash": verified_logic_hash,
+        "public_key": pub_hex,
+        "signature": pt_sig,
+        "proof_tree_sha256": proof_tree_sha,
+        "telemetry": {
+            "total_branches_searched": 10,
+            "target_min_log10": 35,
+            "target_max_log10": 37,
+            "trace_hash": "",
+            "factorization_depth": 0,
+            "math_interruptions": 0,
+            "bounds_exceeded": false,
+            "proof_tree_sha256": proof_tree_sha
+        }
+    });
+    assert!(verify_certificate_core(&pt_cert.to_string(), &pub_hex, Some(manifest_hash)).is_ok());
+
+    let tampered_pt = pt_cert
+        .to_string()
+        .replace(&proof_tree_sha, &"33".repeat(32));
+    let err = verify_certificate_core(&tampered_pt, &pub_hex, Some(manifest_hash)).unwrap_err();
+    assert!(err.message().contains("Invalid cryptographic signature"));
+
+    let mut stripped_pt = pt_cert.clone();
+    stripped_pt
+        .as_object_mut()
+        .unwrap()
+        .remove("proof_tree_sha256");
+    stripped_pt["telemetry"]
+        .as_object_mut()
+        .unwrap()
+        .remove("proof_tree_sha256");
+    let strip_err =
+        verify_certificate_core(&stripped_pt.to_string(), &pub_hex, Some(manifest_hash))
+            .unwrap_err();
+    assert!(strip_err
+        .message()
+        .contains("Invalid cryptographic signature"));
+
+    // Conflicting top-level vs telemetry proof_tree_sha256 fails closed
+    let mut conflicting_pt = pt_cert;
+    conflicting_pt["proof_tree_sha256"] = serde_json::Value::String("44".repeat(32));
+    let conflict_err =
+        verify_certificate_core(&conflicting_pt.to_string(), &pub_hex, Some(manifest_hash))
+            .unwrap_err();
+    assert!(conflict_err
+        .message()
+        .contains("Conflicting 'proof_tree_sha256'"));
+
+    // 3. Certificate binding bundle_manifest_sha256 verifies and rejects tampering or stripping
+    let bm_payload = format_payload(
+        manifest_hash,
+        verified_logic_hash,
+        None,
+        10,
+        35,
+        37,
+        "",
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(0),
+        Some(false),
+        None,
+        None,
+        Some(&bundle_manifest_sha),
+    );
+    assert!(bm_payload.contains(&bundle_manifest_sha));
+    assert!(!bm_payload.contains("proof_tree_sha256"));
+    let bm_sig = hex::encode(signing_key.sign(bm_payload.as_bytes()).to_bytes());
+    let bm_cert = serde_json::json!({
+        "manifest_hash": manifest_hash,
+        "verified_logic_hash": verified_logic_hash,
+        "public_key": pub_hex,
+        "signature": bm_sig,
+        "bundle_manifest_sha256": bundle_manifest_sha,
+        "telemetry": {
+            "total_branches_searched": 10,
+            "target_min_log10": 35,
+            "target_max_log10": 37,
+            "trace_hash": "",
+            "factorization_depth": 0,
+            "math_interruptions": 0,
+            "bounds_exceeded": false
+        }
+    });
+    assert!(verify_certificate_core(&bm_cert.to_string(), &pub_hex, Some(manifest_hash)).is_ok());
+
+    let tampered_bm = bm_cert
+        .to_string()
+        .replace(&bundle_manifest_sha, &"55".repeat(32));
+    let bm_err = verify_certificate_core(&tampered_bm, &pub_hex, Some(manifest_hash)).unwrap_err();
+    assert!(bm_err.message().contains("Invalid cryptographic signature"));
+
+    let mut conflicting_bm = bm_cert;
+    conflicting_bm["telemetry"]["bundle_manifest_sha256"] =
+        serde_json::Value::String("66".repeat(32));
+    let bm_conflict_err =
+        verify_certificate_core(&conflicting_bm.to_string(), &pub_hex, Some(manifest_hash))
+            .unwrap_err();
+    assert!(bm_conflict_err
+        .message()
+        .contains("Conflicting 'bundle_manifest_sha256'"));
 }
 
 #[test]

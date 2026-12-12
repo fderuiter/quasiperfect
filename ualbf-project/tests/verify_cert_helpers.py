@@ -246,6 +246,14 @@ def write_files(manifest: dict, cert: dict) -> tuple[str, str]:
         map_obj["math_interruptions"] = tel["math_interruptions"]
     if "bounds_exceeded" in tel:
         map_obj["bounds_exceeded"] = tel["bounds_exceeded"]
+    proof_tree_sha256 = tel.get("proof_tree_sha256") or cert.get("proof_tree_sha256")
+    if proof_tree_sha256:
+        map_obj["proof_tree_sha256"] = proof_tree_sha256
+    bundle_manifest_sha256 = tel.get("bundle_manifest_sha256") or cert.get(
+        "bundle_manifest_sha256"
+    )
+    if bundle_manifest_sha256:
+        map_obj["bundle_manifest_sha256"] = bundle_manifest_sha256
     payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
     pub_hex, sig_hex = sign_payload(payload)
     cert["signature"] = sig_hex

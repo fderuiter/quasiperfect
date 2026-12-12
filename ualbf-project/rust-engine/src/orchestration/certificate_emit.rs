@@ -36,6 +36,8 @@ pub(super) fn emit_formal_certificate(
     outcome: ModeExecutionOutcome,
     sidecar_hash: String,
     sidecar_resolution_hash: Option<String>,
+    proof_tree_sha256: Option<String>,
+    bundle_manifest_sha256: Option<String>,
     bounds_exceeded: bool,
     phase2_elapsed: std::time::Duration,
     total_start: std::time::Instant,
@@ -99,6 +101,8 @@ pub(super) fn emit_formal_certificate(
             Some(outcome.telemetry_data.math_interruptions as u64),
             Some(bounds_exceeded),
             sidecar_resolution_hash.as_deref(),
+            proof_tree_sha256.as_deref(),
+            bundle_manifest_sha256.as_deref(),
         );
         let signature = signing_key.sign(payload_to_sign.as_bytes());
         (
@@ -137,6 +141,8 @@ pub(super) fn emit_formal_certificate(
         trace_hash: trace_hash.clone(),
         sidecar_hash: sidecar_hash.clone(),
         sidecar_resolution_hash: sidecar_resolution_hash.clone(),
+        proof_tree_sha256: proof_tree_sha256.clone(),
+        bundle_manifest_sha256: bundle_manifest_sha256.clone(),
         factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
         bounds_exceeded,
         explored_ranges: outcome.explored_ranges_out,
@@ -231,6 +237,8 @@ pub(super) fn emit_formal_certificate(
         verification_mode: config.proof_mode.clone(),
         lattice_witnesses,
         compositeness_witnesses,
+        proof_tree_sha256,
+        bundle_manifest_sha256,
     };
 
     let cert_json = match serde_json::to_string_pretty(&cert) {

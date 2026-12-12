@@ -212,6 +212,8 @@ fn run_with_cli(cli: VerificationCli) -> Result<(), String> {
                 None,
                 None,
                 None,
+                None,
+                None,
             );
             println!("{}", payload);
             Ok(())
