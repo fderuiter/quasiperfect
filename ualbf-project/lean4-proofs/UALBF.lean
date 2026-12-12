@@ -16,6 +16,7 @@ import UALBF.Pure.ABCConjecture
 import UALBF.Pure.MultiplicativeOrder
 import UALBF.Pure.QuadraticObstruction
 import UALBF.Pure.DiophantinePower
+import UALBF.Pure.ProductMinimization
 
 -- Layer 2: QPN Theory (requires IsQuasiperfect)
 import UALBF.QPN.BasicProperties
@@ -27,9 +28,10 @@ import UALBF.QPN.ValuationOrderCore
 import UALBF.QPN.ValuationOrderCert
 import UALBF.QPN.TouchardQPN
 import UALBF.QPN.PrasadSunitha
-import UALBF.QPN.AnalyticalLowerBound
+import UALBF.QPN.BaselineLowerBound
 import UALBF.QPN.AbundancyBound
 import UALBF.QPN.Coprime3Omega9Cert
+import UALBF.QPN.AnalyticalLowerBound
 import UALBF.QPN.SmoothnessStraddleCore
 import UALBF.QPN.SmoothnessStraddleVerifier
 import UALBF.QPN.SmoothnessBound

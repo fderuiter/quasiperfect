@@ -1,0 +1,347 @@
+import Mathlib.Data.Rat.Defs
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.FieldSimp
+
+/-!
+# Pure Rational Product Minimization
+
+Standalone Layer 1 (Pure) module providing threshold and Euler-product-coupled
+Lagrangian product-minimization lemmas over `ℕ` and `ℚ`. Contains ZERO
+`IsQuasiperfect` or QPN-specific hypotheses.
+
+## Main Results
+- `prod_ge_of_winner_set`: natural-number finite-threshold product minimization.
+- `prod_ge_of_winner_set_rat`: rational finite-threshold product minimization (`M ≥ 1`).
+- `prod_ge_of_sub_one_set_rat`: unconstrained-cardinality product minimization (`M = 1`).
+- `prod_weight_ge_of_euler_and_card`: Euler-product-coupled Lagrangian minimization
+  with cardinality lower bound (`|W| ≤ |S|`).
+- `prod_weight_ge_of_euler`: Euler-product-coupled Lagrangian minimization without
+  a cardinality constraint (`M = 1`).
+- `sq_mul_pred_div_pow_mono`: monotonicity of `p^2 * ((p - 1) / p)^a` for `p ≥ 2`.
+- Exact `Nat`-to-`ℚ` cross-multiplication bridge lemmas for pure-kernel `decide` checkers.
+-/
+
+namespace UALBF.Pure.ProductMinimization
+
+open Finset
+
+/-! ### Threshold Product-Minimization Lemmas -/
+
+/-- Natural-number product-minimization lemma: if `W` has `W.card ≤ S.card`,
+    every element of `W` has weight `f p ≤ M` (with `1 ≤ M`), and every element of
+    `S \ W` has weight `f p ≥ M`, then `∏ p ∈ W, f p ≤ ∏ p ∈ S, f p`. -/
+lemma prod_ge_of_winner_set {W S : Finset ℕ} {f : ℕ → ℕ} {M : ℕ}
+    (hM : 1 ≤ M)
+    (hcard : W.card ≤ S.card)
+    (hW_le : ∀ p ∈ W, f p ≤ M)
+    (hS_ge : ∀ p ∈ S, p ∉ W → M ≤ f p) :
+    ∏ p ∈ W, f p ≤ ∏ p ∈ S, f p := by
+  have hW_split : ∏ p ∈ W, f p = (∏ p ∈ W ∩ S, f p) * (∏ p ∈ W \ S, f p) :=
+    (Finset.prod_inter_mul_prod_diff W S f).symm
+  have hS_split : ∏ p ∈ S, f p = (∏ p ∈ S ∩ W, f p) * (∏ p ∈ S \ W, f p) :=
+    (Finset.prod_inter_mul_prod_diff S W f).symm
+  have hcard_diff : (W \ S).card ≤ (S \ W).card := by
+    have h1 := Finset.card_inter_add_card_sdiff W S
+    have h2 := Finset.card_inter_add_card_sdiff S W
+    rw [Finset.inter_comm] at h2
+    omega
+  have h_le_M : ∏ p ∈ W \ S, f p ≤ M ^ (W \ S).card := by
+    calc ∏ p ∈ W \ S, f p
+        ≤ ∏ _p ∈ W \ S, M := by
+          apply Finset.prod_le_prod'
+          intro p hp
+          exact hW_le p (Finset.mem_sdiff.mp hp).1
+      _ = M ^ (W \ S).card := Finset.prod_const M
+  have h_M_pow : M ^ (W \ S).card ≤ M ^ (S \ W).card :=
+    Nat.pow_le_pow_right hM hcard_diff
+  have h_M_le : M ^ (S \ W).card ≤ ∏ p ∈ S \ W, f p := by
+    calc M ^ (S \ W).card
+        = ∏ _p ∈ S \ W, M := (Finset.prod_const M).symm
+      _ ≤ ∏ p ∈ S \ W, f p := by
+          apply Finset.prod_le_prod'
+          intro p hp
+          have hmem := Finset.mem_sdiff.mp hp
+          exact hS_ge p hmem.1 hmem.2
+  rw [hW_split, hS_split, Finset.inter_comm S W]
+  exact Nat.mul_le_mul_left _ (le_trans h_le_M (le_trans h_M_pow h_M_le))
+
+/-- Rational product-minimization lemma with cardinality constraint:
+    if `1 ≤ M`, `W.card ≤ S.card`, `0 ≤ g p ≤ M` on `W`, `0 ≤ g p` on `S`,
+    and `M ≤ g p` on `S \ W`, then `∏ p ∈ W, g p ≤ ∏ p ∈ S, g p`. -/
+lemma prod_ge_of_winner_set_rat {W S : Finset ℕ} {g : ℕ → ℚ} {M : ℚ}
+    (hM : 1 ≤ M)
+    (hcard : W.card ≤ S.card)
+    (hW_nonneg : ∀ p ∈ W, 0 ≤ g p)
+    (hW_le : ∀ p ∈ W, g p ≤ M)
+    (hS_ge : ∀ p ∈ S, p ∉ W → M ≤ g p) :
+    ∏ p ∈ W, g p ≤ ∏ p ∈ S, g p := by
+  have hW_split : ∏ p ∈ W, g p = (∏ p ∈ W ∩ S, g p) * (∏ p ∈ W \ S, g p) :=
+    (Finset.prod_inter_mul_prod_diff W S g).symm
+  have hS_split : ∏ p ∈ S, g p = (∏ p ∈ S ∩ W, g p) * (∏ p ∈ S \ W, g p) :=
+    (Finset.prod_inter_mul_prod_diff S W g).symm
+  have hcard_diff : (W \ S).card ≤ (S \ W).card := by
+    have h1 := Finset.card_inter_add_card_sdiff W S
+    have h2 := Finset.card_inter_add_card_sdiff S W
+    rw [Finset.inter_comm] at h2
+    omega
+  have h_inter_nonneg : 0 ≤ ∏ p ∈ W ∩ S, g p :=
+    Finset.prod_nonneg fun p hp => hW_nonneg p (Finset.mem_inter.mp hp).1
+  have h_le_M : ∏ p ∈ W \ S, g p ≤ M ^ (W \ S).card := by
+    calc ∏ p ∈ W \ S, g p
+        ≤ ∏ _p ∈ W \ S, M :=
+          Finset.prod_le_prod
+            (fun p hp => hW_nonneg p (Finset.mem_sdiff.mp hp).1)
+            (fun p hp => hW_le p (Finset.mem_sdiff.mp hp).1)
+      _ = M ^ (W \ S).card := Finset.prod_const M
+  have h_M_pow : M ^ (W \ S).card ≤ M ^ (S \ W).card :=
+    pow_le_pow_right₀ hM hcard_diff
+  have h_M_le : M ^ (S \ W).card ≤ ∏ p ∈ S \ W, g p := by
+    calc M ^ (S \ W).card
+        = ∏ _p ∈ S \ W, M := (Finset.prod_const M).symm
+      _ ≤ ∏ p ∈ S \ W, g p :=
+          Finset.prod_le_prod
+            (fun _ _ => le_trans zero_le_one hM)
+            (fun p hp => by
+              have hmem := Finset.mem_sdiff.mp hp
+              exact hS_ge p hmem.1 hmem.2)
+  rw [hW_split, hS_split, Finset.inter_comm S W]
+  exact mul_le_mul_of_nonneg_left (le_trans h_le_M (le_trans h_M_pow h_M_le)) h_inter_nonneg
+
+/-- Rational product-minimization lemma without a cardinality constraint (`M = 1`):
+    if `0 ≤ g p ≤ 1` on `W` and `1 ≤ g p` on `S \ W`, then
+    `∏ p ∈ W, g p ≤ ∏ p ∈ S, g p` for every finite set `S`. -/
+lemma prod_ge_of_sub_one_set_rat {W S : Finset ℕ} {g : ℕ → ℚ}
+    (hW_nonneg : ∀ p ∈ W, 0 ≤ g p)
+    (hW_le : ∀ p ∈ W, g p ≤ 1)
+    (hS_ge : ∀ p ∈ S, p ∉ W → 1 ≤ g p) :
+    ∏ p ∈ W, g p ≤ ∏ p ∈ S, g p := by
+  have hW_split : ∏ p ∈ W, g p = (∏ p ∈ W ∩ S, g p) * (∏ p ∈ W \ S, g p) :=
+    (Finset.prod_inter_mul_prod_diff W S g).symm
+  have hS_split : ∏ p ∈ S, g p = (∏ p ∈ S ∩ W, g p) * (∏ p ∈ S \ W, g p) :=
+    (Finset.prod_inter_mul_prod_diff S W g).symm
+  have h_inter_nonneg : 0 ≤ ∏ p ∈ W ∩ S, g p :=
+    Finset.prod_nonneg fun p hp => hW_nonneg p (Finset.mem_inter.mp hp).1
+  have h_le_one : ∏ p ∈ W \ S, g p ≤ 1 := by
+    calc ∏ p ∈ W \ S, g p
+        ≤ ∏ _p ∈ W \ S, (1 : ℚ) :=
+          Finset.prod_le_prod
+            (fun p hp => hW_nonneg p (Finset.mem_sdiff.mp hp).1)
+            (fun p hp => hW_le p (Finset.mem_sdiff.mp hp).1)
+      _ = 1 := Finset.prod_const_one
+  have h_one_le : (1 : ℚ) ≤ ∏ p ∈ S \ W, g p := by
+    calc (1 : ℚ)
+        = ∏ _p ∈ S \ W, (1 : ℚ) := Finset.prod_const_one.symm
+      _ ≤ ∏ p ∈ S \ W, g p :=
+          Finset.prod_le_prod
+            (fun _ _ => zero_le_one)
+            (fun p hp => by
+              have hmem := Finset.mem_sdiff.mp hp
+              exact hS_ge p hmem.1 hmem.2)
+  rw [hW_split, hS_split, Finset.inter_comm S W]
+  exact mul_le_mul_of_nonneg_left (le_trans h_le_one h_one_le) h_inter_nonneg
+
+/-! ### Euler-Product-Coupled Lagrangian Minimization -/
+
+/-- Exact Lagrangian identity: for any finite set `S` of integers `≥ 2`,
+    `∏ p ∈ S, w p = (∏ p ∈ S, p / (p - 1)) ^ a * ∏ p ∈ S, (w p * ((p - 1) / p) ^ a)`. -/
+lemma prod_weight_eq_euler_pow_mul_lagrangian {S : Finset ℕ} (w : ℕ → ℕ) (a : ℕ)
+    (hS_ge2 : ∀ p ∈ S, 2 ≤ p) :
+    (∏ p ∈ S, (w p : ℚ)) =
+      (∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1))) ^ a *
+        ∏ p ∈ S, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) := by
+  rw [← Finset.prod_pow, ← Finset.prod_mul_distrib]
+  apply Finset.prod_congr rfl
+  intro p hp
+  have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hS_ge2 p hp
+  have hp_ne : (p : ℚ) ≠ 0 := by linarith
+  have hpm1_ne : (p : ℚ) - 1 ≠ 0 := by linarith
+  have hcancel :
+      (((p : ℚ) / ((p : ℚ) - 1)) ^ a) * ((((p : ℚ) - 1) / (p : ℚ)) ^ a) = 1 := by
+    rw [← mul_pow]
+    have h1 : ((p : ℚ) / ((p : ℚ) - 1)) * (((p : ℚ) - 1) / (p : ℚ)) = 1 := by
+      field_simp [hp_ne, hpm1_ne]
+    rw [h1, one_pow]
+  calc (w p : ℚ)
+      = (w p : ℚ) * 1 := (mul_one _).symm
+    _ = (w p : ℚ) * ((((p : ℚ) / ((p : ℚ) - 1)) ^ a) * ((((p : ℚ) - 1) / (p : ℚ)) ^ a)) := by
+        rw [hcancel]
+    _ = ((p : ℚ) / ((p : ℚ) - 1)) ^ a * ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) := by
+        ring
+
+/-- Nonnegativity of the Lagrangian weight `(w p : ℚ) * (((p : ℚ) - 1) / p) ^ a` for `p ≥ 2`. -/
+lemma lagrangian_weight_nonneg (w : ℕ → ℕ) (a : ℕ) {p : ℕ} (hp : 2 ≤ p) :
+    (0 : ℚ) ≤ (w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a := by
+  have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp
+  have hfrac : (0 : ℚ) ≤ ((p : ℚ) - 1) / (p : ℚ) := div_nonneg (by linarith) (by linarith)
+  exact mul_nonneg (Nat.cast_nonneg _) (pow_nonneg hfrac a)
+
+/-- Abundancy-coupled product minimization with cardinality lower bound:
+    if `∏ p ∈ S, p / (p - 1) ≥ T ≥ 0`, `W.card ≤ S.card`, `1 ≤ M`,
+    `g(p) = w(p) * ((p - 1) / p) ^ a ≤ M` on `W`, and `g(p) ≥ M` on `S \ W`, then
+    `T ^ a * ∏ p ∈ W, g(p) ≤ ∏ p ∈ S, w(p)`. -/
+theorem prod_weight_ge_of_euler_and_card {W S : Finset ℕ} {w : ℕ → ℕ} {a : ℕ} {T M : ℚ}
+    (hT_nonneg : 0 ≤ T)
+    (hM : 1 ≤ M)
+    (hcard : W.card ≤ S.card)
+    (hS_ge2 : ∀ p ∈ S, 2 ≤ p)
+    (hW_ge2 : ∀ p ∈ W, 2 ≤ p)
+    (hEuler : T ≤ ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)))
+    (hW_le : ∀ p ∈ W, (w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a ≤ M)
+    (hS_ge : ∀ p ∈ S, p ∉ W → M ≤ (w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) :
+    T ^ a * ∏ p ∈ W, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) ≤
+      ∏ p ∈ S, (w p : ℚ) := by
+  rw [prod_weight_eq_euler_pow_mul_lagrangian w a hS_ge2]
+  have hpow : T ^ a ≤ (∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1))) ^ a :=
+    pow_le_pow_left₀ hT_nonneg hEuler a
+  have hprod :
+      ∏ p ∈ W, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) ≤
+        ∏ p ∈ S, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) :=
+    prod_ge_of_winner_set_rat hM hcard
+      (fun p hp => lagrangian_weight_nonneg w a (hW_ge2 p hp))
+      hW_le hS_ge
+  have hW_prod_nonneg : (0 : ℚ) ≤ ∏ p ∈ W, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) :=
+    Finset.prod_nonneg fun p hp => lagrangian_weight_nonneg w a (hW_ge2 p hp)
+  exact mul_le_mul hpow hprod hW_prod_nonneg (pow_nonneg (le_trans hT_nonneg hEuler) a)
+
+/-- Abundancy-coupled product minimization without a cardinality constraint (`M = 1`):
+    if `∏ p ∈ S, p / (p - 1) ≥ T ≥ 0`, `g(p) = w(p) * ((p - 1) / p) ^ a ≤ 1` on `W`,
+    and `g(p) ≥ 1` on `S \ W`, then `T ^ a * ∏ p ∈ W, g(p) ≤ ∏ p ∈ S, w(p)`. -/
+theorem prod_weight_ge_of_euler {W S : Finset ℕ} {w : ℕ → ℕ} {a : ℕ} {T : ℚ}
+    (hT_nonneg : 0 ≤ T)
+    (hS_ge2 : ∀ p ∈ S, 2 ≤ p)
+    (hW_ge2 : ∀ p ∈ W, 2 ≤ p)
+    (hEuler : T ≤ ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)))
+    (hW_le : ∀ p ∈ W, (w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a ≤ 1)
+    (hS_ge : ∀ p ∈ S, p ∉ W → 1 ≤ (w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) :
+    T ^ a * ∏ p ∈ W, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) ≤
+      ∏ p ∈ S, (w p : ℚ) := by
+  rw [prod_weight_eq_euler_pow_mul_lagrangian w a hS_ge2]
+  have hpow : T ^ a ≤ (∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1))) ^ a :=
+    pow_le_pow_left₀ hT_nonneg hEuler a
+  have hprod :
+      ∏ p ∈ W, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) ≤
+        ∏ p ∈ S, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) :=
+    prod_ge_of_sub_one_set_rat
+      (fun p hp => lagrangian_weight_nonneg w a (hW_ge2 p hp))
+      hW_le hS_ge
+  have hW_prod_nonneg : (0 : ℚ) ≤ ∏ p ∈ W, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) :=
+    Finset.prod_nonneg fun p hp => lagrangian_weight_nonneg w a (hW_ge2 p hp)
+  exact mul_le_mul hpow hprod hW_prod_nonneg (pow_nonneg (le_trans hT_nonneg hEuler) a)
+
+/-! ### Monotonicity and `Nat`-to-`ℚ` Cross-Multiplication Bridges -/
+
+/-- `(x - 1) / x` is monotone increasing for `2 ≤ a ≤ b`. -/
+lemma pred_div_mono {a b : ℕ} (ha : 2 ≤ a) (hab : a ≤ b) :
+    ((a : ℚ) - 1) / (a : ℚ) ≤ ((b : ℚ) - 1) / (b : ℚ) := by
+  have ha_pos : (0 : ℚ) < (a : ℚ) := by exact_mod_cast (show 0 < a by omega)
+  have hb_pos : (0 : ℚ) < (b : ℚ) := by exact_mod_cast (show 0 < b by omega)
+  have hab_q : (a : ℚ) ≤ (b : ℚ) := by exact_mod_cast hab
+  rw [div_le_div_iff₀ ha_pos hb_pos]
+  linarith
+
+/-- `p ^ 2 * ((p - 1) / p) ^ a` is monotone increasing for `2 ≤ p₀ ≤ p`. -/
+lemma sq_mul_pred_div_pow_mono {p₀ p : ℕ} (a : ℕ) (hp₀ : 2 ≤ p₀) (hle : p₀ ≤ p) :
+    ((p₀ ^ 2 : ℕ) : ℚ) * (((p₀ : ℚ) - 1) / (p₀ : ℚ)) ^ a ≤
+      ((p ^ 2 : ℕ) : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a := by
+  have hsq : ((p₀ ^ 2 : ℕ) : ℚ) ≤ ((p ^ 2 : ℕ) : ℚ) := by
+    exact_mod_cast Nat.pow_le_pow_left hle 2
+  have hfrac_nonneg : (0 : ℚ) ≤ ((p₀ : ℚ) - 1) / (p₀ : ℚ) := by
+    have h2 : (2 : ℚ) ≤ (p₀ : ℚ) := by exact_mod_cast hp₀
+    exact div_nonneg (by linarith) (by linarith)
+  have hpow : (((p₀ : ℚ) - 1) / (p₀ : ℚ)) ^ a ≤ (((p : ℚ) - 1) / (p : ℚ)) ^ a :=
+    pow_le_pow_left₀ hfrac_nonneg (pred_div_mono hp₀ hle) a
+  exact mul_le_mul hsq hpow (pow_nonneg hfrac_nonneg a) (Nat.cast_nonneg _)
+
+/-- Exact `Nat` cross-multiplication bridge for `w * ((p - 1) / p) ^ a ≤ M`. -/
+lemma lagrangian_le_of_nat {w p a M : ℕ} (hp : 2 ≤ p)
+    (h : w * (p - 1) ^ a ≤ M * p ^ a) :
+    (w : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a ≤ (M : ℚ) := by
+  have hp_pos : (0 : ℚ) < (p : ℚ) := by exact_mod_cast (show 0 < p by omega)
+  have hp_pow_pos : (0 : ℚ) < (p : ℚ) ^ a := pow_pos hp_pos a
+  have hcast_sub : ((p - 1 : ℕ) : ℚ) = (p : ℚ) - 1 := by
+    rw [Nat.cast_sub (by omega : 1 ≤ p), Nat.cast_one]
+  have hq : (w : ℚ) * ((p : ℚ) - 1) ^ a ≤ (M : ℚ) * (p : ℚ) ^ a := by
+    have h' : ((w * (p - 1) ^ a : ℕ) : ℚ) ≤ ((M * p ^ a : ℕ) : ℚ) := by exact_mod_cast h
+    simpa [Nat.cast_mul, Nat.cast_pow, hcast_sub] using h'
+  rw [div_pow, ← mul_div_assoc, div_le_iff₀ hp_pow_pos]
+  exact hq
+
+/-- Exact `Nat` cross-multiplication bridge for `M ≤ w * ((p - 1) / p) ^ a`. -/
+lemma lagrangian_ge_of_nat {w p a M : ℕ} (hp : 2 ≤ p)
+    (h : M * p ^ a ≤ w * (p - 1) ^ a) :
+    (M : ℚ) ≤ (w : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a := by
+  have hp_pos : (0 : ℚ) < (p : ℚ) := by exact_mod_cast (show 0 < p by omega)
+  have hp_pow_pos : (0 : ℚ) < (p : ℚ) ^ a := pow_pos hp_pos a
+  have hcast_sub : ((p - 1 : ℕ) : ℚ) = (p : ℚ) - 1 := by
+    rw [Nat.cast_sub (by omega : 1 ≤ p), Nat.cast_one]
+  have hq : (M : ℚ) * (p : ℚ) ^ a ≤ (w : ℚ) * ((p : ℚ) - 1) ^ a := by
+    have h' : ((M * p ^ a : ℕ) : ℚ) ≤ ((w * (p - 1) ^ a : ℕ) : ℚ) := by exact_mod_cast h
+    simpa [Nat.cast_mul, Nat.cast_pow, hcast_sub] using h'
+  rw [div_pow, ← mul_div_assoc, le_div_iff₀ hp_pow_pos]
+  exact hq
+
+/-- Exact `Nat` cross-multiplication bridge for the final lower bound:
+    from `B * T_den ^ a * (∏ p ∈ W, p ^ a) ≤ c * T_num ^ a * (∏ p ∈ W, w p * (p - 1) ^ a)`
+    deduces `(B : ℚ) ≤ (c : ℚ) * ((T_num : ℚ) / T_den) ^ a * ∏ p ∈ W, (w p * ((p - 1) / p) ^ a)`. -/
+lemma nat_le_lagrangian_prod {W : Finset ℕ} {w : ℕ → ℕ} {B c T_num T_den a : ℕ}
+    (hT_den : 0 < T_den)
+    (hW_ge2 : ∀ p ∈ W, 2 ≤ p)
+    (h_nat :
+      B * T_den ^ a * (∏ p ∈ W, p ^ a) ≤
+        c * T_num ^ a * (∏ p ∈ W, w p * (p - 1) ^ a)) :
+    (B : ℚ) ≤
+      (c : ℚ) * (((T_num : ℚ) / (T_den : ℚ)) ^ a *
+        ∏ p ∈ W, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a)) := by
+  have hT_den_pos : (0 : ℚ) < (T_den : ℚ) ^ a :=
+    pow_pos (by exact_mod_cast hT_den) a
+  have hP_pos : (0 : ℚ) < ∏ p ∈ W, (p : ℚ) ^ a := by
+    apply Finset.prod_pos
+    intro p hp
+    exact pow_pos (by exact_mod_cast (show 0 < p by have := hW_ge2 p hp; omega)) a
+  have hprod_eq :
+      ∏ p ∈ W, ((w p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) =
+        (∏ p ∈ W, ((w p : ℚ) * ((p : ℚ) - 1) ^ a)) / (∏ p ∈ W, (p : ℚ) ^ a) := by
+    rw [← Finset.prod_div_distrib]
+    apply Finset.prod_congr rfl
+    intro p _
+    rw [div_pow, mul_div_assoc]
+  have hcast_num :
+      ((∏ p ∈ W, w p * (p - 1) ^ a : ℕ) : ℚ) =
+        ∏ p ∈ W, ((w p : ℚ) * ((p : ℚ) - 1) ^ a) := by
+    rw [Nat.cast_prod]
+    apply Finset.prod_congr rfl
+    intro p hp
+    have hp1 : 1 ≤ p := by have := hW_ge2 p hp; omega
+    rw [Nat.cast_mul, Nat.cast_pow, Nat.cast_sub hp1, Nat.cast_one]
+  have hcast_den : ((∏ p ∈ W, p ^ a : ℕ) : ℚ) = ∏ p ∈ W, (p : ℚ) ^ a := by
+    rw [Nat.cast_prod]
+    apply Finset.prod_congr rfl
+    intro p _
+    rw [Nat.cast_pow]
+  have hq :
+      (B : ℚ) * ((T_den : ℚ) ^ a * ∏ p ∈ W, (p : ℚ) ^ a) ≤
+        (c : ℚ) * (T_num : ℚ) ^ a * ∏ p ∈ W, ((w p : ℚ) * ((p : ℚ) - 1) ^ a) := by
+    have h' :
+        ((B * T_den ^ a * (∏ p ∈ W, p ^ a) : ℕ) : ℚ) ≤
+          ((c * T_num ^ a * (∏ p ∈ W, w p * (p - 1) ^ a) : ℕ) : ℚ) := by
+      exact_mod_cast h_nat
+    simp only [Nat.cast_mul, Nat.cast_pow, hcast_num, hcast_den] at h'
+    linarith
+  rw [hprod_eq, div_pow]
+  have hden_pos : (0 : ℚ) < (T_den : ℚ) ^ a * ∏ p ∈ W, (p : ℚ) ^ a :=
+    mul_pos hT_den_pos hP_pos
+  have hrhs :
+      (c : ℚ) * (((T_num : ℚ) ^ a / (T_den : ℚ) ^ a) *
+        ((∏ p ∈ W, ((w p : ℚ) * ((p : ℚ) - 1) ^ a)) / (∏ p ∈ W, (p : ℚ) ^ a))) =
+      ((c : ℚ) * (T_num : ℚ) ^ a * ∏ p ∈ W, ((w p : ℚ) * ((p : ℚ) - 1) ^ a)) /
+        ((T_den : ℚ) ^ a * ∏ p ∈ W, (p : ℚ) ^ a) := by
+    ring
+  rw [hrhs, le_div_iff₀ hden_pos]
+  exact hq
+
+end UALBF.Pure.ProductMinimization
