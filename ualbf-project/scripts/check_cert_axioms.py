@@ -12,6 +12,7 @@ CERT_MODULE = "UALBF.Certificate.Bound10Cert"
 AUDIT_MODULES = (
     CERT_MODULE,
     "UALBF.Pure.Arithmetic",
+    "UALBF.Pure.EulerProduct",
     "UALBF.Pure.MultiplicativeOrder",
     "UALBF.Pure.QuadraticObstruction",
     "UALBF.Pure.DiophantinePower",
@@ -29,6 +30,7 @@ AUDIT_MODULES = (
     "UALBF.QPN.BaselineLowerBound",
     "UALBF.QPN.AbundancyBound",
     "UALBF.QPN.Coprime3Omega9Cert",
+    "UALBF.QPN.SmallestPrimeBound",
     "UALBF.QPN.AnalyticalLowerBound",
     "UALBF.QPN.SigmaDiophantine",
     "UALBF.Engine.Obstruction",
@@ -153,6 +155,16 @@ TARGET_THEOREMS = (
     "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_15",
     "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_3",
     "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional",
+    "UALBF.Pure.EulerProduct.odd_euler_prod_sq_lt",
+    "UALBF.QPN.SmallestPrimeBound.qpn_minPrime_general_bound",
+    "UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_7_thirdPrime_le_67",
+    "UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_8_minPrime_eq_3",
+    "UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_8_secondPrime_le_13",
+    "UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_8_bounds",
+    "UALBF.QPN.SmallestPrimeBound.qpn_coprime_3_omega_eq_9_dvd_35",
+    "UALBF.QPN.SmallestPrimeBound.qpn_coprime_3_omega_eq_9_minPrime_eq_5",
+    "UALBF.QPN.SmallestPrimeBound.qpn_coprime_3_omega_eq_9_secondPrime_eq_7",
+    "UALBF.QPN.SmallestPrimeBound.qpn_coprime_3_omega_eq_9_thirdPrime_le_13",
 )
 
 
