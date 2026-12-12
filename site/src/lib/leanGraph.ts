@@ -105,8 +105,8 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     layer: 'Layer 1: Pure',
     col: 1,
     summary:
-      'Pure radical lemmas and rational ABC inequalities on (2m^2, 1, 2m^2 + 1) conditioned on ABCConjectureStatement.',
-    imports: [],
+      'Pure radical calculus, E_gap-th root floor extraction, Chebyshev primorial bound rad(n) <= 4^(P^+(n)), and global/local prime-power ABC inequalities.',
+    imports: ['Basic'],
   },
   {
     id: 'MultiplicativeOrder',
@@ -429,8 +429,8 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     layer: 'Layer 2: QPN',
     col: 2,
     summary:
-      'Conditional ABC-to-QPN bridge: radical(sigma(N)) lower bound and (alpha, beta)-powerful QPN finiteness (disabled in engine).',
-    imports: ['Basic', 'ABCConjecture', 'BasicProperties'],
+      'Unconditional 4-full radical bounds plus conditional ABC-to-QPN bridge: tight effective ceilings (N <= 48), local prime-power valuation bridges, 4-full squarefull finiteness, and P^+(2N+1) smoothness growth.',
+    imports: ['Basic', 'ABCConjecture', 'BasicProperties', 'Valuation', 'LargestPrimeFactor'],
   },
   {
     id: 'Bipartition',

@@ -90,6 +90,9 @@ lean4-proofs/
 - **`UALBF/Pure/ProductMinimization.lean`**
   Pure rational threshold and Euler-product-coupled Lagrangian product minimization lemmas (`prod_ge_of_winner_set`, `prod_ge_of_winner_set_rat`, `prod_ge_of_sub_one_set_rat`, `prod_weight_ge_of_euler_and_card`, `prod_weight_ge_of_euler`) plus exact `Nat`-to-`ℚ` cross-multiplication bridges with zero `IsQuasiperfect` hypotheses.
 
+- **`UALBF/Pure/ABCConjecture.lean`**
+  Pure Layer 1 radical calculus, exact $e$-th root extraction (`natRootFloor`, `natRootFloor_spec`, `le_natRootFloor_of_pow_le`, `natRootFloor_le_of_lt_pow`), valuation-weighted radical bounds (`radical_pow_le_of_factorization_ge`), Chebyshev primorial bound (`radical_le_four_pow_sup_primeFactors`: $\operatorname{rad}(n) \le 4^{P^+(n)}$), geometric-sum identity $(p - 1)\sigma(p^k) + 1 = p^{k+1}$ (`prime_sub_one_mul_sigma_prime_pow_add_one`), and conditional ABC bounds on both global $(2m^2, 1, 2m^2 + 1)$ (`abc_two_mul_sq_succ_powerful_bound` with sharp $2m^2 \le C$) and local prime-power triples (`abc_prime_pow_sigma_radical_lower_bound`, `abc_prime_pow_sigma_squarefull_finiteness` for $0 < \varepsilon < 1/6$) with zero `IsQuasiperfect` hypotheses.
+
 ---
 
 ### Layer 2: QPN (`UALBF/QPN/`)
@@ -142,6 +145,9 @@ lean4-proofs/
 
 - **`UALBF/QPN/SigmaDiophantine.lean`**
   Establishes unconditional Diophantine non-primality, non-power, and prime-power obstructions on $\sigma(N) = 2m^2 + 1$: `qpn_sigma_not_prime`, `qpn_sigma_not_square`, `qpn_sigma_not_cube`, `qpn_sigma_not_fifth_power`, `qpn_sigma_prime_power_mod_48` ($\sigma(N) = q^k$ forces $q \equiv 19 \pmod{48}, k \equiv 1 \pmod 4$ or $q \equiv 43 \pmod{48}, k \equiv 3 \pmod 4$ with $k \ge 7$), and `qpn_sigma_prime_power_exp_dvd` ($r \mid q - 1$ for every prime $r \mid v_p(N) + 1$).
+
+- **`UALBF/QPN/ABCBridge.lean`**
+  Strictly separates unconditional Layer 2 radical bounds for 4-full quasiperfect numbers (`qpn_four_full_radical_sq_le_sqrt`, `qpn_four_full_squarefull_sigma_is_alpha_beta_powerful`, yielding $\alpha = 1/2$) from conditional theorems parameterized by `ABCConjectureStatement`: tight effective ceilings via $E_{\text{gap}}$-th root extraction (`qpn_abc_powerful_effective_ceiling`, `qpn_abc_powerful_effective_ceiling_example` proving $N \le 48$ at $\varepsilon = 1/10, K = 1, \alpha = 1, \beta = 1/3$), 4-full squarefull-$\sigma$ finiteness (`qpn_abc_four_full_squarefull_sigma_finiteness`, $0 < \varepsilon < 1/3$), local prime-power ABC bounds bridged to `val_3_ge_4`, `val_5_ge_6`, `qpn_exp_mod8_3`, and `val_ge_6_of_mod8_5` (`qpn_abc_local_sigma_radical_lower_bound`, `qpn_abc_local_squarefull_finiteness`, $0 < \varepsilon < 1/6$), and the Chebyshev smoothness bridge (`qpn_abc_sigma_largest_prime_factor_log_lower_bound`).
 
 ---
 

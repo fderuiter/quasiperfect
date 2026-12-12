@@ -2006,18 +2006,176 @@
       "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
     },
     {
+      "name": "UALBF.Pure.ABCConjecture.natRootFloor_spec",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.le_natRootFloor_of_pow_le",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.natRootFloor_le_of_lt_pow",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.radical_pow_le_of_factorization_ge",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.prime_sub_one_mul_sigma_prime_pow_add_one",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.coprime_prime_sub_one_mul_sigma_prime_pow",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.radical_le_four_pow_of_primeFactors_le",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.radical_le_four_pow_sup_primeFactors",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_four_full_radical_sq_le_sqrt",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "proven",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_four_full_squarefull_sigma_is_alpha_beta_powerful",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "proven",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.abc_two_mul_sq_succ_powerful_bound",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.abc_prime_pow_sigma_radical_lower_bound",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.abc_prime_pow_sigma_squarefull_finiteness",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
+    },
+    {
       "name": "UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound",
       "file": "UALBF/QPN/ABCBridge.lean",
       "status": "conjectural",
       "hypothesis_dependency": "ABCConjectureStatement",
-      "checksum": "de09916d6bc0f595ab13750c1d07112fe8b09b365653da9aada187978be3f60b"
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_powerful_bound",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_powerful_effective_ceiling",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_powerful_effective_ceiling_example",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
     },
     {
       "name": "UALBF.QPN.ABCBridge.qpn_abc_powerful_finiteness",
       "file": "UALBF/QPN/ABCBridge.lean",
       "status": "conjectural",
       "hypothesis_dependency": "ABCConjectureStatement",
-      "checksum": "de09916d6bc0f595ab13750c1d07112fe8b09b365653da9aada187978be3f60b"
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_four_full_squarefull_sigma_finiteness",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_local_sigma_radical_lower_bound",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_local_sigma_radical_lower_bound_div_3",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_local_sigma_radical_lower_bound_div_5",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_local_sigma_radical_lower_bound_mod8_3",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_local_sigma_radical_lower_bound_mod8_5",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_local_squarefull_finiteness",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
+    },
+    {
+      "name": "UALBF.QPN.ABCBridge.qpn_abc_sigma_largest_prime_factor_log_lower_bound",
+      "file": "UALBF/QPN/ABCBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
     },
     {
       "name": "UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_omega_ge_8_outside_fermat_high_exp",
@@ -2134,7 +2292,7 @@
     },
     {
       "file": "UALBF/Pure/ABCConjecture.lean",
-      "checksum": "3d4c30930fe2ecfdacc14f708d4d109bb11e744418fcd6499a66cafe4d4b8b4f"
+      "checksum": "a543ac0c384d4c51bb2c12b2a2f35b0bf09981f33109badbe68dd141aeb0f620"
     },
     {
       "file": "UALBF/Pure/Arithmetic.lean",
@@ -2182,7 +2340,7 @@
     },
     {
       "file": "UALBF/QPN/ABCBridge.lean",
-      "checksum": "de09916d6bc0f595ab13750c1d07112fe8b09b365653da9aada187978be3f60b"
+      "checksum": "a4414a41bc95473a6b3ecefdd0a4d4c20a116fb565773b2f349d41c41bc4d47f"
     },
     {
       "file": "UALBF/QPN/AbundancyBound.lean",
@@ -3293,6 +3451,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "58fc27c9358bcc9a446bba8dce826ad76d2aff6c16626581a2d6c9755a119017",
+  "verified_logic_hash": "41a9903a00e51497033b2dc5fca7242bba8077535fd5ed2528d90e1d755d0deb",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
