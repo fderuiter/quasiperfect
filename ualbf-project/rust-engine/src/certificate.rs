@@ -45,6 +45,10 @@ pub(crate) struct SearchTelemetry {
     pub(crate) sidecar_hash: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) sidecar_resolution_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) proof_tree_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) bundle_manifest_sha256: Option<String>,
     pub(crate) factorization_depth: u32,
     pub(crate) bounds_exceeded: bool,
     pub explored_ranges: Vec<crate::distributed::RangeWorkUnit>,
@@ -99,6 +103,10 @@ pub(crate) struct Certificate {
     pub lattice_witnesses: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compositeness_witnesses: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) proof_tree_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) bundle_manifest_sha256: Option<String>,
 }
 
 #[cfg_attr(not(feature = "signing"), allow(dead_code))]

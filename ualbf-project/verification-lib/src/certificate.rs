@@ -18,6 +18,8 @@ pub fn format_payload(
     math_interruptions: Option<u64>,
     bounds_exceeded: Option<bool>,
     sidecar_resolution_hash: Option<&str>,
+    proof_tree_sha256: Option<&str>,
+    bundle_manifest_sha256: Option<&str>,
 ) -> String {
     format_payload_with_synthetic(
         manifest_hash,
@@ -38,6 +40,8 @@ pub fn format_payload(
         math_interruptions,
         bounds_exceeded,
         sidecar_resolution_hash,
+        proof_tree_sha256,
+        bundle_manifest_sha256,
         None,
     )
 }
@@ -62,6 +66,8 @@ pub(crate) fn format_payload_with_synthetic(
     math_interruptions: Option<u64>,
     bounds_exceeded: Option<bool>,
     sidecar_resolution_hash: Option<&str>,
+    proof_tree_sha256: Option<&str>,
+    bundle_manifest_sha256: Option<&str>,
     is_synthetic: Option<bool>,
 ) -> String {
     let mut map = std::collections::BTreeMap::new();
@@ -102,6 +108,18 @@ pub(crate) fn format_payload_with_synthetic(
         map.insert(
             "sidecar_resolution_hash",
             serde_json::Value::String(srh.to_string()),
+        );
+    }
+    if let Some(pt_sha) = proof_tree_sha256 {
+        map.insert(
+            "proof_tree_sha256",
+            serde_json::Value::String(pt_sha.to_string()),
+        );
+    }
+    if let Some(bm_sha) = bundle_manifest_sha256 {
+        map.insert(
+            "bundle_manifest_sha256",
+            serde_json::Value::String(bm_sha.to_string()),
         );
     }
     if let Some(mi) = math_interruptions {
@@ -403,6 +421,32 @@ pub(crate) fn verify_certificate_core(
         .or_else(|| obj.get("sidecar_resolution_hash"))
         .and_then(|v| v.as_str());
 
+    let tel_proof_tree_sha256 = telemetry.get("proof_tree_sha256").and_then(|v| v.as_str());
+    let top_proof_tree_sha256 = obj.get("proof_tree_sha256").and_then(|v| v.as_str());
+    if let (Some(t), Some(top)) = (tel_proof_tree_sha256, top_proof_tree_sha256) {
+        if t != top {
+            return Err(CertificateValidationError::Input(
+                "ERROR: Conflicting 'proof_tree_sha256' between certificate top-level and telemetry"
+                    .to_string(),
+            ));
+        }
+    }
+    let proof_tree_sha256 = tel_proof_tree_sha256.or(top_proof_tree_sha256);
+
+    let tel_bundle_manifest_sha256 = telemetry
+        .get("bundle_manifest_sha256")
+        .and_then(|v| v.as_str());
+    let top_bundle_manifest_sha256 = obj.get("bundle_manifest_sha256").and_then(|v| v.as_str());
+    if let (Some(t), Some(top)) = (tel_bundle_manifest_sha256, top_bundle_manifest_sha256) {
+        if t != top {
+            return Err(CertificateValidationError::Input(
+                "ERROR: Conflicting 'bundle_manifest_sha256' between certificate top-level and telemetry"
+                    .to_string(),
+            ));
+        }
+    }
+    let bundle_manifest_sha256 = tel_bundle_manifest_sha256.or(top_bundle_manifest_sha256);
+
     let verification_mode = obj.get("verification_mode").and_then(|v| v.as_str());
     let is_synthetic = obj.get("is_synthetic").and_then(|v| v.as_bool());
 
@@ -426,6 +470,8 @@ pub(crate) fn verify_certificate_core(
         math_interruptions_opt,
         bounds_exceeded_opt,
         sidecar_resolution_hash,
+        proof_tree_sha256,
+        bundle_manifest_sha256,
         is_synthetic,
     );
 

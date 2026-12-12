@@ -44,6 +44,8 @@ fn sample_telemetry(baseline: usize, ps_bound: usize) -> SearchTelemetry {
         trace_hash: "dummy_hash".to_string(),
         sidecar_hash: "dummy_sidecar_hash".to_string(),
         sidecar_resolution_hash: None,
+        proof_tree_sha256: None,
+        bundle_manifest_sha256: None,
         factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
         bounds_exceeded: false,
         verification_profile: None,
@@ -181,6 +183,8 @@ fn test_certificate_verification_mode_serialization() {
         verification_mode: "pure".to_string(),
         lattice_witnesses: None,
         compositeness_witnesses: None,
+        proof_tree_sha256: None,
+        bundle_manifest_sha256: None,
     };
     let json_val: serde_json::Value = serde_json::to_value(&cert).unwrap();
     assert_eq!(json_val["verification_mode"], "pure");
