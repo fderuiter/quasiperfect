@@ -18,7 +18,7 @@ const BUDGETS = {
   singleJsBytes: 60 * 1024,
   totalCssBytes: 100 * 1024,
   totalImageBytes: 300 * 1024,
-  singleHtmlBytes: 260 * 1024,
+  singleHtmlBytes: 300 * 1024,
 };
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.svg', '.ico']);

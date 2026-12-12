@@ -344,6 +344,12 @@ class BoundsConfig:
     euler_div_5_coprime_3_den: int
     euler_div_3_num: int
     euler_div_3_den: int
+    euler_div_33_num: int
+    euler_div_33_den: int
+    euler_coprime_105_num: int
+    euler_coprime_105_den: int
+    euler_coprime_3_div_19_num: int
+    euler_coprime_3_div_19_den: int
     hagis1982_proof: int
     hagis1982_gap: int
     baseline_min: int
@@ -411,6 +417,9 @@ def unpack_bounds_manifest(bounds: dict[str, Any]) -> BoundsConfig:
     euler_den = euler_cfg["den"]
     euler_div_5_cfg = euler_cfg.get("div_5_coprime_3", {})
     euler_div_3_cfg = euler_cfg.get("div_3", {})
+    euler_div_33_cfg = euler_cfg.get("div_33", {})
+    euler_coprime_105_cfg = euler_cfg.get("coprime_105", {})
+    euler_coprime_3_div_19_cfg = euler_cfg.get("coprime_3_div_19", {})
 
     return BoundsConfig(
         euler_num=euler_num,
@@ -419,6 +428,20 @@ def unpack_bounds_manifest(bounds: dict[str, Any]) -> BoundsConfig:
         euler_div_5_coprime_3_den=euler_div_5_cfg.get("den", euler_den),
         euler_div_3_num=euler_div_3_cfg.get("num", euler_num),
         euler_div_3_den=euler_div_3_cfg.get("den", euler_den),
+        euler_div_33_num=euler_div_33_cfg.get(
+            "num", euler_div_3_cfg.get("num", euler_num)
+        ),
+        euler_div_33_den=euler_div_33_cfg.get(
+            "den", euler_div_3_cfg.get("den", euler_den)
+        ),
+        euler_coprime_105_num=euler_coprime_105_cfg.get("num", euler_num),
+        euler_coprime_105_den=euler_coprime_105_cfg.get("den", euler_den),
+        euler_coprime_3_div_19_num=euler_coprime_3_div_19_cfg.get(
+            "num", euler_div_5_cfg.get("num", euler_num)
+        ),
+        euler_coprime_3_div_19_den=euler_coprime_3_div_19_cfg.get(
+            "den", euler_div_5_cfg.get("den", euler_den)
+        ),
         hagis1982_proof=hagis1982_proof,
         hagis1982_gap=hagis1982_gap,
         baseline_min=hagis1982_proof + hagis1982_gap,
@@ -516,6 +539,36 @@ def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
         ),
         ("EULER_CEILING_DIV_3_NUM", "u64", str(cfg.euler_div_3_num), True, None),
         ("EULER_CEILING_DIV_3_DEN", "u64", str(cfg.euler_div_3_den), True, None),
+        ("EULER_CEILING_DIV_33_NUM", "u64", str(cfg.euler_div_33_num), True, None),
+        ("EULER_CEILING_DIV_33_DEN", "u64", str(cfg.euler_div_33_den), True, None),
+        (
+            "EULER_CEILING_COPRIME_105_NUM",
+            "u64",
+            str(cfg.euler_coprime_105_num),
+            True,
+            None,
+        ),
+        (
+            "EULER_CEILING_COPRIME_105_DEN",
+            "u64",
+            str(cfg.euler_coprime_105_den),
+            True,
+            None,
+        ),
+        (
+            "EULER_CEILING_COPRIME_3_DIV_19_NUM",
+            "u64",
+            str(cfg.euler_coprime_3_div_19_num),
+            True,
+            None,
+        ),
+        (
+            "EULER_CEILING_COPRIME_3_DIV_19_DEN",
+            "u64",
+            str(cfg.euler_coprime_3_div_19_den),
+            True,
+            None,
+        ),
         ("TARGET_MIN_LOG10", "u32", str(cfg.target_min_log10), True, None),
         ("TARGET_MAX_LOG10", "u32", str(cfg.target_max_log10), True, None),
         ("SIEVE_LIMIT", "usize", str(cfg.sieve_limit), True, None),

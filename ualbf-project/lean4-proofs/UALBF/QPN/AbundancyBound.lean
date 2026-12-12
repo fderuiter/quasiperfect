@@ -218,27 +218,28 @@ private lemma head_product_bound_div3 :
   norm_num [headFactor, headExpFloor]
 
 /-- Shared helper: product of correction factors over any subset `S ⊆ N.primeFactors`
-    whose primes satisfy `p ≥ 7`, splitting at `T = PRIME_SPLIT_THRESHOLD = 61`,
-    applying partition-aware `headExpFloor div3` on `head` and the squared-reciprocal
-    half-telescope bound `2 * T^2 / (2 * T^2 - 1)` on `tail`. -/
-private lemma correction_factor_ge7_subset_bound_aux {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors) (hS_ge7 : ∀ p ∈ S, p ≥ 7)
+    whose primes satisfy `p ≥ lo` (with `lo ≥ 7`), splitting at `T ≥ 61`,
+    applying partition-aware `headExpFloor div3` on `head` and the mod-6 prime tail
+    bound from `tail_correction_bound_generic` on `tail`. -/
+private lemma correction_factor_subset_bound_gen {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
+    (lo T : ℕ) (hlo : lo ≥ 7) (hT : T ≥ 60 + 1)
+    (hS_ge : ∀ p ∈ S, p ≥ lo)
     (div3 : Bool) (headBound : ℚ) (h_headBound_nonneg : 0 ≤ headBound)
     (h_exp : ∀ p ∈ S, N.factorization p ≥ headExpFloor div3 p)
     (h_head_cap :
-      ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 (60 + 1)),
+      ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc lo T),
         headFactor div3 p < headBound) :
     ∏ p ∈ S,
       ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
     headBound *
-      ((2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2) /
-        (2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2 - 1)) := by
+      ((6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+        (6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1)) := by
   have h_prime : ∀ p ∈ S, Nat.Prime p :=
     fun p hp => (Nat.mem_primeFactors.mp (hS_sub hp)).1
   have h_v_ge2 : ∀ p ∈ S, N.factorization p ≥ 2 :=
     fun _p hp => qpn_factorization_ge_two h_qpn (hS_sub hp)
 
-  let T := UALBF.Manifest.PRIME_SPLIT_THRESHOLD
   set head := S.filter (fun p => p ≤ T)
   set tail := S.filter (fun p => ¬ p ≤ T)
 
@@ -263,13 +264,13 @@ private lemma correction_factor_ge7_subset_bound_aux {N : ℕ} (h_qpn : IsQuasip
       exact correction_factor_le_pow_factor (h_prime p hpS) (h_exp p hpS)
 
   have h_head_bound : ∏ p ∈ head, headFactor div3 p < headBound := by
-    have h_head_sub : head ⊆ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 T) := by
+    have h_head_sub : head ⊆ Finset.filter (fun p => Nat.Prime p) (Finset.Icc lo T) := by
       intro p hp
       rw [Finset.mem_filter] at hp ⊢
-      exact ⟨Finset.mem_Icc.mpr ⟨hS_ge7 p hp.1, hp.2⟩, h_prime p hp.1⟩
+      exact ⟨Finset.mem_Icc.mpr ⟨hS_ge p hp.1, hp.2⟩, h_prime p hp.1⟩
     have h_head_le_full : ∏ p ∈ head, headFactor div3 p ≤
-        ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 T), headFactor div3 p := by
-      set fullSet := Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 T)
+        ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc lo T), headFactor div3 p := by
+      set fullSet := Finset.filter (fun p => Nat.Prime p) (Finset.Icc lo T)
       have h_full_eq : ∏ p ∈ fullSet, headFactor div3 p =
           (∏ p ∈ fullSet \ head, headFactor div3 p) * (∏ p ∈ head, headFactor div3 p) :=
         (Finset.prod_sdiff h_head_sub).symm
@@ -292,8 +293,6 @@ private lemma correction_factor_ge7_subset_bound_aux {N : ℕ} (h_qpn : IsQuasip
         _ ≤ (∏ p ∈ fullSet \ head, headFactor div3 p) * (∏ p ∈ head, headFactor div3 p) :=
           mul_le_mul_of_nonneg_right h_sdiff_ge1 (le_of_lt h_head_prod_pos)
         _ = ∏ p ∈ fullSet, headFactor div3 p := h_full_eq.symm
-    have h_T_eq : T = (60 + 1) := rfl
-    rw [h_T_eq] at h_head_le_full
     exact lt_of_le_of_lt h_head_le_full h_head_cap
 
   have h_head_strict :
@@ -310,12 +309,13 @@ private lemma correction_factor_ge7_subset_bound_aux {N : ℕ} (h_qpn : IsQuasip
       exact le_of_lt (correction_factor_pos (h_prime p (Finset.mem_filter.mp hp).1))
     · intro p hp
       have hpS := (Finset.mem_filter.mp hp).1
-      exact correction_factor_le_cube_factor (hS_ge7 p hpS) (h_v_ge2 p hpS)
+      exact correction_factor_le_cube_factor (le_trans hlo (hS_ge p hpS)) (h_v_ge2 p hpS)
 
   have h_tail_bound :
       ∏ p ∈ tail, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) ≤
-        (2 * (T : ℚ) ^ 2) / (2 * (T : ℚ) ^ 2 - 1) := by
-    apply tail_correction_bound_generic T (by decide)
+        (6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+          (6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) := by
+    apply tail_correction_bound_generic T hT
     · intro p hp
       have hp_mem := Finset.mem_filter.mp hp
       have h_not_le := hp_mem.2
@@ -328,7 +328,8 @@ private lemma correction_factor_ge7_subset_bound_aux {N : ℕ} (h_qpn : IsQuasip
   have h_tail_total :
       ∏ p ∈ tail,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) ≤
-      (2 * (T : ℚ) ^ 2) / (2 * (T : ℚ) ^ 2 - 1) :=
+      (6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+        (6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) :=
     le_trans h_tail_le_cube h_tail_bound
 
   have h_tail_pos :
@@ -342,31 +343,368 @@ private lemma correction_factor_ge7_subset_bound_aux {N : ℕ} (h_qpn : IsQuasip
   exact mul_lt_mul h_head_strict h_tail_total h_tail_pos h_headBound_nonneg
 
 /-- Partition-aware correction-factor bound over `S ⊆ N.primeFactors` (`p ≥ 7`)
-    for the `3 ∤ N` partitions (applying `val_ge_6_of_mod8_5` and `qpn_exp_mod8_3`). -/
+    for the `3 ∤ N` partitions (applying `val_ge_6_of_mod8_5`, `qpn_exp_mod8_3`,
+    and the mod-6 prime tail at `T = 61`). -/
 private lemma correction_factor_ge7_subset_bound_coprime3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors) (hS_ge7 : ∀ p ∈ S, p ≥ 7) :
     ∏ p ∈ S,
       ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
-    (100328 / 100000 : ℚ) *
-      ((2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2) /
-        (2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2 - 1)) :=
-  correction_factor_ge7_subset_bound_aux h_qpn S hS_sub hS_ge7 false (100328 / 100000)
-    (by norm_num) (fun _p hp => qpn_head_exp_floor_coprime3 h_qpn (hS_sub hp))
-    head_product_bound_coprime3
+    (100328 / 100000 : ℚ) * (21600 / 21599) := by
+  have h := correction_factor_subset_bound_gen h_qpn S hS_sub 7 (60 + 1)
+    (by decide) (by decide) hS_ge7 false (100328 / 100000) (by norm_num)
+    (fun _p hp => qpn_head_exp_floor_coprime3 h_qpn (hS_sub hp)) head_product_bound_coprime3
+  have h_eq :
+      (6 * (6 * ((((60 + 1) - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+        (6 * (6 * ((((60 + 1) - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) =
+        (21600 / 21599 : ℚ) := by norm_num
+  rw [h_eq] at h
+  exact h
 
 /-- Partition-aware correction-factor bound over `S ⊆ N.primeFactors` (`p ≥ 7`)
     for the `3 ∣ N` partition (applying `val_ge_6_of_mod8_5`, `qpn_exp_mod8_3`,
-    and `qpn_exp_mod3_rule`). -/
+    `qpn_exp_mod3_rule`, and the mod-6 prime tail at `T = 61`). -/
 private lemma correction_factor_ge7_subset_bound_div3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors) (hS_ge7 : ∀ p ∈ S, p ≥ 7) :
     ∏ p ∈ S,
       ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
-    (100038 / 100000 : ℚ) *
-      ((2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2) /
-        (2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2 - 1)) :=
-  correction_factor_ge7_subset_bound_aux h_qpn S hS_sub hS_ge7 true (100038 / 100000)
-    (by norm_num) (fun _p hp => qpn_head_exp_floor_div3 h_qpn h3 (hS_sub hp))
-    head_product_bound_div3
+    (100038 / 100000 : ℚ) * (21600 / 21599) := by
+  have h := correction_factor_subset_bound_gen h_qpn S hS_sub 7 (60 + 1)
+    (by decide) (by decide) hS_ge7 true (100038 / 100000) (by norm_num)
+    (fun _p hp => qpn_head_exp_floor_div3 h_qpn h3 (hS_sub hp)) head_product_bound_div3
+  have h_eq :
+      (6 * (6 * ((((60 + 1) - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+        (6 * (6 * ((((60 + 1) - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) =
+        (21600 / 21599 : ℚ) := by norm_num
+  rw [h_eq] at h
+  exact h
+
+/-! ### Chunked Head Product Bounds for Sub-Partition Ceilings (`T = 61` and `T = 251`) -/
+
+private lemma head_product_bound_coprime3_ge11_61 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 11 (60 + 1)),
+      headFactor false p < 100035017 / 100000000 := by
+  have h_primes : Finset.filter (fun p => Nat.Prime p) (Finset.Icc 11 (60 + 1)) =
+      {11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 60 + 1} := by
+    decide
+  rw [h_primes]
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_div3_7_61_tight :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 (60 + 1)),
+      headFactor true p < 10003762 / (10 : ℚ) ^ 7 := by
+  have h_primes : Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 (60 + 1)) =
+      {7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 60 + 1} := by
+    decide
+  rw [h_primes]
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_div3_62_131 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 62 131),
+      headFactor true p < 10000050 / (10 : ℚ) ^ 7 := by
+  have h_primes : Finset.filter (fun p => Nat.Prime p) (Finset.Icc 62 131) =
+      {67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131} := by
+    decide
+  rw [h_primes]
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma prime_Icc_split (lo mid hi : ℕ) (h1 : lo ≤ mid) (h2 : mid < hi) :
+    Finset.filter (fun p => Nat.Prime p) (Finset.Icc lo hi) =
+      Finset.filter (fun p => Nat.Prime p) (Finset.Icc lo mid) ∪
+      Finset.filter (fun p => Nat.Prime p) (Finset.Icc (mid + 1) hi) := by
+  ext p
+  simp only [Finset.mem_union, Finset.mem_filter, Finset.mem_Icc]
+  constructor
+  · rintro ⟨⟨hlo, hhi⟩, hp⟩
+    by_cases hm : p ≤ mid
+    · exact Or.inl ⟨⟨hlo, hm⟩, hp⟩
+    · exact Or.inr ⟨⟨by omega, hhi⟩, hp⟩
+  · rintro (⟨⟨hlo, hm⟩, hp⟩ | ⟨⟨hm, hhi⟩, hp⟩)
+    · exact ⟨⟨hlo, by omega⟩, hp⟩
+    · exact ⟨⟨by omega, hhi⟩, hp⟩
+
+private lemma prime_Icc_disjoint (lo mid hi : ℕ) :
+    Disjoint
+      (Finset.filter (fun p => Nat.Prime p) (Finset.Icc lo mid))
+      (Finset.filter (fun p => Nat.Prime p) (Finset.Icc (mid + 1) hi)) := by
+  rw [Finset.disjoint_left]
+  intro p hp1 hp2
+  rw [Finset.mem_filter, Finset.mem_Icc] at hp1 hp2
+  omega
+
+private lemma head_prod_pos (div3 : Bool) (lo hi : ℕ) :
+    (0 : ℚ) < ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc lo hi), headFactor div3 p := by
+  apply Finset.prod_pos
+  intro p hp
+  exact headFactor_pos div3 (Finset.mem_filter.mp hp).2
+
+private lemma prime_ge17_not_dvd_small {p : ℕ} (hp : Nat.Prime p) (h17 : p ≥ 17) :
+    p % 2 ≠ 0 ∧ p % 3 ≠ 0 ∧ p % 5 ≠ 0 ∧ p % 7 ≠ 0 ∧ p % 11 ≠ 0 ∧ p % 13 ≠ 0 := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+  · intro hmod
+    have hdvd : _ ∣ p := Nat.dvd_of_mod_eq_zero hmod
+    rcases hp.eq_one_or_self_of_dvd _ hdvd with h | h <;> omega
+
+private lemma headFactor_ge_one_of_ge2 (div3 : Bool) {p : ℕ} (hp : p ≥ 2) :
+    (1 : ℚ) ≤ headFactor div3 p := by
+  unfold headFactor
+  have hp_gt1 : (1 : ℚ) < (p : ℚ) := by exact_mod_cast (show 1 < p by omega)
+  have h_pow_gt1 : (1 : ℚ) < (p : ℚ) ^ (headExpFloor div3 p + 1) := by
+    calc (1 : ℚ) < (p : ℚ) := hp_gt1
+      _ = (p : ℚ) ^ 1 := (pow_one _).symm
+      _ ≤ (p : ℚ) ^ (headExpFloor div3 p + 1) := pow_le_pow_right₀ (le_of_lt hp_gt1) (by omega)
+  rw [le_div_iff₀ (by linarith)]
+  linarith
+
+private lemma head_prod_le_of_subset (div3 : Bool) {S T : Finset ℕ}
+    (hsub : S ⊆ T) (hT : ∀ p ∈ T, p ≥ 2) :
+    ∏ p ∈ S, headFactor div3 p ≤ ∏ p ∈ T, headFactor div3 p := by
+  have h_eq : ∏ p ∈ T, headFactor div3 p =
+      (∏ p ∈ T \ S, headFactor div3 p) * (∏ p ∈ S, headFactor div3 p) :=
+    (Finset.prod_sdiff hsub).symm
+  have h_sdiff_ge1 : (1 : ℚ) ≤ ∏ p ∈ T \ S, headFactor div3 p := by
+    have h1 : (1 : ℚ) = ∏ _p ∈ T \ S, (1 : ℚ) := (Finset.prod_const_one).symm
+    rw [h1]
+    exact Finset.prod_le_prod (fun _ _ => by norm_num)
+      (fun p hp => headFactor_ge_one_of_ge2 div3 (hT p (Finset.mem_sdiff.mp hp).1))
+  have hS_pos : (0 : ℚ) < ∏ p ∈ S, headFactor div3 p :=
+    Finset.prod_pos (fun p hp => lt_of_lt_of_le (by norm_num)
+      (headFactor_ge_one_of_ge2 div3 (hT p (hsub hp))))
+  calc ∏ p ∈ S, headFactor div3 p
+      = 1 * ∏ p ∈ S, headFactor div3 p := by ring
+    _ ≤ (∏ p ∈ T \ S, headFactor div3 p) * (∏ p ∈ S, headFactor div3 p) :=
+      mul_le_mul_of_nonneg_right h_sdiff_ge1 (le_of_lt hS_pos)
+    _ = ∏ p ∈ T, headFactor div3 p := h_eq.symm
+
+private lemma primes_132_167_sub :
+    Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 167) ⊆
+      {137, 139, 149, 151, 157, 163, 167} := by
+  have hdec : ∀ p ∈ Finset.Icc 132 167,
+      (p % 2 ≠ 0 ∧ p % 3 ≠ 0 ∧ p % 5 ≠ 0 ∧ p % 7 ≠ 0 ∧ p % 11 ≠ 0 ∧ p % 13 ≠ 0) →
+      p ∈ ({137, 139, 149, 151, 157, 163, 167} : Finset ℕ) := by decide
+  intro p hp
+  rw [Finset.mem_filter] at hp
+  exact hdec p hp.1 (prime_ge17_not_dvd_small hp.2 (by have := (Finset.mem_Icc.mp hp.1).1; omega))
+
+private lemma primes_168_199_sub :
+    Finset.filter (fun p => Nat.Prime p) (Finset.Icc 168 199) ⊆
+      {173, 179, 181, 191, 193, 197, 199} := by
+  have hdec : ∀ p ∈ Finset.Icc 168 199,
+      (p % 2 ≠ 0 ∧ p % 3 ≠ 0 ∧ p % 5 ≠ 0 ∧ p % 7 ≠ 0 ∧ p % 11 ≠ 0 ∧ p % 13 ≠ 0) →
+      p ∈ ({173, 179, 181, 191, 193, 197, 199} : Finset ℕ) := by decide
+  intro p hp
+  rw [Finset.mem_filter] at hp
+  exact hdec p hp.1 (prime_ge17_not_dvd_small hp.2 (by have := (Finset.mem_Icc.mp hp.1).1; omega))
+
+private lemma primes_200_229_sub :
+    Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 229) ⊆
+      {211, 223, 227, 229} := by
+  have hdec : ∀ p ∈ Finset.Icc 200 229,
+      (p % 2 ≠ 0 ∧ p % 3 ≠ 0 ∧ p % 5 ≠ 0 ∧ p % 7 ≠ 0 ∧ p % 11 ≠ 0 ∧ p % 13 ≠ 0) →
+      p ∈ ({211, 223, 227, 229} : Finset ℕ) := by decide
+  intro p hp
+  rw [Finset.mem_filter] at hp
+  exact hdec p hp.1 (prime_ge17_not_dvd_small hp.2 (by have := (Finset.mem_Icc.mp hp.1).1; omega))
+
+private lemma primes_230_251_sub :
+    Finset.filter (fun p => Nat.Prime p) (Finset.Icc 230 251) ⊆
+      {233, 239, 241, 251} := by
+  have hdec : ∀ p ∈ Finset.Icc 230 251,
+      (p % 2 ≠ 0 ∧ p % 3 ≠ 0 ∧ p % 5 ≠ 0 ∧ p % 7 ≠ 0 ∧ p % 11 ≠ 0 ∧ p % 13 ≠ 0) →
+      p ∈ ({233, 239, 241, 251} : Finset ℕ) := by decide
+  intro p hp
+  rw [Finset.mem_filter] at hp
+  exact hdec p hp.1 (prime_ge17_not_dvd_small hp.2 (by have := (Finset.mem_Icc.mp hp.1).1; omega))
+
+private lemma head_product_bound_div3_132_167 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 167),
+      headFactor true p < 100000061 / 100000000 := by
+  refine lt_of_le_of_lt (head_prod_le_of_subset true primes_132_167_sub (by decide)) ?_
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_div3_168_199 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 168 199),
+      headFactor true p < 100000015 / 100000000 := by
+  refine lt_of_le_of_lt (head_prod_le_of_subset true primes_168_199_sub (by decide)) ?_
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_div3_132_199 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 199),
+      headFactor true p < 100000077 / 100000000 := by
+  rw [prime_Icc_split 132 167 199 (by decide) (by decide),
+    Finset.prod_union (prime_Icc_disjoint 132 167 199)]
+  have h := mul_lt_mul head_product_bound_div3_132_167
+    (le_of_lt head_product_bound_div3_168_199) (head_prod_pos true 168 199) (by norm_num)
+  exact lt_trans h (by norm_num)
+
+private lemma head_product_bound_div3_200_229 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 229),
+      headFactor true p < 100000001 / 100000000 := by
+  refine lt_of_le_of_lt (head_prod_le_of_subset true primes_200_229_sub (by decide)) ?_
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_div3_230_251 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 230 251),
+      headFactor true p < 100000016 / 100000000 := by
+  refine lt_of_le_of_lt (head_prod_le_of_subset true primes_230_251_sub (by decide)) ?_
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_div3_200_251 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 251),
+      headFactor true p < 100000018 / 100000000 := by
+  rw [prime_Icc_split 200 229 251 (by decide) (by decide),
+    Finset.prod_union (prime_Icc_disjoint 200 229 251)]
+  have h := mul_lt_mul head_product_bound_div3_200_229
+    (le_of_lt head_product_bound_div3_230_251) (head_prod_pos true 230 251) (by norm_num)
+  exact lt_trans h (by norm_num)
+
+private lemma head_product_bound_coprime3_62_131 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 62 131),
+      headFactor false p < 100001201 / 100000000 := by
+  have h_primes : Finset.filter (fun p => Nat.Prime p) (Finset.Icc 62 131) =
+      {67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131} := by
+    decide
+  rw [h_primes]
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_coprime3_132_167 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 167),
+      headFactor false p < 100000090 / 100000000 := by
+  refine lt_of_le_of_lt (head_prod_le_of_subset false primes_132_167_sub (by decide)) ?_
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_coprime3_168_199 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 168 199),
+      headFactor false p < 100000041 / 100000000 := by
+  refine lt_of_le_of_lt (head_prod_le_of_subset false primes_168_199_sub (by decide)) ?_
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_coprime3_132_199 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 199),
+      headFactor false p < 100000132 / 100000000 := by
+  rw [prime_Icc_split 132 167 199 (by decide) (by decide),
+    Finset.prod_union (prime_Icc_disjoint 132 167 199)]
+  have h := mul_lt_mul head_product_bound_coprime3_132_167
+    (le_of_lt head_product_bound_coprime3_168_199) (head_prod_pos false 168 199) (by norm_num)
+  exact lt_trans h (by norm_num)
+
+private lemma head_product_bound_coprime3_200_229 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 229),
+      headFactor false p < 100000010 / 100000000 := by
+  refine lt_of_le_of_lt (head_prod_le_of_subset false primes_200_229_sub (by decide)) ?_
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_coprime3_230_251 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 230 251),
+      headFactor false p < 100000023 / 100000000 := by
+  refine lt_of_le_of_lt (head_prod_le_of_subset false primes_230_251_sub (by decide)) ?_
+  repeat rw [Finset.prod_insert (by decide)]
+  rw [Finset.prod_singleton]
+  norm_num [headFactor, headExpFloor]
+
+private lemma head_product_bound_coprime3_200_251 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 251),
+      headFactor false p < 100000034 / 100000000 := by
+  rw [prime_Icc_split 200 229 251 (by decide) (by decide),
+    Finset.prod_union (prime_Icc_disjoint 200 229 251)]
+  have h := mul_lt_mul head_product_bound_coprime3_200_229
+    (le_of_lt head_product_bound_coprime3_230_251) (head_prod_pos false 230 251) (by norm_num)
+  exact lt_trans h (by norm_num)
+
+private lemma head_product_bound_div3_7_251 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 251),
+      headFactor true p < 10003824 / (10 : ℚ) ^ 7 := by
+  rw [prime_Icc_split 7 (60 + 1) 251 (by decide) (by decide),
+    Finset.prod_union (prime_Icc_disjoint 7 (60 + 1) 251),
+    prime_Icc_split 62 131 251 (by decide) (by decide),
+    Finset.prod_union (prime_Icc_disjoint 62 131 251),
+    prime_Icc_split 132 199 251 (by decide) (by decide),
+    Finset.prod_union (prime_Icc_disjoint 132 199 251)]
+  have h1 := head_product_bound_div3_7_61_tight
+  have h2 := head_product_bound_div3_62_131
+  have h3 := head_product_bound_div3_132_199
+  have h4 := head_product_bound_div3_200_251
+  have hp2 := head_prod_pos true 62 131
+  have hp3 := head_prod_pos true 132 199
+  have hp4 := head_prod_pos true 200 251
+  have h34 :
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 199), headFactor true p) *
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 251), headFactor true p) <
+      (100000077 / 100000000 : ℚ) * (100000018 / 100000000) :=
+    mul_lt_mul h3 (le_of_lt h4) hp4 (by norm_num)
+  have h234 :
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 62 131), headFactor true p) *
+      ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 199), headFactor true p) *
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 251), headFactor true p)) <
+      (10000050 / (10 : ℚ) ^ 7) * ((100000077 / 100000000) * (100000018 / 100000000)) :=
+    mul_lt_mul h2 (le_of_lt h34) (mul_pos hp3 hp4) (by norm_num)
+  have h1234 :
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 (60 + 1)), headFactor true p) *
+      ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 62 131), headFactor true p) *
+      ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 199), headFactor true p) *
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 251), headFactor true p))) <
+      (10003762 / (10 : ℚ) ^ 7) *
+      ((10000050 / (10 : ℚ) ^ 7) * ((100000077 / 100000000) * (100000018 / 100000000))) :=
+    mul_lt_mul h1 (le_of_lt h234) (mul_pos hp2 (mul_pos hp3 hp4)) (by norm_num)
+  exact lt_trans h1234 (by norm_num)
+
+private lemma head_product_bound_coprime3_11_251 :
+    ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 11 251),
+      headFactor false p < 100036385 / 100000000 := by
+  rw [prime_Icc_split 11 (60 + 1) 251 (by decide) (by decide),
+    Finset.prod_union (prime_Icc_disjoint 11 (60 + 1) 251),
+    prime_Icc_split 62 131 251 (by decide) (by decide),
+    Finset.prod_union (prime_Icc_disjoint 62 131 251),
+    prime_Icc_split 132 199 251 (by decide) (by decide),
+    Finset.prod_union (prime_Icc_disjoint 132 199 251)]
+  have h1 := head_product_bound_coprime3_ge11_61
+  have h2 := head_product_bound_coprime3_62_131
+  have h3 := head_product_bound_coprime3_132_199
+  have h4 := head_product_bound_coprime3_200_251
+  have hp2 := head_prod_pos false 62 131
+  have hp3 := head_prod_pos false 132 199
+  have hp4 := head_prod_pos false 200 251
+  have h34 :
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 199), headFactor false p) *
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 251), headFactor false p) <
+      (100000132 / 100000000 : ℚ) * (100000034 / 100000000) :=
+    mul_lt_mul h3 (le_of_lt h4) hp4 (by norm_num)
+  have h234 :
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 62 131), headFactor false p) *
+      ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 199), headFactor false p) *
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 251), headFactor false p)) <
+      (100001201 / 100000000 : ℚ) * ((100000132 / 100000000) * (100000034 / 100000000)) :=
+    mul_lt_mul h2 (le_of_lt h34) (mul_pos hp3 hp4) (by norm_num)
+  have h1234 :
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 11 (60 + 1)), headFactor false p) *
+      ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 62 131), headFactor false p) *
+      ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 132 199), headFactor false p) *
+      (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 200 251), headFactor false p))) <
+      (100035017 / 100000000 : ℚ) *
+      ((100001201 / 100000000) * ((100000132 / 100000000) * (100000034 / 100000000))) :=
+    mul_lt_mul h1 (le_of_lt h234) (mul_pos hp2 (mul_pos hp3 hp4)) (by norm_num)
+  exact lt_trans h1234 (by norm_num)
 
 /-- Helper: every quasiperfect number satisfies `N > 1`. -/
 private lemma qpn_gt_one {N : ℕ} (h_qpn : IsQuasiperfect N) : N > 1 := by
@@ -389,32 +727,29 @@ private lemma full_correction_factor_pos {N : ℕ} :
 /-! ### Full Correction Factor Bounds (Partitioned) -/
 
 /-- The full correction factor C = ∏ p^{v+1}/(p^{v+1}-1) over all
-    prime factors of a QPN with gcd(N,15) = 1 is < 100342/100000.
+    prime factors of a QPN with gcd(N,15) = 1 is < 100333/100000.
     Uses partition-aware valuation floors on head primes (7 ≤ p ≤ 61)
-    and the squared-reciprocal half-telescope tail bound (p > 61). -/
+    and the mod-6 prime tail bound (p > 61). -/
 lemma correction_factor_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
     ∏ p ∈ N.primeFactors,
       ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
-    100342 / 100000 := by
+    100333 / 100000 := by
   have h_ge7 := qpn_coprime_15_primes_ge_7 h_qpn h_coprime
   have h_sub := correction_factor_ge7_subset_bound_coprime3 h_qpn N.primeFactors
     (Finset.Subset.refl _) h_ge7
-  have h_arith :
-      (100328 / 100000 : ℚ) *
-        ((2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2) /
-          (2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2 - 1)) < 100342 / 100000 := by
-    norm_num [UALBF.Manifest.PRIME_SPLIT_THRESHOLD]
+  have h_arith : (100328 / 100000 : ℚ) * (21600 / 21599) < 100333 / 100000 := by
+    norm_num
   exact lt_trans h_sub h_arith
 
 /-- Partitioned correction factor bound for `3 ∤ N ∧ 5 ∣ N`:
     using `v_5(N) ≥ 6` (`val_5_ge_6`), the factor at `p = 5` is `≤ 5^7 / (5^7 - 1)`
-    and all remaining prime factors satisfy `p ≥ 7`, yielding `C < 100343 / 100000`. -/
+    and all remaining prime factors satisfy `p ≥ 7`, yielding `C < 100334 / 100000`. -/
 lemma correction_factor_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime_3 : N.gcd 3 = 1) (h_div_5 : 5 ∣ N) :
     ∏ p ∈ N.primeFactors,
       ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
-    100343 / 100000 := by
+    100334 / 100000 := by
   have h5_mem : 5 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h_div_5, Nat.ne_of_gt h_qpn.1⟩
   have h_split :
@@ -459,26 +794,22 @@ lemma correction_factor_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect 
         (∏ p ∈ N.primeFactors.erase 5,
           ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))) <
       ((5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1)) *
-        ((100328 / 100000 : ℚ) *
-          ((2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2) /
-            (2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2 - 1))) :=
+        ((100328 / 100000 : ℚ) * (21600 / 21599)) :=
     mul_lt_mul' h5_le h_rest (le_of_lt h_rest_pos) (by positivity)
   have h_arith :
       ((5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1)) *
-        ((100328 / 100000 : ℚ) *
-          ((2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2) /
-            (2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2 - 1))) < 100343 / 100000 := by
-    norm_num [UALBF.Manifest.PRIME_SPLIT_THRESHOLD]
+        ((100328 / 100000 : ℚ) * (21600 / 21599)) < 100334 / 100000 := by
+    norm_num
   exact lt_trans h_mul h_arith
 
 /-- Partitioned correction factor bound for `3 ∣ N`:
     using `v_3(N) ≥ 4` (`val_3_ge_4`), `v_5(N) ≥ 6` (`val_5_ge_6`) when `5 ∣ N`,
-    and partition-aware valuation floors for `p ≥ 7`, yielding `C < 100467 / 100000`. -/
+    and partition-aware valuation floors for `p ≥ 7`, yielding `C < 100458 / 100000`. -/
 lemma correction_factor_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_div_3 : 3 ∣ N) :
     ∏ p ∈ N.primeFactors,
       ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
-    100467 / 100000 := by
+    100458 / 100000 := by
   have h3_mem : 3 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h_div_3, Nat.ne_of_gt h_qpn.1⟩
   have h_split3 :
@@ -503,9 +834,7 @@ lemma correction_factor_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
       ∏ p ∈ S1,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
       ((5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1)) *
-        ((100038 / 100000 : ℚ) *
-          ((2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2) /
-            (2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2 - 1))) := by
+        ((100038 / 100000 : ℚ) * (21600 / 21599)) := by
     by_cases h5_mem : 5 ∈ S1
     · have h5_pf : 5 ∈ N.primeFactors := (Finset.mem_erase.mp h5_mem).2
       have h_split5 :
@@ -563,9 +892,7 @@ lemma correction_factor_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
           = 1 * ∏ p ∈ S1,
               ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by ring
         _ < ((5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1)) *
-              ((100038 / 100000 : ℚ) *
-                ((2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2) /
-                  (2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2 - 1))) :=
+              ((100038 / 100000 : ℚ) * (21600 / 21599)) :=
             mul_lt_mul' h_one_le h_rest (le_of_lt hS1_pos) (by positivity)
   rw [h_split3]
   have h_mul :
@@ -574,27 +901,23 @@ lemma correction_factor_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
           ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))) <
       ((3 : ℚ) ^ 5 / ((3 : ℚ) ^ 5 - 1)) *
         (((5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1)) *
-          ((100038 / 100000 : ℚ) *
-            ((2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2) /
-              (2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2 - 1)))) :=
+          ((100038 / 100000 : ℚ) * (21600 / 21599))) :=
     mul_lt_mul' h3_le hS1_bound (le_of_lt hS1_pos) (by positivity)
   have h_arith :
       ((3 : ℚ) ^ 5 / ((3 : ℚ) ^ 5 - 1)) *
         (((5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1)) *
-          ((100038 / 100000 : ℚ) *
-            ((2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2) /
-              (2 * (UALBF.Manifest.PRIME_SPLIT_THRESHOLD : ℚ) ^ 2 - 1)))) < 100467 / 100000 := by
-    norm_num [UALBF.Manifest.PRIME_SPLIT_THRESHOLD]
+          ((100038 / 100000 : ℚ) * (21600 / 21599))) < 100458 / 100000 := by
+    norm_num
   exact lt_trans h_mul h_arith
 
 /-! ### Totient Geometric Windows (Partitioned) -/
 
 /-- For QPNs with gcd(N, 15) = 1,
-    the Euler ceiling N/φ(N) < EULER_CEILING_NUM / EULER_CEILING_DEN (= 2.0069).
+    the Euler ceiling N/φ(N) < EULER_CEILING_NUM / EULER_CEILING_DEN (= 2.0067).
 
     Chain: σ(N)/N = 2 + 1/N < 2 + 1/10^6,
-           C < 100342/100000,
-           product < 2.0069. -/
+           C < 100333/100000,
+           product < 2.0067. -/
 theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
   (N : ℚ) / (N.totient : ℚ) < ((UALBF.Manifest.EULER_CEILING_NUM : ℚ) / (UALBF.Manifest.EULER_CEILING_DEN : ℚ)) := by
@@ -621,14 +944,14 @@ theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (100342 / 100000) := by
+      < (2 + 1 / ((10 : ℚ) ^ 6)) * (100333 / 100000) := by
         apply mul_lt_mul h_abund_bound (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
     _ < ((UALBF.Manifest.EULER_CEILING_NUM : ℚ) / (UALBF.Manifest.EULER_CEILING_DEN : ℚ)) := by
         norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
 
 /-- Partitioned Euler ceiling for QPNs with `3 ∤ N ∧ 5 ∣ N`:
     uses `val_5_ge_6` (`correction_factor_bound_div_5_coprime_3`) and
-    `qpn_coprime_3_omega_ge_8` to prove `N / φ(N) < 20069 / 10000`. -/
+    the mod-6 prime tail bound to prove `N / φ(N) < 20067 / 10000`. -/
 theorem qpn_totient_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime_3 : N.gcd 3 = 1) (h_div_5 : 5 ∣ N) :
     (N : ℚ) / (N.totient : ℚ) <
@@ -655,7 +978,7 @@ theorem qpn_totient_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (100343 / 100000) := by
+      < (2 + 1 / ((10 : ℚ) ^ 6)) * (100334 / 100000) := by
         apply mul_lt_mul h_abund_bound (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
     _ < ((UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM : ℚ) /
           (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN : ℚ)) := by
@@ -684,7 +1007,7 @@ theorem qpn_totient_bound_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Partitioned Euler ceiling for QPNs with `3 ∣ N`:
     uses `val_3_ge_4`, `val_5_ge_6` (`correction_factor_bound_div_3`), and
-    `qpn_div_3_omega_bound` to prove `N / φ(N) < 20094 / 10000`. -/
+    the mod-6 prime tail bound to prove `N / φ(N) < 20092 / 10000`. -/
 theorem qpn_totient_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_div_3 : 3 ∣ N) :
     (N : ℚ) / (N.totient : ℚ) <
@@ -711,7 +1034,7 @@ theorem qpn_totient_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (100467 / 100000) := by
+      < (2 + 1 / ((10 : ℚ) ^ 6)) * (100458 / 100000) := by
         apply mul_lt_mul h_abund_bound (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
     _ < ((UALBF.Manifest.EULER_CEILING_DIV_3_NUM : ℚ) /
           (UALBF.Manifest.EULER_CEILING_DIV_3_DEN : ℚ)) := by
@@ -737,6 +1060,591 @@ theorem qpn_totient_bound_unconditional {N : ℕ} (h_qpn : IsQuasiperfect N) :
         UALBF.Manifest.EULER_CEILING_DIV_3_NUM,
         UALBF.Manifest.EULER_CEILING_DIV_3_DEN]
     exact lt_of_lt_of_le hc3 h_le
+
+/-! ### Layer 2 Sub-Partition Euler Ceilings (`33 ∣ N`, `gcd(N, 105) = 1`, `3 ∤ N ∧ 19 ∣ N`) -/
+
+/-- Helper: unconditional abundancy upper bound `abundancy_index N < 2 + 1 / 10^6`. -/
+private lemma qpn_abundancy_lt_two_plus_inv_million {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
+  have hN_gt1 := qpn_gt_one h_qpn
+  have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
+  have h_N_ge : ((10 : ℚ) ^ 6) < (N : ℚ) := by
+    have h_bound : 23520996524025 ≤ N := qpn_lower_bound_unconditional_sq h_qpn
+    have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
+    calc ((10 : ℚ) ^ 6)
+        < (23520996524025 : ℚ) := by norm_num
+      _ ≤ (N : ℚ) := h_cast
+  rw [qpn_abundancy_target h_qpn]
+  have h_inv : 1 / (N : ℚ) < 1 / ((10 : ℚ) ^ 6) := by
+    rw [div_lt_div_iff₀ hN_pos (by norm_num)]
+    linarith
+  linarith
+
+/-- Helper: primes in `N.primeFactors` excluding `{3, 5}` satisfy `p ≥ 7`. -/
+private lemma prime_ge7_of_not_3_not_5 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp_pf : p ∈ N.primeFactors) (hp3 : p ≠ 3) (hp5 : p ≠ 5) : p ≥ 7 := by
+  have hp_prime := (Nat.mem_primeFactors.mp hp_pf).1
+  have hp_odd := qpn_prime_odd h_qpn hp_pf
+  have hp2 := hp_prime.two_le
+  have hp_ne2 : p ≠ 2 := by omega
+  have hp_ne4 : p ≠ 4 := by intro h4; subst h4; exact absurd hp_prime (by decide)
+  have hp_ne6 : p ≠ 6 := by intro h6; subst h6; exact absurd hp_prime (by decide)
+  omega
+
+/-- Helper: primes in `N.primeFactors` excluding `{3, 5, 7}` satisfy `p ≥ 11`. -/
+private lemma prime_ge11_of_not_3_5_7 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp_pf : p ∈ N.primeFactors) (hp3 : p ≠ 3) (hp5 : p ≠ 5) (hp7 : p ≠ 7) : p ≥ 11 := by
+  have hp_prime := (Nat.mem_primeFactors.mp hp_pf).1
+  have hp_ge7 := prime_ge7_of_not_3_not_5 h_qpn hp_pf hp3 hp5
+  have hp_ne8 : p ≠ 8 := by intro h; subst h; exact absurd hp_prime (by decide)
+  have hp_ne9 : p ≠ 9 := by intro h; subst h; exact absurd hp_prime (by decide)
+  have hp_ne10 : p ≠ 10 := by intro h; subst h; exact absurd hp_prime (by decide)
+  omega
+
+/-- Correction factor bound for `33 ∣ N` at `T = 61`:
+    uses `val_3_ge_6_of_div_33` (`v_3(N) ≥ 6`) and `val_5_ge_6` when `5 ∣ N`. -/
+lemma correction_factor_bound_div_33_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h33 : 33 ∣ N) :
+    ∏ p ∈ N.primeFactors,
+      ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+    1000898 / (10 : ℚ) ^ 6 := by
+  have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 33) h33
+  have h3_mem : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h3, Nat.ne_of_gt h_qpn.1⟩
+  have h_split3 :
+      ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) =
+      ((3 ^ (N.factorization 3 + 1) : ℚ) / (3 ^ (N.factorization 3 + 1) - 1)) *
+      ∏ p ∈ N.primeFactors.erase 3,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+    (Finset.mul_prod_erase N.primeFactors _ h3_mem).symm
+  have h3_le :
+      ((3 ^ (N.factorization 3 + 1) : ℚ) / (3 ^ (N.factorization 3 + 1) - 1)) ≤
+        (3 : ℚ) ^ 7 / ((3 : ℚ) ^ 7 - 1) :=
+    correction_factor_le_pow_factor (by decide) (val_3_ge_6_of_div_33 h_qpn h33)
+  set S1 := N.primeFactors.erase 3
+  have hS1_pos :
+      (0 : ℚ) < ∏ p ∈ S1,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
+    apply Finset.prod_pos
+    intro p hp
+    exact correction_factor_pos (Nat.mem_primeFactors.mp (Finset.mem_erase.mp hp).2).1
+  have hS1_bound :
+      ∏ p ∈ S1,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      ((5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1)) *
+        ((100038 / 100000 : ℚ) * (21600 / 21599)) := by
+    by_cases h5_mem : 5 ∈ S1
+    · have h5_pf : 5 ∈ N.primeFactors := (Finset.mem_erase.mp h5_mem).2
+      have h_split5 :
+          ∏ p ∈ S1,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) =
+          ((5 ^ (N.factorization 5 + 1) : ℚ) / (5 ^ (N.factorization 5 + 1) - 1)) *
+          ∏ p ∈ S1.erase 5,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+        (Finset.mul_prod_erase S1 _ h5_mem).symm
+      have h5_le :
+          ((5 ^ (N.factorization 5 + 1) : ℚ) / (5 ^ (N.factorization 5 + 1) - 1)) ≤
+            (5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1) :=
+        correction_factor_le_pow_factor (by decide) (val_5_ge_6 h_qpn h5_pf)
+      have h_sub : S1.erase 5 ⊆ N.primeFactors :=
+        Finset.Subset.trans (Finset.erase_subset 5 S1) (Finset.erase_subset 3 N.primeFactors)
+      have h_ge7 : ∀ p ∈ S1.erase 5, p ≥ 7 := fun p hp =>
+        prime_ge7_of_not_3_not_5 h_qpn (h_sub hp)
+          (Finset.mem_erase.mp (Finset.mem_erase.mp hp).2).1 (Finset.mem_erase.mp hp).1
+      have h_rest := correction_factor_ge7_subset_bound_div3 h_qpn h3 (S1.erase 5) h_sub h_ge7
+      have h_rest_pos :
+          (0 : ℚ) < ∏ p ∈ S1.erase 5,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
+        apply Finset.prod_pos
+        intro p hp
+        exact correction_factor_pos (Nat.mem_primeFactors.mp (h_sub hp)).1
+      rw [h_split5]
+      exact mul_lt_mul' h5_le h_rest (le_of_lt h_rest_pos) (by positivity)
+    · have h_ge7 : ∀ p ∈ S1, p ≥ 7 := fun p hp =>
+        prime_ge7_of_not_3_not_5 h_qpn (Finset.mem_erase.mp hp).2
+          (Finset.mem_erase.mp hp).1 (by rintro rfl; exact h5_mem hp)
+      have h_rest := correction_factor_ge7_subset_bound_div3 h_qpn h3 S1
+        (Finset.erase_subset 3 N.primeFactors) h_ge7
+      have h_one_le : (1 : ℚ) ≤ (5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1) := by norm_num
+      calc ∏ p ∈ S1,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+          = 1 * ∏ p ∈ S1,
+              ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by ring
+        _ < ((5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1)) *
+              ((100038 / 100000 : ℚ) * (21600 / 21599)) :=
+            mul_lt_mul' h_one_le h_rest (le_of_lt hS1_pos) (by positivity)
+  rw [h_split3]
+  have h_mul := mul_lt_mul' h3_le hS1_bound (le_of_lt hS1_pos) (by positivity)
+  exact lt_trans h_mul (by norm_num)
+
+/-- Sub-partition Euler ceiling for `33 ∣ N` at `T = 61`: `N / φ(N) < 20018 / 10000`. -/
+theorem qpn_totient_bound_div_33_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h33 : 33 ∣ N) :
+    (N : ℚ) / (N.totient : ℚ) < 20018 / 10000 := by
+  have h_decomp := totient_ratio_decomp (qpn_gt_one h_qpn)
+  have h_abund := qpn_abundancy_lt_two_plus_inv_million h_qpn
+  have h_corr := correction_factor_bound_div_33_t61 h_qpn h33
+  rw [h_decomp]
+  calc abundancy_index N * ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+      < (2 + 1 / ((10 : ℚ) ^ 6)) * (1000898 / (10 : ℚ) ^ 6) :=
+        mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
+    _ < 20018 / 10000 := by norm_num
+
+/-- Correction factor bound for `33 ∣ N` at `T = 251`:
+    uses `val_3_ge_6_of_div_33` (`v_3(N) ≥ 6`), and splits on `5 ∣ N`:
+    when `5 ∣ N`, `val_11_ge_6_of_div_5` upgrades `v_11(N) ≥ 6`, yielding `C < 1000850 / 10^6`. -/
+lemma correction_factor_bound_div_33 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h33 : 33 ∣ N) :
+    ∏ p ∈ N.primeFactors,
+      ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+    1000850 / (10 : ℚ) ^ 6 := by
+  have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 33) h33
+  have h11 : 11 ∣ N := dvd_trans (by decide : 11 ∣ 33) h33
+  have h3_mem : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h3, Nat.ne_of_gt h_qpn.1⟩
+  have h_split3 :
+      ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) =
+      ((3 ^ (N.factorization 3 + 1) : ℚ) / (3 ^ (N.factorization 3 + 1) - 1)) *
+      ∏ p ∈ N.primeFactors.erase 3,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+    (Finset.mul_prod_erase N.primeFactors _ h3_mem).symm
+  have h3_le :
+      ((3 ^ (N.factorization 3 + 1) : ℚ) / (3 ^ (N.factorization 3 + 1) - 1)) ≤
+        (3 : ℚ) ^ 7 / ((3 : ℚ) ^ 7 - 1) :=
+    correction_factor_le_pow_factor (by decide) (val_3_ge_6_of_div_33 h_qpn h33)
+  set S1 := N.primeFactors.erase 3
+  have hS1_pos :
+      (0 : ℚ) < ∏ p ∈ S1,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
+    apply Finset.prod_pos
+    intro p hp
+    exact correction_factor_pos (Nat.mem_primeFactors.mp (Finset.mem_erase.mp hp).2).1
+  have h_t251_eq :
+      (6 * (6 * (((251 - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+        (6 * (6 * (((251 - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) =
+        (363096 / 363095 : ℚ) := by norm_num
+  have hS1_bound :
+      ∏ p ∈ S1,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      1000392 / (10 : ℚ) ^ 6 := by
+    by_cases h5_mem : 5 ∈ S1
+    · have h5_pf : 5 ∈ N.primeFactors := (Finset.mem_erase.mp h5_mem).2
+      have h5 : 5 ∣ N := (Nat.mem_primeFactors.mp h5_pf).2.1
+      have h_split5 :
+          ∏ p ∈ S1,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) =
+          ((5 ^ (N.factorization 5 + 1) : ℚ) / (5 ^ (N.factorization 5 + 1) - 1)) *
+          ∏ p ∈ S1.erase 5,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+        (Finset.mul_prod_erase S1 _ h5_mem).symm
+      have h5_le :
+          ((5 ^ (N.factorization 5 + 1) : ℚ) / (5 ^ (N.factorization 5 + 1) - 1)) ≤
+            (5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1) :=
+        correction_factor_le_pow_factor (by decide) (val_5_ge_6 h_qpn h5_pf)
+      have h11_mem : 11 ∈ S1.erase 5 := by
+        rw [Finset.mem_erase, Finset.mem_erase]
+        exact ⟨by decide, by decide, Nat.mem_primeFactors.mpr ⟨by decide, h11, Nat.ne_of_gt h_qpn.1⟩⟩
+      have h_split11 :
+          ∏ p ∈ S1.erase 5,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) =
+          ((11 ^ (N.factorization 11 + 1) : ℚ) / (11 ^ (N.factorization 11 + 1) - 1)) *
+          ∏ p ∈ (S1.erase 5).erase 11,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+        (Finset.mul_prod_erase (S1.erase 5) _ h11_mem).symm
+      have h11_le :
+          ((11 ^ (N.factorization 11 + 1) : ℚ) / (11 ^ (N.factorization 11 + 1) - 1)) ≤
+            (11 : ℚ) ^ 7 / ((11 : ℚ) ^ 7 - 1) :=
+        correction_factor_le_pow_factor (by decide) (val_11_ge_6_of_div_5 h_qpn h5 h11)
+      set S2 := (S1.erase 5).erase 11
+      have hS2_sub : S2 ⊆ N.primeFactors :=
+        Finset.Subset.trans (Finset.erase_subset 11 _)
+          (Finset.Subset.trans (Finset.erase_subset 5 _) (Finset.erase_subset 3 _))
+      have hS2_ge7 : ∀ p ∈ S2, p ≥ 7 := fun p hp =>
+        prime_ge7_of_not_3_not_5 h_qpn (hS2_sub hp)
+          (Finset.mem_erase.mp (Finset.mem_erase.mp (Finset.mem_erase.mp hp).2).2).1
+          (Finset.mem_erase.mp (Finset.mem_erase.mp hp).2).1
+      -- Bound S2 by splitting at T = 251; since 11 ∉ S2, head ⊆ fullSet.erase 11.
+      have h_head_no11 :
+          ∏ p ∈ S2.filter (fun p => p ≤ 251),
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+          (10003824 / (10 : ℚ) ^ 7) / headFactor true 11 := by
+        have h_prime : ∀ p ∈ S2, Nat.Prime p := fun p hp => (Nat.mem_primeFactors.mp (hS2_sub hp)).1
+        have h_le_hf :
+            ∏ p ∈ S2.filter (fun p => p ≤ 251),
+              ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) ≤
+            ∏ p ∈ S2.filter (fun p => p ≤ 251), headFactor true p := by
+          apply Finset.prod_le_prod
+          · intro p hp; exact le_of_lt (correction_factor_pos (h_prime p (Finset.mem_filter.mp hp).1))
+          · intro p hp
+            have hpS := (Finset.mem_filter.mp hp).1
+            exact correction_factor_le_pow_factor (h_prime p hpS)
+              (qpn_head_exp_floor_div3 h_qpn h3 (hS2_sub hpS))
+        set fullSet := Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 251)
+        have h11_full : 11 ∈ fullSet := by
+          rw [Finset.mem_filter, Finset.mem_Icc]
+          exact ⟨by decide, by decide⟩
+        have h_sub_no11 : S2.filter (fun p => p ≤ 251) ⊆ fullSet.erase 11 := by
+          intro p hp
+          rw [Finset.mem_filter] at hp
+          rw [Finset.mem_erase, Finset.mem_filter, Finset.mem_Icc]
+          exact ⟨(Finset.mem_erase.mp hp.1).1, ⟨hS2_ge7 p hp.1, hp.2⟩, h_prime p hp.1⟩
+        have h_le_no11 :
+            ∏ p ∈ S2.filter (fun p => p ≤ 251), headFactor true p ≤
+            ∏ p ∈ fullSet.erase 11, headFactor true p := by
+          have h_eq : ∏ p ∈ fullSet.erase 11, headFactor true p =
+              (∏ p ∈ fullSet.erase 11 \ S2.filter (fun p => p ≤ 251), headFactor true p) *
+              (∏ p ∈ S2.filter (fun p => p ≤ 251), headFactor true p) :=
+            (Finset.prod_sdiff h_sub_no11).symm
+          have h_sdiff_ge1 : (1 : ℚ) ≤ ∏ p ∈ fullSet.erase 11 \ S2.filter (fun p => p ≤ 251),
+              headFactor true p := by
+            have h1 : (1 : ℚ) = ∏ _p ∈ fullSet.erase 11 \ S2.filter (fun p => p ≤ 251), (1 : ℚ) :=
+              (Finset.prod_const_one).symm
+            rw [h1]
+            apply Finset.prod_le_prod
+            · intro _ _; norm_num
+            · intro p hp
+              exact headFactor_ge_one true
+                (Finset.mem_filter.mp (Finset.mem_erase.mp (Finset.mem_sdiff.mp hp).1).2).2
+          have h_pos : (0 : ℚ) < ∏ p ∈ S2.filter (fun p => p ≤ 251), headFactor true p :=
+            Finset.prod_pos (fun p hp => headFactor_pos true (h_prime p (Finset.mem_filter.mp hp).1))
+          calc ∏ p ∈ S2.filter (fun p => p ≤ 251), headFactor true p
+              = 1 * ∏ p ∈ S2.filter (fun p => p ≤ 251), headFactor true p := by ring
+            _ ≤ _ := mul_le_mul_of_nonneg_right h_sdiff_ge1 (le_of_lt h_pos)
+            _ = ∏ p ∈ fullSet.erase 11, headFactor true p := h_eq.symm
+        have h_full_split :
+            ∏ p ∈ fullSet, headFactor true p =
+              headFactor true 11 * ∏ p ∈ fullSet.erase 11, headFactor true p :=
+          (Finset.mul_prod_erase fullSet _ h11_full).symm
+        have h11_hf_pos : (0 : ℚ) < headFactor true 11 := headFactor_pos true (by decide)
+        have h_no11_lt :
+            ∏ p ∈ fullSet.erase 11, headFactor true p <
+              (10003824 / (10 : ℚ) ^ 7) / headFactor true 11 := by
+          rw [lt_div_iff₀ h11_hf_pos, mul_comm, ← h_full_split]
+          exact head_product_bound_div3_7_251
+        exact lt_of_le_of_lt (le_trans h_le_hf h_le_no11) h_no11_lt
+      have h_tail_S2 :
+          ∏ p ∈ S2.filter (fun p => ¬ p ≤ 251),
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) ≤
+          363096 / 363095 := by
+        have h_prime : ∀ p ∈ S2, Nat.Prime p := fun p hp => (Nat.mem_primeFactors.mp (hS2_sub hp)).1
+        have h_le_cube :
+            ∏ p ∈ S2.filter (fun p => ¬ p ≤ 251),
+              ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) ≤
+            ∏ p ∈ S2.filter (fun p => ¬ p ≤ 251), ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) := by
+          apply Finset.prod_le_prod
+          · intro p hp; exact le_of_lt (correction_factor_pos (h_prime p (Finset.mem_filter.mp hp).1))
+          · intro p hp
+            have hpS := (Finset.mem_filter.mp hp).1
+            exact correction_factor_le_cube_factor (hS2_ge7 p hpS)
+              (qpn_factorization_ge_two h_qpn (hS2_sub hpS))
+        have h_tb := tail_correction_bound_generic 251 (by decide)
+          (S2.filter (fun p => ¬ p ≤ 251))
+          (fun p hp => by have := (Finset.mem_filter.mp hp).2; omega)
+          (fun p hp => h_prime p (Finset.mem_filter.mp hp).1)
+        rw [h_t251_eq] at h_tb
+        exact le_trans h_le_cube h_tb
+      have hS2_split :
+          ∏ p ∈ S2, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) =
+          (∏ p ∈ S2.filter (fun p => p ≤ 251),
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))) *
+          (∏ p ∈ S2.filter (fun p => ¬ p ≤ 251),
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))) := by
+        rw [← Finset.prod_filter_mul_prod_filter_not S2 (fun p => p ≤ 251)]
+      have hS2_tail_pos :
+          (0 : ℚ) < ∏ p ∈ S2.filter (fun p => ¬ p ≤ 251),
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+        Finset.prod_pos (fun p hp =>
+          correction_factor_pos (Nat.mem_primeFactors.mp (hS2_sub (Finset.mem_filter.mp hp).1)).1)
+      have hS2_pos :
+          (0 : ℚ) < ∏ p ∈ S2,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+        Finset.prod_pos (fun p hp => correction_factor_pos (Nat.mem_primeFactors.mp (hS2_sub hp)).1)
+      have hS2_bound :
+          ∏ p ∈ S2, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+            ((10003824 / (10 : ℚ) ^ 7) / headFactor true 11) * (363096 / 363095) := by
+        rw [hS2_split]
+        exact mul_lt_mul h_head_no11 h_tail_S2 hS2_tail_pos
+          (div_nonneg (by norm_num) (le_of_lt (headFactor_pos true (by decide))))
+      have h_rest5_pos :
+          (0 : ℚ) < ∏ p ∈ S1.erase 5,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+        Finset.prod_pos (fun p hp =>
+          correction_factor_pos (Nat.mem_primeFactors.mp
+            (Finset.mem_erase.mp (Finset.mem_erase.mp hp).2).2).1)
+      have h_rest5_bound :
+          ∏ p ∈ S1.erase 5,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+          ((11 : ℚ) ^ 7 / ((11 : ℚ) ^ 7 - 1)) *
+            (((10003824 / (10 : ℚ) ^ 7) / headFactor true 11) * (363096 / 363095)) := by
+        rw [h_split11]
+        exact mul_lt_mul' h11_le hS2_bound (le_of_lt hS2_pos) (by positivity)
+      rw [h_split5]
+      have h_mul5 := mul_lt_mul' h5_le h_rest5_bound (le_of_lt h_rest5_pos) (by positivity)
+      exact lt_trans h_mul5 (by norm_num [headFactor, headExpFloor])
+    · have h_ge7 : ∀ p ∈ S1, p ≥ 7 := fun p hp =>
+        prime_ge7_of_not_3_not_5 h_qpn (Finset.mem_erase.mp hp).2
+          (Finset.mem_erase.mp hp).1 (by rintro rfl; exact h5_mem hp)
+      have h_rest := correction_factor_subset_bound_gen h_qpn S1
+        (Finset.erase_subset 3 N.primeFactors) 7 251 (by decide) (by decide) h_ge7 true
+        (10003824 / (10 : ℚ) ^ 7) (by norm_num)
+        (fun _p hp => qpn_head_exp_floor_div3 h_qpn h3 (Finset.mem_erase.mp hp).2)
+        head_product_bound_div3_7_251
+      rw [h_t251_eq] at h_rest
+      exact lt_trans h_rest (by norm_num)
+  rw [h_split3]
+  have h_mul := mul_lt_mul' h3_le hS1_bound (le_of_lt hS1_pos) (by positivity)
+  exact lt_trans h_mul (by norm_num)
+
+/-- Sub-partition Euler ceiling for `33 ∣ N` at `T = 251`:
+    `N / φ(N) < EULER_CEILING_DIV_33_NUM / EULER_CEILING_DIV_33_DEN (= 200171 / 100000)`. -/
+theorem qpn_totient_bound_div_33 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h33 : 33 ∣ N) :
+    (N : ℚ) / (N.totient : ℚ) <
+      ((UALBF.Manifest.EULER_CEILING_DIV_33_NUM : ℚ) /
+        (UALBF.Manifest.EULER_CEILING_DIV_33_DEN : ℚ)) := by
+  have h_decomp := totient_ratio_decomp (qpn_gt_one h_qpn)
+  have h_abund := qpn_abundancy_lt_two_plus_inv_million h_qpn
+  have h_corr := correction_factor_bound_div_33 h_qpn h33
+  rw [h_decomp]
+  calc abundancy_index N * ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+      < (2 + 1 / ((10 : ℚ) ^ 6)) * (1000850 / (10 : ℚ) ^ 6) :=
+        mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
+    _ < ((UALBF.Manifest.EULER_CEILING_DIV_33_NUM : ℚ) /
+          (UALBF.Manifest.EULER_CEILING_DIV_33_DEN : ℚ)) := by
+        norm_num [UALBF.Manifest.EULER_CEILING_DIV_33_NUM,
+          UALBF.Manifest.EULER_CEILING_DIV_33_DEN]
+
+/-- Helper: primes dividing a QPN with `gcd(N, 105) = 1` satisfy `p ≥ 11`. -/
+private lemma qpn_coprime_105_primes_ge_11 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h105 : N.gcd 105 = 1) : ∀ p ∈ N.primeFactors, p ≥ 11 := by
+  intro p hp
+  have hp_dvd := (Nat.mem_primeFactors.mp hp).2.1
+  have hnot : ∀ q ∈ ({3, 5, 7} : Finset ℕ), p ≠ q := by
+    intro q hq hpeq
+    subst hpeq
+    have hq_dvd_105 : p ∣ 105 := by
+      simp only [Finset.mem_insert, Finset.mem_singleton] at hq
+      rcases hq with rfl | rfl | rfl <;> decide
+    have hq_gcd : p ∣ N.gcd 105 := Nat.dvd_gcd hp_dvd hq_dvd_105
+    rw [h105] at hq_gcd
+    have hp2 := (Nat.mem_primeFactors.mp hp).1.two_le
+    have := Nat.le_of_dvd (by decide) hq_gcd
+    omega
+  exact prime_ge11_of_not_3_5_7 h_qpn hp
+    (hnot 3 (by decide)) (hnot 5 (by decide)) (hnot 7 (by decide))
+
+/-- Sub-partition Euler ceiling for `gcd(N, 105) = 1` at `T = 61`: `N / φ(N) < 200080 / 100000`. -/
+theorem qpn_totient_bound_coprime_105_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h105 : N.gcd 105 = 1) :
+    (N : ℚ) / (N.totient : ℚ) < 200080 / 100000 := by
+  have h_ge11 := qpn_coprime_105_primes_ge_11 h_qpn h105
+  have h_sub := correction_factor_subset_bound_gen h_qpn N.primeFactors (Finset.Subset.refl _)
+    11 (60 + 1) (by decide) (by decide) h_ge11 false (100035017 / 100000000) (by norm_num)
+    (fun _p hp => qpn_head_exp_floor_coprime3 h_qpn hp) head_product_bound_coprime3_ge11_61
+  have h_eq :
+      (6 * (6 * ((((60 + 1) - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+        (6 * (6 * ((((60 + 1) - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) =
+        (21600 / 21599 : ℚ) := by norm_num
+  rw [h_eq] at h_sub
+  have h_corr :
+      ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      1000397 / (10 : ℚ) ^ 6 := lt_trans h_sub (by norm_num)
+  have h_decomp := totient_ratio_decomp (qpn_gt_one h_qpn)
+  have h_abund := qpn_abundancy_lt_two_plus_inv_million h_qpn
+  rw [h_decomp]
+  calc abundancy_index N * ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+      < (2 + 1 / ((10 : ℚ) ^ 6)) * (1000397 / (10 : ℚ) ^ 6) :=
+        mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
+    _ < 200080 / 100000 := by norm_num
+
+/-- Sub-partition Euler ceiling for `gcd(N, 105) = 1` at `T = 251`:
+    `N / φ(N) < EULER_CEILING_COPRIME_105_NUM / EULER_CEILING_COPRIME_105_DEN (= 200074 / 100000)`. -/
+theorem qpn_totient_bound_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h105 : N.gcd 105 = 1) :
+    (N : ℚ) / (N.totient : ℚ) <
+      ((UALBF.Manifest.EULER_CEILING_COPRIME_105_NUM : ℚ) /
+        (UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN : ℚ)) := by
+  have h_ge11 := qpn_coprime_105_primes_ge_11 h_qpn h105
+  have h_sub := correction_factor_subset_bound_gen h_qpn N.primeFactors (Finset.Subset.refl _)
+    11 251 (by decide) (by decide) h_ge11 false (100036385 / 100000000) (by norm_num)
+    (fun _p hp => qpn_head_exp_floor_coprime3 h_qpn hp) head_product_bound_coprime3_11_251
+  have h_eq :
+      (6 * (6 * (((251 - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+        (6 * (6 * (((251 - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) =
+        (363096 / 363095 : ℚ) := by norm_num
+  rw [h_eq] at h_sub
+  have h_corr :
+      ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      1000367 / (10 : ℚ) ^ 6 := lt_trans h_sub (by norm_num)
+  have h_decomp := totient_ratio_decomp (qpn_gt_one h_qpn)
+  have h_abund := qpn_abundancy_lt_two_plus_inv_million h_qpn
+  rw [h_decomp]
+  calc abundancy_index N * ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+      < (2 + 1 / ((10 : ℚ) ^ 6)) * (1000367 / (10 : ℚ) ^ 6) :=
+        mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
+    _ < ((UALBF.Manifest.EULER_CEILING_COPRIME_105_NUM : ℚ) /
+          (UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN : ℚ)) := by
+        norm_num [UALBF.Manifest.EULER_CEILING_COPRIME_105_NUM,
+          UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN]
+
+/-- Shared correction-factor helper for `3 ∤ N ∧ 19 ∣ N`: peels optional `p = 5` (`v_5 ≥ 6`)
+    and optional `p = 7` (`v_7 ≥ 4` via `val_7_ge_4_of_div_19`), leaving `p ≥ 11`. -/
+private lemma correction_factor_bound_coprime_3_div_19_gen {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime_3 : N.gcd 3 = 1) (h19 : 19 ∣ N)
+    (T : ℕ) (hT : T ≥ 60 + 1) (headBound : ℚ) (h_hb : 0 ≤ headBound)
+    (h_head_cap :
+      ∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 11 T),
+        headFactor false p < headBound) :
+    ∏ p ∈ N.primeFactors,
+      ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+    ((5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1)) *
+      (((7 : ℚ) ^ 5 / ((7 : ℚ) ^ 5 - 1)) *
+        (headBound *
+          ((6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+            (6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1)))) := by
+  have hnot3 : ∀ p ∈ N.primeFactors, p ≠ 3 := by
+    intro p hp hpeq
+    subst hpeq
+    have h3_gcd : 3 ∣ N.gcd 3 := Nat.dvd_gcd (Nat.mem_primeFactors.mp hp).2.1 (dvd_refl 3)
+    rw [h_coprime_3] at h3_gcd
+    omega
+  have h_peel7 : ∀ (S : Finset ℕ), S ⊆ N.primeFactors → (∀ p ∈ S, p ≠ 5) →
+      ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      ((7 : ℚ) ^ 5 / ((7 : ℚ) ^ 5 - 1)) *
+        (headBound *
+          ((6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+            (6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1))) := by
+    intro S hS_sub hS_ne5
+    by_cases h7_mem : 7 ∈ S
+    · have h7_pf : 7 ∈ N.primeFactors := hS_sub h7_mem
+      have h7_dvd : 7 ∣ N := (Nat.mem_primeFactors.mp h7_pf).2.1
+      have h_split7 :
+          ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) =
+          ((7 ^ (N.factorization 7 + 1) : ℚ) / (7 ^ (N.factorization 7 + 1) - 1)) *
+          ∏ p ∈ S.erase 7,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+        (Finset.mul_prod_erase S _ h7_mem).symm
+      have h7_le :
+          ((7 ^ (N.factorization 7 + 1) : ℚ) / (7 ^ (N.factorization 7 + 1) - 1)) ≤
+            (7 : ℚ) ^ 5 / ((7 : ℚ) ^ 5 - 1) :=
+        correction_factor_le_pow_factor (by decide) (val_7_ge_4_of_div_19 h_qpn h7_dvd h19)
+      have h_sub7 : S.erase 7 ⊆ N.primeFactors := Finset.Subset.trans (Finset.erase_subset 7 S) hS_sub
+      have h_ge11 : ∀ p ∈ S.erase 7, p ≥ 11 := fun p hp =>
+        prime_ge11_of_not_3_5_7 h_qpn (h_sub7 hp)
+          (hnot3 p (h_sub7 hp)) (hS_ne5 p (Finset.mem_erase.mp hp).2) (Finset.mem_erase.mp hp).1
+      have h_rest := correction_factor_subset_bound_gen h_qpn (S.erase 7) h_sub7
+        11 T (by decide) hT h_ge11 false headBound h_hb
+        (fun _p hp => qpn_head_exp_floor_coprime3 h_qpn (h_sub7 hp)) h_head_cap
+      have h_rest_pos :
+          (0 : ℚ) < ∏ p ∈ S.erase 7,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+        Finset.prod_pos (fun p hp => correction_factor_pos (Nat.mem_primeFactors.mp (h_sub7 hp)).1)
+      rw [h_split7]
+      exact mul_lt_mul' h7_le h_rest (le_of_lt h_rest_pos) (by positivity)
+    · have h_ge11 : ∀ p ∈ S, p ≥ 11 := fun p hp =>
+        prime_ge11_of_not_3_5_7 h_qpn (hS_sub hp)
+          (hnot3 p (hS_sub hp)) (hS_ne5 p hp) (by rintro rfl; exact h7_mem hp)
+      have h_rest := correction_factor_subset_bound_gen h_qpn S hS_sub
+        11 T (by decide) hT h_ge11 false headBound h_hb
+        (fun _p hp => qpn_head_exp_floor_coprime3 h_qpn (hS_sub hp)) h_head_cap
+      have hS_pos :
+          (0 : ℚ) < ∏ p ∈ S,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+        Finset.prod_pos (fun p hp => correction_factor_pos (Nat.mem_primeFactors.mp (hS_sub hp)).1)
+      have h_one_le : (1 : ℚ) ≤ (7 : ℚ) ^ 5 / ((7 : ℚ) ^ 5 - 1) := by norm_num
+      calc ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+          = 1 * ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by ring
+        _ < _ := mul_lt_mul' h_one_le h_rest (le_of_lt hS_pos) (by positivity)
+  by_cases h5_mem : 5 ∈ N.primeFactors
+  · have h_split5 :
+        ∏ p ∈ N.primeFactors,
+          ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) =
+        ((5 ^ (N.factorization 5 + 1) : ℚ) / (5 ^ (N.factorization 5 + 1) - 1)) *
+        ∏ p ∈ N.primeFactors.erase 5,
+          ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+      (Finset.mul_prod_erase N.primeFactors _ h5_mem).symm
+    have h5_le :
+        ((5 ^ (N.factorization 5 + 1) : ℚ) / (5 ^ (N.factorization 5 + 1) - 1)) ≤
+          (5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1) :=
+      correction_factor_le_pow_factor (by decide) (val_5_ge_6 h_qpn h5_mem)
+    have h_rest := h_peel7 (N.primeFactors.erase 5) (Finset.erase_subset 5 N.primeFactors)
+      (fun _p hp => (Finset.mem_erase.mp hp).1)
+    have h_rest_pos :
+        (0 : ℚ) < ∏ p ∈ N.primeFactors.erase 5,
+          ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+      Finset.prod_pos (fun p hp =>
+        correction_factor_pos (Nat.mem_primeFactors.mp (Finset.mem_erase.mp hp).2).1)
+    rw [h_split5]
+    exact mul_lt_mul' h5_le h_rest (le_of_lt h_rest_pos) (by positivity)
+  · have h_rest := h_peel7 N.primeFactors (Finset.Subset.refl _) (fun p hp h5 => h5_mem (h5 ▸ hp))
+    have h_one_le : (1 : ℚ) ≤ (5 : ℚ) ^ 7 / ((5 : ℚ) ^ 7 - 1) := by norm_num
+    calc ∏ p ∈ N.primeFactors,
+          ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+        = 1 * ∏ p ∈ N.primeFactors,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by ring
+      _ < _ := mul_lt_mul' h_one_le h_rest (le_of_lt full_correction_factor_pos) (by positivity)
+
+/-- Sub-partition Euler ceiling for `3 ∤ N ∧ 19 ∣ N` at `T = 61`: `N / φ(N) < 200094 / 100000`. -/
+theorem qpn_totient_bound_coprime_3_div_19_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime_3 : N.gcd 3 = 1) (h19 : 19 ∣ N) :
+    (N : ℚ) / (N.totient : ℚ) < 200094 / 100000 := by
+  have h_sub := correction_factor_bound_coprime_3_div_19_gen h_qpn h_coprime_3 h19
+    (60 + 1) (by decide) (100035017 / 100000000) (by norm_num) head_product_bound_coprime3_ge11_61
+  have h_eq :
+      (6 * (6 * ((((60 + 1) - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+        (6 * (6 * ((((60 + 1) - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) =
+        (21600 / 21599 : ℚ) := by norm_num
+  rw [h_eq] at h_sub
+  have h_corr :
+      ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      1000469 / (10 : ℚ) ^ 6 := lt_trans h_sub (by norm_num)
+  have h_decomp := totient_ratio_decomp (qpn_gt_one h_qpn)
+  have h_abund := qpn_abundancy_lt_two_plus_inv_million h_qpn
+  rw [h_decomp]
+  calc abundancy_index N * ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+      < (2 + 1 / ((10 : ℚ) ^ 6)) * (1000469 / (10 : ℚ) ^ 6) :=
+        mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
+    _ < 200094 / 100000 := by norm_num
+
+/-- Sub-partition Euler ceiling for `3 ∤ N ∧ 19 ∣ N` at `T = 251`:
+    `N / φ(N) < EULER_CEILING_COPRIME_3_DIV_19_NUM / EULER_CEILING_COPRIME_3_DIV_19_DEN (= 200088 / 100000)`. -/
+theorem qpn_totient_bound_coprime_3_div_19 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime_3 : N.gcd 3 = 1) (h19 : 19 ∣ N) :
+    (N : ℚ) / (N.totient : ℚ) <
+      ((UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_NUM : ℚ) /
+        (UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_DEN : ℚ)) := by
+  have h_sub := correction_factor_bound_coprime_3_div_19_gen h_qpn h_coprime_3 h19
+    251 (by decide) (100036385 / 100000000) (by norm_num) head_product_bound_coprime3_11_251
+  have h_eq :
+      (6 * (6 * (((251 - 1) / 6 : ℕ) : ℚ)) ^ 2) /
+        (6 * (6 * (((251 - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) =
+        (363096 / 363095 : ℚ) := by norm_num
+  rw [h_eq] at h_sub
+  have h_corr :
+      ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      10004390 / (10 : ℚ) ^ 7 := lt_trans h_sub (by norm_num)
+  have h_decomp := totient_ratio_decomp (qpn_gt_one h_qpn)
+  have h_abund := qpn_abundancy_lt_two_plus_inv_million h_qpn
+  rw [h_decomp]
+  calc abundancy_index N * ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+      < (2 + 1 / ((10 : ℚ) ^ 6)) * (10004390 / (10 : ℚ) ^ 7) :=
+        mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
+    _ < ((UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_NUM : ℚ) /
+          (UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_DEN : ℚ)) := by
+        norm_num [UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_NUM,
+          UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_DEN]
 
 /-- Monotonicity of partial Euler products: for any subset `S ⊆ N.primeFactors`
     of `N > 1`, `∏ p ∈ S, p / (p - 1) ≤ N / φ(N)`. -/

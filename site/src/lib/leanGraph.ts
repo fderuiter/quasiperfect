@@ -210,7 +210,7 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     layer: 'Layer 2: QPN',
     col: 2,
     summary:
-      'Integrated abundancy bounds N/phi(N) < 2.0069 (coprime to 3) and < 2.0094 (3 | N), E(N) > 2, and Fixed64 starvation pruning.',
+      'Integrated abundancy bounds N/phi(N) < 2.0067 (coprime to 3), < 2.0092 (3 | N), sub-partition ceilings (33 | N, gcd(N,105)=1, 3 ∤ N ∧ 19 | N), E(N) > 2, and Fixed64 starvation pruning.',
     imports: ['BasicProperties', 'PrasadSunitha', 'BaselineLowerBound'],
   },
   {

@@ -305,8 +305,9 @@ All numerical bounds below are synchronized with `ualbf-project/bounds_manifest.
 | --- | --- | --- |
 | Odd perfect square | Every QPN is an odd square ($N = m^2$, $2 \nmid N$) | Proven in Lean 4 (`UALBF/QPN/BasicProperties.lean`) |
 | Modulo-8 obstruction | Odd primes $q \mid \sigma(N)$ satisfy $q \equiv 1, 3 \pmod 8$ | Proven in Lean 4 (`UALBF/QPN/Obstruction.lean`) |
-| Coprime-3 Euler ceiling | $N / \varphi(N) < 2.0069$ (20069/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
-| 3-divisible Euler ceiling | $N / \varphi(N) < 2.0094$ (20094/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
+| Coprime-3 Euler ceiling | $N / \varphi(N) < 2.0067$ (20067/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
+| 3-divisible Euler ceiling | $N / \varphi(N) < 2.0092$ (20092/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
+| Sub-partition Euler ceilings | $33 \mid N: < 2.00171$; $\gcd(N, 105) = 1: < 2.00074$; $3 \nmid N, 19 \mid N: < 2.00088$ | Proven in Lean 4 (`UALBF/QPN/AbundancyBound.lean`), synced in `bounds_manifest.json` |
 | Prasad-Sunitha bound | $\omega(N) \ge 15$ when $\gcd(N, 15) = 1$ | Proven in Lean 4 (`UALBF/QPN/PrasadSunitha.lean`) |
 | Coprime-3 factor bound | $\omega(N) \ge 8$ when $\gcd(N, 3) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction |
 | Hagis-Cohen factor bound | $\omega(N) \ge 7$ unconditionally for all QPNs | Proven in Lean 4 (`qpn_hagis1982_omega_bound`) |

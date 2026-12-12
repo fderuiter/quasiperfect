@@ -460,14 +460,33 @@ def eulerProdNum (ps : List Nat) : Nat :=
 def eulerProdDen (ps : List Nat) : Nat :=
   ps.foldl (fun acc p => Nat.mul acc (Nat.sub p 1)) 1
 
-/-- Partition-matched Euler ceiling `(num, den)` proven for all QPNs in this branch context. -/
+/-- Partition-matched Euler ceiling `(num, den)` proven for all QPNs in this branch context.
+    Dispatches in order of tightness:
+    1. `gcd(N, 105) = 1` (`3, 5, 7` excluded) → `EULER_CEILING_COPRIME_105` (`200074/100000`)
+    2. `3 ∤ N ∧ 19 ∣ N` → `EULER_CEILING_COPRIME_3_DIV_19` (`200088/100000`)
+    3. `gcd(N, 15) = 1` (`3, 5` excluded) → `EULER_CEILING` (`20067/10000`)
+    4. `3 ∤ N` → `EULER_CEILING_DIV_5_COPRIME_3` (`20067/10000`)
+    5. `33 ∣ N` (`3 ∣ N ∧ 11 ∣ N`) → `EULER_CEILING_DIV_33` (`200171/100000`)
+    6. Fallback → `EULER_CEILING_DIV_3` (`20092/10000`) -/
 def BranchCtx.eulerCeilingRat (ctx : BranchCtx) : Nat × Nat :=
-  cond (ctx.excluded.any (fun p => Nat.beq p 3) && ctx.excluded.any (fun p => Nat.beq p 5))
-    (UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN)
-    (cond (ctx.excluded.any (fun p => Nat.beq p 3))
-      (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM,
-        UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN)
-      (UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN))
+  cond (ctx.excluded.any (fun p => Nat.beq p 3) &&
+        ctx.excluded.any (fun p => Nat.beq p 5) &&
+        ctx.excluded.any (fun p => Nat.beq p 7))
+    (UALBF.Manifest.EULER_CEILING_COPRIME_105_NUM,
+      UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN)
+    (cond (ctx.excluded.any (fun p => Nat.beq p 3) && ctx.primeDivides 19)
+      (UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_NUM,
+        UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_DEN)
+      (cond (ctx.excluded.any (fun p => Nat.beq p 3) && ctx.excluded.any (fun p => Nat.beq p 5))
+        (UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN)
+        (cond (ctx.excluded.any (fun p => Nat.beq p 3))
+          (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM,
+            UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN)
+          (cond (ctx.primeDivides 3 && ctx.primeDivides 11)
+            (UALBF.Manifest.EULER_CEILING_DIV_33_NUM,
+              UALBF.Manifest.EULER_CEILING_DIV_33_DEN)
+            (UALBF.Manifest.EULER_CEILING_DIV_3_NUM,
+              UALBF.Manifest.EULER_CEILING_DIV_3_DEN)))))
 
 /-! ### Part 4: Pure-Kernel Leaf & Tree Verifiers -/
 

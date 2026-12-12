@@ -2563,6 +2563,15 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         (N : ℚ) / (N.totient : ℚ) := by
       rw [hratio_eq]
       exact prefix_euler_prod_le_totient_ratio hN_gt1 hps_sub
+    have h_primeDivides_dvd : ∀ q : Nat, ctx.primeDivides q = true → q ∣ N := by
+      intro q hdivq
+      unfold BranchCtx.primeDivides BranchCtx.hasExactPrime BranchCtx.hasAnyHigherPrime at hdivq
+      simp only [nat_beq_eq_beq, Bool.or_eq_true, List.any_eq_true, beq_iff_eq] at hdivq
+      rcases hdivq with ⟨⟨pq, eq⟩, hmq, rfl⟩ | ⟨⟨pq, kq⟩, hmq, rfl⟩
+      · rcases hctx.exact_valid pq eq hmq with ⟨_, _, heq, hexq⟩
+        exact dvd_trans (dvd_pow_self pq (by omega)) hexq.1
+      · rcases hctx.higher_valid pq kq hmq with ⟨_, hkq, hdq, _⟩
+        exact dvd_trans (dvd_pow_self pq (by omega)) hdq
     have h_ceil :
         (N : ℚ) / (N.totient : ℚ) <
         ((ctx.eulerCeilingRat.1 : ℚ) / (ctx.eulerCeilingRat.2 : ℚ)) ∧
@@ -2570,29 +2579,62 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       unfold BranchCtx.eulerCeilingRat
       simp only [cond_eq_ite, nat_beq_eq_beq]
       split
-      · rename_i hex35
-        simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hex35
-        rcases hex35 with ⟨⟨p3, hm3, rfl⟩, ⟨p5, hm5, rfl⟩⟩
+      · rename_i hex357
+        simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hex357
+        rcases hex357 with ⟨⟨⟨p3, hm3, rfl⟩, ⟨p5, hm5, rfl⟩⟩, ⟨p7, hm7, rfl⟩⟩
         have hnot3 : ¬ (3 ∣ N) := hctx.excluded_not_dvd 3 hm3
         have hnot5 : ¬ (5 ∣ N) := hctx.excluded_not_dvd 5 hm5
-        have hcop15 : N.gcd 15 = 1 := by
+        have hnot7 : ¬ (7 ∣ N) := hctx.excluded_not_dvd 7 hm7
+        have hcop105 : N.gcd 105 = 1 := by
           have hcop3 : Nat.Coprime 3 N := (Nat.prime_three.coprime_iff_not_dvd).mpr hnot3
           have hcop5 : Nat.Coprime 5 N := (Nat.prime_five.coprime_iff_not_dvd).mpr hnot5
-          exact (Nat.Coprime.mul_left hcop3 hcop5).symm.gcd_eq_one
-        exact ⟨qpn_totient_bound h_qpn hcop15, by norm_num [UALBF.Manifest.EULER_CEILING_DEN]⟩
+          have hcop7 : Nat.Coprime 7 N := ((by decide : Nat.Prime 7).coprime_iff_not_dvd).mpr hnot7
+          exact ((hcop3.mul_left hcop5).mul_left hcop7).symm.gcd_eq_one
+        exact ⟨qpn_totient_bound_coprime_105 h_qpn hcop105,
+          by norm_num [UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN]⟩
       · split
-        · rename_i hex3
-          rw [List.any_eq_true] at hex3
-          rcases hex3 with ⟨p3, hm3, hp3⟩
-          simp only [beq_iff_eq] at hp3
-          subst hp3
+        · rename_i hex3_19
+          simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hex3_19
+          rcases hex3_19 with ⟨⟨p3, hm3, rfl⟩, hdiv19⟩
           have hnot3 : ¬ (3 ∣ N) := hctx.excluded_not_dvd 3 hm3
           have hcop3 : N.gcd 3 = 1 :=
             ((Nat.prime_three.coprime_iff_not_dvd).mpr hnot3).symm.gcd_eq_one
-          exact ⟨qpn_totient_bound_coprime_3 h_qpn hcop3,
-            by norm_num [UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN]⟩
-        · exact ⟨qpn_totient_bound_unconditional h_qpn,
-            by norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_DEN]⟩
+          have h19 : 19 ∣ N := h_primeDivides_dvd 19 hdiv19
+          exact ⟨qpn_totient_bound_coprime_3_div_19 h_qpn hcop3 h19,
+            by norm_num [UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_DEN]⟩
+        · split
+          · rename_i hex35
+            simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hex35
+            rcases hex35 with ⟨⟨p3, hm3, rfl⟩, ⟨p5, hm5, rfl⟩⟩
+            have hnot3 : ¬ (3 ∣ N) := hctx.excluded_not_dvd 3 hm3
+            have hnot5 : ¬ (5 ∣ N) := hctx.excluded_not_dvd 5 hm5
+            have hcop15 : N.gcd 15 = 1 := by
+              have hcop3 : Nat.Coprime 3 N := (Nat.prime_three.coprime_iff_not_dvd).mpr hnot3
+              have hcop5 : Nat.Coprime 5 N := (Nat.prime_five.coprime_iff_not_dvd).mpr hnot5
+              exact (Nat.Coprime.mul_left hcop3 hcop5).symm.gcd_eq_one
+            exact ⟨qpn_totient_bound h_qpn hcop15,
+              by norm_num [UALBF.Manifest.EULER_CEILING_DEN]⟩
+          · split
+            · rename_i hex3
+              rw [List.any_eq_true] at hex3
+              rcases hex3 with ⟨p3, hm3, hp3⟩
+              simp only [beq_iff_eq] at hp3
+              subst hp3
+              have hnot3 : ¬ (3 ∣ N) := hctx.excluded_not_dvd 3 hm3
+              have hcop3 : N.gcd 3 = 1 :=
+                ((Nat.prime_three.coprime_iff_not_dvd).mpr hnot3).symm.gcd_eq_one
+              exact ⟨qpn_totient_bound_coprime_3 h_qpn hcop3,
+                by norm_num [UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN]⟩
+            · split
+              · rename_i hdiv33
+                simp only [Bool.and_eq_true] at hdiv33
+                have h3 : 3 ∣ N := h_primeDivides_dvd 3 hdiv33.1
+                have h11 : 11 ∣ N := h_primeDivides_dvd 11 hdiv33.2
+                have h33 : 33 ∣ N := Nat.Coprime.mul_dvd_of_dvd_of_dvd (by decide) h3 h11
+                exact ⟨qpn_totient_bound_div_33 h_qpn h33,
+                  by norm_num [UALBF.Manifest.EULER_CEILING_DIV_33_DEN]⟩
+              · exact ⟨qpn_totient_bound_unconditional h_qpn,
+                  by norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_DEN]⟩
     have h_lt : (eulerProdNum ctx.assignedPrimes : ℚ) / (eulerProdDen ctx.assignedPrimes : ℚ) <
         (ctx.eulerCeilingRat.1 : ℚ) / (ctx.eulerCeilingRat.2 : ℚ) :=
       lt_of_le_of_lt h_mono h_ceil.1
