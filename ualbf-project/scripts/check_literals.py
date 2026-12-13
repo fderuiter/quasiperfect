@@ -63,7 +63,8 @@ def main():
                 file.endswith(".lean")
                 and file not in ["ManifestConstants.lean", "FFI.lean"]
                 and not re.fullmatch(
-                    r"(?:Bound|Div3Omega)\d+Cert(?:Assembly|Shard\d+)?\.lean", file
+                    r"(?:Bound|Div3Omega|Smoothness)\d+Cert(?:Assembly|Shard\d+)?\.lean",
+                    file,
                 )
             ):
                 lean_files.append(os.path.join(root, file))
