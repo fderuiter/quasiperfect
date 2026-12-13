@@ -656,3 +656,63 @@ def test_classify_only_rejects_traversal_and_enforces_exact_precedence(tmp_path)
     )
     assert res_trav.returncode == 1
     assert "invalid or traversal path" in res_trav.stderr
+
+
+def test_validate_docs_rejects_unregistered_license_and_svgs(tmp_path):
+    """validate_docs.py rejects unregistered root LICENSE and docs/assets/*.svg in full and --classify-only modes."""
+    import subprocess
+
+    manifest = {"README.md": "authoritative"}
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+    (repo_root / "README.md").write_text("# README\n", encoding="utf-8")
+    (repo_root / "LICENSE").write_text("MIT License\n", encoding="utf-8")
+
+    # Full mode rejects unregistered LICENSE
+    res_lic = subprocess.run(
+        [sys.executable, str(mock_script)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res_lic.returncode == 1
+    assert "LICENSE" in res_lic.stderr
+
+    # --classify-only rejects unregistered LICENSE
+    pr_file = repo_root / "pr_files.txt"
+    pr_file.write_text("LICENSE\n", encoding="utf-8")
+    res_lic_cls = subprocess.run(
+        [sys.executable, str(mock_script), "--classify-only", str(pr_file)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res_lic_cls.returncode == 1
+    assert "LICENSE" in res_lic_cls.stderr
+
+    # Register LICENSE, then add unregistered SVG under docs/assets/
+    manifest["LICENSE"] = "authoritative"
+    (repo_root / "docs_manifest.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf-8"
+    )
+    svg_path = repo_root / "docs" / "assets" / "unregistered.svg"
+    svg_path.parent.mkdir(parents=True, exist_ok=True)
+    svg_path.write_text("<svg></svg>\n", encoding="utf-8")
+
+    res_svg = subprocess.run(
+        [sys.executable, str(mock_script)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res_svg.returncode == 1
+    assert "docs/assets/unregistered.svg" in res_svg.stderr
+
+    pr_file.write_text("docs/assets/unregistered.svg\n", encoding="utf-8")
+    res_svg_cls = subprocess.run(
+        [sys.executable, str(mock_script), "--classify-only", str(pr_file)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res_svg_cls.returncode == 1
+    assert "docs/assets/unregistered.svg" in res_svg_cls.stderr

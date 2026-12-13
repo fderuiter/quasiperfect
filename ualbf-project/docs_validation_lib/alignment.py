@@ -42,7 +42,7 @@ DOC_DRIFT_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
             r"all\s+(?:manifest\s+)?theorems(?:\s+(?:registered\s+)?in\s+`?proof_manifest\.json`?)?\s+are\s+proven)",
             re.IGNORECASE,
         ),
-        "Stale claim that all manifest theorems are proven detected; proof_manifest.json contains 90 proven and 2 conjectural theorems.",
+        "Stale claim that all manifest theorems are proven detected; proof_manifest.json tracks both proven and conjectural theorems.",
     ),
     (
         "stale-libualbf-engine",

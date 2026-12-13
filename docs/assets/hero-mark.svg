@@ -77,6 +77,6 @@
     <text class="pill-text" x="201" y="16" text-anchor="middle">Lean 4 Kernel</text>
 
     <rect class="pill-bg" x="270" y="0" width="154" height="24" rx="12" />
-    <text class="pill-text" x="347" y="16" text-anchor="middle">180 Proven Theorems</text>
+    <text id="hero-proven-theorems" class="pill-text" x="347" y="16" text-anchor="middle">343 Proven Theorems</text>
   </g>
 </svg>

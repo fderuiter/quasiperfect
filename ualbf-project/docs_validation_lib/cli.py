@@ -232,6 +232,42 @@ def _check_manifest_registrations(
         )
         sys.exit(1)
 
+    if (
+        os.path.isfile(os.path.join(repo_root, "LICENSE"))
+        and manifest_util.classify_doc_path("LICENSE", docs_manifest) is None
+    ):
+        print(
+            "Error: Root governance file 'LICENSE' is not registered in docs_manifest.json.\n"
+            "\nPlease add 'LICENSE' to docs_manifest.json with its authority level ('authoritative' or 'informal').",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    docs_assets_dir = os.path.join(repo_root, "docs", "assets")
+    if os.path.isdir(docs_assets_dir):
+        svg_files = sorted(
+            os.path.relpath(p, repo_root).replace("\\", "/")
+            for p in glob.glob(os.path.join(docs_assets_dir, "*.svg"))
+            if os.path.isfile(p)
+        )
+        unregistered_svgs = [
+            svg_file
+            for svg_file in svg_files
+            if manifest_util.classify_doc_path(svg_file, docs_manifest) is None
+        ]
+        if unregistered_svgs:
+            print(
+                "Error: The following SVG asset files under docs/assets/ are not registered in docs_manifest.json:",
+                file=sys.stderr,
+            )
+            for svg_path in unregistered_svgs:
+                print(f"  - {svg_path}", file=sys.stderr)
+            print(
+                "\nPlease add them to docs_manifest.json with their authority level ('authoritative' or 'informal').",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
 
 def main(argv: list[str] | None = None) -> None:
     """Main CLI orchestration entrypoint for documentation validation."""

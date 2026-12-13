@@ -232,14 +232,17 @@ def test_pages_workflow_checksums_and_provenance() -> None:
 
 
 def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
-    """Verify readme-maintenance.yml separates read-only capture from main-only PR publication."""
+    """Verify readme-maintenance.yml triggers on manifest/LICENSE/asset changes and separates read-only capture from main-only PR publication."""
     repo_root = Path(__file__).resolve().parents[2]
     workflow_path = repo_root / ".github" / "workflows" / "readme-maintenance.yml"
     content = workflow_path.read_text(encoding="utf-8")
 
     assert "workflow_dispatch:" in content
-    assert "\n  pull_request:" not in content
-    assert "\n  push:" not in content
+    assert "\n  pull_request:" in content
+    assert "\n  push:" in content
+    assert "ualbf-project/proof_manifest.json" in content
+    assert "ualbf-project/bounds_manifest.json" in content
+    assert '"LICENSE"' in content
     assert "\n  readme-lint:" not in content
 
     capture_idx = content.index("\n  capture-readme-assets:\n")
@@ -257,10 +260,10 @@ def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
     assert "name: readme-assets" in capture_block
     assert re.search(r"uses: actions/upload-artifact@[0-9a-f]{40}", capture_block)
 
-    # Publish job is restricted to refs/heads/main, never runs npm/node, and verifies checksums
+    # Publish job is restricted to refs/heads/main on workflow_dispatch or push, never runs npm/node, and verifies checksums
     assert "needs: [capture-readme-assets]" in publish_block
     assert (
-        "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+        "if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'"
         in publish_block
     )
     assert "contents: write" in publish_block

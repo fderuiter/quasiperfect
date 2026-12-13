@@ -11,6 +11,28 @@ env:
   PYTHONUNBUFFERED: "1"
 
 on:
+  pull_request:
+    paths:
+      - "README.md"
+      - "LICENSE"
+      - "docs/assets/*.svg"
+      - "scripts/capture-readme-assets.ts"
+      - "site/**"
+      - "ualbf-project/proof_manifest.json"
+      - "ualbf-project/bounds_manifest.json"
+      - ".github/workflows/readme-maintenance.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "README.md"
+      - "LICENSE"
+      - "docs/assets/*.svg"
+      - "scripts/capture-readme-assets.ts"
+      - "site/**"
+      - "ualbf-project/proof_manifest.json"
+      - "ualbf-project/bounds_manifest.json"
+      - ".github/workflows/readme-maintenance.yml"
   workflow_dispatch:
 
 jobs:
@@ -106,7 +128,7 @@ jobs:
   publish-readme-assets:
     name: Publish Living README Visual Assets PR
     needs: [capture-readme-assets]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

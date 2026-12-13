@@ -62,6 +62,11 @@ def create_isolated_workspace(tmp_path: Path) -> IsolatedWorkspace:
         if item.is_file():
             _copy_writable_file(item, ws_root / item.name)
 
+    # Copy docs/assets so spec-sync checks can verify SVG assets in isolation
+    src_docs_assets = real_monorepo_root / "docs" / "assets"
+    if src_docs_assets.is_dir():
+        _copy_tree_writable(src_docs_assets, ws_root / "docs" / "assets", set())
+
     # Copy top-level files inside ualbf-project
     for item in real_project_dir.iterdir():
         if item.is_file():
