@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import { loadDfsModules, verifyDfsTree } from './checks/dfs-tree.mjs';
 import { checkLeanGraph } from './checks/lean-graph.mjs';
 import { checkRaycastPresets } from './checks/raycast-presets.mjs';
+import { loadOrComputeTcbManifest } from './checks/tcb-manifest.mjs';
 import { validateJsonSchema } from './validate-json-schema.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -63,9 +64,15 @@ if (!fs.existsSync(boundsManifestPath)) {
 
 const proofManifest = JSON.parse(fs.readFileSync(proofManifestPath, 'utf-8'));
 const boundsManifest = JSON.parse(fs.readFileSync(boundsManifestPath, 'utf-8'));
+const tcbManifest = loadOrComputeTcbManifest({
+  ualbfDir: UALBF_DIR,
+  proofManifestPath,
+  boundsManifestPath,
+  tcbManifestPath: process.env.UALBF_TCB_MANIFEST_PATH,
+});
 
 if (!proofManifest.theorems?.length) fail('proof_manifest.json has no theorems');
-if (!proofManifest.tcb_files?.length) fail('proof_manifest.json missing tcb_files');
+if (!tcbManifest.tcb_files?.length) fail('TCB manifest missing tcb_files');
 if (!boundsManifest.omega_bounds?.prasad_sunitha) fail('bounds_manifest.json missing prasad_sunitha');
 if (!boundsManifest.euler_ceiling?.div_3) fail('bounds_manifest.json missing euler_ceiling.div_3');
 if (!boundsManifest.verified_bounds?.milestones?.length) {
@@ -103,11 +110,11 @@ if (!fs.existsSync(generatedDataPath)) {
       fail(`verified-manifests.json schema violation: ${err}`);
     }
   }
-  if (generated.hashes?.verified_logic_hash !== proofManifest.verified_logic_hash) {
-    fail('verified-manifests.json verified_logic_hash does not match proof_manifest.json');
+  if (generated.hashes?.verified_logic_hash !== tcbManifest.verified_logic_hash) {
+    fail('verified-manifests.json verified_logic_hash does not match build-time TCB manifest');
   }
-  if (generated.hashes?.verified_extension_hash !== proofManifest.verified_extension_hash) {
-    fail('verified-manifests.json verified_extension_hash does not match proof_manifest.json');
+  if (generated.hashes?.verified_extension_hash !== tcbManifest.verified_extension_hash) {
+    fail('verified-manifests.json verified_extension_hash does not match build-time TCB manifest');
   }
   if (generated.hashes?.bounds_manifest_hash !== proofManifest.bounds_manifest_hash) {
     fail('verified-manifests.json bounds_manifest_hash does not match proof_manifest.json');
@@ -127,9 +134,9 @@ if (!fs.existsSync(generatedDataPath)) {
       `verified-manifests.json theorem count (${generated.theorems?.length}) != proof_manifest.json (${proofManifest.theorems.length})`,
     );
   }
-  if (generated.tcb_files?.length !== proofManifest.tcb_files.length) {
+  if (generated.tcb_files?.length !== tcbManifest.tcb_files.length) {
     fail(
-      `verified-manifests.json tcb_files count (${generated.tcb_files?.length}) != proof_manifest.json (${proofManifest.tcb_files.length})`,
+      `verified-manifests.json tcb_files count (${generated.tcb_files?.length}) != TCB manifest (${tcbManifest.tcb_files.length})`,
     );
   }
   if (generated.bounds?.verified_bounds?.milestones?.length !== boundsManifest.verified_bounds.milestones.length) {
@@ -153,12 +160,12 @@ for (const thm of proofManifest.theorems) {
     fail(`Theorem permalink href="#${slug}" missing from proofs page: ${thm.name}`);
   }
 }
-for (const tcbEntry of proofManifest.tcb_files || []) {
+for (const tcbEntry of tcbManifest.tcb_files || []) {
   if (!proofsHtml.includes(tcbEntry.file)) {
-    fail(`TCB file from proof_manifest.json missing from proofs/index.html: ${tcbEntry.file}`);
+    fail(`TCB file from TCB manifest missing from proofs/index.html: ${tcbEntry.file}`);
   }
   if (!proofsHtml.includes(tcbEntry.checksum)) {
-    fail(`TCB checksum from proof_manifest.json missing from proofs/index.html for ${tcbEntry.file}`);
+    fail(`TCB checksum from TCB manifest missing from proofs/index.html for ${tcbEntry.file}`);
   }
 }
 
@@ -378,7 +385,7 @@ const summaryParts = [
   `${nodeCount} Lean proof graph nodes (${theoremCount} theorems)`,
   `${concreteCount} concrete + ${schematicCount} schematic DFS nodes verified`,
   `${presetCount} raycast prefix presets verified`,
-  `verified-manifests.json synced (${proofManifest.theorems.length} theorems, ${proofManifest.tcb_files.length} TCB files, ${boundsManifest.verified_bounds.milestones.length} milestones)`,
+  `verified-manifests.json synced (${proofManifest.theorems.length} theorems, ${tcbManifest.tcb_files.length} TCB files, ${boundsManifest.verified_bounds.milestones.length} milestones)`,
   'all JS chunks < 30 KB gzipped',
   'zero broken links',
   'zero JS on index.html & explainer/index.html',

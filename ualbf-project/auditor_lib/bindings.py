@@ -190,28 +190,8 @@ def parse_semantic_verification_report(
                 if found_hash:
                     component_hashes[sym] = found_hash
 
-        for v_id in verus_identifiers:
-            found_hash = None
-            for v_file in verus_files:
-                full_p = os.path.join(repo_root, v_file)
-                if os.path.exists(full_p):
-                    found_hash = hash_util.hash_file_bounded(full_p)
-                    break
-            if found_hash:
-                component_hashes[v_id] = found_hash
-
-        for r_fn in rust_functions:
-            found_hash = None
-            for r_file in rust_files:
-                full_p = os.path.join(repo_root, r_file)
-                if os.path.exists(full_p):
-                    found_hash = hash_util.hash_file_bounded(full_p)
-                    break
-            if found_hash:
-                component_hashes[r_fn] = found_hash
-
         file_checksums = {}
-        for f_path in sorted(list(set(lean_files + verus_files + rust_files))):
+        for f_path in sorted(set(lean_files)):
             full_p = os.path.join(repo_root, f_path)
             if os.path.exists(full_p):
                 file_checksums[f_path] = hash_util.hash_file_bounded(full_p)

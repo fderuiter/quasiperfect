@@ -77,36 +77,17 @@ def _standard_axioms_stdout() -> str:
 
 
 class TestTransactionalManifestCommit:
-    def test_verification_cli_runtime_error_leaves_host_manifest_unchanged_and_formats_cli_error(
+    def test_runtime_error_leaves_host_manifest_unchanged_and_formats_cli_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
     ) -> None:
-        original_bytes = (
-            json.dumps(
-                {
-                    "theorems": [],
-                    "verified_logic_hash": "a" * 64,
-                    "verified_extension_hash": "b" * 64,
-                },
-                indent=2,
-            )
-            + "\n"
-        )
+        original_bytes = json.dumps({"theorems": []}, indent=2) + "\n"
         host_manifest = _setup_fake_workspace(
             tmp_path, with_cargo_toml=True, host_manifest_content=original_bytes
         )
 
         def fake_subprocess_run(cmd, *args, **kwargs):
-            cmd_str = (
-                " ".join(str(c) for c in cmd) if isinstance(cmd, list) else str(cmd)
-            )
-            if "hash-tcb" in cmd_str:
-                return mock.Mock(
-                    returncode=1, stdout="", stderr="verification_cli boom"
-                )
             if isinstance(cmd, list) and cmd[0] in ("lean", "lake"):
-                return mock.Mock(
-                    returncode=0, stdout=_standard_axioms_stdout(), stderr=""
-                )
+                raise RuntimeError("lean axiom extractor boom")
             return mock.Mock(returncode=0, stdout="", stderr="")
 
         monkeypatch.chdir(tmp_path)
@@ -122,7 +103,7 @@ class TestTransactionalManifestCommit:
         assert exc_info.value.code == 1
         assert host_manifest.read_text(encoding="utf-8") == original_bytes
         captured = capsys.readouterr()
-        assert "ERROR: Failed to compute verified_logic_hash" in captured.err
+        assert "ERROR: lean axiom extractor boom" in captured.err
         assert "Hint:" in captured.err
         assert "Traceback" not in captured.err
 
@@ -451,8 +432,6 @@ class TestStageProgressHeadersAndCliBoundary:
         pw_idx = err.find("Building ProofWidgets via lake build proofwidgets")
         ualbf_idx = err.find("Building Lean 4 proofs via lake build UALBF")
         lean_idx = err.find("Extracting Lean 4 theorem axioms via lean")
-        logic_idx = err.find("Computing verified_logic_hash via verification_cli")
-        ext_idx = err.find("Computing verified_extension_hash via verification_cli")
 
         indices = [
             cargo_idx,
@@ -460,11 +439,11 @@ class TestStageProgressHeadersAndCliBoundary:
             pw_idx,
             ualbf_idx,
             lean_idx,
-            logic_idx,
-            ext_idx,
         ]
         assert all(i != -1 for i in indices), f"Missing stage headers in stderr:\n{err}"
         assert indices == sorted(indices), f"Stage headers out of order:\n{err}"
+        assert "Computing verified_logic_hash via verification_cli" not in err
+        assert "Computing verified_extension_hash via verification_cli" not in err
 
     @pytest.mark.parametrize(
         "exc_to_raise,expected_fragment",
@@ -538,8 +517,8 @@ class TestAuditorJsonModeAndTypedExitCodes:
         assert payload["theorem_count"] == (
             len(auditor.CORE_THEOREMS) + len(auditor.CONJECTURAL_THEOREMS)
         )
-        assert isinstance(payload["verified_logic_hash"], str)
-        assert isinstance(payload["verified_extension_hash"], str)
+        assert payload["verified_logic_hash"] is None
+        assert payload["verified_extension_hash"] is None
         assert payload["failure_categories"] == {}
 
     def test_json_mode_manifest_drift_exits_3(
@@ -725,7 +704,7 @@ class TestAuditorJsonModeAndTypedExitCodes:
         assert payload["verified_extension_hash"] is None
         assert expected_category in payload["failure_categories"]
 
-    def test_new_rust_source_file_triggers_tcb_manifest_drift_in_check_mode(
+    def test_rust_source_changes_do_not_trigger_proof_manifest_drift_in_check_mode(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
     ) -> None:
         host_manifest = _setup_fake_workspace(tmp_path, with_cargo_toml=True)
@@ -750,28 +729,7 @@ class TestAuditorJsonModeAndTypedExitCodes:
             "// manifest gate\n", encoding="utf-8"
         )
 
-        real_cli = (
-            Path(__file__).resolve().parent.parent
-            / "target"
-            / "release"
-            / "verification_cli"
-        )
-        if not real_cli.exists():
-            pytest.skip("verification_cli binary not built")
-
-        real_run = subprocess.run
-
         def fake_subprocess_run(cmd, *args, **kwargs):
-            cmd_str = (
-                " ".join(str(c) for c in cmd) if isinstance(cmd, list) else str(cmd)
-            )
-            if "hash-tcb" in cmd_str:
-                idx = cmd.index("hash-tcb")
-                return real_run(
-                    [str(real_cli)] + list(cmd[idx:]),
-                    capture_output=True,
-                    text=True,
-                )
             if isinstance(cmd, list) and cmd[0] in ("lean", "lake"):
                 return mock.Mock(
                     returncode=0, stdout=_standard_axioms_stdout(), stderr=""
@@ -788,21 +746,33 @@ class TestAuditorJsonModeAndTypedExitCodes:
         # Generate initial synced manifest
         auditor.generate_manifest(check=False, json_mode=False)
         capsys.readouterr()
-        initial_manifest = json.loads(host_manifest.read_text(encoding="utf-8"))
-        assert "tcb_files" in initial_manifest
-        assert any(
-            e["file"] == "rust-engine/ualbf-macros/src/lib.rs"
-            for e in initial_manifest["tcb_files"]
-        )
+        initial_bytes = host_manifest.read_text(encoding="utf-8")
+        initial_manifest = json.loads(initial_bytes)
+        assert "tcb_files" not in initial_manifest
+        assert "verified_logic_hash" not in initial_manifest
+        assert "verified_extension_hash" not in initial_manifest
 
-        # Add a new .rs file under rust-engine/src/ without regenerating proof_manifest.json
+        # Adding or editing a .rs file under rust-engine/src/ must NOT drift proof_manifest.json
         (tmp_path / "rust-engine" / "src" / "new_pruning_module.rs").write_text(
             "pub fn new_prune() -> bool { false }\n", encoding="utf-8"
         )
 
+        auditor.main(["--check", "--json"])
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["status"] == "ok"
+        assert payload["exit_code"] == 0
+        assert host_manifest.read_text(encoding="utf-8") == initial_bytes
+
+        # Editing bounds_manifest.json MUST still trigger manifest_drift
+        bounds_path = tmp_path / "bounds_manifest.json"
+        bounds_data = json.loads(bounds_path.read_text(encoding="utf-8"))
+        bounds_data["search_bounds"]["sieve_limit"]["value"] = 2000
+        bounds_path.write_text(json.dumps(bounds_data), encoding="utf-8")
+
         with pytest.raises(SystemExit) as exc_info:
             auditor.main(["--check", "--json"])
-        assert exc_info.value.code != 0
+        assert exc_info.value.code == 3
         captured = capsys.readouterr()
         payload = json.loads(captured.out)
         assert "manifest_drift" in payload["failure_categories"]

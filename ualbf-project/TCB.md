@@ -27,12 +27,14 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
 - **Automated Full Rust & Proc-Macro TCB Hash (verified_logic_hash):**
   Every signed exhaustion certificate and distributed worker handshake (`verify_parity` in `rust-engine/src/distributed/protocol.rs`) cryptographically binds the entire executable Rust engine and procedural macro Trusted Computing Base via a single directory-driven walker in `verification-lib/src/lib.rs` (invoked at compile time by `rust-engine/build.rs` with `cargo:rerun-if-changed` directives for every discovered file and directory, and at runtime by `verification_cli hash-tcb` and `hash_tcb` in `cert_util.py`):
   - **Included Directories (recursive Rust source discovery):**
+    - `rust-engine/build/`
     - `rust-engine/src/`
     - `rust-engine/ualbf-macros/src/`
   - **Included Build & Manifest Files:**
     - `rust-engine/build.rs`
     - `rust-engine/Cargo.toml`
-    - `proof_manifest.json` (with verified_logic_hash and verified_extension_hash normalized to 64 zero hex digits via `normalize_proof_manifest`)
+    - `verification-lib/src/manifest.rs`
+    - `proof_manifest.json` (hashed raw byte-for-byte; contains only Lean 4 proofs, bounds_manifest_hash, ghost_pruning_bindings, and structural cross-language bindings without embedded Rust TCB digests)
     - `bounds_manifest.json`
   - **Explicit Test-Only Exclusion List (`CORE_TCB_EXCLUDED_FILES`):**
     Only explicitly documented `#[cfg(test)]` modules that are never compiled into release engine binaries are excluded:
@@ -94,7 +96,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
     All collected paths are normalized to POSIX `/` separators relative to the project root and sorted lexicographically by UTF-8 bytes so Linux and macOS produce identical digests. Each entry is hashed into SHA-256 using unambiguous 8-byte big-endian length-prefixed framing:
     `u64_be(len(path)) || path_utf8 || u64_be(len(content)) || content_bytes`.
   - **Certificate Verification Rules (`verify_cert.py`):**
-    `auditor.py` records the sorted TCB file list and per-file SHA-256 checksums (tcb_files) alongside verified_logic_hash in `proof_manifest.json`, and `make verify-sync` fails CI if any source file is added or modified without manifest synchronization. During certificate verification, `verify_cert.py` validates verified_logic_hash (via the pre-built native `verification_lib` module without requiring a Rust toolchain), tcb_files checksums, and cross_language_bindings file checksums whenever local source files exist. Historical certificates signed prior to source updates can be inspected explicitly using `--allow-logic-mismatch` (or `UALBF_ALLOW_LOGIC_MISMATCH=1`). External third-party crates in `Cargo.lock` are out of scope for verified_logic_hash because Nix and Cargo lockfiles independently pin dependency integrity.
+    Tracked `proof_manifest.json` records Lean 4 theorems, proof_files, bounds_manifest_hash, ghost_pruning_bindings, and structural cross_language_bindings (with Lean-only file checksums), keeping it decoupled from Rust source edits. Per-file Rust TCB digests (tcb_files) and verified_logic_hash are computed dynamically at compile time (`rust-engine/build.rs`), on demand into gitignored build-time tcb_manifest.json (`make refresh-tcb-hashes`), at signing time, and during static site builds. During certificate verification, `verify_cert.py` recomputes live verified_logic_hash (via the pre-built native `verification_lib` module without requiring a Rust toolchain), verifies Lean cross_language_bindings file checksums, and checks any certificate-attached (or legacy manifest) tcb_files digests against on-disk sources. Historical certificates signed prior to source updates can be inspected explicitly using `--allow-logic-mismatch` (or `UALBF_ALLOW_LOGIC_MISMATCH=1`). External third-party crates in `Cargo.lock` are out of scope for verified_logic_hash because Nix and Cargo lockfiles independently pin dependency integrity.
 
 ## 2. Bloom Filter Hashing Primitives
 The Bloom filter's wrapping double-hashing logic is formally verified in Lean 4 to have zero false negatives. However, the underlying cryptographic (SHA-256) and multiplicative (FNV-1a) hash primitives that generate the initial hash seeds are excluded from formal verification.

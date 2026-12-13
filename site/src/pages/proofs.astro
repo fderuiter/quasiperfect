@@ -3,9 +3,16 @@ import ProofGraphIsland from '../components/islands/ProofGraphIsland';
 import TheoremExplorerIsland, { type FileModuleInfo } from '../components/islands/TheoremExplorerIsland';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveTheoremModule } from '../lib/leanGraph';
-import { getTheoremByName, loadProofManifest, REPO_BASE_URL, theoremSourceUrl } from '../lib/manifests';
+import {
+  getTheoremByName,
+  loadProofManifest,
+  loadTcbManifest,
+  REPO_BASE_URL,
+  theoremSourceUrl,
+} from '../lib/manifests';
 
 const proofManifest = loadProofManifest();
+const tcbManifest = loadTcbManifest();
 const graphNodes = buildLeanProofGraph();
 const layerIndexMap = new Map<string, number>(PROOF_LAYERS.map((layer, idx) => [layer, idx]));
 const compactTheoremName = (name: string, label: string): string => {
@@ -139,16 +146,16 @@ const compactFfiBindings = proofManifest.cross_language_bindings
     <p class="eyebrow">Lean 4 Formal Verification Registry</p>
     <h1 id="proofs-heading">Machine-Checked Theorems &amp; Proof Architecture</h1>
     <p class="lead">
-      Generated directly at build time from <code>ualbf-project/proof_manifest.json</code>. Every theorem and trusted
-      computing base file below is pinned by its path and SHA-256 checksum. Verified logic hash:{' '}
-      <span class="hash">{proofManifest.verified_logic_hash}</span>.
+      Generated directly at build time from <code>ualbf-project/proof_manifest.json</code> and live TCB source digests.
+      Every theorem and trusted computing base file below is pinned by its path and SHA-256 checksum. Verified logic
+      hash: <span class="hash">{tcbManifest.verified_logic_hash}</span>.
     </p>
     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
       <span class="pill pill-proven">{provenCount} proven theorems</span>
       <span class="pill pill-conjectural">{conjecturalCount} conjectural theorems (explicitly isolated)</span>
       <span class="pill pill-neutral">{proofManifest.proof_files.length} tracked Lean files</span>
       <span class="pill pill-neutral">{proofManifest.cross_language_bindings.length} FFI bridge sections</span>
-      <span class="pill pill-neutral">{proofManifest.tcb_files.length} TCB files</span>
+      <span class="pill pill-neutral">{tcbManifest.tcb_files.length} TCB files</span>
     </div>
   </section>
 
@@ -175,9 +182,9 @@ const compactFfiBindings = proofManifest.cross_language_bindings
     <h2 id="tcb-files-heading">Trusted Computing Base (TCB) File Inventory</h2>
     <p>
       Every file under <a href={`${REPO_BASE_URL}/tree/main/ualbf-project`} rel="noopener noreferrer"><code>ualbf-project/</code></a> below is hashed into the runtime TCB verification digest (<code>verified_logic_hash</code>:{' '}
-      <span class="hash">{proofManifest.verified_logic_hash.slice(0, 16)}…</span>,{' '}
+      <span class="hash">{tcbManifest.verified_logic_hash.slice(0, 16)}…</span>,{' '}
       <code>verified_extension_hash</code>:{' '}
-      <span class="hash">{proofManifest.verified_extension_hash.slice(0, 16)}…</span>) and published in{' '}
+      <span class="hash">{tcbManifest.verified_extension_hash.slice(0, 16)}…</span>) and published in{' '}
       <code>data/verified-manifests.json</code>.
     </p>
     <div class="table-wrap" tabindex="0">
@@ -190,7 +197,7 @@ const compactFfiBindings = proofManifest.cross_language_bindings
         </thead>
         <tbody>
           {
-            proofManifest.tcb_files.map((entry) => (
+            tcbManifest.tcb_files.map((entry) => (
               <tr>
                 <td>{entry.file}</td>
                 <td>{entry.checksum}</td>

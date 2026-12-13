@@ -9,7 +9,10 @@ import cert_util
 import cli_util
 from cert_util import VerifiedManifestContext
 from verifier_lib import resolve_verify_cert_attr
-from verifier_lib.manifest import build_verified_manifest_context
+from verifier_lib.manifest import (
+    build_verified_manifest_context,
+    verify_tcb_files_against_disk,
+)
 from verifier_lib.witnesses import (
     verify_compositeness_witnesses,
     verify_lattice_witnesses,
@@ -237,6 +240,19 @@ def verify_certificate(
         sys.exit(1)
 
     _check_logic_and_extension_hashes(cert, manifest_ctx, allow_logic_mismatch)
+    if cert.get("tcb_files"):
+        base_dir = manifest_ctx.repo_root
+        if base_dir is None and manifest_path:
+            base_dir = os.path.dirname(os.path.abspath(manifest_path))
+        verify_tcb_files_against_disk(
+            cert.get("tcb_files"),
+            base_dir,
+            manifest_ctx.repo_root,
+            manifest_ctx.file_hashes,
+            manifest_ctx.bounds_manifest_hash,
+            bool(allow_logic_mismatch),
+            source_label="certificate TCB",
+        )
     _print_search_summary(tel, allow_truncated_bounds=allow_truncated_bounds)
 
     if cert.get("gpu_witnesses") is not None:

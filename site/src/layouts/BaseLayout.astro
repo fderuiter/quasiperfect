@@ -4,7 +4,7 @@ import katexMainRegularUrl from 'katex/dist/fonts/KaTeX_Main-Regular.woff2?url';
 import katexMathItalicUrl from 'katex/dist/fonts/KaTeX_Math-Italic.woff2?url';
 import katexSize1RegularUrl from 'katex/dist/fonts/KaTeX_Size1-Regular.woff2?url';
 import '../styles/global.css';
-import { loadProofManifest, REPO_BASE_URL } from '../lib/manifests';
+import { loadTcbManifest, REPO_BASE_URL } from '../lib/manifests';
 import { withBase } from '../lib/url';
 
 interface Props {
@@ -14,7 +14,7 @@ interface Props {
 }
 
 const { title, description, currentPath } = Astro.props;
-const proofManifest = loadProofManifest();
+const tcbManifest = loadTcbManifest();
 
 const navItems = [
   { href: withBase('/'), label: 'Overview', key: '/' },
@@ -91,7 +91,7 @@ const searchHref = withBase('/proofs/#theorem-search');
           Built statically with Astro Islands.
         </div>
         <div>
-          Manifest hash: <span class="hash">{proofManifest.verified_logic_hash.slice(0, 16)}…</span>
+          TCB hash: <span class="hash">{tcbManifest.verified_logic_hash.slice(0, 16)}…</span>
           {' · '}
           <a href={REPO_BASE_URL} rel="noopener noreferrer">GitHub Repository</a>
           {' · '}
