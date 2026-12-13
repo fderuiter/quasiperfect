@@ -15,7 +15,8 @@ export interface PrimePowerSpec {
   exp: number;
 }
 
-export type ThresholdTarget = 'overflow' | 'euler';
+export type EulerCeilingTarget = 'euler_coprime_3' | 'euler_div_3';
+export type ThresholdTarget = 'overflow' | EulerCeilingTarget;
 export type ComparisonOperator = '<' | '=' | '>';
 
 export interface ThresholdExpectation {
@@ -63,6 +64,7 @@ export interface ConcreteDfsNode extends DfsNodeBase {
   primePowers: readonly PrimePowerSpec[];
   evaluation: EvaluatedPrefix;
   abundancy: Rational;
+  eulerTarget: EulerCeilingTarget;
   expectedComparisons: readonly ThresholdExpectation[];
 }
 
@@ -78,6 +80,8 @@ export interface DfsTreeParams {
   prefixStopThreshold: number;
   eulerCeilingNum: number;
   eulerCeilingDen: number;
+  eulerCeilingDiv3Num: number;
+  eulerCeilingDiv3Den: number;
   overflowNum: number;
   overflowDen: number;
   prasadSunithaBound: number;
@@ -137,6 +141,8 @@ export function buildDfsTreeNodes({
   prefixStopThreshold,
   eulerCeilingNum,
   eulerCeilingDen,
+  eulerCeilingDiv3Num,
+  eulerCeilingDiv3Den,
   overflowNum,
   overflowDen,
   prasadSunithaBound,
@@ -147,8 +153,10 @@ export function buildDfsTreeNodes({
   bipartitionTheorem,
 }: DfsTreeParams): DfsTreeNode[] {
   const eulerCeiling = makeRational(BigInt(eulerCeilingNum), BigInt(eulerCeilingDen));
+  const eulerCeilingDiv3 = makeRational(BigInt(eulerCeilingDiv3Num), BigInt(eulerCeilingDiv3Den));
   const overflowThreshold = makeRational(BigInt(overflowNum), BigInt(overflowDen));
   const eulerDecimal = formatRationalDecimal(eulerCeiling, 4);
+  const eulerDiv3Decimal = formatRationalDecimal(eulerCeilingDiv3, 4);
   const overflowDecimal = formatRationalDecimal(overflowThreshold, 6);
 
   const rootPowers: readonly PrimePowerSpec[] = [];
@@ -185,14 +193,15 @@ export function buildDfsTreeNodes({
       primePowers: rootPowers,
       evaluation: rootEval,
       abundancy: rootEval.abundancy,
+      eulerTarget: 'euler_div_3',
       expectedComparisons: [
         { target: 'overflow', operator: '<' },
-        { target: 'euler', operator: '<' },
+        { target: 'euler_div_3', operator: '<' },
       ],
       omegaRule: `Unconditional: omega(N) >= ${hagis1982Bound} (Hagis & Cohen, 1982)`,
       rule: 'Odd-square prefix root; expands coprime admissible prime powers p^(2e)',
       theoremOrStatus: 'UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound',
-      explanation: `Phase 2 DFS begins at N_L = 1 with the unconditional Hagis-Cohen lower bound omega(N) >= ${hagis1982Bound} (manifest key hagis1982). Branching splits on whether 3 or 5 divides N.`,
+      explanation: `Phase 2 DFS begins at N_L = 1 with the unconditional Hagis-Cohen lower bound omega(N) >= ${hagis1982Bound} (manifest key hagis1982) and unconditional Euler ceiling ${eulerCeilingDiv3Num}/${eulerCeilingDiv3Den} (${eulerDiv3Decimal}). Branching splits on whether 3 or 5 divides N.`,
       expandable: true,
     },
     {
@@ -209,14 +218,15 @@ export function buildDfsTreeNodes({
       primePowers: branch34Powers,
       evaluation: branch34Eval,
       abundancy: branch34Eval.abundancy,
+      eulerTarget: 'euler_div_3',
       expectedComparisons: [
         { target: 'overflow', operator: '<' },
-        { target: 'euler', operator: '<' },
+        { target: 'euler_div_3', operator: '<' },
       ],
       omegaRule: `3 | N branch: omega(N) >= ${hagis1982Bound} (baseline_component_bound_qpn)`,
-      rule: 'Admissible: 121 = 11^2 (11 ≡ 3 mod 8); expands children',
+      rule: `Admissible: 121 = 11^2 (11 ≡ 3 mod 8); Euler ceiling ${eulerCeilingDiv3Num}/${eulerCeilingDiv3Den}`,
       theoremOrStatus: 'UALBF.Engine.baseline_component_bound_qpn',
-      explanation: `3^2 = 9 is already pruned in Phase 1 (sigma(9) = 13 ≡ 5 mod 8), so the smallest 3-divisible prefix is ${branch34Eval.factorizationLabel} = ${branch34Eval.nL.toString()} with exact rational abundancy ${branch34Ratio}.`,
+      explanation: `3^2 = 9 is already pruned in Phase 1 (sigma(9) = 13 ≡ 5 mod 8), so the smallest 3-divisible prefix is ${branch34Eval.factorizationLabel} = ${branch34Eval.nL.toString()} with exact rational abundancy ${branch34Ratio}, compared against euler_ceiling.div_3 (${eulerCeilingDiv3Num}/${eulerCeilingDiv3Den} = ${eulerDiv3Decimal}).`,
       expandable: true,
     },
     {
@@ -233,9 +243,10 @@ export function buildDfsTreeNodes({
       primePowers: branchCoprime15Powers,
       evaluation: branchCoprime15Eval,
       abundancy: branchCoprime15Eval.abundancy,
+      eulerTarget: 'euler_coprime_3',
       expectedComparisons: [
         { target: 'overflow', operator: '<' },
-        { target: 'euler', operator: '<' },
+        { target: 'euler_coprime_3', operator: '<' },
       ],
       omegaRule: `gcd(N, 15) = 1: omega(N) >= ${prasadSunithaBound} (Prasad & Sunitha, 2017); div_5_coprime_3 >= ${div5Coprime3Bound}`,
       rule: `Prasad-Sunitha omega(N) >= ${prasadSunithaBound} & Euler ceiling ${eulerCeilingNum}/${eulerCeilingDen}`,
@@ -257,9 +268,10 @@ export function buildDfsTreeNodes({
       primePowers: overflowPowers,
       evaluation: overflowEval,
       abundancy: overflowEval.abundancy,
+      eulerTarget: 'euler_div_3',
       expectedComparisons: [
         { target: 'overflow', operator: '>' },
-        { target: 'euler', operator: '>' },
+        { target: 'euler_div_3', operator: '>' },
       ],
       omegaRule: `Exceeds exact overflow_threshold ${overflowNum}/${overflowDen}`,
       rule: `Exact BigInt abundancy > ${overflowDecimal} (monotonicity kill)`,

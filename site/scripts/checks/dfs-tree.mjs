@@ -50,6 +50,8 @@ export function verifyDfsTree({ bigintMath, dfsTree, proofManifest, boundsManife
     prefixStopThreshold: boundsManifest.search_bounds.prefix_stop_threshold.value,
     eulerCeilingNum: boundsManifest.euler_ceiling.num,
     eulerCeilingDen: boundsManifest.euler_ceiling.den,
+    eulerCeilingDiv3Num: boundsManifest.euler_ceiling.div_3.num,
+    eulerCeilingDiv3Den: boundsManifest.euler_ceiling.div_3.den,
     overflowNum: boundsManifest.overflow_threshold.num,
     overflowDen: boundsManifest.overflow_threshold.den,
     prasadSunithaBound: boundsManifest.omega_bounds.prasad_sunitha.proof_bound,
@@ -67,6 +69,10 @@ export function verifyDfsTree({ bigintMath, dfsTree, proofManifest, boundsManife
   const eulerCeiling = bigintMath.makeRational(
     BigInt(boundsManifest.euler_ceiling.num),
     BigInt(boundsManifest.euler_ceiling.den),
+  );
+  const eulerCeilingDiv3 = bigintMath.makeRational(
+    BigInt(boundsManifest.euler_ceiling.div_3.num),
+    BigInt(boundsManifest.euler_ceiling.div_3.den),
   );
 
   const concreteNodes = dfsNodes.filter((n) => n.kind === 'concrete');
@@ -134,7 +140,17 @@ export function verifyDfsTree({ bigintMath, dfsTree, proofManifest, boundsManife
     }
 
     for (const expectation of node.expectedComparisons) {
-      const threshold = expectation.target === 'overflow' ? overflowThreshold : eulerCeiling;
+      let threshold;
+      if (expectation.target === 'overflow') {
+        threshold = overflowThreshold;
+      } else if (expectation.target === 'euler_coprime_3') {
+        threshold = eulerCeiling;
+      } else if (expectation.target === 'euler_div_3') {
+        threshold = eulerCeilingDiv3;
+      } else {
+        fail(`Concrete DFS node "${node.id}" declared unknown threshold target "${expectation.target}"`);
+        continue;
+      }
       const cmp = bigintMath.compareRational(node.abundancy, threshold);
       if (!operatorMatches(cmp, expectation.operator)) {
         fail(
@@ -154,6 +170,21 @@ export function verifyDfsTree({ bigintMath, dfsTree, proofManifest, boundsManife
       fail(
         `Built foundations/index.html is missing 6-decimal abundancy "${expectedDecimalToken}" for concrete DFS node "${node.id}"`,
       );
+    }
+  }
+
+  const expectedEulerTargets = {
+    root: 'euler_div_3',
+    branch_3_4: 'euler_div_3',
+    overflow_kill: 'euler_div_3',
+    branch_coprime_15: 'euler_coprime_3',
+  };
+  for (const [nodeId, expectedTarget] of Object.entries(expectedEulerTargets)) {
+    const node = concreteNodes.find((n) => n.id === nodeId);
+    if (!node) {
+      fail(`Required concrete DFS node "${nodeId}" is missing`);
+    } else if (node.eulerTarget !== expectedTarget) {
+      fail(`Concrete DFS node "${nodeId}" must declare eulerTarget "${expectedTarget}", got "${node.eulerTarget}"`);
     }
   }
 

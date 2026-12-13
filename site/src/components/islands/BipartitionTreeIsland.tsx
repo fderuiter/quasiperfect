@@ -7,6 +7,8 @@ export interface BipartitionTreeProps {
   prefixStopThreshold: number;
   eulerCeilingNum: number;
   eulerCeilingDen: number;
+  eulerCeilingDiv3Num: number;
+  eulerCeilingDiv3Den: number;
   overflowNum: number;
   overflowDen: number;
   prasadSunithaBound: number;
@@ -23,6 +25,8 @@ export default function BipartitionTreeIsland({
   prefixStopThreshold,
   eulerCeilingNum,
   eulerCeilingDen,
+  eulerCeilingDiv3Num,
+  eulerCeilingDiv3Den,
   overflowNum,
   overflowDen,
   prasadSunithaBound,
@@ -38,12 +42,17 @@ export default function BipartitionTreeIsland({
     () => makeRational(BigInt(eulerCeilingNum), BigInt(eulerCeilingDen)),
     [eulerCeilingNum, eulerCeilingDen],
   );
+  const eulerCeilingDiv3: Rational = useMemo(
+    () => makeRational(BigInt(eulerCeilingDiv3Num), BigInt(eulerCeilingDiv3Den)),
+    [eulerCeilingDiv3Num, eulerCeilingDiv3Den],
+  );
   const overflowThreshold: Rational = useMemo(
     () => makeRational(BigInt(overflowNum), BigInt(overflowDen)),
     [overflowNum, overflowDen],
   );
 
   const eulerDecimal = formatRationalDecimal(eulerCeiling, 4);
+  const eulerDiv3Decimal = formatRationalDecimal(eulerCeilingDiv3, 4);
   const overflowDecimal = formatRationalDecimal(overflowThreshold, 6);
 
   const allNodes: DfsTreeNode[] = useMemo(
@@ -52,6 +61,8 @@ export default function BipartitionTreeIsland({
         prefixStopThreshold,
         eulerCeilingNum,
         eulerCeilingDen,
+        eulerCeilingDiv3Num,
+        eulerCeilingDiv3Den,
         overflowNum,
         overflowDen,
         prasadSunithaBound,
@@ -67,6 +78,8 @@ export default function BipartitionTreeIsland({
       div5Coprime3Bound,
       eulerCeilingNum,
       eulerCeilingDen,
+      eulerCeilingDiv3Num,
+      eulerCeilingDiv3Den,
       overflowNum,
       overflowDen,
       conjecturalCeilingLog10,
@@ -177,7 +190,11 @@ export default function BipartitionTreeIsland({
   };
 
   const cmpOverflow = selected.kind === 'concrete' ? compareRational(selected.abundancy, overflowThreshold) : null;
-  const cmpEuler = selected.kind === 'concrete' ? compareRational(selected.abundancy, eulerCeiling) : null;
+  const selectedEulerTarget = selected.kind === 'concrete' ? selected.eulerTarget : null;
+  const selectedEulerCeiling = selectedEulerTarget === 'euler_div_3' ? eulerCeilingDiv3 : eulerCeiling;
+  const selectedEulerLabel =
+    selectedEulerTarget === 'euler_div_3' ? `Euler div_3 (${eulerDiv3Decimal})` : `Euler 3 ∤ N (${eulerDecimal})`;
+  const cmpEuler = selected.kind === 'concrete' ? compareRational(selected.abundancy, selectedEulerCeiling) : null;
 
   return (
     <section
@@ -198,11 +215,16 @@ export default function BipartitionTreeIsland({
       <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
         Expand or collapse DFS prefix branches to inspect exact <code>BigInt</code> rational abundancy checks against{' '}
         <code>bounds_manifest.json</code> (<code>omega(N) &ge; {prasadSunithaBound}</code> for{' '}
-        <code>gcd(N, 15) = 1</code>, <code>omega(N) &ge; {hagis1982Bound}</code> unconditionally, Euler ceiling{' '}
+        <code>gcd(N, 15) = 1</code>, <code>omega(N) &ge; {hagis1982Bound}</code> unconditionally, Euler ceilings{' '}
         <code>
           {eulerCeilingNum}/{eulerCeilingDen}
-        </code>
-        ). Proven Lean rules are distinguished from unverified prototype heuristics (CDG forced-cascade, Rule B).
+        </code>{' '}
+        for <code>3 ∤ N</code> and{' '}
+        <code>
+          {eulerCeilingDiv3Num}/{eulerCeilingDiv3Den}
+        </code>{' '}
+        for <code>3 | N</code> / unconditional). Proven Lean rules are distinguished from unverified prototype
+        heuristics (CDG forced-cascade, Rule B).
       </p>
 
       <div class="island-controls">
@@ -263,8 +285,9 @@ export default function BipartitionTreeIsland({
           <title id="dfs-svg-title">Phase 2 Prefix DFS Tree with Omega Lower Bounds and Verification Badges</title>
           <desc id="dfs-svg-desc">
             Interactive prefix tree grounded in bounds_manifest.json showing unconditional omega(N) &gt;={' '}
-            {hagis1982Bound}, coprime-to-15 omega(N) &gt;= {prasadSunithaBound}, Euler ceiling {eulerCeilingNum}/
-            {eulerCeilingDen}, proven overflow/starvation prunes, unverified CDG/Rule B heuristics, and Phase 4 handoff.
+            {hagis1982Bound}, coprime-to-15 omega(N) &gt;= {prasadSunithaBound}, Euler ceilings {eulerCeilingNum}/
+            {eulerCeilingDen} (3 ∤ N) and {eulerCeilingDiv3Num}/{eulerCeilingDiv3Den} (3 | N / unconditional), proven
+            overflow/starvation prunes, unverified CDG/Rule B heuristics, and Phase 4 handoff.
           </desc>
 
           {/* Edges */}
@@ -398,7 +421,7 @@ export default function BipartitionTreeIsland({
             {selected.kind === 'concrete' && cmpOverflow !== null && cmpEuler !== null ? (
               <code>
                 {cmpOverflow > 0 ? '>' : cmpOverflow < 0 ? '<' : '='} overflow ({overflowDecimal}),{' '}
-                {cmpEuler > 0 ? '>' : cmpEuler < 0 ? '<' : '='} Euler ({eulerDecimal})
+                {cmpEuler > 0 ? '>' : cmpEuler < 0 ? '<' : '='} {selectedEulerLabel}
               </code>
             ) : (
               <span>{selected.kind === 'schematic' ? selected.illustrativeComparison : ''}</span>

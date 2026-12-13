@@ -254,6 +254,20 @@ const explainerHtml = pageContents.get('explainer/index.html') || '';
 if (/<script\b/i.test(explainerHtml)) {
   fail('Explainer page explainer/index.html must ship zero client JavaScript (<script> tag detected)');
 }
+const expectedExplainerTokens = [
+  String(boundsManifest.euler_ceiling.num),
+  String(boundsManifest.euler_ceiling.den),
+  (boundsManifest.euler_ceiling.num / boundsManifest.euler_ceiling.den).toFixed(4),
+  String(boundsManifest.euler_ceiling.div_3.num),
+  String(boundsManifest.euler_ceiling.div_3.den),
+  (boundsManifest.euler_ceiling.div_3.num / boundsManifest.euler_ceiling.div_3.den).toFixed(4),
+  'qpn_totient_bound_div_3',
+];
+for (const token of expectedExplainerTokens) {
+  if (!explainerHtml.includes(token)) {
+    fail(`Expected Euler ceiling reference "${token}" missing from explainer/index.html`);
+  }
+}
 
 // 4. Verify all four declarative SVG modules render statically (JS-disabled readiness)
 const foundationsHtml = pageContents.get('foundations/index.html') || '';
@@ -265,6 +279,42 @@ for (const marker of foundationSvgTitles) {
 }
 if (!proofsHtml.includes('id="proof-svg-title"')) {
   fail('Missing static SSR declarative SVG marker id="proof-svg-title" in proofs/index.html');
+}
+
+const requiredFoundationsTcbCitations = [
+  'checkPrimalityCert_sound',
+  'checkCompositenessWitness_sound',
+  'checkSidecarResolutionBundle_sound',
+];
+for (const token of requiredFoundationsTcbCitations) {
+  if (!foundationsHtml.includes(token)) {
+    fail(`Expected TCB witness soundness citation "${token}" missing from foundations/index.html`);
+  }
+}
+
+const requiredProofsTcbCitations = [
+  'checkShardedCert_sound',
+  'checkPrimalityCert_sound',
+  'checkCompositenessWitness_sound',
+  'checkSidecarResolutionBundle_sound',
+  'CertTree.shardRef',
+];
+for (const token of requiredProofsTcbCitations) {
+  if (!proofsHtml.includes(token)) {
+    fail(`Expected TCB certificate/witness citation "${token}" missing from proofs/index.html`);
+  }
+}
+
+const supersededTcbPhrases = ['No unverified 12-base assumption in TCB'];
+for (const [page, html] of [
+  ['foundations/index.html', foundationsHtml],
+  ['proofs/index.html', proofsHtml],
+]) {
+  for (const phrase of supersededTcbPhrases) {
+    if (html.includes(phrase)) {
+      fail(`Superseded TCB phrase "${phrase}" detected in ${page}`);
+    }
+  }
 }
 for (const [page, html] of [
   ['foundations/index.html', foundationsHtml],

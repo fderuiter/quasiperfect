@@ -34,6 +34,7 @@ const pocklingtonThm = requireTheorem('UALBF.Pure.Arithmetic.lemma_pocklington_c
 const hagisThm = requireTheorem('UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound');
 const prasadThm = requireTheorem('UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound');
 const totientThm = requireTheorem('UALBF.QPN.AbundancyBound.qpn_totient_bound');
+const totientDiv3Thm = requireTheorem('UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3');
 const checkCertThm = requireTheorem('UALBF.Certificate.Soundness.checkCert_sound');
 const checkShardedThm = requireTheorem('UALBF.Certificate.Soundness.checkShardedCert_sound');
 
@@ -45,6 +46,7 @@ const tcbFileCount = tcb.tcb_files.length;
 const hagisBound = bounds.omega_bounds.hagis1982;
 const prasadBound = bounds.omega_bounds.prasad_sunitha;
 const eulerRatio = (bounds.euler_ceiling.num / bounds.euler_ceiling.den).toFixed(4);
+const eulerDiv3Ratio = (bounds.euler_ceiling.div_3.num / bounds.euler_ceiling.div_3.den).toFixed(4);
 const prefixStopFormatted = bounds.search_bounds.prefix_stop_threshold.value.toLocaleString('en-US');
 const targetMinLog10 = bounds.search_bounds.target_min_log10.value;
 const targetMaxLog10 = bounds.search_bounds.target_max_log10.value;
@@ -317,11 +319,18 @@ const stepNav = [
           enforcing Lean-verified prime-factor lower bounds—at least <strong>{hagisBound.proof_bound}</strong> distinct
           prime factors unconditionally (<a href={proofAnchor(hagisThm.name)}>Hagis &amp; Cohen</a>) and at least{' '}
           <strong>{prasadBound.proof_bound}</strong> when <MathFormula tex={String.raw`\gcd(N, 15) = 1`} /> (
-          <a href={proofAnchor(prasadThm.name)}>Prasad &amp; Sunitha</a>)—plus the exact rational abundancy ceiling{' '}
+          <a href={proofAnchor(prasadThm.name)}>Prasad &amp; Sunitha</a>)—plus partitioned exact rational abundancy
+          ceilings{' '}
           <MathFormula
             tex={String.raw`N / \varphi(N) < ${bounds.euler_ceiling.num} / ${bounds.euler_ceiling.den} = ${eulerRatio}`}
           />{' '}
-          (<a href={proofAnchor(totientThm.name)}><code>qpn_totient_bound</code></a>).
+          for <MathFormula tex={String.raw`3 \nmid N`} /> (
+          <a href={proofAnchor(totientThm.name)}><code>qpn_totient_bound</code></a>) and{' '}
+          <MathFormula
+            tex={String.raw`N / \varphi(N) < ${bounds.euler_ceiling.div_3.num} / ${bounds.euler_ceiling.div_3.den} = ${eulerDiv3Ratio}`}
+          />{' '}
+          for <MathFormula tex={String.raw`3 \mid N`} /> and unconditionally (
+          <a href={proofAnchor(totientDiv3Thm.name)}><code>qpn_totient_bound_div_3</code></a>).
         </li>
         <li>
           <strong>Exact suffix checking:</strong> Any suffix <MathFormula tex="N_R" /> failing{' '}
@@ -423,8 +432,10 @@ const stepNav = [
       <article class="card">
         <h3><a href={withBase('/bounds/')}>Verified Bounds &amp; Search Status</a></h3>
         <p>
-          Review every authoritative constant from <code>bounds_manifest.json</code>—omega bounds, Euler ceiling (
-          {eulerRatio}), Touchard mod {bounds.touchard_mod_24.modulus}, and historical milestones.
+          Review every authoritative constant from <code>bounds_manifest.json</code>—omega bounds, Euler ceilings (
+          {eulerRatio} for <MathFormula tex={String.raw`3 \nmid N`} /> and {eulerDiv3Ratio} for{' '}
+          <MathFormula tex={String.raw`3 \mid N`} /> / unconditional), Touchard mod {bounds.touchard_mod_24.modulus},
+          and historical milestones.
         </p>
       </article>
     </div>

@@ -55,7 +55,12 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
                 "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
                 "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
             },
-            "euler_ceiling": 100,
+            "euler_ceiling": {
+                "num": 20067,
+                "den": 10000,
+                "div_5_coprime_3": {"num": 20067, "den": 10000},
+                "div_3": {"num": 20092, "den": 10000},
+            },
             "search_bounds": {
                 "target_min_log10": {"value": 35},
                 "target_max_log10": {"value": 37},
@@ -386,6 +391,10 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
                 return_value=True,
             ),
             patch(
+                "verify_paper_sync.verify_manifest_module_coverage",
+                return_value=True,
+            ),
+            patch(
                 "verify_paper_sync.validate_paper.validate_paper_sources",
                 return_value=True,
             ),
@@ -430,6 +439,25 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
         ):
             self.assertEqual(verify_paper_sync._run_verify([]), 1)
 
+        # 4c. manifest module coverage fails
+        with (
+            patch("verify_paper_sync.run_paper_unit_tests", return_value=True),
+            patch("verify_paper_sync.verify_paper_macro_sync", return_value=True),
+            patch(
+                "verify_paper_sync.verify_manuscript_prose_compliance",
+                return_value=True,
+            ),
+            patch(
+                "verify_paper_sync.verify_milestone_theorem_citations",
+                return_value=True,
+            ),
+            patch(
+                "verify_paper_sync.verify_manifest_module_coverage",
+                return_value=False,
+            ),
+        ):
+            self.assertEqual(verify_paper_sync._run_verify([]), 1)
+
         # 5. validate_paper_sources fails
         with (
             patch("verify_paper_sync.run_paper_unit_tests", return_value=True),
@@ -440,6 +468,10 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
             ),
             patch(
                 "verify_paper_sync.verify_milestone_theorem_citations",
+                return_value=True,
+            ),
+            patch(
+                "verify_paper_sync.verify_manifest_module_coverage",
                 return_value=True,
             ),
             patch(
@@ -499,6 +531,62 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
             self.assertFalse(ok)
             self.assertIn(
                 "qpn_two_mul_add_one_prime_factor_ge_19", captured_err.getvalue()
+            )
+
+    def test_verify_manifest_module_coverage_positive_and_negative(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            paper_dir = os.path.join(root_dir, "paper")
+            sections_dir = os.path.join(paper_dir, "sections")
+            os.makedirs(sections_dir, exist_ok=True)
+            manifest_path = os.path.join(root_dir, "proof_manifest.json")
+            with open(manifest_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "theorems": [
+                            {
+                                "name": "UALBF.Pure.Zsigmondy.sigma_prime_pow_omega_ge_tau_sub_one",
+                                "file": "UALBF/Pure/Zsigmondy.lean",
+                                "status": "proven",
+                                "checksum": "a" * 64,
+                            },
+                            {
+                                "name": "UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound",
+                                "file": "UALBF/Certificate/WitnessSoundness.lean",
+                                "status": "proven",
+                                "checksum": "b" * 64,
+                            },
+                        ]
+                    },
+                    f,
+                )
+
+            tex_path = os.path.join(sections_dir, "02_math.tex")
+            with open(tex_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "Modules \\texttt{Pure/\\allowbreak{}Zsigmondy.\\allowbreak{}lean} and "
+                    "\\texttt{Certificate/\\allowbreak{}WitnessSoundness.\\allowbreak{}lean}.\n"
+                )
+
+            self.assertTrue(
+                verify_paper_sync.verify_manifest_module_coverage(
+                    manifest_path=manifest_path,
+                    paper_directory=paper_dir,
+                )
+            )
+
+            # Negative test: omit one module
+            with open(tex_path, "w", encoding="utf-8") as f:
+                f.write("Only \\texttt{Pure/Zsigmondy.lean} cited.\n")
+
+            captured_err = io.StringIO()
+            with patch.object(sys, "stderr", captured_err):
+                ok = verify_paper_sync.verify_manifest_module_coverage(
+                    manifest_path=manifest_path,
+                    paper_directory=paper_dir,
+                )
+            self.assertFalse(ok)
+            self.assertIn(
+                "UALBF/Certificate/WitnessSoundness.lean", captured_err.getvalue()
             )
 
 

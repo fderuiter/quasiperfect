@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 import time
+from decimal import Decimal
+from typing import Any
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
@@ -143,6 +145,33 @@ def _atomic_write_text(target_path: str, content: str) -> None:
                 os.unlink(tmp_path)
 
 
+def _validate_rational_bound(obj: Any, label: str) -> tuple[int, int]:
+    """Validate that a manifest rational bound has positive integer num and den."""
+    if not isinstance(obj, dict):
+        raise IngestError(
+            f"Error: bounds_manifest.json field '{label}' must be a JSON object with 'num' and 'den'."
+        )
+    num = obj.get("num")
+    den = obj.get("den")
+    if (
+        isinstance(num, bool)
+        or not isinstance(num, int)
+        or num <= 0
+        or isinstance(den, bool)
+        or not isinstance(den, int)
+        or den <= 0
+    ):
+        raise IngestError(
+            f"Error: bounds_manifest.json field '{label}' must define positive integers 'num' and 'den'."
+        )
+    return num, den
+
+
+def _format_euler_ratio(num: int, den: int, decimals: int = 4) -> str:
+    """Format an exact rational Euler ceiling as a fixed-decimal string."""
+    return f"{Decimal(num) / Decimal(den):.{decimals}f}"
+
+
 def load_bounds(bounds_path: str | None = None) -> dict:
     if bounds_path is None:
         bounds_path = os.path.join(
@@ -174,6 +203,21 @@ def load_bounds(bounds_path: str | None = None) -> dict:
             raise IngestError(
                 f"Error: bounds_manifest.json missing required key '{k}'."
             )
+
+    euler_ceiling = bounds["euler_ceiling"]
+    _validate_rational_bound(euler_ceiling, "euler_ceiling")
+    if "div_5_coprime_3" not in euler_ceiling:
+        raise IngestError(
+            "Error: bounds_manifest.json missing required key 'euler_ceiling.div_5_coprime_3'."
+        )
+    _validate_rational_bound(
+        euler_ceiling["div_5_coprime_3"], "euler_ceiling.div_5_coprime_3"
+    )
+    if "div_3" not in euler_ceiling:
+        raise IngestError(
+            "Error: bounds_manifest.json missing required key 'euler_ceiling.div_3'."
+        )
+    _validate_rational_bound(euler_ceiling["div_3"], "euler_ceiling.div_3")
 
     return bounds
 
@@ -677,11 +721,24 @@ def write_telemetry_tex(
         prefix_stop_threshold, effective_sieve_limit, sieve_limit_mode = (
             _compute_sieve_macros(bounds)
         )
+        euler_ceiling = bounds["euler_ceiling"]
+        euler_num, euler_den = _validate_rational_bound(euler_ceiling, "euler_ceiling")
+        euler_div3_num, euler_div3_den = _validate_rational_bound(
+            euler_ceiling["div_3"], "euler_ceiling.div_3"
+        )
+        euler_ratio = _format_euler_ratio(euler_num, euler_den)
+        euler_div3_ratio = _format_euler_ratio(euler_div3_num, euler_div3_den)
         telemetry_lines.extend(
             [
                 f"\\newcommand{{\\ManifestPrefixStopThreshold}}{{{prefix_stop_threshold:,}}}\n",
                 f"\\newcommand{{\\ManifestEffectiveSieveLimit}}{{{effective_sieve_limit:,}}}\n",
                 f"\\newcommand{{\\ManifestSieveLimitMode}}{{{sieve_limit_mode}}}\n",
+                f"\\newcommand{{\\ManifestEulerCeilingNum}}{{{euler_num}}}\n",
+                f"\\newcommand{{\\ManifestEulerCeilingDen}}{{{euler_den}}}\n",
+                f"\\newcommand{{\\ManifestEulerCeilingRatio}}{{{euler_ratio}}}\n",
+                f"\\newcommand{{\\ManifestEulerCeilingDivThreeNum}}{{{euler_div3_num}}}\n",
+                f"\\newcommand{{\\ManifestEulerCeilingDivThreeDen}}{{{euler_div3_den}}}\n",
+                f"\\newcommand{{\\ManifestEulerCeilingDivThreeRatio}}{{{euler_div3_ratio}}}\n",
                 f"\\newcommand{{\\ManifestProvenTheoremCount}}{{{len(proven_thms)}}}\n",
                 f"\\newcommand{{\\ManifestConjecturalTheoremCount}}{{{len(conjectural_thms)}}}\n",
                 f"\\newcommand{{\\ManifestModuleCount}}{{{len(module_counts)}}}\n",
@@ -820,6 +877,11 @@ LEGACY_SIEVE_BOUND_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
 ]
 
+STALE_EULER_CEILING_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("2.0442", re.compile(r"(?<![0-9.])2\.0442(?![0-9])")),
+    ("1.022", re.compile(r"(?<![0-9.])1\.022(?![0-9])")),
+]
+
 HISTORICAL_CITATION_DIRECTIVE = "allow-historical-citation"
 
 
@@ -844,6 +906,7 @@ def check_manuscript_compliance(
         )
 
     target_exponent_bounds = set()
+    hardcoded_euler_values: set[str] = set()
     dynamic_sieve_mode = False
     if os.path.exists(bounds_path):
         try:
@@ -868,6 +931,24 @@ def check_manuscript_compliance(
                         target_exponent_bounds.add(str(v["value"]))
                     elif isinstance(v, (int, str)):
                         target_exponent_bounds.add(str(v))
+            ec = bdata.get("euler_ceiling")
+            if isinstance(ec, dict):
+                for entry in (ec, ec.get("div_3"), ec.get("div_5_coprime_3")):
+                    if not isinstance(entry, dict):
+                        continue
+                    e_num = entry.get("num")
+                    e_den = entry.get("den")
+                    if (
+                        isinstance(e_num, int)
+                        and not isinstance(e_num, bool)
+                        and e_num > 0
+                        and isinstance(e_den, int)
+                        and not isinstance(e_den, bool)
+                        and e_den > 0
+                    ):
+                        hardcoded_euler_values.add(_format_euler_ratio(e_num, e_den))
+                        if len(str(e_num)) >= 4:
+                            hardcoded_euler_values.add(str(e_num))
         except Exception:
             pass
 
@@ -954,6 +1035,23 @@ def check_manuscript_compliance(
                             if pattern.search(code_line):
                                 errors.append(
                                     f"Error in {rel_file_path}:{line_no}: Removed architecture term '{term_label}' detected. Document the active CPU-only bnum::types::U512 / BigUint architecture instead (or annotate a legitimate historical citation with '% {HISTORICAL_CITATION_DIRECTIVE}')."
+                                )
+
+                        for stale_label, pattern in STALE_EULER_CEILING_PATTERNS:
+                            if pattern.search(code_line):
+                                errors.append(
+                                    f"Error in {rel_file_path}:{line_no}: Stale Euler ceiling literal '{stale_label}' detected. Use '\\ManifestEulerCeilingRatio', '\\ManifestEulerCeilingDivThreeRatio', and manifest-backed Euler ceiling macros instead (or annotate a legitimate historical citation with '% {HISTORICAL_CITATION_DIRECTIVE}')."
+                                )
+
+                        for euler_val in sorted(hardcoded_euler_values):
+                            if euler_val in code_line and re.search(
+                                r"(?<![0-9a-zA-Z\.])"
+                                + re.escape(euler_val)
+                                + r"(?!(?:[0-9a-zA-Z]|\.[0-9]))",
+                                code_line,
+                            ):
+                                errors.append(
+                                    f"Error in {rel_file_path}:{line_no}: Hardcoded Euler ceiling literal '{euler_val}' detected. Use '\\ManifestEulerCeiling*' macros from telemetry.tex instead (or annotate a legitimate historical citation with '% {HISTORICAL_CITATION_DIRECTIVE}')."
                                 )
 
                         if dynamic_sieve_mode:

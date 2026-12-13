@@ -265,12 +265,18 @@ def verify_paper_macro_sync(
 
 
 MILESTONE_THEOREMS: tuple[str, ...] = (
+    "UALBF.Pure.Zsigmondy.sigma_prime_pow_omega_ge_tau_sub_one",
     "UALBF.QPN.BasicProperties.qpn_is_odd_square",
     "UALBF.QPN.Obstruction.legendre_cattaneo_obstruction",
+    "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_1296_of_3_dvd",
+    "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_81_survival",
+    "UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_16",
     "UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound",
     "UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3",
     "UALBF.QPN.AbundancyBound.qpn_totient_bound",
+    "UALBF.QPN.AbundancyBound.qpn_totient_bound_coprime_3",
     "UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3",
+    "UALBF.QPN.AbundancyBound.qpn_totient_bound_unconditional",
     "UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional",
     "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19",
     "UALBF.QPN.Div3Omega8.checkSkeletonNode_sound",
@@ -278,6 +284,9 @@ MILESTONE_THEOREMS: tuple[str, ...] = (
     "UALBF.Engine.SieveSoundness.rust_sieve_soundness",
     "UALBF.Engine.Bipartition.no_solution_no_qpn",
     "UALBF.Certificate.Soundness.checkShardedCert_sound",
+    "UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound",
+    "UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound",
+    "UALBF.Certificate.WitnessSoundness.checkSidecarResolutionBundle_sound",
 )
 
 
@@ -369,6 +378,76 @@ def verify_milestone_theorem_citations(
     return True
 
 
+def verify_manifest_module_coverage(
+    manifest_path: str | None = None,
+    paper_directory: str | None = None,
+) -> bool:
+    """Verify every theorem-bearing Lean module in proof_manifest.json is cited in paper/sections/."""
+    print("=== Verifying Manifested Lean Module Coverage in Paper Sections ===")
+    if manifest_path is None:
+        manifest_path = os.path.join(project_root, "proof_manifest.json")
+    if paper_directory is None:
+        paper_directory = paper_dir
+
+    if not os.path.exists(manifest_path):
+        print(
+            f"Error: proof_manifest.json not found at {manifest_path}",
+            file=sys.stderr,
+        )
+        return False
+
+    manifest_data = cli_util.load_json_file(
+        manifest_path, description="proof manifest", require_object=True
+    )
+    module_files = sorted(
+        {
+            thm["file"]
+            for thm in manifest_data.get("theorems", [])
+            if isinstance(thm, dict)
+            and isinstance(thm.get("file"), str)
+            and thm["file"].endswith(".lean")
+        }
+    )
+
+    sections_dir = os.path.join(paper_directory, "sections")
+    tex_corpus_parts: list[str] = []
+    if os.path.isdir(sections_dir):
+        for fname in sorted(os.listdir(sections_dir)):
+            if fname.endswith(".tex"):
+                with open(os.path.join(sections_dir, fname), encoding="utf-8") as f:
+                    tex_corpus_parts.append(_unescape_tex_identifiers(f.read()))
+    tex_corpus = "\n".join(tex_corpus_parts)
+
+    missing_modules: list[str] = []
+    for mod_file in module_files:
+        rel_path = mod_file[6:] if mod_file.startswith("UALBF/") else mod_file
+        candidates = (mod_file, rel_path)
+        if not any(
+            re.search(
+                rf"(?<![A-Za-z0-9_/]){re.escape(cand)}(?![A-Za-z0-9_])", tex_corpus
+            )
+            for cand in candidates
+        ):
+            missing_modules.append(mod_file)
+
+    if missing_modules:
+        print(
+            "Error: Manifested Lean module coverage check failed!",
+            file=sys.stderr,
+        )
+        for mod_file in missing_modules:
+            print(
+                f"  - Lean module '{mod_file}' from proof_manifest.json is not cited in paper/sections/*.tex.",
+                file=sys.stderr,
+            )
+        return False
+
+    print(
+        f"All {len(module_files)} theorem-bearing Lean modules in proof_manifest.json are cited in paper/sections/."
+    )
+    return True
+
+
 def verify_manuscript_prose_compliance(
     paper_directory: str | None = None,
     bounds_path: str | None = None,
@@ -453,6 +532,14 @@ def _run_verify(argv: list[str] | None = None) -> int:
         if not milestones_ok:
             print(
                 "\n[FAIL] Milestone theorem citation parity check failed!",
+                file=sys.stderr,
+            )
+            return 1
+
+        modules_ok = verify_manifest_module_coverage()
+        if not modules_ok:
+            print(
+                "\n[FAIL] Manifested Lean module coverage check failed!",
                 file=sys.stderr,
             )
             return 1

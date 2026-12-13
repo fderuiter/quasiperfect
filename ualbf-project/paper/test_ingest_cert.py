@@ -43,6 +43,15 @@ import validate_paper  # noqa: E402
 # ---------------------------------------------------------------------------
 
 
+def _minimal_euler_ceiling() -> dict[str, Any]:
+    return {
+        "num": 20067,
+        "den": 10000,
+        "div_5_coprime_3": {"num": 20067, "den": 10000},
+        "div_3": {"num": 20092, "den": 10000},
+    }
+
+
 def _minimal_cert(
     manifest_hash=None,
     verified_logic_hash=None,
@@ -184,7 +193,7 @@ class TestCollisionDetection(unittest.TestCase):
                             },
                             "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
                         },
-                        "euler_ceiling": 100,
+                        "euler_ceiling": _minimal_euler_ceiling(),
                         "search_bounds": {
                             "target_min_log10": {"value": 35},
                             "target_max_log10": {"value": 37},
@@ -350,7 +359,7 @@ class TestManifestStatusGate(unittest.TestCase):
                         },
                         "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
                     },
-                    "euler_ceiling": 100,
+                    "euler_ceiling": _minimal_euler_ceiling(),
                     "search_bounds": {
                         "target_min_log10": {"value": 35},
                         "target_max_log10": {"value": 37},
@@ -481,13 +490,14 @@ class TestLoadBounds(unittest.TestCase):
             bounds_path = os.path.join(tmp_dir, "bounds.json")
             valid_data = {
                 "omega_bounds": {},
-                "euler_ceiling": 100,
+                "euler_ceiling": _minimal_euler_ceiling(),
                 "search_bounds": {},
             }
             with open(bounds_path, "w", encoding="utf-8") as f:
                 json.dump(valid_data, f)
             res = ingest_cert.load_bounds(bounds_path)
-            self.assertEqual(res["euler_ceiling"], 100)
+            self.assertEqual(res["euler_ceiling"]["num"], 20067)
+            self.assertEqual(res["euler_ceiling"]["div_3"]["num"], 20092)
 
 
 class TestTelemetryMathAndHalts(unittest.TestCase):
@@ -500,7 +510,7 @@ class TestTelemetryMathAndHalts(unittest.TestCase):
                 "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
                 "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
             },
-            "euler_ceiling": 100,
+            "euler_ceiling": _minimal_euler_ceiling(),
             "search_bounds": {
                 "target_min_log10": {"value": 35},
                 "target_max_log10": {"value": 37},
@@ -553,7 +563,7 @@ class TestTelemetryMathAndHalts(unittest.TestCase):
                             },
                             "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
                         },
-                        "euler_ceiling": 100,
+                        "euler_ceiling": _minimal_euler_ceiling(),
                         "search_bounds": {},
                     },
                     f,
@@ -650,7 +660,7 @@ class TestChainOfTrust(unittest.TestCase):
                             },
                             "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
                         },
-                        "euler_ceiling": 100,
+                        "euler_ceiling": _minimal_euler_ceiling(),
                         "search_bounds": {},
                     },
                     f,
@@ -753,7 +763,7 @@ class TestCheckManuscriptCompliance(unittest.TestCase):
             bounds_path = os.path.join(tmp_dir, "bounds_manifest.json")
             bounds_data = {
                 "omega_bounds": {},
-                "euler_ceiling": 100,
+                "euler_ceiling": _minimal_euler_ceiling(),
                 "search_bounds": {
                     "target_max_log10": {"value": 50},
                     "target_min_log10": {"value": 30},
@@ -863,7 +873,7 @@ class TestCertPathFallback(unittest.TestCase):
                     "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
                     "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
                 },
-                "euler_ceiling": 100,
+                "euler_ceiling": _minimal_euler_ceiling(),
                 "search_bounds": {
                     "target_min_log10": {"value": 35},
                     "target_max_log10": {"value": 37},
@@ -1183,7 +1193,7 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
                 "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
                 "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
             },
-            "euler_ceiling": 100,
+            "euler_ceiling": _minimal_euler_ceiling(),
             "search_bounds": {
                 "target_min_log10": {"value": 37},
                 "target_max_log10": {"value": 43},
@@ -1420,7 +1430,7 @@ class TestPublicationModeAndLayout(unittest.TestCase):
                 "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
                 "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
             },
-            "euler_ceiling": 100,
+            "euler_ceiling": _minimal_euler_ceiling(),
             "search_bounds": {
                 "target_min_log10": {"value": 37},
                 "target_max_log10": {"value": 43},
@@ -1639,6 +1649,162 @@ class TestPublicationModeAndLayout(unittest.TestCase):
             self.assertIn(
                 "\\newcommand{\\TelemetryHostMemory}{256 GB ECC DDR5}",
                 tel_tex,
+            )
+
+
+class TestEulerCeilingMacrosAndCompliance(unittest.TestCase):
+    def test_load_bounds_rejects_invalid_euler_ceiling_schema(self):
+        bad_payloads = [
+            {"omega_bounds": {}, "euler_ceiling": 100, "search_bounds": {}},
+            {
+                "omega_bounds": {},
+                "euler_ceiling": {"num": 20067, "den": 10000},
+                "search_bounds": {},
+            },
+            {
+                "omega_bounds": {},
+                "euler_ceiling": {
+                    "num": 20067,
+                    "den": 10000,
+                    "div_5_coprime_3": {"num": 20067, "den": 10000},
+                },
+                "search_bounds": {},
+            },
+            {
+                "omega_bounds": {},
+                "euler_ceiling": {
+                    "num": 20067,
+                    "den": 0,
+                    "div_5_coprime_3": {"num": 20067, "den": 10000},
+                    "div_3": {"num": 20092, "den": 10000},
+                },
+                "search_bounds": {},
+            },
+        ]
+        for payload in bad_payloads:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                bounds_path = os.path.join(tmp_dir, "bounds.json")
+                with open(bounds_path, "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+                with self.assertRaises(ingest_cert.IngestError):
+                    ingest_cert.load_bounds(bounds_path)
+
+    def test_write_telemetry_tex_emits_euler_ceiling_macros(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            out_dir = os.path.join(root_dir, "paper")
+            os.makedirs(out_dir, exist_ok=True)
+            bounds_data = {
+                "omega_bounds": {
+                    "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
+                    "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
+                },
+                "euler_ceiling": _minimal_euler_ceiling(),
+                "search_bounds": {
+                    "target_min_log10": {"value": 37},
+                    "target_max_log10": {"value": 43},
+                },
+            }
+            bounds_bytes = json.dumps(bounds_data).encode("utf-8")
+            bounds_hash = hashlib.sha256(bounds_bytes).hexdigest()
+            bounds_path = os.path.join(root_dir, "bounds_manifest.json")
+            with open(bounds_path, "wb") as f:
+                f.write(bounds_bytes)
+
+            manifest_data = {
+                "status": "verified",
+                "bounds_manifest_hash": bounds_hash,
+                "theorems": [
+                    {
+                        "name": "UALBF.QPN.AbundancyBound.qpn_totient_bound",
+                        "status": "proven",
+                        "checksum": "a" * 64,
+                    }
+                ],
+            }
+            manifest_path = os.path.join(root_dir, "proof_manifest.json")
+            with open(manifest_path, "w", encoding="utf-8") as f:
+                json.dump(manifest_data, f)
+
+            mock_verif: Any = types.ModuleType("verification_lib")
+            mock_verif.validate_certificate = lambda x: x
+            mock_verif.hash_tcb = lambda: "tcb_hash"
+            mock_verif.hash_extension_tcb = lambda: "ext_hash"
+            mock_verif.check_path_continuity = lambda x: "{}"
+            with mock.patch.dict(sys.modules, {"verification_lib": mock_verif}):
+                ingest_cert.write_telemetry_tex(
+                    cert_path=None,
+                    manifest_path=manifest_path,
+                    bounds_path=bounds_path,
+                    output_dir=out_dir,
+                    publication_mode=True,
+                )
+
+            with open(os.path.join(out_dir, "telemetry.tex"), encoding="utf-8") as f:
+                tel_tex = f.read()
+            self.assertIn("\\newcommand{\\ManifestEulerCeilingNum}{20067}", tel_tex)
+            self.assertIn("\\newcommand{\\ManifestEulerCeilingDen}{10000}", tel_tex)
+            self.assertIn("\\newcommand{\\ManifestEulerCeilingRatio}{2.0067}", tel_tex)
+            self.assertIn(
+                "\\newcommand{\\ManifestEulerCeilingDivThreeNum}{20092}", tel_tex
+            )
+            self.assertIn(
+                "\\newcommand{\\ManifestEulerCeilingDivThreeDen}{10000}", tel_tex
+            )
+            self.assertIn(
+                "\\newcommand{\\ManifestEulerCeilingDivThreeRatio}{2.0092}", tel_tex
+            )
+
+    def test_manuscript_compliance_rejects_stale_and_hardcoded_euler_ceilings(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            bounds_path = os.path.join(root_dir, "bounds_manifest.json")
+            with open(bounds_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "omega_bounds": {},
+                        "euler_ceiling": _minimal_euler_ceiling(),
+                        "search_bounds": {},
+                    },
+                    f,
+                )
+
+            for bad_literal in (
+                "2.0442",
+                "1.022",
+                "2.0067",
+                "2.0092",
+                "20067",
+                "20092",
+            ):
+                paper_dir = os.path.join(
+                    root_dir, f"paper_{bad_literal.replace('.', '_')}"
+                )
+                os.makedirs(paper_dir, exist_ok=True)
+                with open(
+                    os.path.join(paper_dir, "main.tex"), "w", encoding="utf-8"
+                ) as f:
+                    f.write(f"Bound is {bad_literal}.\n")
+                with self.assertRaises(ingest_cert.IngestError) as cm:
+                    ingest_cert.check_manuscript_compliance(
+                        base_dir=paper_dir, bounds_path=bounds_path
+                    )
+                self.assertIn(bad_literal, str(cm.exception))
+
+            allowed_dir = os.path.join(root_dir, "paper_historical")
+            os.makedirs(allowed_dir, exist_ok=True)
+            with open(
+                os.path.join(allowed_dir, "main.tex"), "w", encoding="utf-8"
+            ) as f:
+                f.write(
+                    "\\begin{historicalnote}\n"
+                    "Earlier drafts reported C < 1.022 and N/\\varphi(N) < 2.0442.\n"
+                    "\\end{historicalnote}\n"
+                    "Legacy 2.0067 note. % allow-historical-citation\n"
+                    "Active macro: \\ManifestEulerCeilingRatio and \\ManifestEulerCeilingDivThreeRatio.\n"
+                )
+            self.assertTrue(
+                ingest_cert.check_manuscript_compliance(
+                    base_dir=allowed_dir, bounds_path=bounds_path
+                )
             )
 
 

@@ -9,7 +9,7 @@ Lean~4 library of results about quasiperfect numbers with a prototype
 Rust search engine.  The Lean library verifies that a QPN is an odd
 perfect square~\cite{cattaneo1951}, the modulo-8 obstruction on primes
 dividing $\sigma(N)$, the Prasad--Sunitha bound~\cite{prasad_sunitha},
-the 2.0442 totient-ratio bound for QPNs coprime to~15, the cyclotomic
+the partitioned totient-ratio bounds ($N/\varphi(N) < \ManifestEulerCeilingRatio$ for $3 \nmid N$ and $N/\varphi(N) < \ManifestEulerCeilingDivThreeRatio$ unconditionally), the cyclotomic
 and Zsigmondy lemmas, and the multiplicativity of~$\sigma$ over a
 prefix--suffix bipartition.  Each of these is a standalone lemma that
 can justify a particular pruning step.
@@ -43,10 +43,17 @@ Future work will focus on the following:
     the prototype search engine.
 
   \item \textbf{Deep Formalisation of Divisibility Chains:}
-    Formalising generalised modulo-3 and modulo-9 constraints in
-    Lean~4 to further restrict permissible suffix structures for
-    candidates divisible by~3, where the Prasad--Sunitha bound does
-    not apply.
+    While \texttt{QPN/\allowbreak{}ValuationObstruction.\allowbreak{}lean} now
+    formally establishes the modulo-81, modulo-1296, modulo-25, and
+    modulo-250000 survival and congruence bounds
+    (\texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}81\_\allowbreak{}survival},
+    \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}1296\_\allowbreak{}of\_\allowbreak{}3\_\allowbreak{}dvd},
+    \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}25\_\allowbreak{}survival},
+    and
+    \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}250000\_\allowbreak{}of\_\allowbreak{}5\_\allowbreak{}dvd}),
+    future work will extend these results to deeper multi-prime
+    divisibility chains and integrate them directly into sharded
+    proof-tree certificates.
 
   \item \textbf{Distributed Scaling:}
     Expanding the Rust engine's architecture to a distributed cluster,
