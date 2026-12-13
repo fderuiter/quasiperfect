@@ -131,6 +131,16 @@ def _create_mini_workspace(tmp_path: Path, lean_bin: str) -> tuple[Path, Path]:
             },
         ],
     }
+    # Validator tooling files should be skipped by the disk walk (not treated as unmanifested proof files)
+    (proof_dir / "Validator.lean").write_text(
+        "-- validator entrypoint\n", encoding="utf-8"
+    )
+    validator_lib_dir = proof_dir / "Validator"
+    validator_lib_dir.mkdir(exist_ok=True)
+    (validator_lib_dir / "Sha256.lean").write_text(
+        "-- validator sha256\n", encoding="utf-8"
+    )
+
     manifest_path = tmp_path / "proof_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest_path, proof_dir

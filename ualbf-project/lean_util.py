@@ -16,6 +16,8 @@ EXCLUDED_LEAN_FILES: frozenset[str] = frozenset(
     {"lakefile.lean", "find_axioms.lean", "Validator.lean"}
 )
 
+EXCLUDED_LEAN_DIRS: frozenset[str] = frozenset({".lake", "Validator"})
+
 LAKE_ARTIFACT_EXTENSIONS: tuple[str, ...] = (
     ".olean",
     ".trace",
@@ -90,9 +92,9 @@ def _strip_lean_comments(content: str) -> str:
 
 def iter_lean_proof_files(proof_dir: str | Path) -> Iterator[tuple[str, str]]:
     """
-    Walk `.lean` proof source files under `proof_dir`, skipping `.lake`
-    directories and excluded infrastructure files (`lakefile.lean`,
-    `find_axioms.lean`, `Validator.lean`).
+    Walk `.lean` proof source files under `proof_dir`, skipping `.lake`,
+    the top-level `Validator/` tooling directory, and excluded infrastructure
+    files (`lakefile.lean`, `find_axioms.lean`, `Validator.lean`).
 
     Yields `(full_path, rel_path)` pairs in deterministic sorted order.
     """
@@ -102,7 +104,12 @@ def iter_lean_proof_files(proof_dir: str | Path) -> Iterator[tuple[str, str]]:
 
     collected: list[tuple[str, str]] = []
     for root, dirs, files in os.walk(proof_dir_str):
-        dirs[:] = sorted(d for d in dirs if d != ".lake")
+        is_top_level = os.path.abspath(root) == os.path.abspath(proof_dir_str)
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if d != ".lake" and not (is_top_level and d in EXCLUDED_LEAN_DIRS)
+        )
         if ".lake" in root:
             continue
         for file in sorted(files):

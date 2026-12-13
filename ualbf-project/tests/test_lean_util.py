@@ -13,6 +13,10 @@ def test_iter_lean_proof_files_filters_excluded_and_lake(tmp_path: Path):
     (tmp_path / "lakefile.lean").write_text("-- excluded\n")
     (tmp_path / "find_axioms.lean").write_text("-- excluded\n")
     (tmp_path / "Validator.lean").write_text("-- excluded\n")
+    validator_dir = tmp_path / "Validator"
+    validator_dir.mkdir()
+    (validator_dir / "Sha256.lean").write_text("-- excluded validator lib\n")
+    (validator_dir / "ManifestTheorems.lean").write_text("-- excluded validator lib\n")
 
     lake_dir = tmp_path / ".lake" / "packages" / "mathlib"
     lake_dir.mkdir(parents=True)

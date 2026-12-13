@@ -197,6 +197,7 @@ jobs:
         run: |
           set -euo pipefail
           lake build UALBF.Certificate.Bound10Cert -K warnings_as_errors=true
+          lake build Validator.ManifestTheorems -K warnings_as_errors=true
           python3 ../scripts/check_cert_axioms.py
 
       - name: Package Pre-built Lean Objects

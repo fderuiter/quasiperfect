@@ -42,6 +42,20 @@ def test_validate_axiom_output_accepts_standard_axioms() -> None:
     assert check_cert_axioms.validate_axiom_output(_valid_lean_output()) == []
 
 
+def test_validate_axiom_output_accepts_zero_axiom_theorems() -> None:
+    zero_ax_output = _valid_lean_output().replace(
+        "'Validator.valid_theorem_is_proven' depends on axioms: [propext, Classical.choice, Quot.sound]",
+        "'Validator.valid_theorem_is_proven' does not depend on any axioms",
+        1,
+    )
+    assert check_cert_axioms.validate_axiom_output(zero_ax_output) == []
+    assert "Validator.ManifestTheorems" in check_cert_axioms.AUDIT_MODULES
+    assert "Validator.valid_theorem_is_proven" in check_cert_axioms.TARGET_THEOREMS
+    assert (
+        "Validator.valid_theorem_checksum_matches" in check_cert_axioms.TARGET_THEOREMS
+    )
+
+
 def test_validate_axiom_output_accepts_multiline_wrapped_axioms() -> None:
     wrapped = _valid_lean_output().replace(
         "[propext, Classical.choice, Quot.sound]",

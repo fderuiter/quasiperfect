@@ -36,6 +36,7 @@ AUDIT_MODULES = (
     "UALBF.QPN.SigmaDiophantine",
     "UALBF.QPN.ABCBridge",
     "UALBF.Engine.Obstruction",
+    "Validator.ManifestTheorems",
 )
 TYPE_CHECK_STMT = (
     "#check (UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10 : "
@@ -195,6 +196,13 @@ TARGET_THEOREMS = (
     "UALBF.QPN.ABCBridge.qpn_abc_local_sigma_radical_lower_bound_mod8_5",
     "UALBF.QPN.ABCBridge.qpn_abc_local_squarefull_finiteness",
     "UALBF.QPN.ABCBridge.qpn_abc_sigma_largest_prime_factor_log_lower_bound",
+    "Validator.valid_theorem_is_proven",
+    "Validator.valid_theorem_checksum_matches",
+    "Validator.valid_proof_file_nonempty",
+    "Validator.valid_proof_file_checksum_matches",
+    "Validator.valid_conjectural_theorem_is_conjectural",
+    "Validator.valid_conjectural_theorem_has_hypothesis",
+    "Validator.valid_conjectural_theorem_checksum_matches",
 )
 
 
@@ -218,7 +226,7 @@ def validate_axiom_output(stdout: str) -> list[str]:
 
     matches = list(
         re.finditer(
-            r"'([^']+)'\s+depends on axioms:\s*\[([^\]]*)\]",
+            r"'([^']+)'\s+(?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)",
             stdout,
             flags=re.MULTILINE,
         )
@@ -233,7 +241,8 @@ def validate_axiom_output(stdout: str) -> list[str]:
     for thm_match in matches:
         thm_name = thm_match.group(1).strip()
         reported_theorems.add(thm_name)
-        axioms = {a.strip() for a in thm_match.group(2).split(",") if a.strip()}
+        axioms_group = thm_match.group(2) or ""
+        axioms = {a.strip() for a in axioms_group.split(",") if a.strip()}
         unexpected = axioms - ALLOWED_AXIOMS
         if unexpected:
             errors.append(
