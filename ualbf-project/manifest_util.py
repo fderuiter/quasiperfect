@@ -549,8 +549,12 @@ def unpack_bounds_manifest(bounds: dict[str, Any]) -> BoundsConfig:
         raycast_chunk_size=search["raycast"]["chunk_size"],
         touchard_mod=touchard.get("modulus", 24),
         touchard_residues=list(touchard.get("residues", [])),
-        lattice_precision_tolerance=bounds.get("lattice_precision_tolerance", 1e-9),
-        lattice_target_penalty_base=bounds.get("lattice_target_penalty_base", 1e9),
+        lattice_precision_tolerance=float(
+            bounds.get("lattice_precision_tolerance", 1e-9)
+        ),
+        lattice_target_penalty_base=float(
+            bounds.get("lattice_target_penalty_base", 1e9)
+        ),
         prime_factor_list=list(bounds.get("prime_factor_list", [])),
         static_suffix_bounds=list(bounds.get("static_suffix_bounds", [])),
         static_suffix_bounds_offset=[

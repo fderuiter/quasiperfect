@@ -7,15 +7,32 @@ from typing import Any
 from spec_export_lib.layout import normalize_mtime_if_lean_spec
 
 
-def generate_lean_types(schema: dict[str, Any], repo_root: str) -> None:
-    """Generate lean4-proofs/UALBF/Engine/SearchState.lean from schema_manifest.json."""
-    lean_path = os.path.join(
-        repo_root, "lean4-proofs", "UALBF", "Engine", "SearchState.lean"
+def _resolve_search_dir(repo_root: str) -> str | None:
+    """Return root Search/ directory if present for the monorepo layout."""
+    monorepo_root = (
+        os.path.dirname(repo_root)
+        if os.path.basename(repo_root) == "ualbf-project"
+        else repo_root
     )
+    search_dir = os.path.join(monorepo_root, "Search")
+    return search_dir if os.path.isdir(search_dir) else None
+
+
+def generate_lean_types(schema: dict[str, Any], repo_root: str) -> None:
+    """Generate Search/SearchState.lean (or legacy lean4-proofs/UALBF/Engine/SearchState.lean) from schema_manifest.json."""
+    search_dir = _resolve_search_dir(repo_root)
+    if search_dir is not None:
+        lean_path = os.path.join(search_dir, "SearchState.lean")
+        ffi_import = "import Search.FFI\n"
+    else:
+        lean_path = os.path.join(
+            repo_root, "lean4-proofs", "UALBF", "Engine", "SearchState.lean"
+        )
+        ffi_import = "import UALBF.FFI\n\n"
     with open(lean_path, "w", encoding="utf-8") as f:
         f.write("-- AUTO-GENERATED from schema_manifest.json. DO NOT EDIT.\n")
         f.write("import Mathlib.Data.Nat.Basic\n")
-        f.write("import UALBF.FFI\n\n")
+        f.write(ffi_import)
         f.write("set_option linter.all false\n\n")
         f.write("namespace UALBF.Engine\n\n")
 
@@ -73,15 +90,21 @@ def generate_lean_types(schema: dict[str, Any], repo_root: str) -> None:
 def generate_ffi_lean_spec(
     schema: dict[str, Any], repo_root: str, schema_hash: str
 ) -> None:
-    """Generate lean4-proofs/UALBF/FFI_generated.lean from schema_manifest.json."""
+    """Generate Search/FFI_generated.lean (or legacy lean4-proofs/UALBF/FFI_generated.lean) from schema_manifest.json."""
     u512_def = schema.get("U512", {"bit_width": 512, "limb_width": 64})
     bit_width = int(u512_def.get("bit_width", 512))
     limb_width = int(u512_def.get("limb_width", 64))
     limb_count = bit_width // limb_width
 
-    lean_generated_path = os.path.join(
-        repo_root, "lean4-proofs", "UALBF", "FFI_generated.lean"
-    )
+    search_dir = _resolve_search_dir(repo_root)
+    if search_dir is not None:
+        lean_generated_path = os.path.join(search_dir, "FFI_generated.lean")
+        attributes_import = "import NumberTheory.Attributes"
+    else:
+        lean_generated_path = os.path.join(
+            repo_root, "lean4-proofs", "UALBF", "FFI_generated.lean"
+        )
+        attributes_import = "import UALBF.Attributes"
 
     mk_args = " ".join(f"w{i}" for i in range(limb_count))
     mk_expr = "w0.toNat"
@@ -149,7 +172,7 @@ macro_rules
     with open(lean_generated_path, "w", encoding="utf-8") as f:
         f.write(f"""import Mathlib.Data.UInt
 import Mathlib.Tactic.Ring
-import UALBF.Attributes
+{attributes_import}
 -- AUTO-GENERATED from schema_manifest.json. DO NOT EDIT.
 set_option linter.all false
 set_option exponentiation.threshold 512

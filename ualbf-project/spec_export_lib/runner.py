@@ -107,6 +107,7 @@ def _stage_inputs_for_check(
         "env_manifest.json",
         "env_manifest.schema.json",
         os.path.join("Search", "FFI.lean"),
+        os.path.join("Search", "BloomFilter.lean"),
         os.path.join("docs", "assets", "hero-mark.svg"),
         os.path.join("docs", "assets", "architecture-tcb.svg"),
         os.path.join("docs", "assets", "social-preview.svg"),
@@ -305,9 +306,10 @@ end UALBF.Manifest
         lean_constants_path = os.path.join(
             repo_root, "lean4-proofs", "UALBF", "ManifestConstants.lean"
         )
-        with open(lean_constants_path, "w", encoding="utf-8") as f:
-            f.write(lean_code)
-        normalize_mtime_if_lean_spec(lean_constants_path)
+        if os.path.isdir(os.path.dirname(lean_constants_path)):
+            with open(lean_constants_path, "w", encoding="utf-8") as f:
+                f.write(lean_code)
+            normalize_mtime_if_lean_spec(lean_constants_path)
     else:
         print(f"Warning: {bounds_path} not found.")
 

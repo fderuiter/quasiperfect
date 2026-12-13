@@ -181,11 +181,24 @@ def generate_rust_types(
 
 def generate_ffi(repo_root: str, schema: dict[str, Any], schema_hash: str) -> None:
     """Generate rust-engine/src/ffi_generated.rs from Lean FFI exports."""
-    ffi_paths = [
-        os.path.join(repo_root, "lean4-proofs", "UALBF", "FFI_generated.lean"),
-        os.path.join(repo_root, "lean4-proofs", "UALBF", "FFI.lean"),
-        os.path.join(repo_root, "lean4-proofs", "UALBF", "BloomFilter.lean"),
-    ]
+    monorepo_root = (
+        os.path.dirname(repo_root)
+        if os.path.basename(repo_root) == "ualbf-project"
+        else repo_root
+    )
+    search_dir = os.path.join(monorepo_root, "Search")
+    if os.path.isdir(search_dir):
+        ffi_paths = [
+            os.path.join(search_dir, "FFI_generated.lean"),
+            os.path.join(search_dir, "FFI.lean"),
+            os.path.join(search_dir, "BloomFilter.lean"),
+        ]
+    else:
+        ffi_paths = [
+            os.path.join(repo_root, "lean4-proofs", "UALBF", "FFI_generated.lean"),
+            os.path.join(repo_root, "lean4-proofs", "UALBF", "FFI.lean"),
+            os.path.join(repo_root, "lean4-proofs", "UALBF", "BloomFilter.lean"),
+        ]
     out_path = os.path.join(repo_root, "rust-engine", "src", "ffi_generated.rs")
 
     u512_def = schema.get("U512", {"bit_width": 512, "limb_width": 64})

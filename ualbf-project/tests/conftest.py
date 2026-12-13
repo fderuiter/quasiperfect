@@ -67,6 +67,15 @@ def create_isolated_workspace(tmp_path: Path) -> IsolatedWorkspace:
     if src_docs_assets.is_dir():
         _copy_tree_writable(src_docs_assets, ws_root / "docs" / "assets", set())
 
+    # Copy root Search/ writable for spec export and symlink read-only root Lean targets
+    src_search = real_monorepo_root / "Search"
+    if src_search.is_dir():
+        _copy_tree_writable(src_search, ws_root / "Search", set())
+    for ro_lean_dir in ("NumberTheory", "Quasiperfect", "QuasiperfectCerts"):
+        src_lean_target = real_monorepo_root / ro_lean_dir
+        if src_lean_target.is_dir():
+            os.symlink(src_lean_target, ws_root / ro_lean_dir)
+
     # Copy top-level files inside ualbf-project
     for item in real_project_dir.iterdir():
         if item.is_file():

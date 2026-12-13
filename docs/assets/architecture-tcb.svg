@@ -98,7 +98,7 @@
 
   <rect class="box" x="606" y="198" width="312" height="86" rx="8" />
   <text class="box-title" x="622" y="222">Lean 4 Proof Library (UALBF)</text>
-  <text id="tcb-proof-counts" class="box-sub" x="622" y="242">254 proof files, 369 proven, 17 conjectural</text>
+  <text id="tcb-proof-counts" class="box-sub" x="622" y="242">255 proof files, 1812 proven, 40 conjectural</text>
   <text id="tcb-euler-ceilings" class="box-sub" x="622" y="262">Euler ceilings: 2.0067 (coprime-3), 2.0092</text>
 
   <!-- Arrows Certificates -> TCB -->
