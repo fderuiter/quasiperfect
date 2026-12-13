@@ -201,6 +201,12 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Certificate/Core.lean`
 - `UALBF/Certificate/Schema.lean`
 - `UALBF/Certificate/Soundness.lean`
+- `UALBF/Certificate/Soundness/Context.lean`
+- `UALBF/Certificate/Soundness/LeafAbundancy.lean`
+- `UALBF/Certificate/Soundness/LeafModular.lean`
+- `UALBF/Certificate/Soundness/Leaves.lean`
+- `UALBF/Certificate/Soundness/Tree.lean`
+- `UALBF/Certificate/SoundnessTests.lean`
 - `UALBF/Certificate/StreamChecker.lean`
 - `UALBF/Certificate/WitnessCore.lean`
 - `UALBF/Certificate/WitnessSoundness.lean`

@@ -69,6 +69,12 @@ import UALBF.Certificate.Checker
 import UALBF.Certificate.Core
 import UALBF.Certificate.Schema
 import UALBF.Certificate.Soundness
+import UALBF.Certificate.Soundness.Context
+import UALBF.Certificate.Soundness.LeafAbundancy
+import UALBF.Certificate.Soundness.LeafModular
+import UALBF.Certificate.Soundness.Leaves
+import UALBF.Certificate.Soundness.Tree
+import UALBF.Certificate.SoundnessTests
 import UALBF.Certificate.StreamChecker
 import UALBF.Certificate.WitnessCore
 import UALBF.Certificate.WitnessSoundness
