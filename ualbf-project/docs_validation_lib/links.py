@@ -202,6 +202,14 @@ def _discover_site_routes(site_src_dir: str) -> set[str]:
     for root_dir, dirs, files in os.walk(pages_dir):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         for filename in files:
+            if filename.endswith((".ts", ".js")) and not filename.endswith(".d.ts"):
+                rel = os.path.relpath(
+                    os.path.join(root_dir, filename), pages_dir
+                ).replace("\\", "/")
+                stem = os.path.splitext(rel)[0]
+                if stem:
+                    routes.add("/" + stem.strip("/"))
+                continue
             if not filename.endswith((".astro", ".md", ".mdx", ".html")):
                 continue
             rel = os.path.relpath(os.path.join(root_dir, filename), pages_dir).replace(
