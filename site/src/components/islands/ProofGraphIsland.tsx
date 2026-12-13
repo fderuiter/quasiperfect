@@ -1,18 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LeanModuleNode, ProofLayer, TheoremSummary } from '../../lib/leanGraph';
+import { loadVerifiedTheorems, VERIFIED_MANIFESTS_URL } from '../../lib/proofsDataClient';
 import { theoremSlug, theoremSourceUrl } from '../../lib/theoremUtils';
 import StepControls, { useReducedMotionPreference } from './StepControls';
 
 export type ArchitectureMode = 'proof-tree' | 'legacy-ffi';
 
 export interface ProofGraphProps {
-  /** Compact TSV lines: id\tlabel\tfile\tlayer\tcol\trow\tsummary\timports(csv)\tfileChecksum\ttheorems(name;p|c;hyp joined by |) */
+  /** Compact TSV lines: id\tlabel\tfile\tlayer\tcol\trow\tsummary\timports(csv)\tfileChecksum\ttheoremCount\thasConjectural(0|1)\ttheorems(name;p|c;hyp joined by |) */
   compactNodes: string;
+  /** Newline-separated Lean files grouped into the FFI node */
+  compactFfiFiles?: string;
+  /** URL to the static verified-manifests.json bundle */
+  manifestsUrl?: string;
   checkCertTheoremName: string;
   checkCertChecksum: string;
   checkCertUrl: string;
   schemaUrl: string;
   checkerUrl: string;
+}
+
+interface ParsedGraphNode extends LeanModuleNode {
+  theoremCount: number;
+  hasConjectural: boolean;
 }
 
 const PROOF_LAYERS_LIST: readonly ProofLayer[] = [
@@ -31,11 +41,23 @@ function decodeLayer(raw: string): ProofLayer {
   return raw as ProofLayer;
 }
 
-function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
+function parseCompactNodes(compactNodes: string): ParsedGraphNode[] {
   if (!compactNodes) return [];
   return compactNodes.split('\n').map((line) => {
-    const [rawId, label, rawFile, rawLayer, colStr, rowStr, summary, importsStr, fileChecksum, theoremsStr = ''] =
-      line.split('\t');
+    const [
+      rawId,
+      label,
+      rawFile,
+      rawLayer,
+      colStr,
+      rowStr,
+      summary,
+      importsStr,
+      fileChecksum,
+      countStr = '0',
+      conjStr = '0',
+      theoremsStr = '',
+    ] = line.split('\t');
     const id = rawId || label.split('.').pop() || label;
     const file = rawFile || `UALBF/${label.replace(/\./g, '/')}.lean`;
     const layer = decodeLayer(rawLayer);
@@ -55,6 +77,9 @@ function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
           };
         })
       : [];
+    const parsedCount = Number(countStr);
+    const theoremCount = Number.isFinite(parsedCount) && parsedCount >= theorems.length ? parsedCount : theorems.length;
+    const hasConjectural = conjStr === '1' || theorems.some((t) => t.status === 'conjectural');
     return {
       id,
       label,
@@ -65,6 +90,8 @@ function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
       summary,
       imports: importsStr ? importsStr.split(',') : [],
       theorems,
+      theoremCount,
+      hasConjectural,
       fileChecksum,
       sourceUrl: theoremSourceUrl(file),
     };
@@ -103,6 +130,8 @@ const CERT_TREE_CONSTRUCTORS = [
 
 export default function ProofGraphIsland({
   compactNodes,
+  compactFfiFiles = '',
+  manifestsUrl,
   checkCertTheoremName,
   checkCertChecksum,
   checkCertUrl,
@@ -110,6 +139,11 @@ export default function ProofGraphIsland({
   checkerUrl,
 }: ProofGraphProps) {
   const nodes = useMemo(() => parseCompactNodes(compactNodes), [compactNodes]);
+  const ffiFileSet = useMemo(
+    () => new Set(compactFfiFiles ? compactFfiFiles.split('\n').filter(Boolean) : ['UALBF/FFI.lean']),
+    [compactFfiFiles],
+  );
+  const resolvedManifestsUrl = manifestsUrl || VERIFIED_MANIFESTS_URL;
   const [mode, setMode] = useState<ArchitectureMode>('proof-tree');
   const [selectedIndex, setSelectedIndex] = useState<number>(() => {
     const certIdx = nodes.findIndex((n) => n.id === 'Soundness');
@@ -117,12 +151,52 @@ export default function ProofGraphIsland({
   });
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [reducedMotion, setReducedMotion] = useState<boolean>(false);
+  const [hydratedTheoremsByNode, setHydratedTheoremsByNode] = useState<Map<string, TheoremSummary[]> | null>(null);
+  const [loadState, setLoadState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   const nodeRefs = useRef<Array<SVGGElement | null>>([]);
 
   useReducedMotionPreference(setReducedMotion);
 
+  useEffect(() => {
+    let cancelled = false;
+    setLoadState('loading');
+    loadVerifiedTheorems(resolvedManifestsUrl)
+      .then((allTheorems) => {
+        if (cancelled) return;
+        const fileToNodeId = new Map<string, string>();
+        for (const node of nodes) {
+          if (node.id !== 'FFI') {
+            fileToNodeId.set(node.file, node.id);
+          }
+        }
+        const byNode = new Map<string, TheoremSummary[]>();
+        for (const t of allTheorems) {
+          const targetNodeId = ffiFileSet.has(t.file) ? 'FFI' : fileToNodeId.get(t.file);
+          if (!targetNodeId) continue;
+          const list = byNode.get(targetNodeId) ?? [];
+          list.push(
+            t.hypothesis_dependency
+              ? { name: t.name, status: t.status, hypothesis_dependency: t.hypothesis_dependency }
+              : { name: t.name, status: t.status },
+          );
+          byNode.set(targetNodeId, list);
+        }
+        setHydratedTheoremsByNode(byNode);
+        setLoadState('loaded');
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoadState('error');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nodes, ffiFileSet, resolvedManifestsUrl]);
+
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const selected = nodes[selectedIndex] ?? nodes[0];
+  const selectedTheorems = hydratedTheoremsByNode?.get(selected.id) ?? selected.theorems;
   const maxRow = useMemo(() => nodes.reduce((max, n) => Math.max(max, n.row), 4), [nodes]);
   const extraRowsHeight = Math.max(0, maxRow - 4) * ROW_STEP_Y;
   const svgHeight = 432 + extraRowsHeight;
@@ -237,7 +311,7 @@ export default function ProofGraphIsland({
           >
             {nodes.map((n) => (
               <option key={n.id} value={n.id}>
-                {n.layer} — {n.label} ({n.theorems.length} theorems)
+                {n.layer} — {n.label} ({n.theoremCount} theorems)
               </option>
             ))}
           </select>
@@ -403,7 +477,7 @@ export default function ProofGraphIsland({
               const isSelected = idx === selectedIndex;
               const isUp = upstream.has(node.id);
               const isDown = downstream.has(node.id);
-              const isConjectural = node.theorems.some((t) => t.status === 'conjectural');
+              const isConjectural = node.hasConjectural;
               const nodeInTcb = isInTcb(node.id);
               const isFfiExcluded = mode === 'proof-tree' && node.id === 'FFI';
 
@@ -446,7 +520,7 @@ export default function ProofGraphIsland({
                   : node.id === 'Soundness'
                     ? '✓ checkCert'
                     : nodeInTcb
-                      ? `${node.theorems.length} thm${node.theorems.length === 1 ? '' : 's'}`
+                      ? `${node.theoremCount} thm${node.theoremCount === 1 ? '' : 's'}`
                       : 'OUT';
 
               return (
@@ -585,9 +659,9 @@ export default function ProofGraphIsland({
           </p>
         )}
 
-        {selected.theorems.length > 0 ? (
+        {selectedTheorems.length > 0 ? (
           <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.88rem' }}>
-            {selected.theorems.map((t) => (
+            {selectedTheorems.map((t) => (
               <li key={t.name} style={{ marginBottom: '0.3rem' }}>
                 <a href={`#${theoremSlug(t.name)}`}>
                   <code>{t.name}</code>
@@ -599,10 +673,27 @@ export default function ProofGraphIsland({
               </li>
             ))}
           </ul>
-        ) : (
+        ) : selected.theoremCount === 0 ? (
           <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
             Core definitions module imported across higher proof layers (no standalone theorem rows in{' '}
             <code>proof_manifest.json</code>).
+          </p>
+        ) : loadState === 'error' ? (
+          <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--danger-text)' }}>
+            Unable to load theorem list for <code>{selected.label}</code>. View the full manifest directly at{' '}
+            <a href={resolvedManifestsUrl}>
+              <code>data/verified-manifests.json</code>
+            </a>
+            .
+          </p>
+        ) : (
+          <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+            Loading {selected.theoremCount} theorem{selected.theoremCount === 1 ? '' : 's'} for{' '}
+            <code>{selected.label}</code> from{' '}
+            <a href={resolvedManifestsUrl}>
+              <code>data/verified-manifests.json</code>
+            </a>
+            …
           </p>
         )}
       </div>
@@ -622,7 +713,7 @@ export default function ProofGraphIsland({
             {nodes.map((node, idx) => {
               const isCurrent = idx === selectedIndex;
               const inTcb = isInTcb(node.id);
-              const isConjectural = node.theorems.some((t) => t.status === 'conjectural');
+              const isConjectural = node.hasConjectural;
               return (
                 <tr key={node.id} class={isCurrent ? 'row-highlight-active' : undefined}>
                   <td>
@@ -639,7 +730,7 @@ export default function ProofGraphIsland({
                     </button>
                   </td>
                   <td>{node.layer}</td>
-                  <td>{node.theorems.length}</td>
+                  <td>{node.theoremCount}</td>
                   <td>
                     {isConjectural ? (
                       <span class="pill pill-conjectural">◆ CONJECTURAL (DISABLED)</span>

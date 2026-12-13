@@ -1,5 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ModuleFilterOption, ProofLayer } from '../../lib/leanGraph';
+import {
+  loadVerifiedTheorems,
+  SSR_THEOREM_PAGE_SIZE,
+  VERIFIED_MANIFESTS_URL,
+  type VerifiedManifestTheorem,
+} from '../../lib/proofsDataClient';
 import { theoremSlug, theoremSourceUrl } from '../../lib/theoremUtils';
 
 export type StatusFilter = 'all' | 'proven' | 'conjectural';
@@ -23,7 +29,7 @@ export interface FfiBindingView {
 }
 
 export interface TheoremExplorerProps {
-  /** Compact TSV lines: name\tfileIdx\tstatusCode(p|c)\tchecksumOverride\thypothesisDependency */
+  /** Compact TSV lines (first SSR page): name\tfileIdx\tstatusCode(p|c)\tchecksumOverride\thypothesisDependency */
   compactTheorems: string;
   /** Compact TSV lines: file\tmoduleId\tmoduleLabel\tlayer\tchecksum */
   compactFiles: string;
@@ -33,6 +39,14 @@ export interface TheoremExplorerProps {
   compactLayers: string;
   /** Compact TSV lines: section\tlean_symbols(|)\trust_functions(|)\tlean_files(|)\trust_files(|) */
   compactFfiBindings: string;
+  /** Total theorem count across the full manifest (for accurate SSR counts before hydration) */
+  totalTheoremCount: number;
+  /** Total proven theorem count across the full manifest */
+  provenCount: number;
+  /** Total conjectural theorem count across the full manifest */
+  conjecturalCount: number;
+  /** URL to the static verified-manifests.json bundle */
+  manifestsUrl?: string;
 }
 
 const PROOF_LAYERS_LIST: readonly ProofLayer[] = [
@@ -143,14 +157,79 @@ function matchesTheoremFilters(
   return matchesModuleAndQuery(thm, moduleFilter, queryTokens);
 }
 
+function inferLayerFromFile(file: string): ProofLayer {
+  if (file.startsWith('UALBF/Pure/')) return 'Layer 1: Pure';
+  if (file.startsWith('UALBF/QPN/')) return 'Layer 2: QPN';
+  if (file.startsWith('UALBF/Engine/')) return 'Layer 3: Engine';
+  if (file.startsWith('UALBF/Certificate/') || file.startsWith('UALBF/FFI')) return 'FFI & Cert';
+  return 'Layer 0: Basic';
+}
+
+function buildParsedTheorem(
+  name: string,
+  fileInfo: FileModuleInfo,
+  status: 'proven' | 'conjectural',
+  checksum: string,
+  hypothesisDependency: string,
+): ParsedTheorem {
+  const searchText =
+    `${name} ${fileInfo.file} ${hypothesisDependency} ${fileInfo.moduleLabel} ${fileInfo.layer} ${status}`.toLowerCase();
+  return {
+    name,
+    slug: theoremSlug(name),
+    file: fileInfo.file,
+    sourceUrl: theoremSourceUrl(fileInfo.file),
+    status,
+    checksum,
+    hypothesisDependency,
+    moduleId: fileInfo.moduleId,
+    moduleLabel: fileInfo.moduleLabel,
+    layer: fileInfo.layer,
+    searchText,
+  };
+}
+
+function mapManifestTheorem(raw: VerifiedManifestTheorem, fileMap: Map<string, FileModuleInfo>): ParsedTheorem {
+  let fileInfo = fileMap.get(raw.file);
+  if (!fileInfo) {
+    const normalized = raw.file.replace(/^UALBF\//, '').replace(/\.lean$/, '');
+    const parts = normalized.split('/');
+    fileInfo = {
+      file: raw.file,
+      moduleId: parts[parts.length - 1] || normalized,
+      moduleLabel: parts.join('.'),
+      layer: inferLayerFromFile(raw.file),
+      checksum: raw.checksum,
+    };
+  }
+  const status: 'proven' | 'conjectural' = raw.status === 'conjectural' ? 'conjectural' : 'proven';
+  return buildParsedTheorem(raw.name, fileInfo, status, raw.checksum, raw.hypothesis_dependency ?? '');
+}
+
+function sortTheorems(list: ParsedTheorem[], sortKey: SortKey | null, sortDir: SortDirection): ParsedTheorem[] {
+  if (!sortKey) return list;
+  const dir = sortDir === 'asc' ? 1 : -1;
+  return [...list].sort((a, b) => {
+    const cmp = a[sortKey].localeCompare(b[sortKey]);
+    if (cmp !== 0) return cmp * dir;
+    return a.name.localeCompare(b.name);
+  });
+}
+
 export default function TheoremExplorerIsland({
   compactTheorems,
   compactFiles,
   compactModuleOptions,
   compactLayers,
   compactFfiBindings,
+  totalTheoremCount,
+  provenCount,
+  conjecturalCount,
+  manifestsUrl,
 }: TheoremExplorerProps) {
+  const resolvedManifestsUrl = manifestsUrl || VERIFIED_MANIFESTS_URL;
   const files = useMemo(() => parseCompactFiles(compactFiles), [compactFiles]);
+  const fileInfoByPath = useMemo(() => new Map(files.map((f) => [f.file, f])), [files]);
   const moduleOptions = useMemo(() => parseCompactModuleOptions(compactModuleOptions), [compactModuleOptions]);
   const layerOptions = useMemo(() => parseCompactLayers(compactLayers), [compactLayers]);
   const ffiBindings = useMemo(() => parseCompactFfiBindings(compactFfiBindings), [compactFfiBindings]);
@@ -159,14 +238,21 @@ export default function TheoremExplorerIsland({
   const [moduleFilter, setModuleFilter] = useState<string>('');
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [showAll, setShowAll] = useState<boolean>(false);
   const [highlightedSlug, setHighlightedSlug] = useState<string>('');
   const [hydrated, setHydrated] = useState<boolean>(false);
+  const [fullTheorems, setFullTheorems] = useState<ParsedTheorem[] | null>(null);
+  const [loadStatus, setLoadStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
+  const [loadError, setLoadError] = useState<string>('');
+  const [loadAttempt, setLoadAttempt] = useState<number>(0);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const hydratedRef = useRef<boolean>(false);
+  const pendingHashRef = useRef<string | null>(null);
   const pendingScrollSlugRef = useRef<string | null>(null);
 
-  const theorems = useMemo<ParsedTheorem[]>(() => {
+  const ssrTheorems = useMemo<ParsedTheorem[]>(() => {
     if (!compactTheorems) return [];
     return compactTheorems.split('\n').map((line) => {
       const [rawName, fileIdxStr, statusCode = 'p', checksumOverride = '', hyp = ''] = line.split('\t');
@@ -183,23 +269,33 @@ export default function TheoremExplorerIsland({
           : rawName;
       const checksum = checksumOverride || fileInfo.checksum || '';
       const status: 'proven' | 'conjectural' = statusCode === 'c' ? 'conjectural' : 'proven';
-      const searchText =
-        `${name} ${fileInfo.file} ${hyp} ${fileInfo.moduleLabel} ${fileInfo.layer} ${status}`.toLowerCase();
-      return {
-        name,
-        slug: theoremSlug(name),
-        file: fileInfo.file,
-        sourceUrl: theoremSourceUrl(fileInfo.file),
-        status,
-        checksum,
-        hypothesisDependency: hyp,
-        moduleId: fileInfo.moduleId,
-        moduleLabel: fileInfo.moduleLabel,
-        layer: fileInfo.layer,
-        searchText,
-      };
+      return buildParsedTheorem(name, fileInfo, status, checksum, hyp);
     });
   }, [compactTheorems, files]);
+
+  const theorems = fullTheorems ?? ssrTheorems;
+
+  // Hydrate full theorem registry once from static verified-manifests.json
+  useEffect(() => {
+    let cancelled = false;
+    setLoadStatus('loading');
+    setLoadError('');
+    loadVerifiedTheorems(resolvedManifestsUrl)
+      .then((rawTheorems) => {
+        if (cancelled) return;
+        const mapped = rawTheorems.map((raw) => mapManifestTheorem(raw, fileInfoByPath));
+        setFullTheorems(mapped);
+        setLoadStatus('loaded');
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setLoadStatus('error');
+        setLoadError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resolvedManifestsUrl, fileInfoByPath, loadAttempt]);
 
   const searchableFfi = useMemo(
     () =>
@@ -232,8 +328,49 @@ export default function TheoremExplorerIsland({
     return map;
   }, [layerOptions, moduleOptions]);
 
-  // Hydrate initial filter state from URL query parameters and hash
+  const navigateToTheoremHash = useCallback(
+    (
+      hash: string,
+      dataset: ParsedTheorem[],
+      curQuery: string,
+      curStatus: StatusFilter,
+      curModule: string,
+      curSortKey: SortKey | null,
+      curSortDir: SortDirection,
+    ): boolean => {
+      const targetTheorem = dataset.find((thm) => thm.slug === hash);
+      if (!targetTheorem) return false;
+
+      const tokens = tokenizeQuery(curQuery);
+      const matchesCurrent = matchesTheoremFilters(targetTheorem, tokens, curStatus, curModule);
+      let targetIdx: number;
+
+      if (matchesCurrent) {
+        const filtered = dataset.filter((thm) => matchesTheoremFilters(thm, tokens, curStatus, curModule));
+        const ordered = sortTheorems(filtered, curSortKey, curSortDir);
+        targetIdx = ordered.findIndex((thm) => thm.slug === hash);
+      } else {
+        setQuery('');
+        setStatusFilter('all');
+        setModuleFilter('');
+        setSortKey(null);
+        setSortDir('asc');
+        targetIdx = dataset.findIndex((thm) => thm.slug === hash);
+      }
+
+      if (targetIdx >= 0) {
+        setCurrentPage(Math.floor(targetIdx / SSR_THEOREM_PAGE_SIZE) + 1);
+      }
+      setHighlightedSlug(hash);
+      pendingScrollSlugRef.current = hash;
+      return true;
+    },
+    [],
+  );
+
+  // Hydrate initial filter state from URL query parameters and hash (runs once on mount)
   useEffect(() => {
+    if (hydratedRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const urlQuery = params.get('q');
     const urlStatus = (params.get('status') || '').toLowerCase();
@@ -258,7 +395,7 @@ export default function TheoremExplorerIsland({
 
     const initialHash = window.location.hash.slice(1);
     if (initialHash.startsWith('thm-')) {
-      const targetTheorem = theorems.find((thm) => thm.slug === initialHash);
+      const targetTheorem = ssrTheorems.find((thm) => thm.slug === initialHash);
       if (targetTheorem) {
         if (!matchesTheoremFilters(targetTheorem, tokenizeQuery(nextQuery), nextStatus, nextModule)) {
           nextQuery = '';
@@ -267,6 +404,9 @@ export default function TheoremExplorerIsland({
         }
         pendingScrollSlugRef.current = initialHash;
         setHighlightedSlug(initialHash);
+      } else {
+        // Defer hash navigation until full verified-manifests.json resolves
+        pendingHashRef.current = initialHash;
       }
     } else if (initialHash === 'theorem-search') {
       searchInputRef.current?.focus();
@@ -277,7 +417,15 @@ export default function TheoremExplorerIsland({
     setModuleFilter(nextModule);
     hydratedRef.current = true;
     setHydrated(true);
-  }, [theorems, validModuleValues]);
+  }, [ssrTheorems, validModuleValues]);
+
+  // Resolve deferred `#thm-...` hash once full JSON dataset is loaded
+  useEffect(() => {
+    if (!fullTheorems || !pendingHashRef.current) return;
+    const hash = pendingHashRef.current;
+    pendingHashRef.current = null;
+    navigateToTheoremHash(hash, fullTheorems, query, statusFilter, moduleFilter, sortKey, sortDir);
+  }, [fullTheorems, navigateToTheoremHash, query, statusFilter, moduleFilter, sortKey, sortDir]);
 
   // Sync active search and filter values to URL query parameters
   useEffect(() => {
@@ -312,6 +460,7 @@ export default function TheoremExplorerIsland({
         const isSearchFocused = document.activeElement === searchInputRef.current;
         if (isSearchFocused || query.length > 0) {
           setQuery('');
+          setCurrentPage(1);
           setHighlightedSlug('');
           pendingScrollSlugRef.current = null;
         }
@@ -331,26 +480,25 @@ export default function TheoremExplorerIsland({
         return;
       }
       if (!hash.startsWith('thm-')) return;
-      const targetTheorem = theorems.find((thm) => thm.slug === hash);
-      if (!targetTheorem) return;
 
-      setHighlightedSlug(hash);
-      const targetRow = document.getElementById(hash);
-      if (targetRow) {
+      const existingRow = document.getElementById(hash);
+      if (existingRow) {
+        setHighlightedSlug(hash);
         pendingScrollSlugRef.current = null;
-        targetRow.scrollIntoView({ block: 'center' });
-      } else {
-        // Target theorem is currently hidden by filters — reset so it becomes visible
-        pendingScrollSlugRef.current = hash;
-        setQuery('');
-        setStatusFilter('all');
-        setModuleFilter('');
+        existingRow.scrollIntoView({ block: 'center' });
+        return;
+      }
+
+      const activeDataset = fullTheorems ?? ssrTheorems;
+      const found = navigateToTheoremHash(hash, activeDataset, query, statusFilter, moduleFilter, sortKey, sortDir);
+      if (!found && !fullTheorems) {
+        pendingHashRef.current = hash;
       }
     };
 
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [theorems]);
+  }, [fullTheorems, ssrTheorems, navigateToTheoremHash, query, statusFilter, moduleFilter, sortKey, sortDir]);
 
   // Scroll highlighted row into view once rendered
   useEffect(() => {
@@ -361,7 +509,7 @@ export default function TheoremExplorerIsland({
       pendingScrollSlugRef.current = null;
       row.scrollIntoView({ block: 'center' });
     }
-  }, [highlightedSlug, query, statusFilter, moduleFilter]);
+  }, [highlightedSlug, currentPage, showAll, query, statusFilter, moduleFilter, sortKey, sortDir, fullTheorems]);
 
   const queryTokens = useMemo(() => tokenizeQuery(query), [query]);
 
@@ -370,7 +518,7 @@ export default function TheoremExplorerIsland({
     return theorems.filter((thm) => matchesModuleAndQuery(thm, moduleFilter, queryTokens));
   }, [theorems, moduleFilter, queryTokens]);
 
-  const statusCounts = useMemo(() => {
+  const computedStatusCounts = useMemo(() => {
     let proven = 0;
     let conjectural = 0;
     for (const thm of moduleAndQueryTheorems) {
@@ -385,14 +533,7 @@ export default function TheoremExplorerIsland({
       statusFilter === 'all'
         ? moduleAndQueryTheorems
         : moduleAndQueryTheorems.filter((thm) => thm.status === statusFilter);
-
-    if (!sortKey) return filtered;
-    const dir = sortDir === 'asc' ? 1 : -1;
-    return [...filtered].sort((a, b) => {
-      const cmp = a[sortKey].localeCompare(b[sortKey]);
-      if (cmp !== 0) return cmp * dir;
-      return a.name.localeCompare(b.name);
-    });
+    return sortTheorems(filtered, sortKey, sortDir);
   }, [moduleAndQueryTheorems, statusFilter, sortKey, sortDir]);
 
   const visibleFfi = useMemo(() => {
@@ -403,8 +544,35 @@ export default function TheoremExplorerIsland({
   }, [ffiBindings, searchableFfi, queryTokens]);
 
   const hasActiveFilters = query.trim().length > 0 || statusFilter !== 'all' || moduleFilter !== '' || sortKey !== null;
+  const totalRegistryCount = fullTheorems ? fullTheorems.length : totalTheoremCount;
+  const isUnfilteredPreHydration = fullTheorems === null && !hasActiveFilters;
+  const statusCounts = isUnfilteredPreHydration
+    ? { all: totalTheoremCount, proven: provenCount, conjectural: conjecturalCount }
+    : computedStatusCounts;
+
+  const totalMatchingCount = isUnfilteredPreHydration ? totalTheoremCount : visibleTheorems.length;
+  const totalPages = Math.max(1, Math.ceil(totalMatchingCount / SSR_THEOREM_PAGE_SIZE));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+
+  const paginatedTheorems = useMemo(() => {
+    if (showAll && fullTheorems !== null) {
+      return visibleTheorems;
+    }
+    const startIdx = (safePage - 1) * SSR_THEOREM_PAGE_SIZE;
+    return visibleTheorems.slice(startIdx, startIdx + SSR_THEOREM_PAGE_SIZE);
+  }, [showAll, fullTheorems, visibleTheorems, safePage]);
+
+  const rangeStart =
+    totalMatchingCount === 0 ? 0 : showAll && fullTheorems !== null ? 1 : (safePage - 1) * SSR_THEOREM_PAGE_SIZE + 1;
+  const rangeEnd =
+    totalMatchingCount === 0
+      ? 0
+      : showAll && fullTheorems !== null
+        ? visibleTheorems.length
+        : Math.min(rangeStart + paginatedTheorems.length - 1, totalMatchingCount);
 
   const handleSort = (column: SortKey) => {
+    setCurrentPage(1);
     if (sortKey === column) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -424,6 +592,8 @@ export default function TheoremExplorerIsland({
     setModuleFilter('');
     setSortKey(null);
     setSortDir('asc');
+    setCurrentPage(1);
+    setShowAll(false);
     clearHighlight();
   };
 
@@ -446,8 +616,8 @@ export default function TheoremExplorerIsland({
               Interactive Theorem &amp; FFI Explorer
             </h2>
             <p style={{ margin: '0.2rem 0 0.85rem', fontSize: '0.92rem', color: 'var(--text-muted)' }}>
-              Filter all {theorems.length} Lean 4 theorems and {ffiBindings.length} FFI bridge sections instantly. Press{' '}
-              <kbd class="kbd-hint">/</kbd> to focus search or <kbd class="kbd-hint">Esc</kbd> to clear.
+              Filter all {totalRegistryCount} Lean 4 theorems and {ffiBindings.length} FFI bridge sections instantly.
+              Press <kbd class="kbd-hint">/</kbd> to focus search or <kbd class="kbd-hint">Esc</kbd> to clear.
             </p>
           </div>
         </div>
@@ -465,6 +635,7 @@ export default function TheoremExplorerIsland({
               autocomplete="off"
               onInput={(e) => {
                 setQuery(e.currentTarget.value);
+                setCurrentPage(1);
                 clearHighlight();
               }}
             />
@@ -481,6 +652,7 @@ export default function TheoremExplorerIsland({
                 aria-pressed={statusFilter === 'all'}
                 onClick={() => {
                   setStatusFilter('all');
+                  setCurrentPage(1);
                   clearHighlight();
                 }}
               >
@@ -492,6 +664,7 @@ export default function TheoremExplorerIsland({
                 aria-pressed={statusFilter === 'proven'}
                 onClick={() => {
                   setStatusFilter('proven');
+                  setCurrentPage(1);
                   clearHighlight();
                 }}
               >
@@ -503,6 +676,7 @@ export default function TheoremExplorerIsland({
                 aria-pressed={statusFilter === 'conjectural'}
                 onClick={() => {
                   setStatusFilter('conjectural');
+                  setCurrentPage(1);
                   clearHighlight();
                 }}
               >
@@ -519,10 +693,11 @@ export default function TheoremExplorerIsland({
               value={moduleFilter}
               onChange={(e) => {
                 setModuleFilter(e.currentTarget.value);
+                setCurrentPage(1);
                 clearHighlight();
               }}
             >
-              <option value="">All modules &amp; layers ({theorems.length})</option>
+              <option value="">All modules &amp; layers ({totalRegistryCount})</option>
               <optgroup label="Filter by Layer">
                 {layerOptions.map((opt) => (
                   <option key={opt.layer} value={`layer:${opt.layer}`}>
@@ -543,17 +718,49 @@ export default function TheoremExplorerIsland({
 
         <div class="step-toolbar" style={{ marginBottom: 0 }}>
           <div class="step-status" aria-live="polite" aria-atomic="true">
-            Showing <strong>{visibleTheorems.length}</strong> of {theorems.length} theorems and{' '}
-            <strong>{visibleFfi.length}</strong> of {ffiBindings.length} FFI binding sections.
+            {totalMatchingCount === 0 ? (
+              <>
+                Showing <strong>0</strong> of {totalRegistryCount} theorems
+              </>
+            ) : showAll && fullTheorems !== null ? (
+              <>
+                Showing all <strong>{visibleTheorems.length}</strong> of {totalRegistryCount} theorems
+              </>
+            ) : (
+              <>
+                Showing{' '}
+                <strong>
+                  {rangeStart}–{rangeEnd}
+                </strong>{' '}
+                of {totalMatchingCount} theorems (page {safePage} of {totalPages})
+              </>
+            )}{' '}
+            and <strong>{visibleFfi.length}</strong> of {ffiBindings.length} FFI binding sections.
+            {loadStatus === 'loading' ? ' Loading full theorem registry…' : ''}
           </div>
           <button type="button" class="chip-btn" disabled={!hasActiveFilters} onClick={handleReset}>
             Reset filters
           </button>
         </div>
+        {loadStatus === 'error' && (
+          <div class="explorer-error" role="alert">
+            <span>
+              Could not load the full theorem registry ({loadError || 'network error'}). Showing the first{' '}
+              {ssrTheorems.length} server-rendered theorems; inspect all {totalTheoremCount} entries directly in{' '}
+              <a href={resolvedManifestsUrl}>
+                <code>data/verified-manifests.json</code>
+              </a>
+              .
+            </span>
+            <button type="button" class="chip-btn" onClick={() => setLoadAttempt((n) => n + 1)}>
+              Retry
+            </button>
+          </div>
+        )}
       </section>
 
       <section aria-labelledby="theorem-table-heading">
-        <h2 id="theorem-table-heading">Complete Theorem Manifest ({theorems.length} Entries)</h2>
+        <h2 id="theorem-table-heading">Complete Theorem Manifest ({totalRegistryCount} Entries)</h2>
         <div class="table-wrap" tabindex={0}>
           <table class="thm-tbl">
             <thead>
@@ -601,8 +808,8 @@ export default function TheoremExplorerIsland({
               </tr>
             </thead>
             <tbody>
-              {visibleTheorems.length > 0 ? (
-                visibleTheorems.map((thm) => (
+              {paginatedTheorems.length > 0 ? (
+                paginatedTheorems.map((thm) => (
                   <tr
                     key={thm.name}
                     id={thm.slug}
@@ -641,6 +848,56 @@ export default function TheoremExplorerIsland({
             </tbody>
           </table>
         </div>
+        <nav aria-label="Theorem table pagination" class="pagination-bar">
+          <div class="pagination-controls">
+            <button
+              type="button"
+              class="chip-btn"
+              disabled={showAll || safePage <= 1 || fullTheorems === null}
+              onClick={() => {
+                setCurrentPage((prev) => Math.max(1, prev - 1));
+                clearHighlight();
+              }}
+            >
+              Previous
+            </button>
+            <span class="pagination-meta">
+              {showAll && fullTheorems !== null
+                ? `Showing all ${visibleTheorems.length} theorem${visibleTheorems.length === 1 ? '' : 's'}`
+                : `Page ${safePage} of ${totalPages}`}
+            </span>
+            <button
+              type="button"
+              class="chip-btn"
+              disabled={showAll || safePage >= totalPages || fullTheorems === null}
+              onClick={() => {
+                setCurrentPage((prev) => Math.min(totalPages, prev + 1));
+                clearHighlight();
+              }}
+            >
+              Next
+            </button>
+            <button
+              type="button"
+              class="chip-btn"
+              aria-pressed={showAll}
+              disabled={fullTheorems === null || visibleTheorems.length <= SSR_THEOREM_PAGE_SIZE}
+              onClick={() => {
+                setShowAll((prev) => !prev);
+                setCurrentPage(1);
+                clearHighlight();
+              }}
+            >
+              Show all ({totalMatchingCount})
+            </button>
+          </div>
+          <span class="pagination-meta">
+            Full manifest ({totalRegistryCount} theorems):{' '}
+            <a href={resolvedManifestsUrl}>
+              <code>data/verified-manifests.json</code>
+            </a>
+          </span>
+        </nav>
       </section>
 
       <section aria-labelledby="ffi-bindings-heading">
