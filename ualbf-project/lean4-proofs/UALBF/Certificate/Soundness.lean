@@ -3,6 +3,7 @@ import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Sqrt
 import Mathlib.Data.ZMod.Basic
 import UALBF.Basic
+import UALBF.Pure.ReflectivePrimitivesSoundness
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Obstruction
 import UALBF.QPN.PrasadSunitha
@@ -78,187 +79,13 @@ attribute [local simp] nat_add_eq nat_sub_eq nat_mul_eq nat_div_eq nat_mod_eq na
 
 /-! ## Arithmetic Helper Soundness Proofs -/
 
-private lemma noDivRange_sound (n k d : Nat)
-    (h : noDivRange n k d = true) :
-    ∀ x, d ≤ x → x < d + 2 ^ k → x * x ≤ n → ¬ (x ∣ n) := by
-  induction k generalizing d with
-  | zero =>
-    intro x hx1 hx2 hxsq hdvd
-    have hxeq : x = d := by simp at hx2; omega
-    subst hxeq
-    unfold noDivRange at h
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq, nat_beq_eq_beq, nat_mod_eq] at h
-    split at h
-    · rename_i hlt
-      simp only [decide_eq_true_eq] at hlt
-      omega
-    · have hmod : n % x = 0 := Nat.mod_eq_zero_of_dvd hdvd
-      simp [hmod] at h
-  | succ k' ih =>
-    intro x hx1 hx2 hxsq hdvd
-    unfold noDivRange at h
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq] at h
-    split at h
-    · rename_i hlt
-      simp only [decide_eq_true_eq] at hlt
-      have hdd : d * d ≤ x * x := Nat.mul_le_mul hx1 hx1
-      omega
-    · rw [cond_eq_ite] at h
-      split at h
-      · rename_i hleft
-        have hshift : Nat.add d (Nat.shiftLeft 1 k') = d + 2 ^ k' := by
-          simp [Nat.shiftLeft_eq]
-        rw [hshift] at h
-        by_cases hmid : x < d + 2 ^ k'
-        · exact ih d hleft x hx1 hmid hxsq hdvd
-        · have hpow : 2 ^ (k' + 1) = 2 ^ k' + 2 ^ k' := by ring
-          exact ih (d + 2 ^ k') h x (by omega) (by omega) hxsq hdvd
-      · simp at h
-
-private lemma noDivRange_complete {p : Nat} (hp : p.Prime) (k d : Nat) (hd : 2 ≤ d) :
-    noDivRange p k d = true := by
-  induction k generalizing d with
-  | zero =>
-    unfold noDivRange
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq, nat_beq_eq_beq, nat_mod_eq]
-    split
-    · rfl
-    · rename_i hge
-      simp only [decide_eq_true_eq, not_lt] at hge
-      have hnot_dvd : ¬ (d ∣ p) := by
-        intro hdvd
-        rcases hp.eq_one_or_self_of_dvd d hdvd with hd1 | hdp
-        · omega
-        · subst hdp
-          have := hp.two_le
-          nlinarith
-      have hmod : (p % d == 0) = false := by
-        simp only [beq_eq_false_iff_ne, ne_eq]
-        intro h0
-        exact hnot_dvd (Nat.dvd_of_mod_eq_zero h0)
-      simp [hmod]
-  | succ k' ih =>
-    unfold noDivRange
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
-    split
-    · rfl
-    · rw [cond_eq_ite]
-      have h1 := ih d hd
-      have h2 := ih (Nat.add d (Nat.shiftLeft 1 k')) (by rw [nat_add_eq]; omega)
-      rw [h1, if_pos rfl]
-      exact h2
-
-private lemma noDivisorFrom_sound (n d fuel : Nat)
-    (h : noDivisorFrom n d fuel = true) :
-    ∀ k, d ≤ k → k < d + fuel → k * k ≤ n → ¬ (k ∣ n) := by
-  induction fuel generalizing d with
-  | zero =>
-    intro k hk1 hk2 _ _
-    omega
-  | succ fuel' ih =>
-    unfold noDivisorFrom at h
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq] at h
-    split at h
-    · rename_i hgt
-      simp only [decide_eq_true_eq] at hgt
-      intro k hk1 _ hk_sq _
-      have hdd : d * d ≤ k * k := Nat.mul_le_mul hk1 hk1
-      omega
-    · rw [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_add_eq] at h
-      split at h
-      · simp at h
-      · rename_i hle hmod
-        intro k hk1 hk2 hk_sq hdvd
-        by_cases hkeq : k = d
-        · subst hkeq
-          have : n % k = 0 := Nat.mod_eq_zero_of_dvd hdvd
-          simp [this] at hmod
-        · exact ih (d + 1) h k (by omega) (by omega) hk_sq hdvd
-
 /-- Soundness of the computable primality test `isPrimeBool`. -/
-theorem isPrimeBool_sound {n : Nat} (h : isPrimeBool n = true) : n.Prime := by
-  unfold isPrimeBool at h
-  rw [cond_eq_ite, nat_blt_eq_decide] at h
-  split at h
-  · simp at h
-  · rename_i hge
-    simp only [decide_eq_true_eq, not_lt] at hge
-    have hn2 : 2 ≤ n := by omega
-    have hnodiv : ∀ k, 2 ≤ k → k * k ≤ n → ¬ (k ∣ n) := by
-      rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq] at h
-      split at h
-      · rename_i hlt
-        simp only [decide_eq_true_eq] at hlt
-        intro k hk2 hksq
-        have hk_lt : k < 2 + 2 ^ 10 := by nlinarith
-        exact noDivRange_sound n 10 2 h k hk2 hk_lt hksq
-      · intro k hk2 hksq
-        have hk_lt : k < 2 + n := by nlinarith
-        exact noDivisorFrom_sound n 2 n h k hk2 hk_lt hksq
-    rw [Nat.prime_def_lt']
-    refine ⟨hn2, fun m hm2 hmlt hm => ?_⟩
-    rcases hm with ⟨q, hq⟩
-    have hq_dvd : q ∣ n := ⟨m, by rw [hq, Nat.mul_comm]⟩
-    have hq_pos : 0 < q := by
-      by_contra hq0
-      have : q = 0 := by omega
-      rw [this, mul_zero] at hq
-      omega
-    have hq2 : 2 ≤ q := by
-      by_contra hq1
-      have : q = 1 := by omega
-      rw [this, mul_one] at hq
-      omega
-    have hq_lt : q < n := by
-      have : m * q = n := hq.symm
-      nlinarith
-    by_cases hmq : m ≤ q
-    · have hm_sq : m * m ≤ n := by
-        calc m * m ≤ m * q := Nat.mul_le_mul_left m hmq
-          _ = n := hq.symm
-      exact hnodiv m hm2 hm_sq ⟨q, hq⟩
-    · have hqm : q ≤ m := by omega
-      have hq_sq : q * q ≤ n := by
-        calc q * q ≤ q * m := Nat.mul_le_mul_left q hqm
-          _ = m * q := Nat.mul_comm q m
-          _ = n := hq.symm
-      exact hnodiv q hq2 hq_sq hq_dvd
+theorem isPrimeBool_sound {n : Nat} (h : isPrimeBool n = true) : n.Prime :=
+  UALBF.Pure.ReflectivePrimitives.prime_of_isPrimeBool h
 
 /-- Completeness of `isPrimeBool` for prime inputs. -/
-theorem isPrimeBool_complete {p : Nat} (hp : p.Prime) : isPrimeBool p = true := by
-  unfold isPrimeBool
-  rw [cond_eq_ite, nat_blt_eq_decide]
-  have hp2 : ¬ (p < 2) := by have := hp.two_le; omega
-  simp only [hp2, decide_false, Bool.false_eq_true, ↓reduceIte]
-  rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
-  split
-  · exact noDivRange_complete hp 10 2 (by decide)
-  · suffices ∀ d fuel, 2 ≤ d → noDivisorFrom p d fuel = true from this 2 p (by omega)
-    intro d fuel
-    induction fuel generalizing d with
-    | zero => intro _; rfl
-    | succ fuel' ih =>
-      intro hd2
-      unfold noDivisorFrom
-      rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
-      split
-      · rfl
-      · rename_i hsq
-        simp only [decide_eq_true_eq, not_lt] at hsq
-        have hnot_dvd : ¬ (d ∣ p) := by
-          intro hdvd
-          rcases hp.eq_one_or_self_of_dvd d hdvd with hd1 | hdp
-          · omega
-          · subst hdp
-            have := hp.two_le
-            nlinarith
-        have hmod : (p % d == 0) = false := by
-          simp only [beq_eq_false_iff_ne, ne_eq]
-          intro h0
-          exact hnot_dvd (Nat.dvd_of_mod_eq_zero h0)
-        rw [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_add_eq]
-        simp only [hmod, Bool.false_eq_true, ↓reduceIte]
-        exact ih (d + 1) (by omega)
+theorem isPrimeBool_complete {p : Nat} (hp : p.Prime) : isPrimeBool p = true :=
+  UALBF.Pure.ReflectivePrimitives.isPrimeBool_complete hp
 
 private lemma sqrtUpperAux_spec (n fuel hi steps : Nat)
     (hhi : hi ≤ 2 ^ steps) :

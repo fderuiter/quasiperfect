@@ -1,4 +1,6 @@
 import UALBF.ManifestConstants
+import UALBF.Pure.ReflectivePrimitives
+import UALBF.QPN.ReflectiveCertCore
 
 /-!
 # Zero-Mathlib Pure-Kernel Smoothness-Straddle Reflective Core
@@ -25,55 +27,16 @@ namespace UALBF.QPN.SmoothnessStraddle
 
 /-! ### Part 1: Pure-Kernel Primality and Compositeness Checks -/
 
-def checkDiv6 (n d : Nat) : Bool :=
-  cond (Nat.blt n (Nat.mul d d)) false
-    (cond (Nat.beq (Nat.mod n d) 0) (Nat.blt d n)
-      (cond (Nat.beq (Nat.mod n (Nat.add d 2)) 0) (Nat.blt (Nat.add d 2) n) false))
-
-def hasDivTree (n : Nat) : Nat → Nat → Bool
-  | 0, d => checkDiv6 n d
-  | k + 1, d =>
-    cond (Nat.blt n (Nat.mul d d)) false
-      (cond (hasDivTree n k d) true
-        (hasDivTree n k (Nat.add d (Nat.mul 6 (Nat.shiftLeft 1 k)))))
-
-def isComposite (n : Nat) : Bool :=
-  cond (Nat.ble n 1) true
-    (cond (Nat.beq n 2) false
-      (cond (Nat.beq (Nat.mod n 2) 0) true
-        (cond (Nat.beq n 3) false
-          (cond (Nat.beq (Nat.mod n 3) 0) true
-            (hasDivTree n 7 5)))))
-
-def noDivRange (n : Nat) : Nat → Nat → Bool
-  | 0, d =>
-    cond (Nat.blt n (Nat.mul d d)) true
-      (!(Nat.beq (Nat.mod n d) 0))
-  | k + 1, d =>
-    cond (Nat.blt n (Nat.mul d d)) true
-      (cond (noDivRange n k d)
-        (noDivRange n k (Nat.add d (Nat.shiftLeft 1 k)))
-        false)
-
-def noDivisorFrom (n d : Nat) : Nat → Bool
-  | 0 => true
-  | fuel + 1 =>
-    cond (Nat.blt n (Nat.mul d d)) true
-      (cond (Nat.beq (Nat.mod n d) 0) false
-        (noDivisorFrom n (Nat.add d 1) fuel))
-
-def isPrimeBool (q : Nat) : Bool :=
-  cond (Nat.ble q 1) false
-    (cond (Nat.beq q 2) true
-      (cond (Nat.blt q (Nat.mul 1026 1026))
-        (noDivRange q 10 2)
-        (noDivisorFrom q 2 q)))
+abbrev checkDiv6 := UALBF.Pure.ReflectivePrimitives.checkDiv6
+abbrev hasDivTree := UALBF.Pure.ReflectivePrimitives.hasDivTree
+abbrev isComposite := UALBF.Pure.ReflectivePrimitives.isComposite
+abbrev noDivRange := UALBF.Pure.ReflectivePrimitives.noDivRange
+abbrev noDivisorFrom := UALBF.Pure.ReflectivePrimitives.noDivisorFrom
+abbrev isPrimeBool := UALBF.Pure.ReflectivePrimitives.isPrimeBool
 
 /-! ### Part 2: List & Pool Completeness Primitives -/
 
-def memNat (x : Nat) : List Nat → Bool
-  | [] => false
-  | y :: ys => cond (Nat.beq x y) true (memNat x ys)
+abbrev memNat := UALBF.Pure.ReflectivePrimitives.memNat
 
 def isStrictlyIncreasingFrom (lo : Nat) : List Nat → Bool
   | [] => true
@@ -100,16 +63,9 @@ def checkOddPrimePool (B : Nat) (primes : List Nat) : Bool :=
 
 /-! ### Part 3: Exact Arithmetic and Euler-Window Bounds -/
 
-def sigmaPP (p e : Nat) : Nat :=
-  Nat.div (Nat.sub (Nat.pow p (Nat.add e 1)) 1) (Nat.sub p 1)
-
-def prodList : List Nat → Nat
-  | [] => 1
-  | q :: qs => Nat.mul q (prodList qs)
-
-def prodPredList : List Nat → Nat
-  | [] => 1
-  | q :: qs => Nat.mul (Nat.sub q 1) (prodPredList qs)
+abbrev sigmaPP := UALBF.Pure.ReflectivePrimitives.sigmaPP
+abbrev prodList := UALBF.Pure.ReflectivePrimitives.prodList
+abbrev prodPredList := UALBF.Pure.ReflectivePrimitives.prodPredList
 
 /-- Partitioned Euler-ceiling check backed by `qpn_totient_bound_div_3` (`< 20094/10000`)
     and `qpn_totient_bound_coprime_3` (`< 20069/10000`). -/
@@ -122,43 +78,19 @@ def isEulerCeilingExceeded (has3 : Bool) (eNum eDen : Nat) : Bool :=
 
 /-! ### Part 4: Local Exponent Filters and Depth-Bounded Straddling -/
 
-structure Entry where
-  p : Nat
-  e : Nat
-  fixed : Bool
-deriving Repr
+abbrev Entry := UALBF.QPN.ReflectiveCertCore.Entry
 
-def lNumOf : List Entry → Nat
-  | [] => 1
-  | x :: xs => Nat.mul (sigmaPP x.p x.e) (lNumOf xs)
-
-def lDenOf : List Entry → Nat
-  | [] => 1
-  | x :: xs => Nat.mul (Nat.pow x.p x.e) (lDenOf xs)
-
-def uNumOf : List Entry → Nat
-  | [] => 1
-  | x :: xs =>
-    let fac := cond x.fixed (sigmaPP x.p x.e) x.p
-    Nat.mul fac (uNumOf xs)
-
-def uDenOf : List Entry → Nat
-  | [] => 1
-  | x :: xs =>
-    let fac := cond x.fixed (Nat.pow x.p x.e) (Nat.sub x.p 1)
-    Nat.mul fac (uDenOf xs)
+abbrev lNumOf := UALBF.QPN.ReflectiveCertCore.lNumOf
+abbrev lDenOf := UALBF.QPN.ReflectiveCertCore.lDenOf
+abbrev uNumOf := UALBF.QPN.ReflectiveCertCore.uNumOf
+abbrev uDenOf := UALBF.QPN.ReflectiveCertCore.uDenOf
 
 def getEntry? : Nat → List Entry → Option Entry
   | _, [] => none
   | 0, x :: _ => some x
   | i + 1, _ :: xs => getEntry? i xs
 
-def updateEntry (idx : Nat) (e' : Nat) (f' : Bool) : List Entry → List Entry
-  | [] => []
-  | x :: xs =>
-    match idx with
-    | 0 => { x with e := e', fixed := f' } :: xs
-    | i + 1 => x :: updateEntry i e' f' xs
+abbrev updateEntry := UALBF.QPN.ReflectiveCertCore.updateEntry
 
 /-- Local exponent exclusion witness proving `v_p(N) ≠ e` for an even `e`:
     - `mod8`: Cattaneo mod-8 rules (`p ≡ 3 → 4 ∣ v_p`, `p ≡ 5 → v_p % 8 ∈ {0, 6}`,
@@ -252,16 +184,11 @@ def checkSubsetStraddle (has3 : Bool) (chosen : List Nat) (fuel : Nat)
   | none => false
   | some entries => checkStraddle has3 chosen entries fuel sc.tree
 
-inductive BTree (α : Type) where
-  | empty : BTree α
-  | node (k : Nat) (v : α) (l r : BTree α) : BTree α
-deriving Repr
-
-def lookupBTree {α : Type} (x : Nat) : BTree α → Option α
-  | .empty => none
-  | .node k v l r =>
-    cond (Nat.beq x k) (some v)
-      (cond (Nat.blt x k) (lookupBTree x l) (lookupBTree x r))
+abbrev BTree := UALBF.Pure.ReflectivePrimitives.BTree
+abbrev BTree.empty {α : Type} : BTree α := UALBF.Pure.ReflectivePrimitives.BTree.empty
+abbrev BTree.node {α : Type} (k : Nat) (v : α) (l r : BTree α) : BTree α :=
+  UALBF.Pure.ReflectivePrimitives.BTree.node k v l r
+abbrev lookupBTree := @UALBF.Pure.ReflectivePrimitives.lookupBTree
 
 /-- Reflective DFS over all subsets of `rest`, pruning by:
     1. Partitioned Euler ceiling (`20094/10000` for `3 ∈ S`, `20069/10000` for `3 ∉ S`),

@@ -1,3 +1,5 @@
+import UALBF.Pure.ReflectivePrimitives
+
 /-!
 # Pure-Kernel Multiplicative-Order Valuation Floor Verifier Core
 
@@ -19,44 +21,11 @@ namespace UALBF.QPN.ValuationOrder
 def TRIAL_DIV_THRESHOLD : Nat :=
   Nat.mul 1026 1026
 
-/-- Binary-tree divisor check verifying no `x ∈ [d, d + 2^k)` with `x * x ≤ n`
-    divides `n`. -/
-def noDivRange (n : Nat) : Nat → Nat → Bool
-  | 0, d =>
-    cond (Nat.blt n (Nat.mul d d)) true
-      (!(Nat.beq (Nat.mod n d) 0))
-  | k + 1, d =>
-    cond (Nat.blt n (Nat.mul d d)) true
-      (cond (noDivRange n k d)
-        (noDivRange n k (Nat.add d (Nat.shiftLeft 1 k)))
-        false)
-
-/-- Fast binary-tree trial-division primality check for `n < 1026^2`. -/
-def isPrimeSmall (n : Nat) : Bool :=
-  cond (Nat.blt n 2) false
-    (cond (Nat.blt n TRIAL_DIV_THRESHOLD)
-      (noDivRange n 10 2)
-      false)
-
-/-- Structurally recursive binary modular exponentiation helper.
-    When `e < 2 ^ fuel`, `m > 0`, and `acc < m`, returns `(acc * b ^ e) % m`. -/
-def modPowAux (m : Nat) : Nat → Nat → Nat → Nat → Nat
-  | 0, _, _, acc => acc
-  | fuel + 1, b, e, acc =>
-    cond (Nat.beq e 0) acc
-      (let acc' := cond (Nat.beq (Nat.mod e 2) 1) (Nat.mod (Nat.mul acc b) m) acc
-       let b' := Nat.mod (Nat.mul b b) m
-       modPowAux m fuel b' (Nat.div e 2) acc')
-
-/-- Pure-Init arbitrary-precision modular exponentiation `(b ^ e) % m`. -/
-def modPow (b e m : Nat) : Nat :=
-  cond (Nat.beq m 0) 0
-    (modPowAux m (Nat.add (Nat.log2 e) 1) (Nat.mod b m) e (Nat.mod 1 m))
-
-/-- Product `∏_{(q, e) ∈ fs} q ^ e`. -/
-def prodPrimePows : List (Nat × Nat) → Nat
-  | [] => 1
-  | (q, e) :: rest => Nat.mul (Nat.pow q e) (prodPrimePows rest)
+abbrev noDivRange := UALBF.Pure.ReflectivePrimitives.noDivRange
+abbrev isPrimeSmall := UALBF.Pure.ReflectivePrimitives.isPrimeSmall
+abbrev modPowAux := UALBF.Pure.ReflectivePrimitives.modPowAux
+abbrev modPow := UALBF.Pure.ReflectivePrimitives.modPow
+abbrev prodPrimePows := UALBF.Pure.ReflectivePrimitives.prodPrimePows
 
 /-- Machine-checkable primality certificate:
     - `smallPrime n`: checked by deterministic binary-tree trial division (`n < 1026^2`).
