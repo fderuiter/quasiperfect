@@ -274,14 +274,15 @@ def test_load_proof_manifest_counts_missing_and_malformed(tmp_path: Path):
     with pytest.raises(ValueError, match="Invalid JSON"):
         manifest_util.load_proof_manifest_counts(bad_json)
 
-    for payload in (
+    malformed_payloads: tuple[object, ...] = (
         [],
         {"proof_files": []},
         {"theorems": []},
         {"theorems": ["not-a-dict"], "proof_files": []},
         {"theorems": [{"name": "T1", "status": ""}], "proof_files": []},
         {"theorems": [{"name": "T1"}], "proof_files": []},
-    ):
+    )
+    for payload in malformed_payloads:
         bad_json.write_text(json.dumps(payload), encoding="utf-8")
         with pytest.raises(ValueError):
             manifest_util.load_proof_manifest_counts(bad_json)
