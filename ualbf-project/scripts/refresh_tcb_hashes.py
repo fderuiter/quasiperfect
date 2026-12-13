@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Refresh bindings, TCB file inventory, and TCB hashes in proof_manifest.json."""
+"""Generate the untracked build-time tcb_manifest.json with live Rust TCB digests."""
 
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -13,35 +14,24 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from auditor_lib.manifest import (  # noqa: E402
     _compute_tcb_hashes,
-    _populate_bindings,
     _populate_tcb_files,
 )
 
 
 def main() -> int:
-    manifest_path = PROJECT_ROOT / "proof_manifest.json"
-    with manifest_path.open(encoding="utf-8") as handle:
-        manifest = json.load(handle)
+    tcb_manifest_path = PROJECT_ROOT / "tcb_manifest.json"
+    tcb_manifest: dict[str, Any] = {}
 
-    failures: list[tuple[str, str | None]] = []
-    _populate_bindings(
-        manifest,
-        str(PROJECT_ROOT),
-        str(PROJECT_ROOT),
-        lambda code, detail=None: failures.append((code, detail)),
-    )
-    if failures:
-        raise RuntimeError(f"Binding refresh failed: {failures}")
+    _populate_tcb_files(tcb_manifest, str(PROJECT_ROOT))
+    _compute_tcb_hashes(tcb_manifest, str(PROJECT_ROOT))
 
-    _populate_tcb_files(manifest, str(PROJECT_ROOT))
-    manifest["verified_logic_hash"] = "0" * 64
-    with manifest_path.open("w", encoding="utf-8") as handle:
-        json.dump(manifest, handle, indent=2)
-        handle.write("\n")
+    if not tcb_manifest.get("verified_logic_hash"):
+        raise RuntimeError(
+            "Failed to compute verified_logic_hash for tcb_manifest.json"
+        )
 
-    _compute_tcb_hashes(manifest, str(PROJECT_ROOT))
-    with manifest_path.open("w", encoding="utf-8") as handle:
-        json.dump(manifest, handle, indent=2)
+    with tcb_manifest_path.open("w", encoding="utf-8") as handle:
+        json.dump(tcb_manifest, handle, indent=2)
         handle.write("\n")
 
     return 0

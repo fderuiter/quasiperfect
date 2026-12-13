@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,12 +42,15 @@ export interface CrossLanguageBinding {
 export interface ProofManifest {
   theorems: TheoremEntry[];
   proof_files: ProofFileEntry[];
-  tcb_files: TcbFileEntry[];
   bounds_manifest_hash: string;
   ghost_pruning_bindings: Record<string, GhostPruningBinding>;
   cross_language_bindings: CrossLanguageBinding[];
+}
+
+export interface TcbManifest {
   verified_logic_hash: string;
   verified_extension_hash: string;
+  tcb_files: TcbFileEntry[];
 }
 
 export interface Citation {
@@ -150,10 +154,29 @@ export function getPrototypeCaveats(bounds: BoundsManifest = loadBoundsManifest(
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const UALBF_DIR = path.resolve(__dirname, '../../../ualbf-project');
+
+function resolveUalbfDir(): string {
+  if (process.env.UALBF_PROOF_MANIFEST_PATH) {
+    return path.dirname(path.resolve(process.env.UALBF_PROOF_MANIFEST_PATH));
+  }
+  if (process.env.UALBF_BOUNDS_MANIFEST_PATH) {
+    return path.dirname(path.resolve(process.env.UALBF_BOUNDS_MANIFEST_PATH));
+  }
+  const candidates = [
+    path.resolve(__dirname, '../../../ualbf-project'),
+    path.resolve(process.cwd(), '../ualbf-project'),
+    path.resolve(process.cwd(), 'ualbf-project'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(path.join(candidate, 'proof_manifest.json'))) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+}
 
 function readJsonFile<T>(filename: string, envOverride?: string): T {
-  const fullPath = envOverride || path.join(UALBF_DIR, filename);
+  const fullPath = envOverride || path.join(resolveUalbfDir(), filename);
   if (!fs.existsSync(fullPath)) {
     throw new Error(`Required manifest file not found: ${fullPath}`);
   }
@@ -163,6 +186,135 @@ function readJsonFile<T>(filename: string, envOverride?: string): T {
 
 let cachedProofManifest: ProofManifest | null = null;
 let cachedBoundsManifest: BoundsManifest | null = null;
+let cachedTcbManifest: TcbManifest | null = null;
+
+function parseRustStringConstList(source: string, constName: string): string[] {
+  const regex = new RegExp(`pub const ${constName}:\\s*&\\[&str\\]\\s*=\\s*&\\[([\\s\\S]*?)\\];`);
+  const match = source.match(regex);
+  if (!match) {
+    throw new Error(`Failed to parse ${constName} from verification-lib/src/tcb.rs`);
+  }
+  const items: string[] = [];
+  for (const m of match[1].matchAll(/"([^"]+)"/g)) {
+    items.push(m[1]);
+  }
+  return items;
+}
+
+function walkRustSources(repoRoot: string, dir: string, excluded: Set<string>, outFiles: string[]): void {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkRustSources(repoRoot, fullPath, excluded, outFiles);
+    } else if (entry.isFile() && entry.name.endsWith('.rs')) {
+      const relPosix = path.relative(repoRoot, fullPath).split(path.sep).join('/');
+      if (!excluded.has(relPosix)) {
+        outFiles.push(relPosix);
+      }
+    }
+  }
+}
+
+function computeTcbManifestFromDisk(
+  ualbfDir: string,
+  proofManifestPath?: string,
+  boundsManifestPath?: string,
+): TcbManifest {
+  const tcbRsPath = path.join(ualbfDir, 'verification-lib', 'src', 'tcb.rs');
+  if (!fs.existsSync(tcbRsPath)) {
+    throw new Error(`Required TCB definition file not found: ${tcbRsPath}`);
+  }
+  const tcbSource = fs.readFileSync(tcbRsPath, 'utf-8');
+  const sourceDirs = parseRustStringConstList(tcbSource, 'CORE_TCB_SOURCE_DIRS');
+  const extraFiles = parseRustStringConstList(tcbSource, 'CORE_TCB_EXTRA_FILES');
+  const excluded = new Set(parseRustStringConstList(tcbSource, 'CORE_TCB_EXCLUDED_FILES'));
+  const extensionFiles = parseRustStringConstList(tcbSource, 'EXTENSION_TCB_FILES');
+
+  const files: string[] = [];
+  for (const srcDir of sourceDirs) {
+    const absDir = path.join(ualbfDir, srcDir);
+    if (!fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
+      throw new Error(`Required TCB source directory not found: ${absDir}`);
+    }
+    walkRustSources(ualbfDir, absDir, excluded, files);
+  }
+
+  const resolveDiskPath = (relPath: string): string => {
+    if (relPath === 'proof_manifest.json' && proofManifestPath) return proofManifestPath;
+    if (relPath === 'bounds_manifest.json' && boundsManifestPath) return boundsManifestPath;
+    return path.join(ualbfDir, relPath);
+  };
+
+  for (const extra of extraFiles) {
+    const absFile = resolveDiskPath(extra);
+    if (!fs.existsSync(absFile) || !fs.statSync(absFile).isFile()) {
+      throw new Error(`Required TCB file not found: ${absFile}`);
+    }
+    files.push(extra);
+  }
+
+  const uniqueSorted = Array.from(new Set(files)).sort((a, b) =>
+    Buffer.compare(Buffer.from(a, 'utf-8'), Buffer.from(b, 'utf-8')),
+  );
+
+  const logicHasher = crypto.createHash('sha256');
+  const tcbFiles: TcbFileEntry[] = [];
+  const lenBuf = Buffer.alloc(8);
+
+  for (const relPath of uniqueSorted) {
+    const content = fs.readFileSync(resolveDiskPath(relPath));
+    const pathBytes = Buffer.from(relPath, 'utf-8');
+    lenBuf.writeBigUInt64BE(BigInt(pathBytes.length));
+    logicHasher.update(lenBuf);
+    logicHasher.update(pathBytes);
+    lenBuf.writeBigUInt64BE(BigInt(content.length));
+    logicHasher.update(lenBuf);
+    logicHasher.update(content);
+
+    if (relPath !== 'proof_manifest.json') {
+      const checksum = crypto.createHash('sha256').update(content).digest('hex');
+      tcbFiles.push({ file: relPath, checksum });
+    }
+  }
+
+  const extHasher = crypto.createHash('sha256');
+  for (const extFile of extensionFiles) {
+    extHasher.update(fs.readFileSync(path.join(ualbfDir, 'rust-engine', 'src', extFile)));
+  }
+
+  return {
+    verified_logic_hash: logicHasher.digest('hex'),
+    verified_extension_hash: extHasher.digest('hex'),
+    tcb_files: tcbFiles,
+  };
+}
+
+export function loadTcbManifest(): TcbManifest {
+  if (cachedTcbManifest) return cachedTcbManifest;
+  const ualbfDir = resolveUalbfDir();
+  const tcbManifestPath = process.env.UALBF_TCB_MANIFEST_PATH || path.join(ualbfDir, 'tcb_manifest.json');
+  let data: TcbManifest;
+  if (fs.existsSync(tcbManifestPath)) {
+    data = JSON.parse(fs.readFileSync(tcbManifestPath, 'utf-8')) as TcbManifest;
+  } else {
+    data = computeTcbManifestFromDisk(
+      ualbfDir,
+      process.env.UALBF_PROOF_MANIFEST_PATH,
+      process.env.UALBF_BOUNDS_MANIFEST_PATH,
+    );
+  }
+  if (typeof data.verified_logic_hash !== 'string' || !data.verified_logic_hash) {
+    throw new Error('TCB manifest is missing "verified_logic_hash"');
+  }
+  if (typeof data.verified_extension_hash !== 'string' || !data.verified_extension_hash) {
+    throw new Error('TCB manifest is missing "verified_extension_hash"');
+  }
+  if (!Array.isArray(data.tcb_files) || data.tcb_files.length === 0) {
+    throw new Error('TCB manifest is missing a non-empty "tcb_files" array');
+  }
+  cachedTcbManifest = data;
+  return data;
+}
 
 export function loadProofManifest(): ProofManifest {
   if (cachedProofManifest) return cachedProofManifest;
@@ -172,12 +324,6 @@ export function loadProofManifest(): ProofManifest {
   }
   if (!Array.isArray(data.proof_files) || data.proof_files.length === 0) {
     throw new Error('proof_manifest.json is missing a non-empty "proof_files" array');
-  }
-  if (!Array.isArray(data.tcb_files) || data.tcb_files.length === 0) {
-    throw new Error('proof_manifest.json is missing a non-empty "tcb_files" array');
-  }
-  if (typeof data.verified_logic_hash !== 'string' || !data.verified_logic_hash) {
-    throw new Error('proof_manifest.json is missing "verified_logic_hash"');
   }
   if (typeof data.bounds_manifest_hash !== 'string' || !data.bounds_manifest_hash) {
     throw new Error('proof_manifest.json is missing "bounds_manifest_hash"');

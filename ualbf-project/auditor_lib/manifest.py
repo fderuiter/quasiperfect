@@ -909,15 +909,6 @@ def _generate_manifest_body(
 
     if not explicit_repo_root:
         resolved_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
-    _populate_tcb_files(manifest, resolved_root)
-
-    manifest["verified_logic_hash"] = "0" * 64
-    manifest["verified_extension_hash"] = "0" * 64
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-        f.write("\n")
-
-    _compute_tcb_hashes(manifest, resolved_root)
 
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)

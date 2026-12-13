@@ -62,10 +62,6 @@ pub struct GhostBinding {
 #[derive(Deserialize, Debug, Clone)]
 pub struct ProofManifest {
     pub theorems: Vec<Theorem>,
-    #[serde(default)]
-    pub verified_logic_hash: String,
-    #[serde(default)]
-    pub verified_extension_hash: String,
     pub ghost_pruning_bindings: Option<HashMap<String, GhostBinding>>,
     #[serde(default)]
     pub proof_files: Vec<serde_json::Value>,

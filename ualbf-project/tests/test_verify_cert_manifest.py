@@ -485,3 +485,24 @@ class TestLogicHashMismatch:
         verify_certificate(cert_path, manifest_path, allow_logic_mismatch=True)
         captured = capsys.readouterr()
         assert "WARNING: TCB file checksum mismatch" in captured.out
+
+    def test_tcb_files_certificate_tamper_rejected_and_overridable(self, capsys):
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["tcb_files"] = [
+            {
+                "file": "rust-engine/src/obstruction.rs",
+                "checksum": "e" * 64,
+            }
+        ]
+        cert_path, manifest_path = write_files(manifest, cert)
+
+        with pytest.raises(SystemExit) as exc_info:
+            verify_certificate(cert_path, manifest_path)
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "TCB file checksum mismatch" in captured.err
+
+        verify_certificate(cert_path, manifest_path, allow_logic_mismatch=True)
+        captured = capsys.readouterr()
+        assert "WARNING: TCB file checksum mismatch" in captured.out

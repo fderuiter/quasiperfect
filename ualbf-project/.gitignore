@@ -13,6 +13,7 @@ lean-built
 verification_lib.so
 verification_lib.dylib
 formal_certificate.json
+tcb_manifest.json
 telemetry.tex
 verification_manifest.tex
 trace.jsonl

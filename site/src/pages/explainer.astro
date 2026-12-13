@@ -6,6 +6,7 @@ import {
   getTheoremByName,
   loadBoundsManifest,
   loadProofManifest,
+  loadTcbManifest,
   theoremSlug,
   theoremSourceUrl,
 } from '../lib/manifests';
@@ -13,6 +14,7 @@ import { withBase } from '../lib/url';
 
 const proofs = loadProofManifest();
 const bounds = loadBoundsManifest();
+const tcb = loadTcbManifest();
 
 function requireTheorem(name: string) {
   const entry = getTheoremByName(name);
@@ -38,7 +40,7 @@ const checkShardedThm = requireTheorem('UALBF.Certificate.Soundness.checkSharded
 const provenCount = proofs.theorems.filter((t) => t.status === 'proven').length;
 const conjecturalCount = proofs.theorems.filter((t) => t.status === 'conjectural').length;
 const proofFileCount = proofs.proof_files.length;
-const tcbFileCount = proofs.tcb_files.length;
+const tcbFileCount = tcb.tcb_files.length;
 
 const hagisBound = bounds.omega_bounds.hagis1982;
 const prasadBound = bounds.omega_bounds.prasad_sunitha;
@@ -367,7 +369,7 @@ const stepNav = [
           <strong>Manifest-tracked theorems:</strong> Every mathematical rule used by the framework is recorded in{' '}
           <code>ualbf-project/proof_manifest.json</code>—currently <strong>{provenCount} proven theorems</strong> across{' '}
           <strong>{proofFileCount} SHA-256-tracked Lean files</strong> (verified logic hash{' '}
-          <span class="hash">{proofs.verified_logic_hash.slice(0, 16)}…</span>). Conjectural statements (
+          <span class="hash">{tcb.verified_logic_hash.slice(0, 16)}…</span>). Conjectural statements (
           <strong>{conjecturalCount}</strong> under {bounds.conjectural_bounds.conjecture_name}) are explicitly
           isolated and disabled.
         </li>

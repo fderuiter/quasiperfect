@@ -58,8 +58,6 @@ fn sample_valid_proof_manifest_json(bounds_hash: &str) -> String {
     format!(
         r#"{{
             "theorems": [ {} ],
-            "verified_logic_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-            "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
             "ghost_pruning_bindings": {{ {} }},
             "proof_files": [],
             "bounds_manifest_hash": "{}"

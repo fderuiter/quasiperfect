@@ -61,6 +61,19 @@ class LeanProofStatus:
                 raise ValueError("Proof manifest root must be a JSON object")
 
             self.verified_logic_hash = manifest.get("verified_logic_hash", "")
+            if not self.verified_logic_hash:
+                tcb_manifest_path = os.path.join(
+                    os.path.dirname(manifest_path) or _PROJECT_ROOT,
+                    "tcb_manifest.json",
+                )
+                if os.path.exists(tcb_manifest_path):
+                    with contextlib.suppress(Exception):
+                        with open(tcb_manifest_path, encoding="utf-8") as tf:
+                            tcb_data = json.load(tf)
+                        if isinstance(tcb_data, dict):
+                            self.verified_logic_hash = str(
+                                tcb_data.get("verified_logic_hash", "")
+                            )
 
             theorems = manifest.get("theorems", [])
             if not isinstance(theorems, list):

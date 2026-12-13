@@ -32,9 +32,9 @@ pub use python::{
 };
 pub use tcb::{
     compute_core_tcb_file_digests, compute_verified_core_hash_runtime,
-    compute_verified_extension_hash_runtime, discover_core_tcb_files, normalize_proof_manifest,
-    CoreTcbDiscovery, CoreTcbFileDigest, CORE_TCB_EXCLUDED_FILES, CORE_TCB_EXTRA_FILES,
-    CORE_TCB_SOURCE_DIRS, EXTENSION_TCB_FILES,
+    compute_verified_extension_hash_runtime, discover_core_tcb_files, CoreTcbDiscovery,
+    CoreTcbFileDigest, CORE_TCB_EXCLUDED_FILES, CORE_TCB_EXTRA_FILES, CORE_TCB_SOURCE_DIRS,
+    EXTENSION_TCB_FILES,
 };
 pub use verus::{clean_source, count_non_literal_braces};
 
