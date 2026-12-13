@@ -4,34 +4,6 @@ use crate::certificate::{verify_certificate_core, CertificateValidationError};
 use crate::*;
 
 #[test]
-fn test_strip_comments_simple() {
-    let code = "fn main() {\n  // comment here\n  let x = 1; /* block comment */\n}";
-    let cleaned = clean_source(code);
-    assert!(!cleaned.contains("comment here"));
-    assert!(!cleaned.contains("block comment"));
-    assert!(cleaned.contains("fn main() {"));
-    assert!(cleaned.contains("let x = 1;"));
-}
-
-#[test]
-fn test_clean_source_nested_comments_and_literals() {
-    let code = r#"
-        // Line comment with { braces }
-        /* Outer comment
-           /* Nested comment */
-        */
-        let s = "String with // not a comment and /* block */";
-        let c = '/';
-    "#;
-    let cleaned = clean_source(code);
-    assert!(!cleaned.contains("Line comment"));
-    assert!(!cleaned.contains("Outer comment"));
-    assert!(!cleaned.contains("Nested comment"));
-    assert!(cleaned.contains(r#"let s = "String with // not a comment and /* block */";"#));
-    assert!(cleaned.contains("let c = '/';"));
-}
-
-#[test]
 fn test_path_continuity_contiguous() {
     let input = r#"[
         {"start_bound": [], "end_bound": [10]},

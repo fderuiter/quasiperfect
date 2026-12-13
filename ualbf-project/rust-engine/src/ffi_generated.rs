@@ -1,7 +1,7 @@
 // AUTO-GENERATED from Lean metadata. DO NOT EDIT.
 
 pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str =
-    "e21a2d5793af672a2c158b83f70059b9f4b7acee9e9e96ccfa8811895d5e0381";
+    "40b8d501af39db34871ca72b6f2866e6827164e8975e3aebcbd823a346811d1a";
 
 pub const LIMB_COUNT: usize = 8;
 
@@ -39,45 +39,6 @@ extern "C" {
         m6: u64,
         m7: u64,
     ) -> *mut crate::lean_ffi::lean_object;
-    pub fn ualbf_mod_inverse_ok_limbs(
-        a0: u64,
-        a1: u64,
-        a2: u64,
-        a3: u64,
-        a4: u64,
-        a5: u64,
-        a6: u64,
-        a7: u64,
-        a_neg: u8,
-        m0: u64,
-        m1: u64,
-        m2: u64,
-        m3: u64,
-        m4: u64,
-        m5: u64,
-        m6: u64,
-        m7: u64,
-    ) -> u8;
-    pub fn ualbf_mod_inverse_limb(
-        a0: u64,
-        a1: u64,
-        a2: u64,
-        a3: u64,
-        a4: u64,
-        a5: u64,
-        a6: u64,
-        a7: u64,
-        a_neg: u8,
-        m0: u64,
-        m1: u64,
-        m2: u64,
-        m3: u64,
-        m4: u64,
-        m5: u64,
-        m6: u64,
-        m7: u64,
-        limb_idx: u32,
-    ) -> u64;
     pub fn ualbf_cyclotomic_eval_pub(
         d: u32,
         p: *mut crate::lean_ffi::lean_object,

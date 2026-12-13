@@ -24,8 +24,6 @@ import cert_util
 from cert_util import (
     BoundedJSONLoader,
     CertificateValidationError,
-    clean_source_py,
-    count_non_literal_braces_py,
     format_duration,
     get_max_cert_size_bytes,
     load_and_validate_cert,
@@ -550,46 +548,6 @@ class TestLiveCertificateValidation:
 
 
 class TestFallbackParsingRoutines:
-    @pytest.mark.parametrize(
-        "source, expected",
-        [
-            ("// comment\nlet x = 1;", "\nlet x = 1;"),
-            ("/* block comment */ let y = 2;", " let y = 2;"),
-            ('let s = "// not a comment";', 'let s = "// not a comment";'),
-            ('let s = "hello \\" world";', 'let s = "hello \\" world";'),
-            ("let c = '\\''; // comment", "let c = '\\''; "),
-            ("let c = '\\\\'; // comment", "let c = '\\\\'; "),
-            ("/* line1 \n line2 */ let z = 3;", "\n let z = 3;"),
-            ("/* nested /* block */ comment */ fn foo() {}", " fn foo() {}"),
-            ("let c = 'a'; // comment", "let c = 'a'; "),
-        ],
-    )
-    def test_clean_source_py(self, source, expected):
-        cleaned = clean_source_py(source)
-        assert cleaned == expected
-
-    @pytest.mark.parametrize(
-        "line, expected_open, expected_close",
-        [
-            ("fn foo() { bar(); }", 1, 1),
-            ('let s = "{ not a brace }";', 0, 0),
-            ('let s = "a{\\"b";', 0, 0),
-            ("let c = '\\''; { }", 1, 1),
-            ("let c = '\\\\'; { }", 1, 1),
-            ("let c = '{'; }", 0, 1),
-            ("{ { { } }", 3, 2),
-            (
-                "// { comment }",
-                1,
-                1,
-            ),  # count_non_literal_braces_py processes line as passed
-        ],
-    )
-    def test_count_non_literal_braces_py(self, line, expected_open, expected_close):
-        open_b, close_b = count_non_literal_braces_py(line)
-        assert open_b == expected_open
-        assert close_b == expected_close
-
     def test_missing_verification_lib_raises_importerror(self, monkeypatch, tmp_path):
         monkeypatch.setattr(cert_util, "_has_verification_lib", False)
         monkeypatch.setattr(cert_util, "hash_tcb", cert_util._missing_verification_lib)

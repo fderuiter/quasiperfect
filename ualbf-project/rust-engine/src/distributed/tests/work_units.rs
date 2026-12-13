@@ -305,9 +305,12 @@ fn test_generate_work_units_matches_backbone_reference_across_partitions_and_edg
 
     // 3. Realistic Phase 1 sieved components for both partitions
     let sieve_bound = Uint::from_u128(10u128.pow(20));
-    for &partition in &partitions {
-        let sieve_res =
-            crate::sieve::phase1_global_annihilation_sieve(60, 4, sieve_bound, partition);
+    let (div3_sieve, cop3_sieve) =
+        crate::sieve::phase1_dual_partition_sieve_with_trace(60, 4, sieve_bound, None, None);
+    for (partition, sieve_res) in [
+        (crate::obstruction::Mod3Partition::DivisibleBy3, &div3_sieve),
+        (crate::obstruction::Mod3Partition::CoprimeTo3, &cop3_sieve),
+    ] {
         for depth_limit in 0..=2 {
             assert_eq!(
                 generate_work_units(&sieve_res.components, &sieve_bound, depth_limit, partition),

@@ -648,10 +648,14 @@ pub(crate) fn select_min_factor_bound_and_status(
             "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
         } else if is_coprime_3 {
             "lean: UALBF.Engine.coprime_3_component_bound_qpn"
-        } else if hypothetical_len < baseline_proof_bound {
-            "lean: UALBF.Engine.baseline_component_bound_qpn"
         } else {
-            "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
+            assert!(
+                baseline_min <= baseline_proof_bound,
+                "baseline_min ({}) exceeds Lean-verified baseline_proof_bound ({})",
+                baseline_min,
+                baseline_proof_bound
+            );
+            "lean: UALBF.Engine.baseline_component_bound_qpn"
         };
         Some((baseline_min, verification_status))
     } else {
