@@ -208,7 +208,7 @@ check-paper: $(VERIFICATION_LIB_DEPS) ## Verifies paper unit tests and LaTeX mac
 	python3 scripts/verify_paper_sync.py
 
 .PHONY: refresh-tcb-hashes
-refresh-tcb-hashes: ## Refresh proof_manifest.json TCB hashes
+refresh-tcb-hashes: ## Generate gitignored build-time tcb_manifest.json with live Rust TCB digests
 	cargo build --release --features signing,cli -p verification-lib --bin verification_cli
 	python3 scripts/refresh_tcb_hashes.py
 
@@ -224,9 +224,17 @@ site-build: ## Build the Astro Islands static research site in ../site
 	proof_manifest="$(CURDIR)/proof_manifest.json"; \
 	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
 	lean_proofs_dir="$(CURDIR)/lean4-proofs"; \
+	tcb_manifest="$(CURDIR)/tcb_manifest.json"; \
+	if [ -x "$(CURDIR)/target/release/verification_cli" ] || [ -x "$(CURDIR)/../target/release/verification_cli" ] || [ -x "$(CURDIR)/verification-lib/target/release/verification_cli" ]; then \
+		python3 scripts/refresh_tcb_hashes.py; \
+	fi; \
 	cd ../site; \
 	if [ ! -d node_modules ]; then npm ci; fi; \
-	UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run build
+	if [ -f "$$tcb_manifest" ]; then \
+		UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_TCB_MANIFEST_PATH="$$tcb_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run build; \
+	else \
+		UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run build; \
+	fi
 
 .PHONY: site-dev
 site-dev: ## Run the Astro local development server for ../site
@@ -234,9 +242,17 @@ site-dev: ## Run the Astro local development server for ../site
 	proof_manifest="$(CURDIR)/proof_manifest.json"; \
 	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
 	lean_proofs_dir="$(CURDIR)/lean4-proofs"; \
+	tcb_manifest="$(CURDIR)/tcb_manifest.json"; \
+	if [ -x "$(CURDIR)/target/release/verification_cli" ] || [ -x "$(CURDIR)/../target/release/verification_cli" ] || [ -x "$(CURDIR)/verification-lib/target/release/verification_cli" ]; then \
+		python3 scripts/refresh_tcb_hashes.py; \
+	fi; \
 	cd ../site; \
 	if [ ! -d node_modules ]; then npm ci; fi; \
-	UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run dev
+	if [ -f "$$tcb_manifest" ]; then \
+		UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_TCB_MANIFEST_PATH="$$tcb_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run dev; \
+	else \
+		UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run dev; \
+	fi
 
 .PHONY: site-check
 site-check: site-build ## Validate static site (Biome, Astro/TS typecheck, links, manifests, static budgets)
@@ -244,10 +260,15 @@ site-check: site-build ## Validate static site (Biome, Astro/TS typecheck, links
 	proof_manifest="$(CURDIR)/proof_manifest.json"; \
 	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
 	lean_proofs_dir="$(CURDIR)/lean4-proofs"; \
+	tcb_manifest="$(CURDIR)/tcb_manifest.json"; \
 	(cd ../site && npm run lint); \
 	(cd ../site-audit && npm run lint); \
 	(cd ../site && npm run typecheck); \
-	(cd ../site && UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run check); \
+	if [ -f "$$tcb_manifest" ]; then \
+		(cd ../site && UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_TCB_MANIFEST_PATH="$$tcb_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run check); \
+	else \
+		(cd ../site && UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run check); \
+	fi; \
 	(cd ../site && npm run check:static)
 
 .PHONY: verify-sync

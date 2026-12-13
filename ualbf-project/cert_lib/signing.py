@@ -177,6 +177,17 @@ def create_signed_test_cert(
     else:
         pub_hex, sig_hex = _ed25519_generate_and_sign(payload.encode("utf-8"))
 
+    list_tcb_files_fn = resolve_cert_util_attr("list_tcb_files", None)
+    tcb_files: list[dict[str, str]] | None = None
+    if list_tcb_files_fn is not None:
+        try:
+            tcb_files = [
+                {"file": rel_file, "checksum": digest}
+                for rel_file, digest in list_tcb_files_fn(project_root)
+            ]
+        except Exception:
+            tcb_files = None
+
     cert_data = {
         "manifest_hash": manifest_hash,
         "verified_logic_hash": verified_logic_hash,
@@ -187,5 +198,7 @@ def create_signed_test_cert(
         "is_synthetic": True,
         "telemetry": tel,
     }
+    if tcb_files is not None:
+        cert_data["tcb_files"] = tcb_files
 
     return cert_data, pub_hex
