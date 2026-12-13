@@ -742,31 +742,37 @@
       "name": "UALBF.Pure.DiophantinePower.isUnit_iff_eq_one_or_neg_one",
       "file": "UALBF/Pure/DiophantinePower.lean",
       "status": "proven",
-      "checksum": "f4d10e58450d656c1f077c955bc4038f0dc05062424939e47a50bf50b8b53a60"
+      "checksum": "d4f8a4bf2058de7d2a79e2fe69185bcc8fe01568dc3c85debd2b366d539b7c60"
     },
     {
       "name": "UALBF.Pure.DiophantinePower.sigma_prime_pow_four_isSquare_iff",
       "file": "UALBF/Pure/DiophantinePower.lean",
       "status": "proven",
-      "checksum": "f4d10e58450d656c1f077c955bc4038f0dc05062424939e47a50bf50b8b53a60"
+      "checksum": "d4f8a4bf2058de7d2a79e2fe69185bcc8fe01568dc3c85debd2b366d539b7c60"
     },
     {
       "name": "UALBF.Pure.DiophantinePower.sigma_prime_sq_not_square",
       "file": "UALBF/Pure/DiophantinePower.lean",
       "status": "proven",
-      "checksum": "f4d10e58450d656c1f077c955bc4038f0dc05062424939e47a50bf50b8b53a60"
+      "checksum": "d4f8a4bf2058de7d2a79e2fe69185bcc8fe01568dc3c85debd2b366d539b7c60"
     },
     {
       "name": "UALBF.Pure.DiophantinePower.two_mul_sq_add_one_eq_cube_iff",
       "file": "UALBF/Pure/DiophantinePower.lean",
       "status": "proven",
-      "checksum": "f4d10e58450d656c1f077c955bc4038f0dc05062424939e47a50bf50b8b53a60"
+      "checksum": "d4f8a4bf2058de7d2a79e2fe69185bcc8fe01568dc3c85debd2b366d539b7c60"
     },
     {
       "name": "UALBF.Pure.DiophantinePower.two_mul_sq_add_one_eq_pow_five_iff",
       "file": "UALBF/Pure/DiophantinePower.lean",
       "status": "proven",
-      "checksum": "f4d10e58450d656c1f077c955bc4038f0dc05062424939e47a50bf50b8b53a60"
+      "checksum": "d4f8a4bf2058de7d2a79e2fe69185bcc8fe01568dc3c85debd2b366d539b7c60"
+    },
+    {
+      "name": "UALBF.Pure.DiophantinePower.two_mul_sq_add_one_eq_pow_prime",
+      "file": "UALBF/Pure/DiophantinePower.lean",
+      "status": "proven",
+      "checksum": "d4f8a4bf2058de7d2a79e2fe69185bcc8fe01568dc3c85debd2b366d539b7c60"
     },
     {
       "name": "UALBF.Pure.EulerProduct.odd_euler_prod_sq_lt",
@@ -1511,37 +1517,61 @@
       "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_cube",
       "file": "UALBF/QPN/SigmaDiophantine.lean",
       "status": "proven",
-      "checksum": "dd3dd0dea19a72a58327cd3214fcc5746e822bdc4268b7864f1ad56511931f53"
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
     },
     {
       "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_fifth_power",
       "file": "UALBF/QPN/SigmaDiophantine.lean",
       "status": "proven",
-      "checksum": "dd3dd0dea19a72a58327cd3214fcc5746e822bdc4268b7864f1ad56511931f53"
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
+    },
+    {
+      "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_perfect_power",
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "status": "proven",
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
     },
     {
       "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_prime",
       "file": "UALBF/QPN/SigmaDiophantine.lean",
       "status": "proven",
-      "checksum": "dd3dd0dea19a72a58327cd3214fcc5746e822bdc4268b7864f1ad56511931f53"
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
+    },
+    {
+      "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_prime_power",
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "status": "proven",
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
     },
     {
       "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_square",
       "file": "UALBF/QPN/SigmaDiophantine.lean",
       "status": "proven",
-      "checksum": "dd3dd0dea19a72a58327cd3214fcc5746e822bdc4268b7864f1ad56511931f53"
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
+    },
+    {
+      "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_omega_ge_two",
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "status": "proven",
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
     },
     {
       "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_prime_power_exp_dvd",
       "file": "UALBF/QPN/SigmaDiophantine.lean",
       "status": "proven",
-      "checksum": "dd3dd0dea19a72a58327cd3214fcc5746e822bdc4268b7864f1ad56511931f53"
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
     },
     {
       "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_prime_power_mod_48",
       "file": "UALBF/QPN/SigmaDiophantine.lean",
       "status": "proven",
-      "checksum": "dd3dd0dea19a72a58327cd3214fcc5746e822bdc4268b7864f1ad56511931f53"
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
+    },
+    {
+      "name": "UALBF.QPN.SigmaDiophantine.qpn_two_mul_add_one_omega_ge_two",
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "status": "proven",
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
     },
     {
       "name": "UALBF.QPN.SmallestPrimeBound.qpn_coprime_3_omega_eq_9_dvd_35",
@@ -2352,7 +2382,7 @@
     },
     {
       "file": "UALBF/Pure/DiophantinePower.lean",
-      "checksum": "f4d10e58450d656c1f077c955bc4038f0dc05062424939e47a50bf50b8b53a60"
+      "checksum": "d4f8a4bf2058de7d2a79e2fe69185bcc8fe01568dc3c85debd2b366d539b7c60"
     },
     {
       "file": "UALBF/Pure/EulerProduct.lean",
@@ -2824,7 +2854,7 @@
     },
     {
       "file": "UALBF/QPN/SigmaDiophantine.lean",
-      "checksum": "dd3dd0dea19a72a58327cd3214fcc5746e822bdc4268b7864f1ad56511931f53"
+      "checksum": "5d689ee8c540a4f3a21a97d003e4fdf44aafb738bda38f9e9636c80f0a197281"
     },
     {
       "file": "UALBF/QPN/SmallestPrimeBound.lean",

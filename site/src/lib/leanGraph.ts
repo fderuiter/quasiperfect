@@ -84,9 +84,17 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
     includeWithoutTheorems: true,
     summary: 'Cyclotomic polynomial divisibility, LTE lemma, and primitive prime divisor structure.',
   },
+  'UALBF/Pure/DiophantinePower.lean': {
+    summary:
+      'Z[sqrt(-2)] UFD and q-adic valuation descent solving 2*m^2 + 1 = y^p for all odd primes p (two_mul_sq_add_one_eq_pow_prime), plus exact cube/fifth-power solutions.',
+  },
   'UALBF/Pure/ProductMinimization.lean': {
     includeWithoutTheorems: true,
     summary: 'Pure rational threshold and Euler-product-coupled Lagrangian product minimization lemmas over Finset.',
+  },
+  'UALBF/QPN/SigmaDiophantine.lean': {
+    summary:
+      'Unconditional universal non-power (qpn_sigma_not_perfect_power), non-prime-power (qpn_sigma_not_prime_power), and omega(sigma(N)) >= 2 (qpn_sigma_omega_ge_two) bounds.',
   },
   'UALBF/QPN/ValuationOrderCore.lean': {
     includeWithoutTheorems: true,

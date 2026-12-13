@@ -36,6 +36,10 @@ def test_build_lean_check_input_checks_type_and_all_theorems() -> None:
         "UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional"
         in script
     )
+    assert "UALBF.Pure.DiophantinePower.two_mul_sq_add_one_eq_pow_prime" in script
+    assert "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_perfect_power" in script
+    assert "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_prime_power" in script
+    assert "UALBF.QPN.SigmaDiophantine.qpn_sigma_omega_ge_two" in script
 
 
 def test_validate_axiom_output_accepts_standard_axioms() -> None:
