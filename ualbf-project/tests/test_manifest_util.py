@@ -219,3 +219,70 @@ def test_docs_manifest_prefix_rules_and_precedence(tmp_path: Path):
 def test_parse_docs_manifest_rejects_invalid_schemas(bad_manifest):
     with pytest.raises(ValueError):
         manifest_util.parse_docs_manifest(bad_manifest)
+
+
+def test_load_proof_manifest_counts_valid_and_live_repo(tmp_path: Path):
+    ualbf_dir = tmp_path / "ualbf-project"
+    ualbf_dir.mkdir(parents=True)
+    manifest_path = ualbf_dir / "proof_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "theorems": [
+                    {"name": "T1", "status": "proven"},
+                    {"name": "T2", "status": "proven"},
+                    {"name": "T3", "status": "conjectural"},
+                ],
+                "proof_files": [
+                    {"file": "A.lean", "checksum": "0" * 64},
+                    {"file": "B.lean", "checksum": "1" * 64},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    expected = manifest_util.ProofManifestCounts(
+        proven=2, conjectural=1, total=3, proof_files=2
+    )
+    assert manifest_util.load_proof_manifest_counts(tmp_path) == expected
+    assert manifest_util.load_proof_manifest_counts(ualbf_dir) == expected
+    assert manifest_util.load_proof_manifest_counts(manifest_path) == expected
+
+    # Verify against live repository proof_manifest.json dynamically
+    live_project = Path(__file__).resolve().parent.parent
+    live_raw = json.loads(
+        (live_project / "proof_manifest.json").read_text(encoding="utf-8")
+    )
+    live_counts = manifest_util.load_proof_manifest_counts(live_project)
+    assert live_counts.total == len(live_raw["theorems"])
+    assert live_counts.proof_files == len(live_raw["proof_files"])
+    assert live_counts.proven == sum(
+        1 for t in live_raw["theorems"] if t["status"] == "proven"
+    )
+    assert live_counts.conjectural == sum(
+        1 for t in live_raw["theorems"] if t["status"] == "conjectural"
+    )
+
+
+def test_load_proof_manifest_counts_missing_and_malformed(tmp_path: Path):
+    with pytest.raises(FileNotFoundError, match="proof_manifest.json not found"):
+        manifest_util.load_proof_manifest_counts(tmp_path)
+
+    bad_json = tmp_path / "proof_manifest.json"
+    bad_json.write_text("{ invalid json", encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid JSON"):
+        manifest_util.load_proof_manifest_counts(bad_json)
+
+    malformed_payloads: tuple[object, ...] = (
+        [],
+        {"proof_files": []},
+        {"theorems": []},
+        {"theorems": ["not-a-dict"], "proof_files": []},
+        {"theorems": [{"name": "T1", "status": ""}], "proof_files": []},
+        {"theorems": [{"name": "T1"}], "proof_files": []},
+    )
+    for payload in malformed_payloads:
+        bad_json.write_text(json.dumps(payload), encoding="utf-8")
+        with pytest.raises(ValueError):
+            manifest_util.load_proof_manifest_counts(bad_json)

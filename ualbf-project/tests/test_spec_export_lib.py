@@ -205,6 +205,169 @@ def test_export_lean_specs_facade_reexports():
     assert export_lean_specs.generate_c_headers is c_gen.generate_c_headers
     assert export_lean_specs.generate_lean_types is lean_verus_gen.generate_lean_types
     assert export_lean_specs.sync_env_docs is docs_sync.sync_env_docs
+    assert (
+        export_lean_specs.sync_proof_manifest_docs is docs_sync.sync_proof_manifest_docs
+    )
     assert export_lean_specs.check_specs is runner.check_specs
     assert export_lean_specs.main is runner.main
     assert sys.modules["export_lean_specs"] is export_lean_specs
+
+
+def test_sync_proof_manifest_docs_updates_readme_and_svgs_preserving_markers(
+    tmp_path: Path,
+):
+    import json
+
+    ualbf_dir = tmp_path / "ualbf-project"
+    (ualbf_dir / "lean4-proofs").mkdir(parents=True)
+    (ualbf_dir / "lean4-proofs" / "lean-toolchain").write_text(
+        "leanprover/lean4:v4.31.0\n", encoding="utf-8"
+    )
+    (ualbf_dir / "proof_manifest.json").write_text(
+        json.dumps(
+            {
+                "theorems": [{"name": f"P{i}", "status": "proven"} for i in range(12)]
+                + [{"name": "C1", "status": "conjectural"}],
+                "proof_files": [{"file": f"F{i}.lean"} for i in range(7)],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ualbf_dir / "bounds_manifest.json").write_text(
+        json.dumps(
+            {
+                "euler_ceiling": {
+                    "num": 20067,
+                    "den": 10000,
+                    "div_3": {"num": 20092, "den": 10000},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        '<img alt="UALBF interactive research site overview showing 180 proven Lean 4 theorems, 2 conjectural theorems, 62 proof files, and omega(N) >= 15">\n'
+        "Lean 4 (<!-- TOOLCHAIN_VERSION_START -->v4.30.0<!-- TOOLCHAIN_VERSION_END -->)\n"
+        '<img alt="Lean 4 proof registry showing 180 proven and 2 conjectural theorems across 62 tracked files">\n'
+        "<p>The proof library tracks 180 proven theorems and 2 isolated conjectural theorems across 62 Lean files.</p>\n"
+        "<!-- GENERATED_HASH: abcdef0123456789 -->\n",
+        encoding="utf-8",
+    )
+
+    assets_dir = tmp_path / "docs" / "assets"
+    assets_dir.mkdir(parents=True)
+    hero_svg = assets_dir / "hero-mark.svg"
+    hero_svg.write_text(
+        "<svg><style>@media (prefers-color-scheme: dark) { :root { --bg: #0d1117; } }</style>"
+        '<text id="hero-proven-theorems" class="pill-text">180 Proven Theorems</text></svg>\n',
+        encoding="utf-8",
+    )
+    tcb_svg = assets_dir / "architecture-tcb.svg"
+    tcb_svg.write_text(
+        '<svg><text id="tcb-proof-counts">62 proof files, 180 proven, 2 conjectural</text>'
+        '<text id="tcb-euler-ceilings">Euler ceilings: 2.0069 (coprime-3), 2.0094</text></svg>\n',
+        encoding="utf-8",
+    )
+    social_svg = assets_dir / "social-preview.svg"
+    social_svg.write_text(
+        '<svg><text id="social-theorems-ratio">180 / 182</text>'
+        '<text id="social-proof-files">across 62 proof files</text>'
+        '<text id="social-euler-coprime3">2.0069</text>'
+        '<text id="social-euler-div3">2.0094 for 3-divisible N</text>'
+        '<text id="social-toolchain-footer">Lean 4 v4.30.0  |  Rust 512-bit Engine  |  Python Reference Search  |  Astro Site &amp; LaTeX Paper</text></svg>\n',
+        encoding="utf-8",
+    )
+    terminal_svg = assets_dir / "terminal-demo.svg"
+    terminal_original = "<svg><text>reference_search.py output</text></svg>\n"
+    terminal_svg.write_text(terminal_original, encoding="utf-8")
+
+    docs_sync.sync_proof_manifest_docs(ualbf_dir)
+
+    updated_readme = readme.read_text(encoding="utf-8")
+    assert (
+        "showing 12 proven Lean 4 theorems, 1 conjectural theorems, 7 proof files"
+        in updated_readme
+    )
+    assert (
+        "showing 12 proven and 1 conjectural theorems across 7 tracked files"
+        in updated_readme
+    )
+    assert (
+        "tracks 12 proven theorems and 1 isolated conjectural theorems across 7 Lean files"
+        in updated_readme
+    )
+    assert (
+        "<!-- TOOLCHAIN_VERSION_START -->v4.30.0<!-- TOOLCHAIN_VERSION_END -->"
+        in updated_readme
+    )
+    assert "<!-- GENERATED_HASH: abcdef0123456789 -->" in updated_readme
+
+    updated_hero = hero_svg.read_text(encoding="utf-8")
+    assert ">12 Proven Theorems</text>" in updated_hero
+    assert "@media (prefers-color-scheme: dark)" in updated_hero
+
+    updated_tcb = tcb_svg.read_text(encoding="utf-8")
+    assert ">7 proof files, 12 proven, 1 conjectural</text>" in updated_tcb
+    assert ">Euler ceilings: 2.0067 (coprime-3), 2.0092</text>" in updated_tcb
+
+    updated_social = social_svg.read_text(encoding="utf-8")
+    assert ">12 / 13</text>" in updated_social
+    assert ">across 7 proof files</text>" in updated_social
+    assert ">2.0067</text>" in updated_social
+    assert ">2.0092 for 3-divisible N</text>" in updated_social
+    assert "Lean 4 v4.31.0" in updated_social
+    assert "&amp; LaTeX Paper" in updated_social
+
+    assert terminal_svg.read_text(encoding="utf-8") == terminal_original
+
+    # Missing XML id fails closed
+    hero_svg.write_text("<svg><text>No ID</text></svg>\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="hero-proven-theorems"):
+        docs_sync.sync_proof_manifest_docs(ualbf_dir)
+
+
+def test_check_specs_detects_readme_and_svg_drift(isolated_workspace):
+    import manifest_util
+
+    ws_root = isolated_workspace.root
+    ws_project = isolated_workspace.project_dir
+    assert runner.check_specs(str(ws_project)) is True
+
+    counts = manifest_util.load_proof_manifest_counts(ws_project)
+    targets = [
+        (
+            ws_root / "README.md",
+            f"{counts.proven} proven",
+            f"{counts.proven + 99} proven",
+        ),
+        (
+            ws_root / "docs" / "assets" / "hero-mark.svg",
+            "Proven Theorems",
+            "Stale Theorems",
+        ),
+        (
+            ws_root / "docs" / "assets" / "architecture-tcb.svg",
+            "proof files,",
+            "stale files,",
+        ),
+        (
+            ws_root / "docs" / "assets" / "social-preview.svg",
+            "across ",
+            "across 999 ",
+        ),
+    ]
+    for target_path, needle, replacement in targets:
+        original = target_path.read_text(encoding="utf-8")
+        mutated = original.replace(needle, replacement, 1)
+        assert mutated != original
+        target_path.write_text(mutated, encoding="utf-8")
+        try:
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as err_buf:
+                assert runner.check_specs(str(ws_project)) is False
+            assert "Specification synchronization check failed" in err_buf.getvalue()
+            # --check must never mutate the tracked file
+            assert target_path.read_text(encoding="utf-8") == mutated
+        finally:
+            target_path.write_text(original, encoding="utf-8")

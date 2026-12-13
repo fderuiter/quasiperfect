@@ -31,7 +31,98 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const DIST_DIR = process.env.SITE_DIST_DIR || path.join(REPO_ROOT, 'site', 'dist');
 const ASSETS_DIR = path.join(REPO_ROOT, 'docs', 'assets');
+const PROOF_MANIFEST_PATH =
+  process.env.UALBF_PROOF_MANIFEST_PATH || path.join(REPO_ROOT, 'ualbf-project', 'proof_manifest.json');
 const BASE_PATH = (process.env.ASTRO_BASE || '/quasiperfect').replace(/\/$/, '');
+
+interface ProofManifestCounts {
+  proven: number;
+  conjectural: number;
+  total: number;
+  proofFiles: number;
+}
+
+function loadProofManifestCounts(manifestPath: string): ProofManifestCounts {
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`proof_manifest.json not found at ${manifestPath}`);
+  }
+  const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as unknown;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`${manifestPath} must contain a JSON object.`);
+  }
+  const obj = raw as Record<string, unknown>;
+  if (!Array.isArray(obj.theorems)) {
+    throw new Error(`${manifestPath} must contain a 'theorems' list.`);
+  }
+  if (!Array.isArray(obj.proof_files)) {
+    throw new Error(`${manifestPath} must contain a 'proof_files' list.`);
+  }
+
+  let proven = 0;
+  let conjectural = 0;
+  for (let i = 0; i < obj.theorems.length; i += 1) {
+    const entry = obj.theorems[i];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(`${manifestPath} theorem entry at index ${i} must be an object.`);
+    }
+    const status = (entry as Record<string, unknown>).status;
+    if (typeof status !== 'string' || !status.trim()) {
+      throw new Error(`${manifestPath} theorem entry at index ${i} must have a non-empty string 'status'.`);
+    }
+    if (status === 'proven') {
+      proven += 1;
+    } else if (status === 'conjectural') {
+      conjectural += 1;
+    }
+  }
+
+  return {
+    proven,
+    conjectural,
+    total: obj.theorems.length,
+    proofFiles: obj.proof_files.length,
+  };
+}
+
+function extractSvgTextById(svgContent: string, elementId: string, svgPath: string): string {
+  const escapedId = elementId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`<text\\b[^>]*\\bid="${escapedId}"[^>]*>([^<]*)</text>`, 'g');
+  const matches = [...svgContent.matchAll(re)];
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected exactly 1 <text id="${elementId}"> element in ${svgPath}, found ${matches.length}.`,
+    );
+  }
+  return matches[0][1].trim();
+}
+
+function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: string): string {
+  if (!fs.existsSync(svgPath)) {
+    throw new Error(`social-preview.svg not found at ${svgPath}`);
+  }
+  const counts = loadProofManifestCounts(manifestPath);
+  const svgContent = fs.readFileSync(svgPath, 'utf-8');
+
+  const expectedRatio = `${counts.proven} / ${counts.total}`;
+  const actualRatio = extractSvgTextById(svgContent, 'social-theorems-ratio', svgPath);
+  if (actualRatio !== expectedRatio) {
+    throw new Error(
+      `Stale docs/assets/social-preview.svg detected: expected theorem ratio '${expectedRatio}' ` +
+        `from proof_manifest.json, found '${actualRatio}'. Run 'python3 ualbf-project/scripts/export_lean_specs.py' first.`,
+    );
+  }
+
+  const expectedFiles = `across ${counts.proofFiles} proof files`;
+  const actualFiles = extractSvgTextById(svgContent, 'social-proof-files', svgPath);
+  if (actualFiles !== expectedFiles) {
+    throw new Error(
+      `Stale docs/assets/social-preview.svg detected: expected proof file label '${expectedFiles}' ` +
+        `from proof_manifest.json, found '${actualFiles}'. Run 'python3 ualbf-project/scripts/export_lean_specs.py' first.`,
+    );
+  }
+
+  return svgContent;
+}
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -169,6 +260,18 @@ function startStaticServer(distDir: string): Promise<{ server: http.Server; port
 }
 
 async function main(): Promise<void> {
+  const socialSvgPath = path.join(ASSETS_DIR, 'social-preview.svg');
+  if (process.argv.includes('--check-svg-only')) {
+    verifySocialPreviewMatchesManifest(socialSvgPath, PROOF_MANIFEST_PATH);
+    console.log('Verified docs/assets/social-preview.svg matches ualbf-project/proof_manifest.json.');
+    return;
+  }
+
+  // Fail closed before launching the browser if social-preview.svg is out of sync.
+  const verifiedSocialSvg = fs.existsSync(socialSvgPath)
+    ? verifySocialPreviewMatchesManifest(socialSvgPath, PROOF_MANIFEST_PATH)
+    : null;
+
   if (!fs.existsSync(DIST_DIR)) {
     console.error(`Error: static site build not found at ${DIST_DIR}. Run 'make -C ualbf-project site-build' first.`);
     process.exit(1);
@@ -221,16 +324,14 @@ async function main(): Promise<void> {
       }
     }
 
-    const socialSvgPath = path.join(ASSETS_DIR, 'social-preview.svg');
-    if (fs.existsSync(socialSvgPath)) {
-      const svgContent = fs.readFileSync(socialSvgPath, 'utf-8');
+    if (verifiedSocialSvg !== null) {
       const context = await browser.newContext({
         viewport: { width: 1280, height: 640 },
         deviceScaleFactor: 1,
       });
       const page = await context.newPage();
       await page.setContent(
-        `<!doctype html><html><body style="margin:0;padding:0;background:#0d1117;overflow:hidden;">${svgContent}</body></html>`,
+        `<!doctype html><html><body style="margin:0;padding:0;background:#0d1117;overflow:hidden;">${verifiedSocialSvg}</body></html>`,
         { waitUntil: 'load' },
       );
       const socialPngPath = path.join(ASSETS_DIR, 'social-preview.png');

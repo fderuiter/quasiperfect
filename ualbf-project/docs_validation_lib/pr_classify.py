@@ -104,6 +104,19 @@ def classify_pr_files(manifest: object, pr_files_path: str) -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
+        elif classification is None and (
+            normalized == "LICENSE"
+            or (normalized.startswith("docs/assets/") and normalized.endswith(".svg"))
+        ):
+            print(
+                f"Error: PR introduces a governance or SVG asset file '{pr_file}' not registered in docs_manifest.json.",
+                file=sys.stderr,
+            )
+            print(
+                "Please add it to docs_manifest.json with its authority level.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
     if authoritative_touched:
         print("AUTHORITATIVE_TOUCHED=1")

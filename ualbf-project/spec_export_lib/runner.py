@@ -12,7 +12,11 @@ import hash_util
 import manifest_util
 from spec_export_lib import SPEC_FILES
 from spec_export_lib.c_gen import generate_c_headers, generate_c_schema_header
-from spec_export_lib.docs_sync import sync_env_docs, sync_toolchain_docs
+from spec_export_lib.docs_sync import (
+    sync_env_docs,
+    sync_proof_manifest_docs,
+    sync_toolchain_docs,
+)
 from spec_export_lib.layout import normalize_mtime_if_lean_spec
 from spec_export_lib.lean_verus_gen import (
     generate_ffi_lean_spec,
@@ -77,6 +81,7 @@ def _stage_inputs_for_check(
     project_inputs = [
         "schema_manifest.json",
         "bounds_manifest.json",
+        "proof_manifest.json",
         "rustfmt.toml",
         os.path.join("lean4-proofs", "UALBF", "FFI.lean"),
         os.path.join("verification-lib", "src", "lib.rs"),
@@ -100,6 +105,9 @@ def _stage_inputs_for_check(
         "docs_manifest.json",
         "env_manifest.json",
         "env_manifest.schema.json",
+        os.path.join("docs", "assets", "hero-mark.svg"),
+        os.path.join("docs", "assets", "architecture-tcb.svg"),
+        os.path.join("docs", "assets", "social-preview.svg"),
     ]
     for rel in monorepo_inputs:
         _copy_writable_file(
@@ -303,6 +311,11 @@ end UALBF.Manifest
 
     sync_toolchain_docs(repo_root)
     sync_env_docs(repo_root)
+    proof_manifest_path = os.path.join(repo_root, "proof_manifest.json")
+    if os.path.exists(proof_manifest_path):
+        sync_proof_manifest_docs(repo_root)
+    else:
+        print(f"Warning: {proof_manifest_path} not found.")
     generate_c_headers(repo_root)
 
 
@@ -337,7 +350,7 @@ def check_specs(source_ualbf_dir: str) -> bool:
         if mismatched:
             print(
                 "Error: Specification synchronization check failed!\n"
-                "The following generated specification files are out of sync with bounds_manifest.json / schema_manifest.json:",
+                "The following generated specification files are out of sync with bounds_manifest.json / schema_manifest.json / proof_manifest.json:",
                 file=sys.stderr,
             )
             for m in mismatched:

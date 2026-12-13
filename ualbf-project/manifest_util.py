@@ -37,6 +37,16 @@ class DocsManifest:
     prefix_rules: dict[str, str]
 
 
+@dataclass(frozen=True)
+class ProofManifestCounts:
+    """Live theorem and proof-file counts loaded from `proof_manifest.json`."""
+
+    proven: int
+    conjectural: int
+    total: int
+    proof_files: int
+
+
 def normalize_repo_path(raw_path: str) -> str | None:
     """
     Normalize a repository-relative POSIX file path, or return None if invalid.
@@ -209,6 +219,70 @@ def _resolve_repo_layout(repo_root: str | Path) -> tuple[str, str]:
     if os.path.exists(os.path.join(root_str, "lean4-proofs", "lean-toolchain")):
         return os.path.dirname(root_str), root_str
     return root_str, os.path.join(root_str, "ualbf-project")
+
+
+def load_proof_manifest_counts(repo_root: str | Path) -> ProofManifestCounts:
+    """
+    Load live theorem and proof-file counts from `ualbf-project/proof_manifest.json`.
+
+    Accepts either a repository/project root directory or a direct path to
+    `proof_manifest.json`. Fails closed with `FileNotFoundError` or `ValueError`
+    when the manifest is missing or malformed.
+    """
+    root_str = os.fspath(repo_root)
+    if os.path.isfile(root_str) or root_str.endswith(".json"):
+        manifest_path = root_str
+    else:
+        _, ualbf_project_dir = _resolve_repo_layout(root_str)
+        if os.path.basename(os.path.normpath(root_str)) == "ualbf-project":
+            ualbf_project_dir = root_str
+        cand_project = os.path.join(ualbf_project_dir, "proof_manifest.json")
+        cand_direct = os.path.join(root_str, "proof_manifest.json")
+        manifest_path = cand_project if os.path.isfile(cand_project) else cand_direct
+
+    if not os.path.isfile(manifest_path):
+        raise FileNotFoundError(f"proof_manifest.json not found at {manifest_path}.")
+
+    try:
+        with open(manifest_path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in {manifest_path}: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise ValueError(f"{manifest_path} must contain a JSON object.")
+
+    raw_theorems = data.get("theorems")
+    if not isinstance(raw_theorems, list):
+        raise ValueError(f"{manifest_path} must contain a 'theorems' list.")
+
+    raw_proof_files = data.get("proof_files")
+    if not isinstance(raw_proof_files, list):
+        raise ValueError(f"{manifest_path} must contain a 'proof_files' list.")
+
+    proven = 0
+    conjectural = 0
+    for idx, entry in enumerate(raw_theorems):
+        if not isinstance(entry, dict):
+            raise ValueError(
+                f"{manifest_path} theorem entry at index {idx} must be a JSON object."
+            )
+        status = entry.get("status")
+        if not isinstance(status, str) or not status.strip():
+            raise ValueError(
+                f"{manifest_path} theorem entry at index {idx} must have a non-empty string 'status'."
+            )
+        if status == "proven":
+            proven += 1
+        elif status == "conjectural":
+            conjectural += 1
+
+    return ProofManifestCounts(
+        proven=proven,
+        conjectural=conjectural,
+        total=len(raw_theorems),
+        proof_files=len(raw_proof_files),
+    )
 
 
 def load_lean_toolchain(repo_root: str | Path) -> tuple[str, str] | None:

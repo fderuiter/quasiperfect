@@ -15,6 +15,7 @@ from spec_export_lib.c_gen import (  # noqa: F401
 )
 from spec_export_lib.docs_sync import (  # noqa: F401
     sync_env_docs,
+    sync_proof_manifest_docs,
     sync_toolchain_docs,
 )
 from spec_export_lib.layout import (  # noqa: F401

@@ -291,6 +291,9 @@ def test_validate_doc_drift_rejects_stale_claims(
     assert validate_docs.validate_doc_drift(str(tmp_path)) is False
     captured = capsys.readouterr()
     assert expected_rule in captured.err
+    if expected_rule == "stale-all-theorems-proven":
+        assert "90 proven" not in captured.err
+        assert "proof_manifest.json" in captured.err
 
 
 def test_validate_doc_drift_passes_on_clean_and_real_repo(tmp_path):
