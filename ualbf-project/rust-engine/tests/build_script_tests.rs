@@ -301,41 +301,6 @@ fn test_validate_proof_manifest_ghost_binding_hash_mismatch() {
 }
 
 // =========================================================================
-// Source Cleaning & Brace Counting Unit Tests
-// =========================================================================
-
-#[test]
-fn test_clean_source_comments_and_strings() {
-    let code = r#"
-        // This is a line comment with { braces }
-        /* This is a block
-           comment with { braces } */
-        let str = "string with { braces } // and comment markers";
-        let ch = '{';
-        pub fn foo() {}
-    "#;
-    let cleaned = clean_source(code);
-    assert!(!cleaned.contains("This is a line comment"));
-    assert!(!cleaned.contains("This is a block"));
-    assert!(cleaned.contains(r#""string with { braces } // and comment markers""#));
-    assert!(cleaned.contains("'{'"));
-    assert!(cleaned.contains("pub fn foo() {}"));
-}
-
-#[test]
-fn test_count_non_literal_braces() {
-    let line1 = r#"let s = "{ }"; let c = '{'; if true { return; }"#;
-    let (open, close) = count_non_literal_braces(line1);
-    assert_eq!(open, 1);
-    assert_eq!(close, 1);
-
-    let line2 = r#"pub fn test_fn(x: u32) -> bool {"#;
-    let (open2, close2) = count_non_literal_braces(line2);
-    assert_eq!(open2, 1);
-    assert_eq!(close2, 0);
-}
-
-// =========================================================================
 // Hash Synchronization & Lean Artifact Reuse Tests
 // =========================================================================
 
@@ -679,7 +644,7 @@ fn test_c_shims_has_no_dummy_stubs_or_lean_shims_impl() {
 
     // Ensure ualbf_mod_inverse_opt is declared extern (not a stub body), returned Lean objects
     // are released with lean_dec(opt), and the legacy 9-call limb exports are no longer used.
-    let cleaned = clean_source(&content);
+    let cleaned = strip_c_comments(&content);
     assert!(
         cleaned.contains("extern lean_object* ualbf_mod_inverse_opt("),
         "src/c_shims.c must contain extern declaration: extern lean_object* ualbf_mod_inverse_opt("
@@ -738,9 +703,116 @@ fn test_c_shims_has_no_dummy_stubs_or_lean_shims_impl() {
             }
         }
 
-        let (open, close) = count_non_literal_braces(line);
+        let (open, close) = count_c_braces(line);
         brace_depth = brace_depth + open - close;
     }
+}
+
+/// Minimal C comment stripper for auditing `src/c_shims.c` without pulling in Verus parsers.
+fn strip_c_comments(content: &str) -> String {
+    let chars: Vec<char> = content.chars().collect();
+    let mut out = String::with_capacity(content.len());
+    let mut i = 0;
+    let mut in_string = false;
+    let mut in_char = false;
+    let mut in_line_comment = false;
+    let mut in_block_comment = false;
+
+    while i < chars.len() {
+        if in_line_comment {
+            if chars[i] == '\n' {
+                in_line_comment = false;
+                out.push('\n');
+            }
+            i += 1;
+        } else if in_block_comment {
+            if i + 1 < chars.len() && chars[i] == '*' && chars[i + 1] == '/' {
+                in_block_comment = false;
+                i += 2;
+            } else {
+                if chars[i] == '\n' {
+                    out.push('\n');
+                }
+                i += 1;
+            }
+        } else if in_string {
+            out.push(chars[i]);
+            if chars[i] == '\\' && i + 1 < chars.len() {
+                out.push(chars[i + 1]);
+                i += 2;
+            } else {
+                if chars[i] == '"' {
+                    in_string = false;
+                }
+                i += 1;
+            }
+        } else if in_char {
+            out.push(chars[i]);
+            if chars[i] == '\\' && i + 1 < chars.len() {
+                out.push(chars[i + 1]);
+                i += 2;
+            } else {
+                if chars[i] == '\'' {
+                    in_char = false;
+                }
+                i += 1;
+            }
+        } else if i + 1 < chars.len() && chars[i] == '/' && chars[i + 1] == '/' {
+            in_line_comment = true;
+            i += 2;
+        } else if i + 1 < chars.len() && chars[i] == '/' && chars[i + 1] == '*' {
+            in_block_comment = true;
+            i += 2;
+        } else {
+            if chars[i] == '"' {
+                in_string = true;
+            } else if chars[i] == '\'' {
+                in_char = true;
+            }
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Counts `{` and `}` outside string/char literals on a comment-stripped C line.
+fn count_c_braces(line: &str) -> (i32, i32) {
+    let chars: Vec<char> = line.chars().collect();
+    let (mut open, mut close) = (0, 0);
+    let (mut in_string, mut in_char) = (false, false);
+    let mut i = 0;
+    while i < chars.len() {
+        if in_string {
+            if chars[i] == '\\' {
+                i += 2;
+            } else {
+                if chars[i] == '"' {
+                    in_string = false;
+                }
+                i += 1;
+            }
+        } else if in_char {
+            if chars[i] == '\\' {
+                i += 2;
+            } else {
+                if chars[i] == '\'' {
+                    in_char = false;
+                }
+                i += 1;
+            }
+        } else {
+            match chars[i] {
+                '"' => in_string = true,
+                '\'' => in_char = true,
+                '{' => open += 1,
+                '}' => close += 1,
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+    (open, close)
 }
 
 #[test]

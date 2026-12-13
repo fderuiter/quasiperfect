@@ -162,12 +162,8 @@ fn bench_phase1_167_prime_baseline() {
     crate::lean_ffi::initialize_lean_runtime();
     let target_bound = Uint::from_u128(u128::MAX);
     let t0 = std::time::Instant::now();
-    let res = crate::sieve::phase1_global_annihilation_sieve(
-        1000,
-        4,
-        target_bound,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let (res, _) =
+        crate::sieve::phase1_dual_partition_sieve_with_trace(1000, 4, target_bound, None, None);
     let elapsed_ms = t0.elapsed().as_millis();
     assert!(!res.components.is_empty());
     eprintln!(

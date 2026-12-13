@@ -32,7 +32,7 @@ Deterministic primality certification is formally verified in Lean~4 + Mathlib w
 \subsection{CPU-Only 512-Bit Arithmetic (\texttt{bnum::types::U512} and \texttt{BigUint})}
 \label{app:subsec:u512}
 
-For deeper search horizons requiring 512-bit arithmetic (such as Pollard's rho factorization and raycast sieving), the engine operates exclusively on the CPU using \texttt{Uint = bnum::types::U512} and \texttt{Int = bnum::types::I512} (\texttt{rust-engine/src/types.rs}), backed by \texttt{num\_\allowbreak{}bigint::BigUint} reference checks in tests and verification paths. All legacy GPU code paths have been removed; passing \texttt{--allow-unverified-gpu} to the CLI (\texttt{rust-engine/src/cli.rs}) is a deprecated no-op that emits a warning and continues on the CPU-only pipeline.
+For deeper search horizons requiring 512-bit arithmetic (such as Pollard's rho factorization and raycast sieving), the engine operates exclusively on the CPU using \texttt{Uint = bnum::types::U512} and \texttt{Int = bnum::types::I512} (\texttt{rust-engine/src/types.rs}), backed by \texttt{num\_\allowbreak{}bigint::BigUint} reference checks in tests and verification paths. All legacy GPU code paths and CLI flags have been removed; the engine runs exclusively on the CPU-only pipeline.
 
 \subsection{Verification Methodology}
 \label{app:subsec:hybrid_verification}

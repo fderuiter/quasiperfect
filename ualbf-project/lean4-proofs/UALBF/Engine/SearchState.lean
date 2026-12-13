@@ -48,10 +48,4 @@ def SearchStateTransport.toNative (t : SearchStateTransport) : SearchState := {
   sigma_chi16 := t.sigma_chi16,
 }
 
-structure SidecarEvent where
-  event : String
-  p : String
-  pow : UInt32
-deriving Inhabited, Repr
-
 end UALBF.Engine

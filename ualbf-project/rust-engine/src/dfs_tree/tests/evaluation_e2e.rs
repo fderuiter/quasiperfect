@@ -21,8 +21,13 @@ fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
     );
 
     let partition = crate::obstruction::Mod3Partition::DivisibleBy3;
-    let sieve_res =
-        crate::sieve::phase1_global_annihilation_sieve(effective_limit, 0, target_bound, partition);
+    let (sieve_res, _) = crate::sieve::phase1_dual_partition_sieve_with_trace(
+        effective_limit,
+        0,
+        target_bound,
+        None,
+        None,
+    );
     let comps = sieve_res.components;
     let sigma_cache = sieve_res.sigma_cache;
     assert!(
@@ -786,31 +791,56 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
     // Reset leaf telemetry gate so the first 1024th leaf deterministically emits StatusUpdate.
     LAST_TELEMETRY.store(TELEMETRY_UNINITIALIZED, Ordering::Relaxed);
 
-    // Build a small valid component set that explores DFS prefixes cleanly.
+    // Build small valid component sets for both partitions so standalone DFS explores cleanly.
     let target_min = Uint::from_u64(1);
     let target_bound = Uint::from_u32(10).pow(20);
     let stop_threshold = Uint::from_u64(10_000);
-    let comps = build_small_standalone_components();
+    let sieve_bound = Uint::from_u32(10).pow(43);
+    let (div3_res, coprime3_res) =
+        crate::sieve::phase1_dual_partition_sieve_with_trace(100, 2, sieve_bound, None, None);
+    let mut comps = div3_res.components;
+    comps.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
+    let mut coprime3_comps = coprime3_res.components;
+    coprime3_comps.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
     let suffix_abundance: Vec<u128> = (0..=20)
         .map(|k| crate::lean_ffi::get_static_suffix_bound(k as u32))
         .collect();
     let illegal_valuations: Vec<(Int, Int)> = vec![];
     let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
 
-    let (tx, rx) = crossbeam_channel::bounded::<SearchEvent>(256);
-    let tel = phase2_and_4_fused_with_trace(
+    let (tx, rx) = crossbeam_channel::unbounded::<SearchEvent>();
+    let tmp_dir = TempTestDir::new("standalone_events");
+    let ckpt_path = tmp_dir.path().join("ckpt.json");
+    let checkpoint_cfg = crate::standalone::StandaloneCheckpointConfig {
+        checkpoint_path: ckpt_path.to_string_lossy().into_owned(),
+        checkpoint_interval_sec: 0,
+        no_resume: true,
+        trace_enabled: false,
+    };
+    let handshake_cfg = crate::distributed::HandshakeConfig::default_from_policy();
+    let shutdown_flag = std::sync::atomic::AtomicBool::new(false);
+    let empty_sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+    let run_out = crate::standalone::run_standalone_with_checkpoint(
         &comps,
+        &sigma_cache,
+        &coprime3_comps,
+        &empty_sigma_cache,
         &stop_threshold,
         &target_min,
         &target_bound,
         &illegal_valuations,
         &suffix_abundance,
-        &sigma_cache,
         Some(&tx),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-        false,
-        "",
+        &checkpoint_cfg,
+        &handshake_cfg,
+        &shutdown_flag,
+    )
+    .expect("standalone checkpointed DFS should succeed");
+    assert!(
+        run_out.is_complete,
+        "Standalone checkpointed DFS must complete all work units"
     );
+    let tel = run_out.telemetry;
 
     // Also verify a depth >= 4 exact QPN node emits Candidate and zero Prefix events.
     let lazy_cache = make_lazy_cache(comps.len());
@@ -921,11 +951,5 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
             .iter()
             .any(|e| matches!(e, SearchEvent::Candidate { .. })),
         "Standalone DFS must emit SearchEvent::Candidate"
-    );
-    assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, SearchEvent::DFSComplete { .. })),
-        "Standalone DFS must emit SearchEvent::DFSComplete"
     );
 }

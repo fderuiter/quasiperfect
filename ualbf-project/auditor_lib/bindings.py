@@ -16,7 +16,7 @@ def verify_cross_language_bindings(
     repo_root: str,
 ) -> None:
     """
-    Verifies symbol existence in Lean ASTs/theorems, Verus proof digests, and Rust source code.
+    Verifies symbol existence in Lean ASTs/theorems and Rust source code.
     Raises ValueError if any referenced symbol does not exist in source code or ASTs.
     """
     lean_known_symbols = set()
@@ -46,7 +46,7 @@ def verify_cross_language_bindings(
                     except Exception:
                         pass
 
-    verus_known_symbols = set(lean_known_symbols)
+    rust_known_symbols = set(lean_known_symbols)
 
     rust_engine_src = os.path.join(repo_root, "rust-engine", "src")
     if os.path.exists(rust_engine_src):
@@ -61,16 +61,9 @@ def verify_cross_language_bindings(
                             r"\b(?:fn|struct|enum|trait|mod|type)\s+([a-zA-Z0-9_]+)",
                             rf_content,
                         ):
-                            verus_known_symbols.add(m)
-                        for m in re.findall(
-                            r"\b(?:spec|proof|open|closed)\s+fn\s+([a-zA-Z0-9_]+)",
-                            rf_content,
-                        ):
-                            verus_known_symbols.add(m)
+                            rust_known_symbols.add(m)
                     except Exception:
                         pass
-
-    rust_known_symbols = set(verus_known_symbols)
 
     errors = []
     for b in bindings:
@@ -79,12 +72,6 @@ def verify_cross_language_bindings(
             if sym not in lean_known_symbols:
                 errors.append(
                     f"Cross-language binding error in '{section}': Lean symbol '{sym}' not found in Lean ASTs or theorems."
-                )
-
-        for v_id in b.get("verus_identifiers", []):
-            if v_id not in verus_known_symbols:
-                errors.append(
-                    f"Cross-language binding error in '{section}': Verus specification identifier '{v_id}' not found in Verus proof digests or source code."
                 )
 
         for r_fn in b.get("rust_functions", []):
@@ -131,8 +118,6 @@ def parse_semantic_verification_report(
 
         lean_symbols = []
         lean_files = []
-        verus_identifiers = []
-        verus_files = []
         rust_functions = []
         rust_files = []
 
@@ -151,14 +136,6 @@ def parse_semantic_verification_report(
                     else:
                         if bt not in lean_symbols:
                             lean_symbols.append(bt)
-            elif "**Verus Specification:**" in line_str:
-                for bt in backticks:
-                    if bt.endswith(".rs") or "/" in bt:
-                        if bt not in verus_files:
-                            verus_files.append(bt)
-                    else:
-                        if bt not in verus_identifiers:
-                            verus_identifiers.append(bt)
             elif any(
                 k in line_str
                 for k in [
@@ -200,8 +177,6 @@ def parse_semantic_verification_report(
             "section": section_title,
             "lean_symbols": lean_symbols,
             "lean_files": lean_files,
-            "verus_identifiers": verus_identifiers,
-            "verus_files": verus_files,
             "rust_functions": rust_functions,
             "rust_files": rust_files,
             "component_hashes": component_hashes,

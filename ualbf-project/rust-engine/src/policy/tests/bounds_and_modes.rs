@@ -187,16 +187,16 @@ fn test_harness_flags_ignored() {
 }
 
 #[test]
-fn test_allow_unverified_gpu_flag() {
+fn test_removed_gpu_cli_flag_and_deprecated_env() {
     let _guard = TEST_MUTEX.lock().unwrap();
     let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]).unwrap();
 
-    let flag_cfg = parse_config_from(
+    let flag_err = parse_config_from(
         vec!["engine".to_string(), "--allow-unverified-gpu".to_string()],
         vec![],
     )
-    .expect("Legacy --allow-unverified-gpu flag should warn without failing");
-    assert_eq!(flag_cfg.proof_mode, default_cfg.proof_mode);
+    .expect_err("Removed --allow-unverified-gpu CLI flag must fail closed as unknown");
+    assert!(matches!(flag_err, ConfigError::UnrecognizedFlag { .. }));
 
     let env_cfg = parse_config_from(
         vec!["engine".to_string()],
