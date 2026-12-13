@@ -494,7 +494,7 @@ def hasUnverifiedTactic (content : String) : Bool :=
   (findUnverifiedTactic content).isSome
 
 /-- Stream-hash a file on disk using incremental `Sha256State` (64 KiB chunks). -/
-def sha256FileStreaming (path : System.FilePath) : IO (Except String String) := do
+def streamFileSha256 (path : System.FilePath) : IO (Except String String) := do
   try
     let handle ← IO.FS.Handle.mk path IO.FS.Mode.read
     let mut st := Sha256State.init
@@ -593,7 +593,7 @@ def verifyProofFilesIO (proofDir : System.FilePath) (proofFiles : List ProofFile
     | some tok =>
       return Except.error s!"ERROR: Unverified tactic ('{tok}') detected in proof file: {pf.file}"
     | none => pure ()
-    match ← sha256FileStreaming filePath with
+    match ← streamFileSha256 filePath with
     | Except.error err => return Except.error err
     | Except.ok computed =>
       if !(isProofFileValid pf computed) then
@@ -642,7 +642,7 @@ def checkTheoremRuntime (t : TheoremEntry) (proofDirOpt : Option System.FilePath
         IO.eprintln s!"ERROR: Unverified tactic ('{tok}') detected in theorem file: {t.file}"
         return false
       | none => pure ()
-      match ← sha256FileStreaming path with
+      match ← streamFileSha256 path with
       | Except.error err =>
         IO.eprintln err
         return false
