@@ -131,10 +131,32 @@ jobs:
     if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Writes go through a short-lived GitHub App installation token so the
+    # default GITHUB_TOKEN stays read-only and pull requests opened by the App
+    # trigger ci.yml like any other pull request.
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
+      - name: Require GitHub App Credentials
+        env:
+          APP_CLIENT_ID: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APP_CLIENT_ID}" ] || [ -z "${APP_PRIVATE_KEY}" ]; then
+            echo "::error::AUTOMATION_APP_CLIENT_ID and AUTOMATION_APP_PRIVATE_KEY secrets are required; refusing to publish." >&2
+            exit 1
+          fi
+
+      - name: Mint GitHub App Installation Token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Checkout Trusted Main Branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -158,24 +180,56 @@ jobs:
           mkdir -p docs/assets
           cp -a "${RUNNER_TEMP}/readme-assets/files/." docs/assets/
 
-      - name: Open Pull Request if Assets Changed
+      - name: Open or Update Pull Request if Assets Changed
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          BRANCH: chore/refresh-readme-assets
         run: |
           set -euo pipefail
           if [ -z "$(git status --porcelain docs/assets/)" ]; then
             echo "No changes in docs/assets/; skipping PR creation."
             exit 0
           fi
-          BRANCH="chore/refresh-readme-assets-${GITHUB_RUN_ID}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$BRANCH"
+          REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          BOT_LOGIN="${APP_SLUG}[bot]"
+          BOT_ID="$(gh api "users/${BOT_LOGIN}" --jq .id)"
+          git config user.name "${BOT_LOGIN}"
+          git config user.email "${BOT_ID}+${BOT_LOGIN}@users.noreply.github.com"
+          git checkout -B "$BRANCH"
           git add docs/assets/
           git commit -m "chore(docs): refresh Living README visual assets"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
-          gh pr create \
+
+          EXISTING_PR="$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "$BRANCH" --base main --state open \
+            --json number --jq '.[0].number // empty')"
+
+          # The branch is rebuilt from main on every run, so it is force-pushed,
+          # with a lease on the observed remote tip to avoid clobbering a concurrent push.
+          set +e
+          LS_OUT="$(git ls-remote --exit-code --heads "$REMOTE" "refs/heads/${BRANCH}")"
+          LS_RC=$?
+          set -e
+          if [ "$LS_RC" -ne 0 ] && [ "$LS_RC" -ne 2 ]; then
+            echo "::error::git ls-remote failed with exit code ${LS_RC}." >&2
+            exit "$LS_RC"
+          fi
+          REMOTE_SHA="$(printf '%s' "$LS_OUT" | cut -f1)"
+          git push --force-with-lease="refs/heads/${BRANCH}:${REMOTE_SHA}" "$REMOTE" "HEAD:refs/heads/${BRANCH}"
+
+          if [ -n "$EXISTING_PR" ]; then
+            echo "Updated existing pull request #${EXISTING_PR} in place."
+            exit 0
+          fi
+
+          if ! gh pr create \
+            --repo "${GITHUB_REPOSITORY}" \
             --base main \
             --head "$BRANCH" \
             --title "chore(docs): refresh Living README visual assets" \
-            --body "Automated refresh of docs/assets/ captures from scripts/capture-readme-assets.ts and docs/assets/demo.tape."
+            --body "Automated refresh of docs/assets/ captures from scripts/capture-readme-assets.ts and docs/assets/demo.tape."; then
+            # No open pull request references the branch, so remove it rather than leak it.
+            echo "::error::gh pr create failed; deleting remote branch ${BRANCH}." >&2
+            git push "$REMOTE" --delete "refs/heads/${BRANCH}" \
+              || echo "::warning::Failed to delete remote branch ${BRANCH}." >&2
+            exit 1
+          fi
