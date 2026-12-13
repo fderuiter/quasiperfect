@@ -356,5 +356,14 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/ValuationOrderCert.lean`
 - `UALBF/QPN/ValuationOrderCore.lean`
 - `Validator.lean`
+- `Validator/BundleVerify.lean`
+- `Validator/JsonDecode.lean`
+- `Validator/LegacyCert.lean`
+- `Validator/ManifestAudit.lean`
+- `Validator/ManifestTheorems.lean`
+- `Validator/Sha256.lean`
+- `Validator/StreamVerify.lean`
+- `Validator/WitnessDecode.lean`
+- `Validator/WitnessVerify.lean`
 - `lakefile.lean`
 

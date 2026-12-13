@@ -267,7 +267,7 @@ pub fn prepare_lean_toolchain(
     }
 
     let lean_include = PathBuf::from(&lean_sysroot).join("include");
-    let ir_dir = lean_project.join(".lake/build/ir");
+    let ir_dir = lean_project.join(".lake/build/ir/UALBF");
     let is_gha = env::var("GITHUB_ACTIONS").unwrap_or_default() == "true";
     let is_nix_sandbox = env::var_os("NIX_BUILD_TOP").is_some();
     let lean_version = resolve_lean_version(lean_project, &lean_sysroot);

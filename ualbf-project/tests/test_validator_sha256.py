@@ -183,33 +183,62 @@ def test_fips_180_4_test_vectors():
 
 
 def test_validator_lean_structure_and_no_ffi():
-    """Inspects Validator.lean to ensure pure ByteArray SHA-256 and content payload logic with no FFI sha256File."""
-    validator_path = Path(__file__).parent.parent / "lean4-proofs" / "Validator.lean"
-    content = validator_path.read_text(encoding="utf-8")
+    """Inspects ValidatorLib core modules to ensure pure ByteArray SHA-256, formal theorems, zero import Lean, and no FFI sha256File."""
+    lean_dir = Path(__file__).parent.parent / "lean4-proofs"
+    validator_path = lean_dir / "Validator.lean"
+    sha256_path = lean_dir / "Validator" / "Sha256.lean"
+    theorems_path = lean_dir / "Validator" / "ManifestTheorems.lean"
 
-    # Pure Lean SHA-256 operating on ByteArray
-    assert "def sha256 (data : ByteArray) : String :=" in content
-    assert "def padMessage (msg : ByteArray) : ByteArray :=" in content
+    sha_content = sha256_path.read_text(encoding="utf-8")
+    thm_content = theorems_path.read_text(encoding="utf-8")
+    cli_content = validator_path.read_text(encoding="utf-8")
+
+    # Pure-Init core modules must not import Lean
+    assert "import Lean" not in sha_content
+    assert "import Lean" not in thm_content
+
+    # Thin CLI entrypoint (<200 lines)
+    assert len(cli_content.splitlines()) < 200
+
+    # Pure Lean SHA-256 operating on ByteArray with a single shared compressBlock
+    assert "def sha256 (data : ByteArray) : String :=" in sha_content
+    assert "def padMessage (msg : ByteArray) : ByteArray :=" in sha_content
+    assert sha_content.count("def Sha256State.compressBlock") == 1
+    assert "st.compressBlock" in sha_content
 
     # computeTheoremPayload incorporates ByteArray / String file content
     assert (
         "def computeTheoremPayload (_name : String) (_file : String) (_status : String) (content : ByteArray) : ByteArray :="
-        in content
+        in thm_content
     )
 
     # isTheoremValid computes pure SHA-256 over combined metadata and file content payload
     assert (
         "def isTheoremValid (t : TheoremEntry) (content : ByteArray) : Bool :="
-        in content
+        in thm_content
     )
 
     # Formal Lean theorems
-    assert "theorem valid_theorem_is_proven" in content
-    assert "theorem valid_theorem_checksum_matches" in content
+    assert "theorem valid_theorem_is_proven" in thm_content
+    assert "theorem valid_theorem_checksum_matches" in thm_content
+    assert "theorem valid_proof_file_nonempty" in thm_content
+    assert "theorem valid_proof_file_checksum_matches" in thm_content
+    assert "theorem valid_conjectural_theorem_is_conjectural" in thm_content
+    assert "theorem valid_conjectural_theorem_has_hypothesis" in thm_content
+    assert "theorem valid_conjectural_theorem_checksum_matches" in thm_content
 
-    # No external FFI sha256File dependency
-    assert "sha256File" not in content
-    assert "opaque sha256File" not in content
+    # No external FFI sha256File dependency across Validator.lean and Validator/*.lean
+    all_validator_files = [
+        validator_path,
+        *sorted((lean_dir / "Validator").glob("*.lean")),
+    ]
+    assert len(all_validator_files) > 1
+    for vf in all_validator_files:
+        text = vf.read_text(encoding="utf-8")
+        assert "sha256File" not in text, f"Unexpected sha256File in {vf.name}"
+        assert "opaque sha256File" not in text, (
+            f"Unexpected opaque sha256File in {vf.name}"
+        )
 
 
 def test_pure_specification_matches_proof_manifest():
