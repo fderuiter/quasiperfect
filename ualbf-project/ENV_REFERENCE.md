@@ -43,7 +43,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_SKIP_CERT` | boolean | `false` | Active | Explicitly opt out of formal Ed25519 certificate generation (allows running builds compiled with --no-default-features) |
 | `UALBF_STATUS_ADDR` | string | `null` | Active | Optional bind address (host:port) for the read-only HTTP status endpoint in controller mode |
 | `UALBF_STATUS_INTERVAL_SEC` | integer | `30` | Active | Interval in seconds between periodic ControllerStatus progress summaries in controller mode |
-| `UALBF_TARGET_MAX_LOG10` | integer | `43` | Active | Upper bound log10 exponent for search space (N < 10^max) |
+| `UALBF_TARGET_MAX_LOG10` | integer | `46` | Active | Upper bound log10 exponent for search space (N < 10^max) |
 | `UALBF_TARGET_MIN_LOG10` | integer | `37` | Active | Lower bound log10 exponent for search space (N > 10^min) |
 | `UALBF_THREADS` | integer | `null` | Active | Maximum number of Rayon worker threads for parallel search (null = use all available host cores) |
 | `UALBF_TRIAL_DIVISION_LIMIT` | integer | `10000000` | Active | Trial division search limit used when attempting small prime factor discovery during search branch expansion |

@@ -356,7 +356,7 @@
   },
   "UALBF_TARGET_MAX_LOG10": {
     "type": "integer",
-    "default": 43,
+    "default": 46,
     "allowed_values": null,
     "status": "active",
     "description": "Upper bound log10 exponent for search space (N < 10^max)."

@@ -144,8 +144,12 @@ theorem qpn_lower_bound_coprime_15_sq {N : ℕ} (h_qpn : IsQuasiperfect N)
       ([7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61].map (· ^ 2)).prod)
     (qpn_prod_sq_ge_of_prime_chain h_qpn
       [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61] (by decide)
-      (by simpa [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] using
-        qpn_coprime_15_omega_bound h_qpn h_coprime)
+      (by
+        have h16 := qpn_coprime_15_omega_bound h_qpn h_coprime
+        simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h16
+        have hlen : [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61].length = 15 := by
+          decide
+        omega)
       (qpn_coprime_15_primes_ge_7 h_qpn h_coprime))
 
 end UALBF.QPN.AnalyticalLowerBound

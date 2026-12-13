@@ -64,9 +64,9 @@
   <!-- 4 Verified Metric Cards -->
   <g transform="translate(108, 360)">
     <rect class="stat-card" x="0" y="0" width="248" height="128" rx="12" />
-    <text id="social-theorems-ratio" class="stat-val" x="22" y="54">365 / 382</text>
+    <text id="social-theorems-ratio" class="stat-val" x="22" y="54">369 / 386</text>
     <text class="stat-lbl" x="22" y="86">Proven Lean 4 theorems</text>
-    <text id="social-proof-files" class="stat-lbl" x="22" y="108">across 253 proof files</text>
+    <text id="social-proof-files" class="stat-lbl" x="22" y="108">across 254 proof files</text>
 
     <rect class="stat-card" x="272" y="0" width="248" height="128" rx="12" />
     <text id="social-euler-coprime3" class="stat-val" x="294" y="54">2.0067</text>
@@ -74,8 +74,8 @@
     <text id="social-euler-div3" class="stat-lbl" x="294" y="108">2.0092 for 3-divisible N</text>
 
     <rect class="stat-card" x="544" y="0" width="248" height="128" rx="12" />
-    <text class="stat-val" x="566" y="54">omega >= 15</text>
-    <text class="stat-lbl" x="566" y="86">Prasad-Sunitha bound</text>
+    <text class="stat-val" x="566" y="54">omega >= 16</text>
+    <text class="stat-lbl" x="566" y="86">Coprime-15 bound</text>
     <text class="stat-lbl" x="566" y="108">when gcd(N, 15) = 1</text>
 
     <rect class="stat-card" x="816" y="0" width="248" height="128" rx="12" />

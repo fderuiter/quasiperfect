@@ -255,7 +255,11 @@ fn test_refactored_boolean_bounds_selection() {
                             dynamic_min_factors,
                             ..
                         } => {
-                            assert_eq!(dynamic_min_factors, 15, "Expected Prasad-Sunitha bound of 15 when both factor 3 and 5 are starved");
+                            assert_eq!(
+                                dynamic_min_factors,
+                                crate::manifest_constants::PRASAD_SUNITHA_PROOF_BOUND as usize,
+                                "Expected Prasad-Sunitha manifest bound when both factor 3 and 5 are starved"
+                            );
                             assert_eq!(
                                 event.verification_status,
                                 "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"

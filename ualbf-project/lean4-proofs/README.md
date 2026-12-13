@@ -242,6 +242,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/AnalyticalLowerBound.lean`
 - `UALBF/QPN/BaselineLowerBound.lean`
 - `UALBF/QPN/BasicProperties.lean`
+- `UALBF/QPN/Coprime15Omega16Cert.lean`
 - `UALBF/QPN/Coprime3Omega8Cert.lean`
 - `UALBF/QPN/Coprime3Omega9Cert.lean`
 - `UALBF/QPN/Div3Omega8Cert.lean`

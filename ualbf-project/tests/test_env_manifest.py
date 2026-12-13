@@ -63,7 +63,7 @@ class TestEnvManifestAndUtil(unittest.TestCase):
             self.assertEqual(env_util.get_env_var("UALBF_MAX_CERT_SIZE_MB"), 10.0)
             self.assertEqual(env_util.get_env_var("UALBF_SIEVE_LIMIT"), 0)
             self.assertEqual(env_util.get_env_var("UALBF_TARGET_MIN_LOG10"), 37)
-            self.assertEqual(env_util.get_env_var("UALBF_TARGET_MAX_LOG10"), 43)
+            self.assertEqual(env_util.get_env_var("UALBF_TARGET_MAX_LOG10"), 46)
             self.assertIsNone(env_util.get_env_var("UALBF_THREADS"))
             self.assertIsNone(env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY"))
 

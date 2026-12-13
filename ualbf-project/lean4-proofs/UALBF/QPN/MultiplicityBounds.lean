@@ -246,13 +246,20 @@ theorem qpn_two_mul_add_one_bigOmega_ge_8_coprime_3 {N : ℕ}
     8 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
   le_trans (by omega) (qpn_two_mul_add_one_bigOmega_ge_9_coprime_3 h_qpn h_coprime)
 
-/-- Coprime-to-15 lower bound: `Ω(2N + 1) ≥ 15` when `gcd(N, 15) = 1`. -/
+/-- Coprime-to-15 lower bound: `Ω(2N + 1) ≥ 16` when `gcd(N, 15) = 1`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_16_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) : 16 ≤ (2 * N + 1).factorization.sum (fun _ k => k) := by
+  have h16 := qpn_coprime_15_omega_bound h_qpn h_coprime
+  simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h16
+  exact le_trans h16 (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
+
+/-- Coprime-to-15 lower bound: `Ω(2N + 1) ≥ 15` when `gcd(N, 15) = 1`
+    (corollary of `qpn_two_mul_add_one_bigOmega_ge_16_coprime_15`). -/
 @[ualbf_core_theorem]
 theorem qpn_two_mul_add_one_bigOmega_ge_15_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 15 = 1) : 15 ≤ (2 * N + 1).factorization.sum (fun _ k => k) := by
-  have h15 := qpn_coprime_15_omega_bound h_qpn h_coprime
-  simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h15
-  exact le_trans h15 (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
+    (h_coprime : N.gcd 15 = 1) : 15 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_two_mul_add_one_bigOmega_ge_16_coprime_15 h_qpn h_coprime)
 
 /-! ### Part 3: `Ω(N)` Bounds -/
 
@@ -318,14 +325,14 @@ theorem qpn_bigOmega_ge_20_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     20 ≤ N.factorization.sum (fun _ k => k) :=
   le_trans (by omega) (qpn_bigOmega_ge_22_div_5_coprime_3 h_qpn h_coprime h5)
 
-/-- Branch `gcd(N, 15) = 1`: `Ω(N) ≥ 30` (since `v_p(N) ≥ 2` for all `p ∣ N`
-    and `ω(N) ≥ 15`, giving `15 * 2 = 30`). -/
+/-- Branch `gcd(N, 15) = 1`: `Ω(N) ≥ 32` (since `v_p(N) ≥ 2` for all `p ∣ N`
+    and `ω(N) ≥ 16`, giving `16 * 2 = 32`). -/
 @[ualbf_core_theorem]
-theorem qpn_bigOmega_ge_30_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+theorem qpn_bigOmega_ge_32_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
-    30 ≤ N.factorization.sum (fun _ k => k) := by
-  have h15 := qpn_coprime_15_omega_bound h_qpn h_coprime
-  simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h15
+    32 ≤ N.factorization.sum (fun _ k => k) := by
+  have h16 := qpn_coprime_15_omega_bound h_qpn h_coprime
+  simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h16
   have h_sum : 2 * N.primeFactors.card ≤ N.factorization.sum (fun _ k => k) := by
     unfold Finsupp.sum
     calc 2 * N.primeFactors.card
@@ -333,6 +340,13 @@ theorem qpn_bigOmega_ge_30_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
       _ ≤ ∑ p ∈ N.primeFactors, N.factorization p :=
           Finset.sum_le_sum fun p hp => qpn_factorization_ge_two h_qpn hp
   omega
+
+/-- Branch `gcd(N, 15) = 1`: `Ω(N) ≥ 30` (corollary of `qpn_bigOmega_ge_32_coprime_15`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_30_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) :
+    30 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_32_coprime_15 h_qpn h_coprime)
 
 /-- Unconditional lower bound: `Ω(N) ≥ 16` for every quasiperfect number `N`. -/
 @[ualbf_core_theorem]
@@ -423,12 +437,12 @@ theorem qpn_tau_ge_15309_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     15309 ≤ N.divisors.card :=
   le_trans (by omega) (qpn_tau_ge_45927_div_5_coprime_3 h_qpn h_coprime h5)
 
-/-- Branch `gcd(N, 15) = 1`: `τ(N) ≥ 14348907 = 3^15`. -/
+/-- Branch `gcd(N, 15) = 1`: `τ(N) ≥ 43046721 = 3^16`. -/
 @[ualbf_core_theorem]
-theorem qpn_tau_ge_14348907_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+theorem qpn_tau_ge_43046721_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
-    14348907 ≤ N.divisors.card := by
-  have h15 := qpn_coprime_15_omega_bound h_qpn h_coprime
+    43046721 ≤ N.divisors.card := by
+  have h16 := qpn_coprime_15_omega_bound h_qpn h_coprime
   rw [card_divisors_eq_prod_primeFactors h_qpn.1.ne']
   have h_prod : 3 ^ N.primeFactors.card ≤
       ∏ p ∈ N.primeFactors, (N.factorization p + 1) := by
@@ -439,12 +453,20 @@ theorem qpn_tau_ge_14348907_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
             have := qpn_factorization_ge_two h_qpn hp
             omega
   have h_pow : 3 ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ 3 ^ N.primeFactors.card :=
-    Nat.pow_le_pow_right (by omega) h15
-  have h_eval : 14348907 = 3 ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND := by
+    Nat.pow_le_pow_right (by omega) h16
+  have h_eval : 43046721 = 3 ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND := by
     simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND]
     norm_num
   rw [h_eval]
   exact le_trans h_pow h_prod
+
+/-- Branch `gcd(N, 15) = 1`: `τ(N) ≥ 14348907 = 3^15`
+    (corollary of `qpn_tau_ge_43046721_coprime_15`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_14348907_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) :
+    14348907 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_43046721_coprime_15 h_qpn h_coprime)
 
 /-- Unconditional lower bound: `τ(N) ≥ 3645` for every quasiperfect number `N`. -/
 @[ualbf_core_theorem]

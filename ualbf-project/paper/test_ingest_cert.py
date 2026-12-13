@@ -1289,7 +1289,9 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
                 os.path.join(out_dir, "verification_manifest.tex"), encoding="utf-8"
             ) as f:
                 verif_tex = f.read()
+            self.assertIn("\\begin{longtable}{|l|r|r|}", verif_tex)
             self.assertIn("\\label{tab:module_manifest}", verif_tex)
+            self.assertNotIn("\\begin{table}[htbp]", verif_tex)
             self.assertIn("\\texttt{UALBF/QPN/Valuation.lean} & 1 & 0", verif_tex)
             self.assertIn("\\texttt{UALBF/QPN/TouchardQPN.lean} & 1 & 0", verif_tex)
             self.assertIn("\\texttt{UALBF/QPN/ABCBridge.lean} & 0 & 1", verif_tex)
