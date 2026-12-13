@@ -152,10 +152,17 @@ def test_validate_site_internal_links_detects_broken_and_accepts_valid(
     captured = capsys.readouterr()
     assert "/missing-route/" in captured.err
 
-    # Fix broken link and verify pass
+    # Fix broken link and verify pass (including Astro static .ts endpoints)
+    data_dir = pages_dir / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "verified-manifests.json.ts").write_text(
+        "export function GET() { return new Response('{}'); }\n",
+        encoding="utf-8",
+    )
     (pages_dir / "index.astro").write_text(
         '<a href={withBase("/bounds/")}>Bounds</a>\n'
-        '<a href={withBase("/main.pdf")}>Paper</a>\n',
+        '<a href={withBase("/main.pdf")}>Paper</a>\n'
+        '<a href={withBase("/data/verified-manifests.json")}>Manifests</a>\n',
         encoding="utf-8",
     )
     assert validate_docs.validate_site_internal_links(str(tmp_path)) is True
