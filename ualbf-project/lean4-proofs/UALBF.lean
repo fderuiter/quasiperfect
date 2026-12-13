@@ -37,6 +37,9 @@ import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.ReflectiveCertCore
 import UALBF.QPN.ReflectiveCertSoundness
 import UALBF.QPN.SigmaDiophantine
+import UALBF.QPN.SigmaSmoothness139CertAssembly
+import UALBF.QPN.SigmaSmoothness139Core
+import UALBF.QPN.SigmaSmoothness139Verifier
 import UALBF.QPN.SmallestPrimeBound
 import UALBF.QPN.SmoothnessBound
 import UALBF.QPN.SmoothnessStraddleCore

@@ -58,6 +58,7 @@ reflecting the logical dependency structure of the proofs:
     (\texttt{QPN/\allowbreak{}TouchardQPN.\allowbreak{}lean}), smoothness and
     prime-factor bounds
     (\texttt{QPN/\allowbreak{}SmoothnessBound.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}SigmaSmoothness139Verifier.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}SmoothnessStraddleVerifier.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}SmallestPrimeBound.\allowbreak{}lean}, and
     \texttt{QPN/\allowbreak{}LargestPrimeFactor.\allowbreak{}lean}),
@@ -425,6 +426,18 @@ This unconditional bound is formalized in \texttt{QPN/SmoothnessBound.lean}
 as \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}not\_\allowbreak{}18\_\allowbreak{}smooth},
 \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}largest\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}ge\_\allowbreak{}19},
 and \texttt{qpn\_\allowbreak{}two\_\allowbreak{}mul\_\allowbreak{}add\_\allowbreak{}one\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}ge\_\allowbreak{}19}.
+Combining a prime-$\mathrm{minFac}$ reduction with a zero-Mathlib sharded
+pure-kernel certificate below $65\,539$
+(\texttt{QPN/\allowbreak{}SigmaSmoothness139Core.\allowbreak{}lean},
+\texttt{QPN/\allowbreak{}SigmaSmoothness139CertAssembly.\allowbreak{}lean},
+\texttt{QPN/\allowbreak{}SigmaSmoothness139Verifier.\allowbreak{}lean}) and
+exact rational Rankin tail bounds (\texttt{Pure/\allowbreak{}RationalBounds.\allowbreak{}lean},
+\texttt{QPN/\allowbreak{}SmoothnessBound.\allowbreak{}lean}) strengthens this
+unconditionally to $P^{+}(2N+1) \ge 139$
+(\texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}not\_\allowbreak{}138\_\allowbreak{}smooth},
+\texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}largest\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}ge\_\allowbreak{}139},
+and \texttt{largestPrimeFactor\_\allowbreak{}sigma\_\allowbreak{}ge\_\allowbreak{}139}
+in \texttt{QPN/\allowbreak{}LargestPrimeFactor.\allowbreak{}lean}).
 
 
 %% -------------------------------------------------------------------

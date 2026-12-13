@@ -106,6 +106,15 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
     summary:
       'Zero-Mathlib pure-kernel reflective smoothness-straddle core (verifySmoothnessBound, checkSmoothnessSkeleton/Shard) with 70-prime certified valuation floors, O(1) incremental suffix products, early overflow pruning, internal p=3/p=7 straddling, and prefix-sharded rfl verification.',
   },
+  'UALBF/QPN/SigmaSmoothness139Core.lean': {
+    includeWithoutTheorems: true,
+    summary:
+      'Zero-Mathlib pure-kernel reflective checker for 138-smooth sigma(p^(r-1)) below P_cut = 65539 across all 9 odd primes r in R(Q_{<139}) with 32-shard rfl verification.',
+  },
+  'UALBF/QPN/SigmaSmoothness139Verifier.lean': {
+    summary:
+      'Soundness bridge for the 32-shard pure-kernel certificate (sigma_smoothness_139_small_primes) establishing only (7, 3) and (3, 5) are D_r-smooth below 65539.',
+  },
   'UALBF/QPN/Div3Omega8Core.lean': {
     includeWithoutTheorems: true,
     summary:
