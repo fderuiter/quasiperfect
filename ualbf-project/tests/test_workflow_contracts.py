@@ -5,6 +5,33 @@ import subprocess
 import textwrap
 from pathlib import Path
 
+APP_TOKEN_ACTION_RE = re.compile(
+    r"uses: actions/create-github-app-token@[0-9a-f]{40} # v\d"
+)
+
+
+def _assert_app_token_contract(job_block: str) -> None:
+    """Assert a job keeps GITHUB_TOKEN read-only and writes through a fail-closed GitHub App token."""
+    perm_match = re.search(
+        r"^    permissions:\n((?:      [^\n]+\n)+)", job_block, flags=re.MULTILINE
+    )
+    assert perm_match is not None
+    assert perm_match.group(1) == "      contents: read\n"
+    assert "secrets.GITHUB_TOKEN" not in job_block
+    assert APP_TOKEN_ACTION_RE.search(job_block) is not None
+    assert "id: app-token" in job_block
+    assert "client-id: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}" in job_block
+    assert "private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}" in job_block
+    assert "permission-contents: write" in job_block
+    assert "permission-pull-requests: write" in job_block
+    assert "GH_TOKEN: ${{ steps.app-token.outputs.token }}" in job_block
+
+    # Credentials are checked before the token is minted or anything is written.
+    require_idx = job_block.index("- name: Require GitHub App Credentials")
+    mint_idx = job_block.index("id: app-token")
+    assert require_idx < mint_idx
+    assert '[ -z "${APP_CLIENT_ID}" ] || [ -z "${APP_PRIVATE_KEY}" ]' in job_block
+
 
 def test_auto_merge_workflow_split_and_core_file_rules() -> None:
     """Verify auto-merge.yml splits read-only classify and checkout-free write-only merge jobs."""
@@ -46,6 +73,8 @@ def test_auto_merge_workflow_split_and_core_file_rules() -> None:
     assert "contents: read" in classify_block
     assert "pull-requests: read" in classify_block
     assert "write" not in classify_block
+    assert "AUTOMATION_APP_" not in classify_block
+    assert "create-github-app-token" not in classify_block
     assert "ref: ${{ github.event.pull_request.base.ref }}" in classify_block
     assert "gh api --paginate" in classify_block
     assert "gh pr view" not in classify_block
@@ -55,13 +84,16 @@ def test_auto_merge_workflow_split_and_core_file_rules() -> None:
     assert "is_core_file()" not in classify_block
 
     # auto-approve-merge job: depends on classify, gated on eligible == 'true' and fork guard,
-    # write permissions, no checkout, and slurped review pagination
+    # read-only GITHUB_TOKEN with writes via a SHA-pinned GitHub App token, no checkout,
+    # and slurped review pagination
     assert "needs: classify" in merge_block
     assert "needs.classify.outputs.eligible == 'true'" in merge_block
     assert fork_guard in merge_block
-    assert "contents: write" in merge_block
-    assert "pull-requests: write" in merge_block
+    _assert_app_token_contract(merge_block)
     assert "actions/checkout" not in merge_block
+    assert "github-actions[bot]" not in merge_block
+    assert "BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]" in merge_block
+    assert 'select(.user.login == \\"${BOT_LOGIN}\\"' in merge_block
     assert "gh api --paginate --slurp" in merge_block
     assert "/reviews?per_page=100" in merge_block
     assert re.search(r"--jq[^\n]*\badd\b", merge_block) is not None
@@ -266,14 +298,37 @@ def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
         "if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'"
         in publish_block
     )
-    assert "contents: write" in publish_block
-    assert "pull-requests: write" in publish_block
+    _assert_app_token_contract(publish_block)
     assert "ref: main" in publish_block
     assert "persist-credentials: false" in publish_block
     assert re.search(r"uses: actions/download-artifact@[0-9a-f]{40}", publish_block)
     assert "sha256sum -c --quiet ../assets.sha256" in publish_block
     assert "npm " not in publish_block
     assert "node " not in publish_block
+
+    # The capture job never sees the App secrets
+    assert "AUTOMATION_APP_" not in capture_block
+    assert "create-github-app-token" not in capture_block
+
+    # One deterministic refresh branch, reused when its pull request is already open
+    assert "BRANCH: chore/refresh-readme-assets\n" in publish_block
+    assert "GITHUB_RUN_ID" not in publish_block
+    assert "github-actions[bot]" not in publish_block
+    assert (
+        'gh pr list --repo "${GITHUB_REPOSITORY}" --head "$BRANCH" --base main --state open'
+        in publish_block
+    )
+    assert '--force-with-lease="refs/heads/${BRANCH}:${REMOTE_SHA}"' in publish_block
+    list_idx = publish_block.index("gh pr list")
+    push_idx = publish_block.index("--force-with-lease")
+    create_idx = publish_block.index("gh pr create")
+    assert list_idx < push_idx < create_idx
+
+    # A failed gh pr create deletes the remote branch and fails the job
+    assert "if ! gh pr create" in publish_block
+    cleanup_block = publish_block[create_idx:]
+    assert 'git push "$REMOTE" --delete "refs/heads/${BRANCH}"' in cleanup_block
+    assert "exit 1" in cleanup_block
 
 
 def test_setup_python_action_uses_hash_locked_requirements_and_cache_glob() -> None:
