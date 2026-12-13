@@ -679,13 +679,12 @@ $1/n^3 \le \frac{1}{2}\!\left(1/(n-1)^2 - 1/n^2\right)$
 (equivalent to $2(n-1)^2 \le n(2n-1)$, i.e., $2 \le 3n$). Each term on
 the right is non-negative, so embedding $S \subseteq \{K, \ldots, \max S\}$
 and telescoping:
-\[
+\begin{align*}
   \sum_{n \in S}\!\frac{1}{n^3}
-  \;\le\;
-  \frac{1}{2}\sum_{n=K}^{\max S}\!\left(\frac{1}{(n-1)^2}-\frac{1}{n^2}\right)
-  = \frac{1}{2}\!\left(\frac{1}{(K-1)^2} - \frac{1}{(\max S)^2}\right)
+  &\le \frac{1}{2}\sum_{n=K}^{\max S}\!\left(\frac{1}{(n-1)^2}-\frac{1}{n^2}\right) \\
+  &= \frac{1}{2}\!\left(\frac{1}{(K-1)^2} - \frac{1}{(\max S)^2}\right)
   \le \frac{1}{2(K-1)^2}. \qedhere
-\]
+\end{align*}
 \end{proof}
 
 \begin{lemma}[Weierstrass Inverse Inequality]\label{lem:cf-weier}
