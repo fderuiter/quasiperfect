@@ -1155,32 +1155,6 @@ pub fn check_starvation_kill_lean(s_l: u128, n_l: u128, best_num: u128, best_den
 }
 
 #[cfg(test)]
-pub fn check_cdg_forced_kill_lean(
-    s_l: u128,
-    n_l: u128,
-    forced_num: u128,
-    forced_den: u128,
-    target_num: u64,
-    target_den: u64,
-) -> bool {
-    initialize_lean_runtime();
-    unsafe {
-        ualbf_check_cdg_forced_kill(
-            s_l as u64,
-            (s_l >> 64) as u64,
-            n_l as u64,
-            (n_l >> 64) as u64,
-            forced_num as u64,
-            (forced_num >> 64) as u64,
-            forced_den as u64,
-            (forced_den >> 64) as u64,
-            target_num,
-            target_den,
-        ) != 0
-    }
-}
-
-#[cfg(test)]
 #[path = "lean_ffi_tests.rs"]
 mod tests;
 

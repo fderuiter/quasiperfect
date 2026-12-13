@@ -561,31 +561,6 @@ fn test_pruning_checks_differential_parity_with_lean() {
             sl, nl, bnum, bden
         );
     }
-
-    let cdg_cases = [
-        (10u128, 10u128, 3u128, 1u128, 2u64, 1u64),
-        (10, 10, 2, 1, 2, 1),
-        (10, 10, 1, 1, 2, 1),
-        (13, 9, 31, 25, 2, 1),
-        (57, 49, 13, 9, 20442, 10000),
-        (1 << 40, 1 << 40, 20443, 10000, 20442, 10000),
-    ];
-    for (sl, nl, fnum, fden, tnum, tden) in cdg_cases {
-        let rust_res = crate::pruning_dispatch::check_cdg_forced_kill(
-            sl,
-            nl,
-            fnum,
-            fden,
-            tnum as u128,
-            tden as u128,
-        );
-        let lean_res = check_cdg_forced_kill_lean(sl, nl, fnum, fden, tnum, tden);
-        assert_eq!(
-            rust_res, lean_res,
-            "CDG forced pruning parity mismatch for ({}, {}, {}, {}, {}, {})",
-            sl, nl, fnum, fden, tnum, tden
-        );
-    }
 }
 
 #[test]

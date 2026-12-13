@@ -356,6 +356,23 @@ for (const page of ['index.html', 'explainer/index.html', 'foundations/index.htm
   }
 }
 
+const forbiddenActiveCdgPhrases = [
+  'The CDG &quot;forced cascade&quot; pruning rule',
+  'The CDG "forced cascade" pruning rule',
+  'CDG / Rule B Prune',
+  'unverified prototype heuristics (CDG forced-cascade',
+  'Unverified prototype rules (such as CDG forced-cascade',
+  'CDG forced-cascade treats primes dividing sigma(N)',
+  'prototype rules like CDG forced-cascade',
+];
+for (const [page, html] of pageContents.entries()) {
+  for (const phrase of forbiddenActiveCdgPhrases) {
+    if (html.includes(phrase)) {
+      fail(`Stale active CDG forced-cascade pruning claim "${phrase}" detected in ${page}`);
+    }
+  }
+}
+
 // 7. Verify KaTeX pre-rendering and zero KaTeX errors
 for (const [page, html] of pageContents.entries()) {
   if (html.includes('katex-error')) {

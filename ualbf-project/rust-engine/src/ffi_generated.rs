@@ -111,18 +111,6 @@ extern "C" {
         bden_lo: u64,
         bden_hi: u64,
     ) -> u8;
-    pub fn ualbf_check_cdg_forced_kill(
-        sl_lo: u64,
-        sl_hi: u64,
-        nl_lo: u64,
-        nl_hi: u64,
-        fnum_lo: u64,
-        fnum_hi: u64,
-        fden_lo: u64,
-        fden_hi: u64,
-        tnum: u64,
-        tden: u64,
-    ) -> u8;
 }
 
 #[no_mangle]

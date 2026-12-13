@@ -75,8 +75,9 @@ const hagisBound = bounds.omega_bounds.hagis1982.proof_bound;
       Branches are pruned using Lean-verified <MathFormula tex={String.raw`\omega(N)`} /> lower bounds (
       <MathFormula tex={`\\omega(N) \\ge ${prasadBound}`} /> for <MathFormula tex={String.raw`\gcd(N, 15) = 1`} /> and{' '}
       <MathFormula tex={`\\omega(N) \\ge ${hagisBound}`} /> unconditionally) and exact rational abundancy ceilings from{' '}
-      <code>ualbf-project/bounds_manifest.json</code>. Unverified prototype rules (such as CDG forced-cascade and Rule B) are
-      explicitly flagged and rejected by <code>checkCert</code>.
+      <code>ualbf-project/bounds_manifest.json</code>. Any unverified or removed legacy heuristic (such as the removed CDG
+      forced-cascade rule or Rule B) is explicitly flagged via <code>LeafReason.unsound</code> and rejected by{' '}
+      <code>checkCert</code>.
     </p>
 
     <BipartitionTreeIsland

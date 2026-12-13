@@ -211,14 +211,25 @@ export function verifyDfsTree({ bigintMath, dfsTree, proofManifest, boundsManife
     if ('primePowers' in node || 'abundancy' in node) {
       fail(`Schematic DFS node "${node.id}" must not define concrete primePowers or abundancy`);
     }
+    if (node.id === 'unverified_cdg') {
+      fail('Schematic DFS node must not use stale id "unverified_cdg"');
+    }
+    const combinedText = `${node.title} ${node.omegaRule} ${node.rule} ${node.explanation}`;
+    if (
+      /CDG\s*\/\s*Rule B Prune/i.test(combinedText) ||
+      /CDG forced-cascade treats primes/i.test(combinedText) ||
+      /engine forced-cascade/i.test(combinedText)
+    ) {
+      fail(`Schematic DFS node "${node.id}" still claims CDG forced-cascade pruning is active`);
+    }
   }
 
   if (!foundationsHtml.includes('Schematic / Illustrative')) {
     fail('Built foundations/index.html is missing "Schematic / Illustrative" label for schematic DFS nodes');
   }
-  for (const forbidden of ['725209561/300125025', '19/10 (', '199/100 (']) {
+  for (const forbidden of ['725209561/300125025', '19/10 (', '199/100 (', 'CDG / Rule B Prune']) {
     if (foundationsHtml.includes(forbidden)) {
-      fail(`Built foundations/index.html still contains forbidden legacy DFS ratio "${forbidden}"`);
+      fail(`Built foundations/index.html still contains forbidden legacy DFS token "${forbidden}"`);
     }
   }
 

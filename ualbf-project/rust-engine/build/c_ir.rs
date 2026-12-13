@@ -18,7 +18,6 @@ pub const REQUIRED_LEAN_SYMBOLS: &[&str] = &[
     "ualbf_target_abundance_num",
     "ualbf_target_abundance_den",
     "ualbf_check_starvation_kill",
-    "ualbf_check_cdg_forced_kill",
 ];
 
 pub fn audit_nm_symbol_table(nm_output: &str) -> Result<(), String> {

@@ -390,8 +390,8 @@ const stepNav = [
           <a href={proofAnchor(checkShardedThm.name)}><code>checkShardedCert_sound</code></a>.
         </li>
         <li>
-          <strong>Zero unverified heuristics:</strong> Any pruning step lacking a Lean proof—such as prototype rules
-          like CDG forced-cascade or Rule B—is rejected outright by <code>checkCert</code>. Only the{' '}
+          <strong>Zero unverified heuristics:</strong> Any pruning step lacking a Lean proof—such as removed legacy
+          heuristics like CDG forced-cascade or unverified Rule B rules—is rejected outright by <code>checkCert</code>. Only the{' '}
           <strong>{tcbFileCount} files</strong> in the Trusted Computing Base (TCB) need to be trusted.
         </li>
       </ul>
