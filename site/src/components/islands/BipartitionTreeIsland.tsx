@@ -223,8 +223,8 @@ export default function BipartitionTreeIsland({
         <code>
           {eulerCeilingDiv3Num}/{eulerCeilingDiv3Den}
         </code>{' '}
-        for <code>3 | N</code> / unconditional). Proven Lean rules are distinguished from unverified prototype
-        heuristics (CDG forced-cascade, Rule B).
+        for <code>3 | N</code> / unconditional). Proven Lean rules are distinguished from unverified or removed legacy
+        heuristics rejected via <code>LeafReason.unsound</code>.
       </p>
 
       <div class="island-controls">
@@ -287,7 +287,7 @@ export default function BipartitionTreeIsland({
             Interactive prefix tree grounded in bounds_manifest.json showing unconditional omega(N) &gt;={' '}
             {hagis1982Bound}, coprime-to-15 omega(N) &gt;= {prasadSunithaBound}, Euler ceilings {eulerCeilingNum}/
             {eulerCeilingDen} (3 ∤ N) and {eulerCeilingDiv3Num}/{eulerCeilingDiv3Den} (3 | N / unconditional), proven
-            overflow/starvation prunes, unverified CDG/Rule B heuristics, and Phase 4 handoff.
+            overflow/starvation prunes, unverified/removed heuristic rejection, and Phase 4 handoff.
           </desc>
 
           {/* Edges */}

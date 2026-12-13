@@ -351,17 +351,3 @@ uint8_t ualbf_check_starvation_kill(
     unsigned __int128 bden = ((unsigned __int128)bden_hi << 64) | bden_lo;
     return (sl * bnum < 2 * nl * bden) ? 1 : 0;
 }
-
-uint8_t ualbf_check_cdg_forced_kill(
-    uint64_t sl_lo, uint64_t sl_hi,
-    uint64_t nl_lo, uint64_t nl_hi,
-    uint64_t fnum_lo, uint64_t fnum_hi,
-    uint64_t fden_lo, uint64_t fden_hi,
-    uint64_t tnum, uint64_t tden
-) {
-    unsigned __int128 sl = ((unsigned __int128)sl_hi << 64) | sl_lo;
-    unsigned __int128 nl = ((unsigned __int128)nl_hi << 64) | nl_lo;
-    unsigned __int128 fnum = ((unsigned __int128)fnum_hi << 64) | fnum_lo;
-    unsigned __int128 fden = ((unsigned __int128)fden_hi << 64) | fden_lo;
-    return ((sl * fnum) * (unsigned __int128)tden > (nl * fden) * (unsigned __int128)tnum) ? 1 : 0;
-}

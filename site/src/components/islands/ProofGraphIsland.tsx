@@ -138,7 +138,8 @@ const CERT_TREE_CONSTRUCTORS = [
   },
   {
     name: 'CertTree.leaf (LeafReason.unsound)',
-    detail: 'CDG forced-cascade or Rule B pruning — unconditionally rejected by checkCert',
+    detail:
+      'Removed legacy or unverified heuristics (e.g., removed CDG forced-cascade or Rule B pruning) — unconditionally rejected by checkCert',
     status: 'rejected' as const,
   },
 ];

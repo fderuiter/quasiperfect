@@ -866,6 +866,29 @@ REMOVED_ARCHITECTURE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("RNS512", re.compile(r"\bRNS512\b")),
     ("Apple Metal", re.compile(r"\bApple\s+Metal\b")),
     ("Montgomery", re.compile(r"\bMontgomery\b")),
+    (
+        "ualbf_check_cdg_forced_kill",
+        re.compile(
+            r"(?<![A-Za-z0-9_])ualbf(?:\\_|_)(?:\\allowbreak\{\})?check(?:\\_|_)(?:\\allowbreak\{\})?cdg(?:\\_|_)(?:\\allowbreak\{\})?forced(?:\\_|_)(?:\\allowbreak\{\})?kill\b"
+        ),
+    ),
+    (
+        "check_cdg_forced_kill",
+        re.compile(
+            r"(?<![A-Za-z0-9_])check(?:\\_|_)(?:\\allowbreak\{\})?cdg(?:\\_|_)(?:\\allowbreak\{\})?forced(?:\\_|_)(?:\\allowbreak\{\})?kill\b"
+        ),
+    ),
+    (
+        "CDG forced-cascade",
+        re.compile(r"\bCDG\s+(?:``|\"|')?forced[- ]cascade\b", re.IGNORECASE),
+    ),
+    (
+        "cdg_forced_cascade",
+        re.compile(
+            r"(?<![A-Za-z0-9_])cdg(?:\\_|_)(?:\\allowbreak\{\})?forced(?:\\_|_)(?:\\allowbreak\{\})?cascade\b",
+            re.IGNORECASE,
+        ),
+    ),
 ]
 
 LEGACY_SIEVE_BOUND_PATTERNS: list[tuple[str, re.Pattern[str]]] = [

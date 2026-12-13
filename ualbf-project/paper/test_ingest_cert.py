@@ -1303,6 +1303,11 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
             "Legacy RNS512 channels were used.\n",
             "GPU batching via Apple Metal shaders.\n",
             "Uses Montgomery multiplication on 512-bit words.\n",
+            "Hot-path predicate \\texttt{check\\_\\allowbreak{}cdg\\_\\allowbreak{}forced\\_\\allowbreak{}kill} runs in Rust.\n",
+            "Cross-checked against \\texttt{ualbf\\_\\allowbreak{}check\\_\\allowbreak{}cdg\\_\\allowbreak{}forced\\_\\allowbreak{}kill}.\n",
+            "Its CDG forced-cascade rule prunes branches.\n",
+            "The CDG ``forced cascade'' treats primes as forced.\n",
+            "Emits \\texttt{cdg\\_forced\\_cascade} traces.\n",
         ]:
             with (
                 self.subTest(bad_line=bad_line.strip()),
@@ -1334,8 +1339,9 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
             with open(sec_path, "w", encoding="utf-8") as f:
                 f.write(
                     "See Montgomery (1973) on pair correlation. % allow-historical-citation\n"
+                    "The legacy CDG forced-cascade rule was removed in #566. % allow-historical-citation\n"
                     "\\begin{historicalnote}\n"
-                    "Earlier prototypes considered Apple Metal and Rns512.\n"
+                    "Earlier prototypes considered Apple Metal, Rns512, and check\\_cdg\\_forced\\_kill.\n"
                     "\\end{historicalnote}\n"
                 )
             ok = ingest_cert.check_manuscript_compliance(

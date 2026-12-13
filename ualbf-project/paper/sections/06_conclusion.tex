@@ -17,11 +17,9 @@ can justify a particular pruning step.
 The search engine is not a proof.  Its Phase~1 prefix table is
 configured in \ManifestSieveLimitMode\ mode with an effective prime
 limit of \ManifestEffectiveSieveLimit\ (derived from prefix stop
-threshold \ManifestPrefixStopThreshold), its CDG forced-cascade rule
-misreads a Lean theorem about primes dividing $\sigma(N)$ as forcing
-primes into~$N$, several of its pruning bounds only account for
-components in its finite list, and its exact ray-casting stage did not
-run (\cref{subsec:bounds_achieved}).  No theorem states that the search
+threshold \ManifestPrefixStopThreshold), several of its pruning bounds
+only account for components in its finite list, and its exact
+ray-casting stage did not run (\cref{subsec:bounds_achieved}).  No theorem states that the search
 as a whole is complete, and we claim no lower bound on quasiperfect
 numbers; the strongest bound we are aware of is
 $N > 10^{45}$~\cite{alekseyev2026}.
@@ -38,9 +36,8 @@ Future work will focus on the following:
     \texttt{checkShardedCert\_\allowbreak{}sound} for the staged
     milestones ($10^{\VerifiedMilestoneOneLog}$:
     \VerifiedMilestoneOneStatus; $10^{\VerifiedMilestoneTwoLog}$:
-    \VerifiedMilestoneTwoStatus), while continuing to remove unsound
-    heuristic pruning rules (such as the CDG forced-cascade rule) from
-    the prototype search engine.
+    \VerifiedMilestoneTwoStatus), while keeping unverified heuristic
+    pruning rules excluded from the prototype search engine.
 
   \item \textbf{Deep Formalisation of Divisibility Chains:}
     While \texttt{QPN/\allowbreak{}ValuationObstruction.\allowbreak{}lean} now
