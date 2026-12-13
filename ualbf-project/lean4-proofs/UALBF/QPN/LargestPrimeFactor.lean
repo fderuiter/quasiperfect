@@ -10,6 +10,7 @@ import UALBF.Pure.Zsigmondy
 import UALBF.QPN.AbundancyBound
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Smoothness97CertAssembly
+import UALBF.QPN.SmoothnessBound
 import UALBF.QPN.SmoothnessStraddleVerifier
 import UALBF.QPN.HagisCohen
 import UALBF.QPN.HagisCohenCert
@@ -1435,5 +1436,24 @@ theorem exists_prime_dvd_sigma_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 43) hge)
   exact ⟨q, Nat.prime_of_mem_primeFactors hq_mem, Nat.dvd_of_mem_primeFactors hq_mem,
     hq_eq.symm ▸ hge⟩
+
+/-- Unconditional lower bound `P^+(2N + 1) ≥ 139` for every quasiperfect number `N`,
+    via prime-`minFac` reduction, the `3 ∣ N` coprimality split, exact rational Rankin
+    tail bounds, and the sharded pure-kernel `rfl` verifier. -/
+@[ualbf_core_theorem]
+theorem largestPrimeFactor_sigma_ge_139 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    139 ≤ largestPrimeFactor (2 * N + 1) := by
+  obtain ⟨q, hq_mem, hq_ge⟩ :=
+    UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139 h_qpn
+  exact le_trans hq_ge (largestPrimeFactor_ge_of_mem hq_mem)
+
+/-- Unconditional existential prime witness for `P^+(2N + 1) ≥ 139`:
+    every quasiperfect number `N` has a prime `q ∣ 2 * N + 1` with `139 ≤ q`. -/
+@[ualbf_core_theorem]
+theorem exists_prime_dvd_sigma_ge_139 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ q : ℕ, q.Prime ∧ q ∣ 2 * N + 1 ∧ 139 ≤ q := by
+  obtain ⟨q, hq_mem, hq_ge⟩ :=
+    UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139 h_qpn
+  exact ⟨q, Nat.prime_of_mem_primeFactors hq_mem, Nat.dvd_of_mem_primeFactors hq_mem, hq_ge⟩
 
 end UALBF.QPN.LargestPrimeFactor
