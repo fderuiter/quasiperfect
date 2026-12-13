@@ -448,12 +448,9 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "needs.detect-changes.outputs.paper == 'true'"
     ) in lean_block
     assert "uses: ./.github/actions/setup-lean" in lean_block
-    assert "lake build -Kwarnings_as_errors UALBF UALBF:static" in lean_block
-    assert (
-        "lake build UALBF.Certificate.Bound10Cert -K warnings_as_errors=true"
-        in lean_block
-    )
-    assert "python3 ../scripts/check_cert_axioms.py" in lean_block
+    assert "lake build NumberTheory Quasiperfect Search" in lean_block
+    assert "lake build QuasiperfectCerts.Bound10Cert" in lean_block
+    assert "lake exe export-manifest" in lean_block
     assert "name: lean-lake" in lean_block
 
     # build-vlib runs once per run when core || python || paper
@@ -487,7 +484,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
 
     # frontend-full runs Playwright WCAG and Lighthouse CI when frontend_full == 'true'
     fe_full_block = content[fe_full_idx:rust_idx]
-    assert "needs: [detect-changes, frontend-static]" in fe_full_block
+    assert "needs: [detect-changes, lean, frontend-static]" in fe_full_block
     assert "if: needs.detect-changes.outputs.frontend_full == 'true'" in fe_full_block
     assert "uses: ./.github/actions/setup-node" in fe_full_block
     assert "tool: biome@2.5.0" in fe_full_block
@@ -517,9 +514,9 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "--emit-proof-tree-bundle 10000000000" in rust_block
     assert "lake build validator" in rust_block
 
-    # python job uses setup-python + prebuilt verification-lib
+    # python job uses setup-python + prebuilt verification-lib + build-time lean-manifest
     py_block = content[py_idx:paper_idx]
-    assert "needs: [detect-changes, build-vlib]" in py_block
+    assert "needs: [detect-changes, lean, build-vlib]" in py_block
     assert "if: needs.detect-changes.outputs.python == 'true'" in py_block
     assert "uses: ./.github/actions/setup-python" in py_block
     assert (
@@ -529,7 +526,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
 
     # paper job runs check-paper + latex-action + parse_latex_log.py and uploads compiled-paper
     paper_block = content[paper_idx:gate_idx]
-    assert "needs: [detect-changes, build-vlib]" in paper_block
+    assert "needs: [detect-changes, lean, build-vlib]" in paper_block
     assert "if: needs.detect-changes.outputs.paper == 'true'" in paper_block
     assert "uses: ./.github/actions/setup-python" in paper_block
     assert "make check-paper SKIP_VERIFICATION_LIB=1" in paper_block

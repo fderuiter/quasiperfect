@@ -1,0 +1,236 @@
+import NumberTheory.Basic
+import Mathlib.Data.Rat.Defs
+import Mathlib.Data.Nat.Totient
+import Mathlib.Algebra.BigOperators.Ring.Nat
+import Mathlib.Algebra.Field.GeomSum
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Order.Interval.Finset.Nat
+
+/-!
+# Pure Euler Product Identities
+
+Algebraic decomposition of the Euler totient ratio N/φ(N) into
+abundancy index times correction factor product. No QPN hypothesis.
+-/
+
+namespace UALBF.Pure.EulerProduct
+
+open UALBF
+open Nat
+open Finset
+
+/--
+  Local prime-power identity: p/(p-1) = sigma(p^v)/p^v * p^{v+1}/(p^{v+1}-1).
+  This decomposes each Euler factor into an abundancy contribution times a
+  correction factor, and is the algebraic backbone of `totient_ratio_decomp`.
+-/
+lemma euler_factor_decomp (p v : ℕ) (hp : p.Prime) (hv : v ≥ 1) :
+    (p : ℚ) / (p - 1) =
+    (∑ k ∈ Finset.range (v + 1), (p : ℚ) ^ k) / (p : ℚ) ^ v *
+    ((p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1)) := by
+  have _hp2 : (p : ℕ) ≥ 2 := hp.two_le
+  have hp_pos : (0 : ℚ) < (p : ℚ) := by exact_mod_cast (show 0 < p by omega)
+  have hp_ne_one : (p : ℚ) ≠ 1 := by
+    have : (1 : ℚ) < (p : ℚ) := by exact_mod_cast (show 1 < p by omega)
+    linarith
+  have _hp_sub_ne : (p : ℚ) - 1 ≠ 0 := sub_ne_zero_of_ne hp_ne_one
+  have _hp_pow_v_ne : (p : ℚ) ^ v ≠ 0 := pow_ne_zero _ (ne_of_gt hp_pos)
+  have _hp_pow_v1_sub_ne : (p : ℚ) ^ (v + 1) - 1 ≠ 0 := by
+    have _h1 : (1 : ℚ) < (p : ℚ) ^ (v + 1) := by
+      have hp_gt_one : (1 : ℚ) < (p : ℚ) := by exact_mod_cast (show 1 < p by omega)
+      calc (1 : ℚ) = 1 ^ (v + 1) := (one_pow _).symm
+        _ < (p : ℚ) ^ (v + 1) :=
+          pow_lt_pow_left₀ hp_gt_one (by linarith) (by omega)
+    linarith
+  have h_geom : ∑ k ∈ Finset.range (v + 1), (p : ℚ) ^ k =
+      ((p : ℚ) ^ (v + 1) - 1) / ((p : ℚ) - 1) := by
+    rw [geom_sum_eq hp_ne_one]
+  rw [h_geom]
+  field_simp
+  ring
+
+/--
+  Global multiplicative identity: N/phi(N) = H(N) * prod p^{v+1}/(p^{v+1}-1).
+  Decomposes the Euler totient ratio into the abundancy index times a
+  correction factor product over all prime factors.
+-/
+lemma totient_ratio_decomp {N : ℕ} (hN : N > 1) :
+    (N : ℚ) / (N.totient : ℚ) =
+    abundancy_index N * ∏ p ∈ N.primeFactors,
+      ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
+  have hN_ne : N ≠ 0 := by omega
+  have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
+  have _hN_ne_zero : (N : ℚ) ≠ 0 := ne_of_gt hN_pos
+  have hT_pos : (0 : ℚ) < (N.totient : ℚ) :=
+    Nat.cast_pos.mpr (Nat.totient_pos.mpr (by omega))
+  have hT_ne_zero : (N.totient : ℚ) ≠ 0 := ne_of_gt hT_pos
+  have h_supp : N.factorization.support = N.primeFactors := rfl
+  have h_sigma : sigma N = (∏ p ∈ N.primeFactors,
+      ∑ k ∈ Finset.range (N.factorization p + 1), p ^ k) := by
+    unfold sigma
+    have hs := Nat.sum_divisors hN_ne
+    calc ∑ d ∈ N.divisors, d
+        = N.factorization.prod (fun p e => ∑ k ∈ Finset.range (e + 1), p ^ k) := hs
+      _ = ∏ p ∈ N.factorization.support,
+            ∑ k ∈ Finset.range (N.factorization p + 1), p ^ k := rfl
+      _ = ∏ p ∈ N.primeFactors,
+            ∑ k ∈ Finset.range (N.factorization p + 1), p ^ k := by rw [h_supp]
+  have H_N_eq : N = (∏ p ∈ N.primeFactors, p ^ N.factorization p) := by
+    have h_prod := Nat.prod_factorization_pow_eq_self hN_ne
+    calc N = N.factorization.prod (fun p e => p ^ e) := h_prod.symm
+      _ = ∏ p ∈ N.factorization.support, p ^ N.factorization p := rfl
+      _ = ∏ p ∈ N.primeFactors, p ^ N.factorization p := by rw [h_supp]
+  have h_rhs : abundancy_index N * ∏ p ∈ N.primeFactors,
+      ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) =
+      ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    unfold abundancy_index
+    rw [h_sigma]
+    push_cast
+    conv_lhs => rw [show (N : ℚ) = ↑(∏ p ∈ N.primeFactors, p ^ N.factorization p) from by
+      exact_mod_cast H_N_eq]
+    push_cast
+    rw [← Finset.prod_div_distrib, ← Finset.prod_mul_distrib]
+    apply Finset.prod_congr rfl
+    intro p hp
+    have hp_prime := (Nat.mem_primeFactors.mp hp).1
+    have h_vp_ge1 : N.factorization p ≥ 1 :=
+      Nat.one_le_iff_ne_zero.mpr (Finsupp.mem_support_iff.mp hp)
+    exact (euler_factor_decomp p (N.factorization p) hp_prime h_vp_ge1).symm
+  have h_lhs : (N : ℚ) / (N.totient : ℚ) =
+      ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    have h_id := Nat.totient_mul_prod_primeFactors N
+    have h_id_q : (N.totient : ℚ) * (∏ p ∈ N.primeFactors, (p : ℚ)) =
+        (N : ℚ) * (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) := by
+      have h_cast_pred : (↑(∏ p ∈ N.primeFactors, (p - 1)) : ℚ) =
+          (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) := by
+        rw [Nat.cast_prod]
+        apply Finset.prod_congr rfl
+        intro p hp
+        have hp_prime := (Nat.mem_primeFactors.mp hp).1
+        have hp_ge : 1 ≤ p := by have := hp_prime.two_le; omega
+        rw [Nat.cast_sub hp_ge, Nat.cast_one]
+      have h_cast_id : (↑(N.totient * ∏ p ∈ N.primeFactors, p) : ℚ) =
+          (↑(N * ∏ p ∈ N.primeFactors, (p - 1)) : ℚ) := by
+        exact_mod_cast h_id
+      rw [Nat.cast_mul, Nat.cast_prod] at h_cast_id
+      rw [Nat.cast_mul, h_cast_pred] at h_cast_id
+      exact h_cast_id
+    have h_prod_pred_ne : (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) ≠ 0 := by
+      rw [Finset.prod_ne_zero_iff]
+      intro p hp
+      have hp_prime := (Nat.mem_primeFactors.mp hp).1
+      have : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_prime.two_le
+      linarith
+    rw [Finset.prod_div_distrib]
+    rw [div_eq_div_iff hT_ne_zero h_prod_pred_ne]
+    linarith [h_id_q]
+  rw [h_lhs, h_rhs]
+
+/-- Monotonicity of the Euler factor `x / (x - 1)`: larger integers give smaller factors. -/
+lemma euler_factor_le_of_le {a b : ℕ} (hb : 2 ≤ b) (hab : b ≤ a) :
+    (a : ℚ) / ((a : ℚ) - 1) ≤ (b : ℚ) / ((b : ℚ) - 1) := by
+  have ha_q : (2 : ℚ) ≤ (a : ℚ) := by exact_mod_cast (show 2 ≤ a by omega)
+  have hb_q : (2 : ℚ) ≤ (b : ℚ) := by exact_mod_cast hb
+  have hab_q : (b : ℚ) ≤ (a : ℚ) := by exact_mod_cast hab
+  rw [div_le_div_iff₀ (by linarith) (by linarith)]
+  nlinarith
+
+/-- Local squaring bound: `(m / (m - 1))^2 < m / (m - 2)` for every `m ≥ 3`. -/
+lemma euler_factor_sq_lt_sub_two {m : ℕ} (hm : 3 ≤ m) :
+    ((m : ℚ) / ((m : ℚ) - 1)) ^ 2 < (m : ℚ) / ((m : ℚ) - 2) := by
+  have hm_q : (3 : ℚ) ≤ (m : ℚ) := by exact_mod_cast hm
+  have h1 : (0 : ℚ) < (m : ℚ) - 1 := by linarith
+  have h2 : (0 : ℚ) < (m : ℚ) - 2 := by linarith
+  rw [div_pow, div_lt_div_iff₀ (pow_pos h1 2) h2]
+  nlinarith
+
+/-- Auxiliary cardinality induction for `odd_euler_prod_sq_lt`. -/
+private lemma odd_euler_prod_sq_lt_aux :
+    ∀ k : ℕ, 1 ≤ k → ∀ (S : Finset ℕ) (m : ℕ), 3 ≤ m → S.card = k →
+      (∀ p ∈ S, p % 2 = 1) → (∀ p ∈ S, m ≤ p) →
+      (∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1))) ^ 2 <
+        ((m : ℚ) + 2 * (k : ℚ) - 2) / ((m : ℚ) - 2) := by
+  intro k
+  induction k with
+  | zero => intro h0; omega
+  | succ k ih =>
+    intro _ S m hm hcard h_odd h_ge
+    have hne : S.Nonempty := Finset.card_pos.mp (by omega)
+    set p0 := S.min' hne
+    have hp0_mem : p0 ∈ S := Finset.min'_mem S hne
+    have hp0_ge : m ≤ p0 := h_ge p0 hp0_mem
+    have hp0_odd : p0 % 2 = 1 := h_odd p0 hp0_mem
+    have h_factor_pos : (0 : ℚ) < (p0 : ℚ) / ((p0 : ℚ) - 1) := by
+      have : (3 : ℚ) ≤ (p0 : ℚ) := by exact_mod_cast (show 3 ≤ p0 by omega)
+      exact div_pos (by linarith) (by linarith)
+    have h_factor_le : (p0 : ℚ) / ((p0 : ℚ) - 1) ≤ (m : ℚ) / ((m : ℚ) - 1) :=
+      euler_factor_le_of_le (by omega) hp0_ge
+    have h_p0_sq_lt : ((p0 : ℚ) / ((p0 : ℚ) - 1)) ^ 2 < (m : ℚ) / ((m : ℚ) - 2) := by
+      calc ((p0 : ℚ) / ((p0 : ℚ) - 1)) ^ 2
+          ≤ ((m : ℚ) / ((m : ℚ) - 1)) ^ 2 :=
+            pow_le_pow_left₀ (le_of_lt h_factor_pos) h_factor_le 2
+        _ < (m : ℚ) / ((m : ℚ) - 2) := euler_factor_sq_lt_sub_two hm
+    set S' := S.erase p0
+    have hS'_card : S'.card = k := by
+      rw [Finset.card_erase_of_mem hp0_mem, hcard]
+      omega
+    have h_prod_split : ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) =
+        ((p0 : ℚ) / ((p0 : ℚ) - 1)) * ∏ p ∈ S', ((p : ℚ) / ((p : ℚ) - 1)) :=
+      (Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) hp0_mem).symm
+    rcases Nat.eq_zero_or_pos k with rfl | hk_pos
+    · have hS'_empty : S' = ∅ := Finset.card_eq_zero.mp hS'_card
+      rw [h_prod_split, hS'_empty, Finset.prod_empty, mul_one]
+      have h_rhs : ((m : ℚ) + 2 * ((0 + 1 : ℕ) : ℚ) - 2) / ((m : ℚ) - 2) =
+          (m : ℚ) / ((m : ℚ) - 2) := by
+        push_cast
+        ring
+      rw [h_rhs]
+      exact h_p0_sq_lt
+    · have hS'_odd : ∀ p ∈ S', p % 2 = 1 :=
+        fun p hp => h_odd p (Finset.mem_of_mem_erase hp)
+      have hS'_ge : ∀ p ∈ S', m + 2 ≤ p := by
+        intro p hp
+        have hp_ne : p ≠ p0 := (Finset.mem_erase.mp hp).1
+        have hp_mem : p ∈ S := (Finset.mem_erase.mp hp).2
+        have hp_ge_p0 : p0 ≤ p := Finset.min'_le S p hp_mem
+        have hp_odd := h_odd p hp_mem
+        omega
+      have h_ih := ih hk_pos S' (m + 2) (by omega) hS'_card hS'_odd hS'_ge
+      have h_S'_nonneg : (0 : ℚ) ≤ (∏ p ∈ S', ((p : ℚ) / ((p : ℚ) - 1))) ^ 2 :=
+        sq_nonneg _
+      have hm_q : (3 : ℚ) ≤ (m : ℚ) := by exact_mod_cast hm
+      have h_m_div_pos : (0 : ℚ) < (m : ℚ) / ((m : ℚ) - 2) :=
+        div_pos (by linarith) (by linarith)
+      have h_tel : (m : ℚ) / ((m : ℚ) - 2) *
+          ((((m + 2 : ℕ) : ℚ) + 2 * (k : ℚ) - 2) / (((m + 2 : ℕ) : ℚ) - 2)) =
+          ((m : ℚ) + 2 * ((k + 1 : ℕ) : ℚ) - 2) / ((m : ℚ) - 2) := by
+        push_cast
+        have hm_sub : ((m : ℚ) + 2) - 2 = (m : ℚ) := by ring
+        rw [hm_sub]
+        have hm_ne : (m : ℚ) ≠ 0 := by linarith
+        have hm2_ne : (m : ℚ) - 2 ≠ 0 := by linarith
+        field_simp
+        ring
+      rw [h_prod_split, mul_pow]
+      calc ((p0 : ℚ) / ((p0 : ℚ) - 1)) ^ 2 * (∏ p ∈ S', ((p : ℚ) / ((p : ℚ) - 1))) ^ 2
+          ≤ ((m : ℚ) / ((m : ℚ) - 2)) * (∏ p ∈ S', ((p : ℚ) / ((p : ℚ) - 1))) ^ 2 :=
+            mul_le_mul_of_nonneg_right (le_of_lt h_p0_sq_lt) h_S'_nonneg
+        _ < ((m : ℚ) / ((m : ℚ) - 2)) *
+              ((((m + 2 : ℕ) : ℚ) + 2 * (k : ℚ) - 2) / (((m + 2 : ℕ) : ℚ) - 2)) :=
+            mul_lt_mul_of_pos_left h_ih h_m_div_pos
+        _ = ((m : ℚ) + 2 * ((k + 1 : ℕ) : ℚ) - 2) / ((m : ℚ) - 2) := h_tel
+
+/-- Pure odd-integer telescoping bound: for any nonempty finite set `S` of odd integers
+    `≥ m ≥ 3` of cardinality `k = S.card ≥ 1`,
+    `(∏ p ∈ S, p / (p - 1)) ^ 2 < (m + 2 * k - 2) / (m - 2)`. -/
+@[ualbf_core_theorem]
+theorem odd_euler_prod_sq_lt (S : Finset ℕ) (m : ℕ) (hm : 3 ≤ m)
+    (h_ne : S.Nonempty) (h_odd : ∀ p ∈ S, p % 2 = 1) (h_ge : ∀ p ∈ S, m ≤ p) :
+    (∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1))) ^ 2 <
+      ((m : ℚ) + 2 * (S.card : ℚ) - 2) / ((m : ℚ) - 2) :=
+  odd_euler_prod_sq_lt_aux S.card (Finset.card_pos.mpr h_ne) S m hm rfl h_odd h_ge
+
+end UALBF.Pure.EulerProduct

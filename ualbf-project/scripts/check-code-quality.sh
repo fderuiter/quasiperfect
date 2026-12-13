@@ -7,11 +7,18 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if [ -d "$SCRIPT_DIR/../lean4-proofs" ]; then
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+if [ -d "$REPO_ROOT/NumberTheory" ] && [ -d "$REPO_ROOT/Quasiperfect" ]; then
+    SCAN_ROOTS=("$REPO_ROOT/NumberTheory" "$REPO_ROOT/Quasiperfect" "$REPO_ROOT/QuasiperfectCerts" "$REPO_ROOT/Search")
+    LEAN_DIR="$REPO_ROOT"
+elif [ -d "$SCRIPT_DIR/../lean4-proofs" ]; then
+    SCAN_ROOTS=("$SCRIPT_DIR/../lean4-proofs")
     LEAN_DIR="$SCRIPT_DIR/../lean4-proofs"
 elif [ -d "$SCRIPT_DIR/lean4-proofs" ]; then
+    SCAN_ROOTS=("$SCRIPT_DIR/lean4-proofs")
     LEAN_DIR="$SCRIPT_DIR/lean4-proofs"
 else
+    SCAN_ROOTS=(".")
     LEAN_DIR="."
 fi
 
@@ -43,7 +50,7 @@ while IFS= read -r file; do
             VIOLATIONS=$((VIOLATIONS + 1))
         fi
     fi
-done < <(find "$LEAN_DIR" -type d -name ".lake" -prune -o -type f -name "*.lean" -print)
+done < <(find "${SCAN_ROOTS[@]}" -type d -name ".lake" -prune -o -type f -name "*.lean" -print)
 
 if [ $VIOLATIONS -ne 0 ]; then
     echo "=================================================="

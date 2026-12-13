@@ -72,6 +72,7 @@ def test_shared_full_pipeline_paths() -> None:
 def test_every_script_in_ualbf_scripts_routes_to_exact_required_flags() -> None:
     expected_by_script = {
         "ualbf-project/scripts/classify_ci_paths.py": FULL,
+        "ualbf-project/scripts/materialize_manifests.py": FULL,
         "ualbf-project/scripts/check_cert_axioms.py": CORE_PYTHON,
         "ualbf-project/scripts/check_literals.py": CORE_PYTHON,
         "ualbf-project/scripts/export_lean_specs.py": CORE_PYTHON,

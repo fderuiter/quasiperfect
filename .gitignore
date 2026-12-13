@@ -25,6 +25,9 @@ target/
 build/
 !ualbf-project/rust-engine/build/
 lake-packages/
+/manifest.json
+/ualbf-project/proof_manifest.json
+/ualbf-project/bounds_manifest.json
 
 # IDEs
 .vscode/*

@@ -82,7 +82,9 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, proofManifestPath
     }
     const imports = new Set();
     for (const line of fs.readFileSync(fullPath, 'utf-8').split(/\r?\n/)) {
-      const match = line.match(/^\s*import\s+(UALBF(?:\.[A-Za-z0-9_']+)+)\b/);
+      const match = line.match(
+        /^\s*import\s+((?:UALBF|NumberTheory|Quasiperfect|QuasiperfectCerts|Search)(?:\.[A-Za-z0-9_']+)*)\b/,
+      );
       if (match) {
         imports.add(match[1]);
       }
@@ -126,13 +128,15 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, proofManifestPath
     );
   }
 
-  // b. Every file in EXTRA_FFI_FILES is either UALBF/FFI*.lean or directly imports UALBF.FFI
+  // b. Every file in EXTRA_FFI_FILES is either (Search|UALBF)/FFI*.lean or directly imports (Search|UALBF).FFI
   for (const ffiFile of leanGraph.EXTRA_FFI_FILES) {
     const imports = readLeanUalbfImports(ffiFile);
     if (!imports) continue;
-    const isFfiCoreFile = /^UALBF\/FFI[^/]*\.lean$/.test(ffiFile);
-    if (!isFfiCoreFile && !imports.has('UALBF.FFI')) {
-      fail(`EXTRA_FFI_FILES entry "${ffiFile}" is neither an UALBF/FFI*.lean file nor directly imports UALBF.FFI`);
+    const isFfiCoreFile = /^(?:Search|UALBF)\/FFI[^/]*\.lean$/.test(ffiFile);
+    if (!isFfiCoreFile && !imports.has('Search.FFI') && !imports.has('UALBF.FFI')) {
+      fail(
+        `EXTRA_FFI_FILES entry "${ffiFile}" is neither a Search/FFI*.lean / UALBF/FFI*.lean file nor directly imports Search.FFI / UALBF.FFI`,
+      );
     }
   }
 

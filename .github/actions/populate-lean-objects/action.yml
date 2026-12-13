@@ -6,9 +6,9 @@ inputs:
     description: Path to the pre-built Lean .lake tar.gz archive
     required: true
   proofs-dir:
-    description: Path to the Lean 4 proofs directory
+    description: Path to the Lean 4 Lake workspace directory
     required: false
-    default: ualbf-project/lean4-proofs
+    default: .
 
 runs:
   using: composite

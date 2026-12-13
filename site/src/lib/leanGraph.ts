@@ -61,7 +61,7 @@ export const PROOF_LAYERS: ProofLayer[] = [
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DEFAULT_LEAN_PROOFS_DIR = path.resolve(__dirname, '../../../ualbf-project/lean4-proofs');
+const DEFAULT_LEAN_PROOFS_DIR = path.resolve(__dirname, '../../..');
 
 function resolveLeanProofsDir(): string {
   return process.env.UALBF_LEAN_PROOFS_DIR || DEFAULT_LEAN_PROOFS_DIR;
@@ -148,7 +148,8 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
   },
 };
 
-const LEAN_IMPORT_RE = /^\s*import\s+(UALBF(?:\.[A-Za-z0-9_']+)+)\b/gm;
+const LEAN_IMPORT_RE =
+  /^\s*import\s+((?:NumberTheory|Quasiperfect|QuasiperfectCerts|Search|UALBF)(?:\.[A-Za-z0-9_']+)+)\b/gm;
 
 function readLeanSource(leanProofsDir: string, relFile: string): string | null {
   const fullPath = path.join(leanProofsDir, relFile);
@@ -176,26 +177,47 @@ function leanModuleToRelFile(modName: string): string {
 }
 
 function discoverFfiFiles(leanProofsDir: string): Set<string> {
-  const ffiFiles = new Set<string>(['UALBF/FFI.lean', 'UALBF/FFI_generated.lean']);
-  const engineDir = path.join(leanProofsDir, 'UALBF', 'Engine');
-  if (fs.existsSync(engineDir)) {
-    for (const entry of fs.readdirSync(engineDir, { withFileTypes: true })) {
+  const ffiFiles = new Set<string>();
+  const searchDir = path.join(leanProofsDir, 'Search');
+  if (fs.existsSync(searchDir)) {
+    ffiFiles.add('Search/FFI.lean');
+    ffiFiles.add('Search/FFI_generated.lean');
+    for (const entry of fs.readdirSync(searchDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith('.lean')) continue;
-      const relFile = `UALBF/Engine/${entry.name}`;
+      const relFile = `Search/${entry.name}`;
       const source = readLeanSource(leanProofsDir, relFile);
-      if (source && parseLeanUalbfImports(source).includes('UALBF.FFI')) {
+      if (source && parseLeanUalbfImports(source).includes('Search.FFI')) {
         ffiFiles.add(relFile);
       }
     }
+    return ffiFiles;
   }
+  ffiFiles.add('UALBF/FFI.lean');
+  ffiFiles.add('UALBF/FFI_generated.lean');
   return ffiFiles;
 }
 
 export function inferLayerFromFile(file: string): ProofLayer {
-  if (file.startsWith('UALBF/Pure/')) return 'Layer 1: Pure';
-  if (file.startsWith('UALBF/QPN/')) return 'Layer 2: QPN';
-  if (file.startsWith('UALBF/Engine/')) return 'Layer 3: Engine';
-  if (file.startsWith('UALBF/Certificate/') || file.startsWith('UALBF/FFI')) return 'FFI & Cert';
+  if (
+    file === 'NumberTheory/Basic.lean' ||
+    file === 'NumberTheory/Attributes.lean' ||
+    file === 'NumberTheory/Constants.lean' ||
+    file === 'Quasiperfect/Basic.lean'
+  ) {
+    return 'Layer 0: Basic';
+  }
+  if (file.startsWith('NumberTheory/') || file.startsWith('UALBF/Pure/')) return 'Layer 1: Pure';
+  if (
+    file.startsWith('Quasiperfect/Kernel/') ||
+    file.startsWith('QuasiperfectCerts/') ||
+    file.startsWith('Search/FFI') ||
+    file.startsWith('UALBF/Certificate/') ||
+    file.startsWith('UALBF/FFI')
+  ) {
+    return 'FFI & Cert';
+  }
+  if (file.startsWith('Quasiperfect/') || file.startsWith('UALBF/QPN/')) return 'Layer 2: QPN';
+  if (file.startsWith('Search/') || file.startsWith('UALBF/Engine/')) return 'Layer 3: Engine';
   return 'Layer 0: Basic';
 }
 
@@ -270,9 +292,12 @@ function deriveModuleSpecs(leanProofsDir: string, ffiFiles: Set<string>): Module
   const manifest = loadProofManifest();
 
   const activeFiles = new Set<string>();
+  const primaryFfiFile = fs.existsSync(path.join(leanProofsDir, 'Search/FFI.lean'))
+    ? 'Search/FFI.lean'
+    : 'UALBF/FFI.lean';
   for (const thm of manifest.theorems) {
     if (ffiFiles.has(thm.file)) {
-      activeFiles.add('UALBF/FFI.lean');
+      activeFiles.add(primaryFfiFile);
     } else {
       activeFiles.add(thm.file);
     }
@@ -330,7 +355,7 @@ function deriveModuleSpecs(leanProofsDir: string, ffiFiles: Set<string>): Module
       if (!srcContent) continue;
       for (const impMod of parseLeanUalbfImports(srcContent)) {
         const impFile = leanModuleToRelFile(impMod);
-        const canonicalFile = ffiFiles.has(impFile) ? 'UALBF/FFI.lean' : impFile;
+        const canonicalFile = ffiFiles.has(impFile) ? primaryFfiFile : impFile;
         const targetId = fileToId.get(canonicalFile);
         if (targetId && targetId !== id) {
           importedIds.add(targetId);

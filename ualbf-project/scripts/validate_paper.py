@@ -194,10 +194,25 @@ def extract_paper_refs(paper_dir: str) -> dict[str, list[tuple[str, int, str]]]:
     return results
 
 
+GENERATED_MANIFEST_FILES = {
+    "manifest.json",
+    "proof_manifest.json",
+    "bounds_manifest.json",
+}
+
+
 def is_valid_code_file_path(code_path: str, repo_root: str, paper_dir: str) -> bool:
     """Check if code file reference exists in workspace repository."""
+    if os.path.basename(code_path) in GENERATED_MANIFEST_FILES:
+        return True
+
     candidate_bases = [
         repo_root,
+        os.path.join(repo_root, "NumberTheory"),
+        os.path.join(repo_root, "Quasiperfect"),
+        os.path.join(repo_root, "Quasiperfect", "Kernel"),
+        os.path.join(repo_root, "QuasiperfectCerts"),
+        os.path.join(repo_root, "Search"),
         os.path.join(repo_root, "ualbf-project"),
         os.path.join(repo_root, "ualbf-project", "lean4-proofs", "UALBF"),
         os.path.join(repo_root, "ualbf-project", "lean4-proofs"),
@@ -206,18 +221,48 @@ def is_valid_code_file_path(code_path: str, repo_root: str, paper_dir: str) -> b
         paper_dir,
     ]
 
-    for base in candidate_bases:
-        target = os.path.normpath(os.path.join(base, code_path))
-        if os.path.exists(target):
-            return True
+    normalized_paths = [code_path]
+    for prefix, target_dir in (
+        ("lean4-proofs/UALBF/Pure/", "NumberTheory/"),
+        ("UALBF/Pure/", "NumberTheory/"),
+        ("Pure/", "NumberTheory/"),
+        ("lean4-proofs/UALBF/QPN/", "Quasiperfect/"),
+        ("UALBF/QPN/", "Quasiperfect/"),
+        ("QPN/", "Quasiperfect/"),
+        ("lean4-proofs/UALBF/Certificate/", "Quasiperfect/Kernel/"),
+        ("UALBF/Certificate/", "Quasiperfect/Kernel/"),
+        ("Certificate/", "Quasiperfect/Kernel/"),
+        ("lean4-proofs/UALBF/Engine/", "Search/"),
+        ("UALBF/Engine/", "Search/"),
+        ("Engine/", "Search/"),
+        ("lean4-proofs/UALBF/", "Search/"),
+        ("UALBF/", "Search/"),
+    ):
+        if code_path.startswith(prefix):
+            suffix = code_path[len(prefix) :]
+            normalized_paths.append(target_dir + suffix)
+            normalized_paths.append("Quasiperfect/Kernel/" + suffix)
+            normalized_paths.append("QuasiperfectCerts/" + suffix)
 
-    # Fallback search by filename within ualbf-project
-    filename = os.path.basename(code_path)
-    ualbf_dir = os.path.join(repo_root, "ualbf-project")
-    if os.path.exists(ualbf_dir):
-        for _root, _, files in os.walk(ualbf_dir):
-            if filename in files:
+    for candidate_path in normalized_paths:
+        for base in candidate_bases:
+            target = os.path.normpath(os.path.join(base, candidate_path))
+            if os.path.exists(target):
                 return True
+
+    # Fallback search by filename within root Lean targets and ualbf-project
+    filename = os.path.basename(code_path)
+    for search_dir in (
+        os.path.join(repo_root, "NumberTheory"),
+        os.path.join(repo_root, "Quasiperfect"),
+        os.path.join(repo_root, "QuasiperfectCerts"),
+        os.path.join(repo_root, "Search"),
+        os.path.join(repo_root, "ualbf-project"),
+    ):
+        if os.path.exists(search_dir):
+            for _root, _, files in os.walk(search_dir):
+                if filename in files:
+                    return True
 
     return False
 
@@ -276,6 +321,7 @@ def load_known_lean_symbols(repo_root: str) -> tuple[set[str], bool]:
     has_sources = False
 
     manifest_candidates = [
+        os.path.join(repo_root, "manifest.json"),
         os.path.join(repo_root, "proof_manifest.json"),
         os.path.join(repo_root, "ualbf-project", "proof_manifest.json"),
     ]
@@ -296,10 +342,17 @@ def load_known_lean_symbols(repo_root: str) -> tuple[set[str], bool]:
                 pass
             break
 
-    lean_dir_candidates = [
+    root_lean_targets = [
+        os.path.join(repo_root, d)
+        for d in ("NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search")
+        if os.path.isdir(os.path.join(repo_root, d))
+    ]
+    lean_dir_candidates = root_lean_targets + [
         os.path.join(repo_root, "lean4-proofs", "UALBF"),
         os.path.join(repo_root, "ualbf-project", "lean4-proofs", "UALBF"),
     ]
+    ns_open_re = re.compile(r"^\s*namespace\s+([A-Za-z_][A-Za-z0-9_.']*)\s*$")
+    ns_end_re = re.compile(r"^\s*end\s+([A-Za-z_][A-Za-z0-9_.']*)\s*$")
     for lean_dir in lean_dir_candidates:
         if os.path.isdir(lean_dir):
             has_sources = True
@@ -310,17 +363,31 @@ def load_known_lean_symbols(repo_root: str) -> tuple[set[str], bool]:
                     fpath = os.path.join(root_dir, fname)
                     rel_mod = os.path.relpath(fpath, lean_dir)[:-5].replace(os.sep, ".")
                     mod_prefix = f"UALBF.{rel_mod}"
+                    ns_stack: list[str] = []
                     try:
                         with open(fpath, encoding="utf-8") as f:
                             for line in f:
+                                m_ns = ns_open_re.match(line)
+                                if m_ns:
+                                    ns_stack.append(m_ns.group(1))
+                                    continue
+                                m_end = ns_end_re.match(line)
+                                if (
+                                    m_end
+                                    and ns_stack
+                                    and ns_stack[-1] == m_end.group(1)
+                                ):
+                                    ns_stack.pop()
+                                    continue
                                 m = _LEAN_DECL_PATTERN.match(line)
                                 if m:
                                     decl_name = m.group(1)
                                     symbols.add(decl_name)
                                     symbols.add(f"{mod_prefix}.{decl_name}")
+                                    if ns_stack:
+                                        symbols.add(f"{'.'.join(ns_stack)}.{decl_name}")
                     except OSError:
                         continue
-            break
 
     return symbols, has_sources
 

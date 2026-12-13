@@ -223,8 +223,12 @@ site-build: ## Build the Astro Islands static research site in ../site
 	@set -eu; \
 	proof_manifest="$(CURDIR)/proof_manifest.json"; \
 	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
-	lean_proofs_dir="$(CURDIR)/lean4-proofs"; \
+	lean_proofs_dir="$(abspath $(CURDIR)/..)"; \
 	tcb_manifest="$(CURDIR)/tcb_manifest.json"; \
+	if [ ! -f "$$proof_manifest" ] || [ ! -f "$$bounds_manifest" ]; then \
+		(cd .. && lake exe export-manifest --output manifest.json); \
+		python3 scripts/materialize_manifests.py --input ../manifest.json --out-dir "$(CURDIR)"; \
+	fi; \
 	if [ -x "$(CURDIR)/target/release/verification_cli" ] || [ -x "$(CURDIR)/../target/release/verification_cli" ] || [ -x "$(CURDIR)/verification-lib/target/release/verification_cli" ]; then \
 		python3 scripts/refresh_tcb_hashes.py; \
 	fi; \
@@ -241,8 +245,12 @@ site-dev: ## Run the Astro local development server for ../site
 	@set -eu; \
 	proof_manifest="$(CURDIR)/proof_manifest.json"; \
 	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
-	lean_proofs_dir="$(CURDIR)/lean4-proofs"; \
+	lean_proofs_dir="$(abspath $(CURDIR)/..)"; \
 	tcb_manifest="$(CURDIR)/tcb_manifest.json"; \
+	if [ ! -f "$$proof_manifest" ] || [ ! -f "$$bounds_manifest" ]; then \
+		(cd .. && lake exe export-manifest --output manifest.json); \
+		python3 scripts/materialize_manifests.py --input ../manifest.json --out-dir "$(CURDIR)"; \
+	fi; \
 	if [ -x "$(CURDIR)/target/release/verification_cli" ] || [ -x "$(CURDIR)/../target/release/verification_cli" ] || [ -x "$(CURDIR)/verification-lib/target/release/verification_cli" ]; then \
 		python3 scripts/refresh_tcb_hashes.py; \
 	fi; \
@@ -259,7 +267,7 @@ site-check: site-build ## Validate static site (Biome, Astro/TS typecheck, links
 	@set -eu; \
 	proof_manifest="$(CURDIR)/proof_manifest.json"; \
 	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
-	lean_proofs_dir="$(CURDIR)/lean4-proofs"; \
+	lean_proofs_dir="$(abspath $(CURDIR)/..)"; \
 	tcb_manifest="$(CURDIR)/tcb_manifest.json"; \
 	(cd ../site && npm run lint); \
 	(cd ../site-audit && npm run lint); \
@@ -313,18 +321,18 @@ verification-lib: ## Build and stage the native verification_lib Python extensio
 
 .PHONY: lean-cache
 lean-cache: ## Fetch precompiled Mathlib4 .olean cache (non-fatal if offline)
-	-cd lean4-proofs && lake exe cache get
+	-cd .. && lake exe cache get
 
 .PHONY: lean
 lean: verification-lib ## Build only Lean (fetches Mathlib cache on first build)
 	./scripts/export_lean_specs.py
 ifneq ($(SKIP_LEAN_CACHE),1)
-	@if [ ! -d lean4-proofs/.lake/build ]; then \
+	@if [ ! -d ../.lake/build ]; then \
 		echo "Fetching precompiled Mathlib cache (set SKIP_LEAN_CACHE=1 to skip)..."; \
-		(cd lean4-proofs && lake exe cache get) || echo "Warning: lake exe cache get failed; falling back to building Mathlib from source."; \
+		(cd .. && lake exe cache get) || echo "Warning: lake exe cache get failed; falling back to building Mathlib from source."; \
 	fi
 endif
-	cd lean4-proofs && lake build UALBF UALBF:static validator
+	cd .. && lake build NumberTheory Quasiperfect Search export-manifest
 
 .PHONY: rust
 rust: lean ## Build only Rust (requires prior `make lean`)
@@ -336,7 +344,7 @@ rust: lean ## Build only Rust (requires prior `make lean`)
 
 .PHONY: clean
 clean: ## Clean Lean, Rust, and verification_lib build artifacts
-	@if command -v lake >/dev/null 2>&1; then (cd lean4-proofs && lake clean); fi
+	@if command -v lake >/dev/null 2>&1; then (cd .. && lake clean); fi
 	cd rust-engine && cargo clean
 	cd verification-lib && cargo clean
 	rm -rf verification-lib/target

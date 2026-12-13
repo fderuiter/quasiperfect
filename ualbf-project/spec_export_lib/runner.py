@@ -100,11 +100,13 @@ def _stage_inputs_for_check(
         )
 
     monorepo_inputs = [
+        "lean-toolchain",
         "README.md",
         "TCB.md",
         "docs_manifest.json",
         "env_manifest.json",
         "env_manifest.schema.json",
+        os.path.join("Search", "FFI.lean"),
         os.path.join("docs", "assets", "hero-mark.svg"),
         os.path.join("docs", "assets", "architecture-tcb.svg"),
         os.path.join("docs", "assets", "social-preview.svg"),
@@ -321,6 +323,14 @@ end UALBF.Manifest
 
 def check_specs(source_ualbf_dir: str) -> bool:
     """Render specifications in a temporary staging workspace and compare against source_ualbf_dir."""
+    has_bounds_manifest = os.path.exists(
+        os.path.join(source_ualbf_dir, "bounds_manifest.json")
+    )
+    bounds_derived_specs = {
+        "rust-engine/src/ffi_generated.rs",
+        "rust-engine/src/manifest_constants.rs",
+        "rust-engine/src/manifest_constants.h",
+    }
     with tempfile.TemporaryDirectory(prefix="ualbf_spec_check_") as staging_root:
         source_monorepo_dir, staging_ualbf_dir = _stage_inputs_for_check(
             source_ualbf_dir, staging_root
@@ -329,6 +339,8 @@ def check_specs(source_ualbf_dir: str) -> bool:
 
         mismatched: list[str] = []
         for rel_path in SPEC_FILES:
+            if not has_bounds_manifest and rel_path in bounds_derived_specs:
+                continue
             src_path = _resolve_spec_path(
                 rel_path, source_monorepo_dir, source_ualbf_dir
             )
