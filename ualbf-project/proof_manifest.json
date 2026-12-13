@@ -4,19 +4,19 @@
       "name": "UALBF.Certificate.Soundness.checkCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "9515f55abcc27f7515ac1bbb084cfbb5281bf49ed845579b0069c9b2846ea22e"
+      "checksum": "a4d4ac17219623c3d2822c0d25ab127db3ed2e8bd9b89c59ee33d9ff6372542e"
     },
     {
       "name": "UALBF.Certificate.Soundness.checkShardedCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "9515f55abcc27f7515ac1bbb084cfbb5281bf49ed845579b0069c9b2846ea22e"
+      "checksum": "a4d4ac17219623c3d2822c0d25ab127db3ed2e8bd9b89c59ee33d9ff6372542e"
     },
     {
       "name": "UALBF.Certificate.Soundness.checkShardedStreamCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "9515f55abcc27f7515ac1bbb084cfbb5281bf49ed845579b0069c9b2846ea22e"
+      "checksum": "a4d4ac17219623c3d2822c0d25ab127db3ed2e8bd9b89c59ee33d9ff6372542e"
     },
     {
       "name": "UALBF.Certificate.StreamChecker.runStream_sound",
@@ -28,25 +28,25 @@
       "name": "UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound",
       "file": "UALBF/Certificate/WitnessSoundness.lean",
       "status": "proven",
-      "checksum": "348e18991d9b06843d7cdf3c1883713ac558e3fa48476f47b51e099111711021"
+      "checksum": "7a5560c479f56570cfa2e6ebe4cbad1fc3528504520c27c55e2754ecd51d6c98"
     },
     {
       "name": "UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound",
       "file": "UALBF/Certificate/WitnessSoundness.lean",
       "status": "proven",
-      "checksum": "348e18991d9b06843d7cdf3c1883713ac558e3fa48476f47b51e099111711021"
+      "checksum": "7a5560c479f56570cfa2e6ebe4cbad1fc3528504520c27c55e2754ecd51d6c98"
     },
     {
       "name": "UALBF.Certificate.WitnessSoundness.checkSidecarResolutionBundle_sound",
       "file": "UALBF/Certificate/WitnessSoundness.lean",
       "status": "proven",
-      "checksum": "348e18991d9b06843d7cdf3c1883713ac558e3fa48476f47b51e099111711021"
+      "checksum": "7a5560c479f56570cfa2e6ebe4cbad1fc3528504520c27c55e2754ecd51d6c98"
     },
     {
       "name": "UALBF.Certificate.WitnessSoundness.checkSidecarResolution_sound",
       "file": "UALBF/Certificate/WitnessSoundness.lean",
       "status": "proven",
-      "checksum": "348e18991d9b06843d7cdf3c1883713ac558e3fa48476f47b51e099111711021"
+      "checksum": "7a5560c479f56570cfa2e6ebe4cbad1fc3528504520c27c55e2754ecd51d6c98"
     },
     {
       "name": "UALBF.Engine.Bipartition.ambs_suffix_target",
@@ -1109,19 +1109,19 @@
       "name": "UALBF.QPN.Div3Omega8.checkDiv3Omega8_conditional_sound",
       "file": "UALBF/QPN/Div3Omega8Verifier.lean",
       "status": "proven",
-      "checksum": "0d69cee8b0f011dbd3b43ce9ca3b78aa8f5fc9d605c00f4b14faaba8464a4dd3"
+      "checksum": "29667baf50f00e6ad005e6e7d2a805b70319ba05fab3318677f46e8b6a951c19"
     },
     {
       "name": "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound",
       "file": "UALBF/QPN/Div3Omega8Verifier.lean",
       "status": "proven",
-      "checksum": "0d69cee8b0f011dbd3b43ce9ca3b78aa8f5fc9d605c00f4b14faaba8464a4dd3"
+      "checksum": "29667baf50f00e6ad005e6e7d2a805b70319ba05fab3318677f46e8b6a951c19"
     },
     {
       "name": "UALBF.QPN.Div3Omega8.checkSkeletonNode_sound",
       "file": "UALBF/QPN/Div3Omega8Verifier.lean",
       "status": "proven",
-      "checksum": "0d69cee8b0f011dbd3b43ce9ca3b78aa8f5fc9d605c00f4b14faaba8464a4dd3"
+      "checksum": "29667baf50f00e6ad005e6e7d2a805b70319ba05fab3318677f46e8b6a951c19"
     },
     {
       "name": "UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9",
@@ -1673,7 +1673,7 @@
       "name": "UALBF.QPN.SmoothnessStraddle.verifySmoothnessBound_sound",
       "file": "UALBF/QPN/SmoothnessStraddleVerifier.lean",
       "status": "proven",
-      "checksum": "e06730c8489eba9865e8f05267ae868d3680599d39b968f66022d1c3aa985a19"
+      "checksum": "b37670ea1a61e53918f325d7e85291bae150aca8da64d5ec0fa27ee5a898a44b"
     },
     {
       "name": "UALBF.QPN.TouchardQPN.qpn_sigma_mod_16",
@@ -2015,67 +2015,67 @@
       "name": "UALBF.QPN.ValuationOrderCert.checkFloorTable_sound",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.QPN.ValuationOrderCert.checkPrimalityCert_sound",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.QPN.ValuationOrderCert.checkPrimeFloor_sound",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.QPN.ValuationOrderCert.hasFloor_improvedPrimeFloorTable_sound",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_sound",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.QPN.ValuationOrderCert.val_11_ge_16",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.QPN.ValuationOrderCert.val_19_ge_16",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.QPN.ValuationOrderCert.val_23_ge_4",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.QPN.ValuationOrderCert.val_29_ge_22",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.QPN.ValuationOrderCert.val_37_ge_30",
       "file": "UALBF/QPN/ValuationOrderCert.lean",
       "status": "proven",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "name": "UALBF.Pure.ABCConjecture.abc_prime_pow_sigma_radical_lower_bound",
@@ -2200,7 +2200,7 @@
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "518198e33f2af6eb20cdd0ede19398b36d5df7da22b51ea449a2ffd927b1fdd7"
+      "checksum": "778bf9580e78928c87bb0815254401e8a11666ba20e66f171716e4332f81653c"
     },
     {
       "file": "UALBF/Attributes.lean",
@@ -2236,7 +2236,7 @@
     },
     {
       "file": "UALBF/Certificate/Core.lean",
-      "checksum": "01ddd1d688cd704a840a12c526d92bf7baf6e026dc3edf0bf006a75535c8b806"
+      "checksum": "5a73ec544e01b768b183f9f53aee99893b3548897c106fc5d6a96c6ee0180421"
     },
     {
       "file": "UALBF/Certificate/Schema.lean",
@@ -2244,7 +2244,7 @@
     },
     {
       "file": "UALBF/Certificate/Soundness.lean",
-      "checksum": "9515f55abcc27f7515ac1bbb084cfbb5281bf49ed845579b0069c9b2846ea22e"
+      "checksum": "a4d4ac17219623c3d2822c0d25ab127db3ed2e8bd9b89c59ee33d9ff6372542e"
     },
     {
       "file": "UALBF/Certificate/StreamChecker.lean",
@@ -2256,7 +2256,7 @@
     },
     {
       "file": "UALBF/Certificate/WitnessSoundness.lean",
-      "checksum": "348e18991d9b06843d7cdf3c1883713ac558e3fa48476f47b51e099111711021"
+      "checksum": "7a5560c479f56570cfa2e6ebe4cbad1fc3528504520c27c55e2754ecd51d6c98"
     },
     {
       "file": "UALBF/Engine/Bipartition.lean",
@@ -2353,6 +2353,14 @@
     {
       "file": "UALBF/Pure/RationalBounds.lean",
       "checksum": "093c7ec44385e515fa3e16f9964783f2ec3040049d13501019cbe05464d00644"
+    },
+    {
+      "file": "UALBF/Pure/ReflectivePrimitives.lean",
+      "checksum": "39abb2af9608fec6cc929d43bc8fca812f4918f5c74a80bc20680784bafb825a"
+    },
+    {
+      "file": "UALBF/Pure/ReflectivePrimitivesSoundness.lean",
+      "checksum": "e9de0c2748f35701af5d872907659d99129d889f245d2a168157c088dce4085e"
     },
     {
       "file": "UALBF/Pure/Zsigmondy.lean",
@@ -2712,11 +2720,11 @@
     },
     {
       "file": "UALBF/QPN/Div3Omega8Core.lean",
-      "checksum": "4a9baafc577bbfb248a5e9701bd9f5365b1b5ffccc95fc970587dcf6a7f36747"
+      "checksum": "87c0fc30dddb5deab8d5bfd8e0609a0995f5619dae13eea82667504f5479dd6b"
     },
     {
       "file": "UALBF/QPN/Div3Omega8Verifier.lean",
-      "checksum": "0d69cee8b0f011dbd3b43ce9ca3b78aa8f5fc9d605c00f4b14faaba8464a4dd3"
+      "checksum": "29667baf50f00e6ad005e6e7d2a805b70319ba05fab3318677f46e8b6a951c19"
     },
     {
       "file": "UALBF/QPN/HagisCohen.lean",
@@ -2760,11 +2768,11 @@
     },
     {
       "file": "UALBF/QPN/HagisCohenCore.lean",
-      "checksum": "7e09bb58679f5d669ecb6a2c666c56aa762f6a0057227db499f6b1cc456f6aac"
+      "checksum": "f59aad2c7b6f6bfdb010d240d476c662e72f6411ae1c22be45b1b7269ebe64b8"
     },
     {
       "file": "UALBF/QPN/HagisCohenVerifier.lean",
-      "checksum": "478aa6df40a692cd206da0a77ccf9a2fdbfb4a87dedf7a7c9d0bc5411d3cf3a5"
+      "checksum": "7a838cfcdbf58422c2c6346b0db960fb5324e29c37f2fde04d82f508ac81c9a6"
     },
     {
       "file": "UALBF/QPN/LargestPrimeFactor.lean",
@@ -2783,6 +2791,14 @@
       "checksum": "10dbd26efa337150c0c42f36da4df43f54453cd222dd6ac19db79f4c139f0e2f"
     },
     {
+      "file": "UALBF/QPN/ReflectiveCertCore.lean",
+      "checksum": "d14f33aa7e019b7587e300c9f134d53ccec9859260b099b1d9438b59f073ce10"
+    },
+    {
+      "file": "UALBF/QPN/ReflectiveCertSoundness.lean",
+      "checksum": "787b1757037f706237afaf9783a392fa60df5f1fbbfd4464da1d87b6df3ca2a4"
+    },
+    {
       "file": "UALBF/QPN/SigmaDiophantine.lean",
       "checksum": "dd3dd0dea19a72a58327cd3214fcc5746e822bdc4268b7864f1ad56511931f53"
     },
@@ -2796,11 +2812,11 @@
     },
     {
       "file": "UALBF/QPN/SmoothnessStraddleCore.lean",
-      "checksum": "a1936608d5ea7c2c032a11698593deaee0bc585b4a2ec3138fcedd39ceb0b4ae"
+      "checksum": "2389ae75df0c3b485ac643fc905ae0521f225c0989454eddbff9be9774c78686"
     },
     {
       "file": "UALBF/QPN/SmoothnessStraddleVerifier.lean",
-      "checksum": "e06730c8489eba9865e8f05267ae868d3680599d39b968f66022d1c3aa985a19"
+      "checksum": "b37670ea1a61e53918f325d7e85291bae150aca8da64d5ec0fa27ee5a898a44b"
     },
     {
       "file": "UALBF/QPN/TouchardQPN.lean",
@@ -2816,11 +2832,11 @@
     },
     {
       "file": "UALBF/QPN/ValuationOrderCert.lean",
-      "checksum": "3d708ae7f0cf81422c8162e7a1ddb4ea346105a55fb5a9bb77f91f4fcd760652"
+      "checksum": "bb46fd10cd487dc4f27723d06cb6fc6dae731e0b210848ea8e9039cfc9933dd7"
     },
     {
       "file": "UALBF/QPN/ValuationOrderCore.lean",
-      "checksum": "37f8e06c9e410e43339177795d7c41cdb24e2b7206ba228b9b6578552a01df73"
+      "checksum": "e97af7eeb85886d8201a3c98f885ab66a6ffa0b240316b6347ba5ae391ee6974"
     }
   ],
   "bounds_manifest_hash": "ae9d2c98c629f3983b269e43559201f4f212757b06f835e0053bb0515110a037",
@@ -3463,6 +3479,6 @@
       "checksum": "67543e7008e4d3dbc38856fee77289108918e822b97d7809562b218a59e6c15b"
     }
   ],
-  "verified_logic_hash": "6e550da3972b726447a60d232b498ba0ba3b9caae9348e36bb765078332a6e82",
+  "verified_logic_hash": "b2e82d172411a3a268909dffbb12795c53e03db8b28aa70467e9227581465adf",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

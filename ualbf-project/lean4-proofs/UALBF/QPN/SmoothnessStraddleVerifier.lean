@@ -1,3 +1,5 @@
+import UALBF.Pure.ReflectivePrimitivesSoundness
+import UALBF.QPN.ReflectiveCertSoundness
 import UALBF.QPN.SmoothnessStraddleCore
 import UALBF.QPN.AbundancyBound
 import UALBF.QPN.Coprime3Omega9Cert
@@ -38,189 +40,34 @@ Zero `sorry`, zero custom `axiom`, and zero `native_decide`.
 namespace UALBF.QPN.SmoothnessStraddle
 
 open UALBF
+open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.HagisCohen
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
+open UALBF.QPN.ReflectiveCertSoundness
 open UALBF.QPN.Valuation
 
-/-! ### Part 1: Primitive Normalization Helpers -/
+/-! ### Part 1: Soundness of Pure-Kernel Primality and Compositeness Checks -/
 
-private lemma cond_eq_ite {α : Type} (b : Bool) (t e : α) :
-    cond b t e = if b = true then t else e := by
-  cases b <;> rfl
+lemma not_prime_of_isComposite {n : ℕ} (h : isComposite n = true) : ¬ n.Prime :=
+  UALBF.Pure.ReflectivePrimitives.not_prime_of_isComposite h
 
-private lemma nat_add_eq (a b : ℕ) : Nat.add a b = a + b := rfl
-private lemma nat_sub_eq (a b : ℕ) : Nat.sub a b = a - b := rfl
-private lemma nat_mul_eq (a b : ℕ) : Nat.mul a b = a * b := rfl
-private lemma nat_div_eq (a b : ℕ) : Nat.div a b = a / b := rfl
-private lemma nat_mod_eq (a b : ℕ) : Nat.mod a b = a % b := rfl
-private lemma nat_pow_eq (a b : ℕ) : Nat.pow a b = a ^ b := rfl
+lemma prime_of_isPrimeBool {q : ℕ} (h : isPrimeBool q = true) : q.Prime :=
+  UALBF.Pure.ReflectivePrimitives.prime_of_isPrimeBool h
 
-/-! ### Part 2: Soundness of Pure-Kernel Primality and Compositeness Checks -/
+/-! ### Part 2: Pool Completeness Soundness -/
 
-private lemma not_prime_of_checkDiv6 {n d : ℕ} (hd : 2 ≤ d) (h : checkDiv6 n d = true) :
-    ¬ n.Prime := by
-  unfold checkDiv6 at h
-  simp only [cond_eq_ite, nat_add_eq, nat_mul_eq, nat_mod_eq] at h
-  by_cases hlt : n < d * d
-  · simp [hlt] at h
-  · simp only [Nat.blt_eq, hlt, ↓reduceIte] at h
-    by_cases hm1 : n % d = 0
-    · simp only [Nat.beq_eq, hm1, ↓reduceIte, Nat.blt_eq] at h
-      intro hp
-      rcases hp.eq_one_or_self_of_dvd d (Nat.dvd_of_mod_eq_zero hm1) with h1 | hself <;> omega
-    · simp only [Nat.beq_eq, hm1, ↓reduceIte] at h
-      by_cases hm2 : n % (d + 2) = 0
-      · simp only [hm2, ↓reduceIte, Nat.blt_eq] at h
-        intro hp
-        rcases hp.eq_one_or_self_of_dvd (d + 2) (Nat.dvd_of_mod_eq_zero hm2) with h1 | hself <;>
-          omega
-      · simp [hm2] at h
-
-private lemma not_prime_of_hasDivTree {n k d : ℕ} (hd : 2 ≤ d) (h : hasDivTree n k d = true) :
-    ¬ n.Prime := by
-  induction k generalizing d with
-  | zero => exact not_prime_of_checkDiv6 hd h
-  | succ k ih =>
-    unfold hasDivTree at h
-    simp only [cond_eq_ite, nat_add_eq, nat_mul_eq] at h
-    by_cases hlt : n < d * d
-    · simp [hlt] at h
-    · simp only [Nat.blt_eq, hlt, ↓reduceIte] at h
-      cases h1 : hasDivTree n k d
-      · rw [h1] at h
-        exact ih (by omega) h
-      · exact ih hd h1
-
-lemma not_prime_of_isComposite {n : ℕ} (h : isComposite n = true) : ¬ n.Prime := by
-  unfold isComposite at h
-  simp only [cond_eq_ite, nat_mod_eq] at h
-  by_cases h1 : n ≤ 1
-  · intro hp; have := hp.two_le; omega
-  · simp only [Nat.ble_eq, h1, ↓reduceIte] at h
-    by_cases h2 : n = 2
-    · simp [h2] at h
-    · simp only [Nat.beq_eq, h2, ↓reduceIte] at h
-      by_cases hm2 : n % 2 = 0
-      · intro hp
-        rcases hp.eq_one_or_self_of_dvd 2 (Nat.dvd_of_mod_eq_zero hm2) with h' | h' <;> omega
-      · simp only [hm2, ↓reduceIte] at h
-        by_cases h3 : n = 3
-        · simp [h3] at h
-        · simp only [h3, ↓reduceIte] at h
-          by_cases hm3 : n % 3 = 0
-          · intro hp
-            rcases hp.eq_one_or_self_of_dvd 3 (Nat.dvd_of_mod_eq_zero hm3) with h' | h' <;> omega
-          · simp only [hm3, ↓reduceIte] at h
-            exact not_prime_of_hasDivTree (by omega) h
-
-private lemma noDivRange_sound {n k d x : ℕ}
-    (h : noDivRange n k d = true)
-    (hx_lo : d ≤ x) (hx_hi : x < d + 2 ^ k) (hx_sq : x * x ≤ n) :
-    n % x ≠ 0 := by
-  induction k generalizing d with
-  | zero =>
-    unfold noDivRange at h
-    simp only [cond_eq_ite, nat_mul_eq, nat_mod_eq] at h
-    have hx_eq : x = d := by omega
-    subst hx_eq
-    have hnot : ¬ (n < x * x) := by omega
-    simp only [Nat.blt_eq, hnot, ↓reduceIte] at h
-    intro hm
-    simp [hm] at h
-  | succ k ih =>
-    unfold noDivRange at h
-    simp only [cond_eq_ite, nat_add_eq, nat_mul_eq] at h
-    have hnot : ¬ (n < d * d) := by nlinarith
-    simp only [Nat.blt_eq, hnot, ↓reduceIte] at h
-    cases h1 : noDivRange n k d
-    · rw [h1] at h; cases h
-    · rw [h1] at h
-      have hshift : Nat.shiftLeft 1 k = 2 ^ k := by
-        simp [Nat.shiftLeft_eq]
-      rw [hshift] at h
-      by_cases hlt : x < d + 2 ^ k
-      · exact ih h1 hx_lo hlt
-      · exact ih h (by omega) (by rw [pow_succ] at hx_hi; omega)
-
-private lemma noDivisorFrom_sound {n d fuel x : ℕ}
-    (h : noDivisorFrom n d fuel = true)
-    (hx_lo : d ≤ x) (hx_hi : x < d + fuel) (hx_sq : x * x ≤ n) :
-    n % x ≠ 0 := by
-  induction fuel generalizing d with
-  | zero => omega
-  | succ fuel ih =>
-    unfold noDivisorFrom at h
-    simp only [cond_eq_ite, nat_add_eq, nat_mul_eq, nat_mod_eq] at h
-    have hnot : ¬ (n < d * d) := by nlinarith
-    simp only [Nat.blt_eq, hnot, ↓reduceIte] at h
-    by_cases hmd : n % d = 0
-    · simp [hmd] at h
-    · simp only [Nat.beq_eq, hmd, ↓reduceIte] at h
-      by_cases hxeq : x = d
-      · subst hxeq; exact hmd
-      · exact ih h (by omega) (by omega)
-
-lemma prime_of_isPrimeBool {q : ℕ} (h : isPrimeBool q = true) : q.Prime := by
-  unfold isPrimeBool at h
-  simp only [cond_eq_ite, nat_mul_eq] at h
-  by_cases h1 : q ≤ 1
-  · simp [h1] at h
-  · simp only [Nat.ble_eq, h1, ↓reduceIte] at h
-    by_cases h2 : q = 2
-    · subst h2; exact Nat.prime_two
-    · simp only [Nat.beq_eq, h2, ↓reduceIte] at h
-      rw [Nat.prime_def_lt']
-      refine ⟨by omega, ?_⟩
-      intro m hm2 hmq hdvd
-      have hdiv_small : ∃ t, 2 ≤ t ∧ t < q ∧ t * t ≤ q ∧ q % t = 0 := by
-        by_cases hmsq : m * m ≤ q
-        · exact ⟨m, hm2, hmq, hmsq, Nat.mod_eq_zero_of_dvd hdvd⟩
-        · obtain ⟨k, hk⟩ := hdvd
-          have hk2 : 2 ≤ k := by
-            by_contra hklt
-            have : k = 0 ∨ k = 1 := by omega
-            rcases this with rfl | rfl <;> simp at hk <;> omega
-          have hksq : k * k ≤ q := by nlinarith
-          have hkq : k < q := by nlinarith
-          exact ⟨k, hk2, hkq, hksq, Nat.mod_eq_zero_of_dvd ⟨m, by linarith⟩⟩
-      obtain ⟨t, ht2, htq, htsq, htmod⟩ := hdiv_small
-      by_cases hlt : q < 1026 * 1026
-      · simp only [Nat.blt_eq, hlt, ↓reduceIte] at h
-        have htbig : t < 2 + 2 ^ 10 := by nlinarith
-        exact noDivRange_sound h ht2 htbig htsq htmod
-      · simp only [Nat.blt_eq, hlt, ↓reduceIte] at h
-        exact noDivisorFrom_sound h ht2 (by omega) htsq htmod
-
-/-! ### Part 3: Pool Completeness Soundness -/
-
-private lemma mem_of_memNat {x : ℕ} {xs : List ℕ} (h : memNat x xs = true) : x ∈ xs := by
-  induction xs with
-  | nil => simp [memNat] at h
-  | cons y ys ih =>
-    unfold memNat at h
-    simp only [cond_eq_ite] at h
-    by_cases hxy : x = y
-    · subst hxy; exact List.mem_cons_self
-    · simp only [Nat.beq_eq, hxy, ↓reduceIte] at h
-      exact List.mem_cons_of_mem y (ih h)
+private lemma mem_of_memNat {x : ℕ} {xs : List ℕ} (h : memNat x xs = true) : x ∈ xs :=
+  UALBF.Pure.ReflectivePrimitives.memNat_iff.mp h
 
 private lemma not_mem_of_memNat_false {x : ℕ} {xs : List ℕ} (h : memNat x xs = false) :
     x ∉ xs := by
-  induction xs with
-  | nil => simp
-  | cons y ys ih =>
-    unfold memNat at h
-    simp only [cond_eq_ite] at h
-    by_cases hxy : x = y
-    · simp [hxy] at h
-    · simp only [Nat.beq_eq, hxy, ↓reduceIte] at h
-      intro hmem
-      rcases List.mem_cons.mp hmem with rfl | hmem'
-      · exact hxy rfl
-      · exact ih h hmem'
+  intro hmem
+  have ht : memNat x xs = true := UALBF.Pure.ReflectivePrimitives.memNat_iff.mpr hmem
+  rw [h] at ht
+  exact Bool.false_ne_true ht
 
 private lemma strictlyIncreasing_nodup {lo : ℕ} {xs : List ℕ}
     (h : isStrictlyIncreasingFrom lo xs = true) :
@@ -294,49 +141,27 @@ lemma checkOddPrimePool_sound {B : ℕ} {primes : List ℕ}
 
 /-! ### Part 4: Exact Arithmetic & ValidEntries Invariants -/
 
-private lemma sigmaPP_eq_sigma {p e : ℕ} (hp : p.Prime) : sigmaPP p e = sigma (p ^ e) := by
-  unfold sigmaPP
-  simp only [nat_div_eq, nat_sub_eq, nat_pow_eq, nat_add_eq]
-  exact (sigma_pp_div hp).symm
-
-private lemma prodList_pos {xs : List ℕ} (h : ∀ p ∈ xs, p.Prime) : 0 < prodList xs := by
-  induction xs with
-  | nil => simp [prodList]
-  | cons p ps ih =>
-    unfold prodList
-    simp only [nat_mul_eq]
-    exact Nat.mul_pos (h p List.mem_cons_self).pos (ih fun q hq => h q (List.mem_cons_of_mem p hq))
-
-private lemma prodPredList_pos {xs : List ℕ} (h : ∀ p ∈ xs, p.Prime) : 0 < prodPredList xs := by
-  induction xs with
-  | nil => simp [prodPredList]
-  | cons p ps ih =>
-    unfold prodPredList
-    simp only [nat_mul_eq, nat_sub_eq]
-    have hp2 : 2 ≤ p := (h p List.mem_cons_self).two_le
-    exact Nat.mul_pos (by omega) (ih fun q hq => h q (List.mem_cons_of_mem p hq))
-
 private lemma prodList_eq_finset {xs : List ℕ} (hnodup : xs.Nodup) :
     prodList xs = ∏ p ∈ xs.toFinset, p := by
   induction xs with
-  | nil => simp [prodList]
+  | nil => simp [Pure.ReflectivePrimitives.prodList]
   | cons p ps ih =>
     have hnot : p ∉ ps := (List.nodup_cons.mp hnodup).1
     have hnd : ps.Nodup := (List.nodup_cons.mp hnodup).2
-    unfold prodList
-    simp only [nat_mul_eq, List.toFinset_cons]
-    rw [Finset.prod_insert (by simpa using hnot), ih hnd]
+    simp only [Pure.ReflectivePrimitives.prodList, nat_mul_eq, List.toFinset_cons]
+    rw [Finset.prod_insert (by simpa using hnot)]
+    exact congrArg (p * ·) (ih hnd)
 
 private lemma prodPredList_eq_finset {xs : List ℕ} (hnodup : xs.Nodup) :
     prodPredList xs = ∏ p ∈ xs.toFinset, (p - 1) := by
   induction xs with
-  | nil => simp [prodPredList]
+  | nil => simp [Pure.ReflectivePrimitives.prodPredList]
   | cons p ps ih =>
     have hnot : p ∉ ps := (List.nodup_cons.mp hnodup).1
     have hnd : ps.Nodup := (List.nodup_cons.mp hnodup).2
-    unfold prodPredList
-    simp only [nat_mul_eq, nat_sub_eq, List.toFinset_cons]
-    rw [Finset.prod_insert (by simpa using hnot), ih hnd]
+    simp only [Pure.ReflectivePrimitives.prodPredList, nat_mul_eq, nat_sub_eq, List.toFinset_cons]
+    rw [Finset.prod_insert (by simpa using hnot)]
+    exact congrArg ((p - 1) * ·) (ih hnd)
 
 private lemma euler_prod_rat_eq {xs : List ℕ} (hnodup : xs.Nodup) (hpr : ∀ p ∈ xs, p.Prime) :
     (∏ p ∈ xs.toFinset, ((p : ℚ) / ((p : ℚ) - 1))) =
@@ -352,119 +177,30 @@ private lemma euler_prod_rat_eq {xs : List ℕ} (hnodup : xs.Nodup) (hpr : ∀ p
 
 /-- Soundness invariant on a list of prime-power entries for a quasiperfect number `N`. -/
 private structure ValidEntries (N : ℕ) (entries : List Entry) : Prop where
-  nodup : (entries.map Entry.p).Nodup
+  nodup : (entries.map (·.p)).Nodup
   mem_pf : ∀ ent ∈ entries, ent.p ∈ N.primeFactors
   exp_le : ∀ ent ∈ entries, ent.e ≤ N.factorization ent.p
   exp_even : ∀ ent ∈ entries, 2 ∣ ent.e
   fixed_eq : ∀ ent ∈ entries, ent.fixed = true → N.factorization ent.p = ent.e
 
-private lemma lDenOf_le_prodPow {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
-    lDenOf entries ≤ prodPow N (entries.map Entry.p).toFinset := by
-  induction entries with
-  | nil => simp [lDenOf, prodPow]
-  | cons ent rest ih =>
-    have hnot : ent.p ∉ rest.map Entry.p := (List.nodup_cons.mp hv.nodup).1
-    have hv_rest : ValidEntries N rest := {
-      nodup := (List.nodup_cons.mp hv.nodup).2
-      mem_pf := fun e he => hv.mem_pf e (List.mem_cons_of_mem ent he)
-      exp_le := fun e he => hv.exp_le e (List.mem_cons_of_mem ent he)
-      exp_even := fun e he => hv.exp_even e (List.mem_cons_of_mem ent he)
-      fixed_eq := fun e he => hv.fixed_eq e (List.mem_cons_of_mem ent he)
-    }
-    unfold lDenOf prodPow
-    simp only [nat_mul_eq, nat_pow_eq, List.map_cons, List.toFinset_cons]
-    rw [Finset.prod_insert (by simpa using hnot)]
-    have hp_pos : 0 < ent.p :=
-      (Nat.prime_of_mem_primeFactors (hv.mem_pf ent List.mem_cons_self)).pos
-    have hpow : ent.p ^ ent.e ≤ ent.p ^ N.factorization ent.p :=
-      Nat.pow_le_pow_right hp_pos (hv.exp_le ent List.mem_cons_self)
-    exact Nat.mul_le_mul hpow (ih hv_rest)
+private def ValidEntries.toShared {N : ℕ} {entries : List Entry}
+    (hv : ValidEntries N entries) :
+    UALBF.QPN.ReflectiveCertSoundness.ValidEntries N entries :=
+  ⟨hv.nodup, fun x hx => ⟨hv.mem_pf x hx, hv.exp_le x hx, hv.fixed_eq x hx⟩⟩
 
 private lemma lNumOf_lDenOf_le {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
-    lNumOf entries * prodPow N (entries.map Entry.p).toFinset ≤
-      lDenOf entries * prodSigma N (entries.map Entry.p).toFinset := by
-  induction entries with
-  | nil => simp [lNumOf, lDenOf, prodPow, prodSigma]
-  | cons ent rest ih =>
-    have hnot : ent.p ∉ rest.map Entry.p := (List.nodup_cons.mp hv.nodup).1
-    have hv_rest : ValidEntries N rest := {
-      nodup := (List.nodup_cons.mp hv.nodup).2
-      mem_pf := fun e he => hv.mem_pf e (List.mem_cons_of_mem ent he)
-      exp_le := fun e he => hv.exp_le e (List.mem_cons_of_mem ent he)
-      exp_even := fun e he => hv.exp_even e (List.mem_cons_of_mem ent he)
-      fixed_eq := fun e he => hv.fixed_eq e (List.mem_cons_of_mem ent he)
-    }
-    have hp_prime : ent.p.Prime :=
-      Nat.prime_of_mem_primeFactors (hv.mem_pf ent List.mem_cons_self)
-    have hmono : sigma (ent.p ^ ent.e) * ent.p ^ N.factorization ent.p ≤
-        ent.p ^ ent.e * sigma (ent.p ^ N.factorization ent.p) :=
-      sigma_pp_mono hp_prime (hv.exp_le ent List.mem_cons_self)
-    have hrec := ih hv_rest
-    unfold lNumOf lDenOf prodPow prodSigma
-    simp only [nat_mul_eq, nat_pow_eq, List.map_cons, List.toFinset_cons]
-    rw [Finset.prod_insert (by simpa using hnot), Finset.prod_insert (by simpa using hnot),
-      sigmaPP_eq_sigma hp_prime]
-    change sigma (ent.p ^ ent.e) * lNumOf rest *
-        (ent.p ^ N.factorization ent.p * prodPow N (rest.map Entry.p).toFinset) ≤
-      ent.p ^ ent.e * lDenOf rest *
-        (sigma (ent.p ^ N.factorization ent.p) * prodSigma N (rest.map Entry.p).toFinset)
-    have hmul := Nat.mul_le_mul hmono hrec
-    linarith
+    lNumOf entries * prodPow N (entries.map (·.p)).toFinset ≤
+      lDenOf entries * prodSigma N (entries.map (·.p)).toFinset :=
+  (ReflectiveCertSoundness.validEntries_bounds hv.toShared).2.2.2.1
 
 private lemma uDenOf_pos {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
-    0 < uDenOf entries := by
-  induction entries with
-  | nil => simp [uDenOf]
-  | cons ent rest ih =>
-    have hv_rest : ValidEntries N rest := {
-      nodup := (List.nodup_cons.mp hv.nodup).2
-      mem_pf := fun e he => hv.mem_pf e (List.mem_cons_of_mem ent he)
-      exp_le := fun e he => hv.exp_le e (List.mem_cons_of_mem ent he)
-      exp_even := fun e he => hv.exp_even e (List.mem_cons_of_mem ent he)
-      fixed_eq := fun e he => hv.fixed_eq e (List.mem_cons_of_mem ent he)
-    }
-    have hp_prime : ent.p.Prime :=
-      Nat.prime_of_mem_primeFactors (hv.mem_pf ent List.mem_cons_self)
-    unfold uDenOf
-    simp only [nat_mul_eq, nat_pow_eq, nat_sub_eq, cond_eq_ite]
-    apply Nat.mul_pos _ (ih hv_rest)
-    split_ifs
-    · exact Nat.pow_pos hp_prime.pos
-    · have := hp_prime.two_le; omega
+    0 < uDenOf entries :=
+  (ReflectiveCertSoundness.validEntries_bounds hv.toShared).2.1
 
 private lemma prodSigma_uDenOf_le {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
-    prodSigma N (entries.map Entry.p).toFinset * uDenOf entries ≤
-      prodPow N (entries.map Entry.p).toFinset * uNumOf entries := by
-  induction entries with
-  | nil => simp [uNumOf, uDenOf, prodPow, prodSigma]
-  | cons ent rest ih =>
-    have hnot : ent.p ∉ rest.map Entry.p := (List.nodup_cons.mp hv.nodup).1
-    have hv_rest : ValidEntries N rest := {
-      nodup := (List.nodup_cons.mp hv.nodup).2
-      mem_pf := fun e he => hv.mem_pf e (List.mem_cons_of_mem ent he)
-      exp_le := fun e he => hv.exp_le e (List.mem_cons_of_mem ent he)
-      exp_even := fun e he => hv.exp_even e (List.mem_cons_of_mem ent he)
-      fixed_eq := fun e he => hv.fixed_eq e (List.mem_cons_of_mem ent he)
-    }
-    have hp_prime : ent.p.Prime :=
-      Nat.prime_of_mem_primeFactors (hv.mem_pf ent List.mem_cons_self)
-    have hrec := ih hv_rest
-    unfold uNumOf uDenOf prodPow prodSigma
-    simp only [nat_mul_eq, nat_pow_eq, nat_sub_eq, cond_eq_ite, List.map_cons, List.toFinset_cons]
-    rw [Finset.prod_insert (by simpa using hnot), Finset.prod_insert (by simpa using hnot)]
-    change sigma (ent.p ^ N.factorization ent.p) * prodSigma N (rest.map Entry.p).toFinset *
-        ((if ent.fixed = true then ent.p ^ ent.e else ent.p - 1) * uDenOf rest) ≤
-      ent.p ^ N.factorization ent.p * prodPow N (rest.map Entry.p).toFinset *
-        ((if ent.fixed = true then sigmaPP ent.p ent.e else ent.p) * uNumOf rest)
-    have hfac : sigma (ent.p ^ N.factorization ent.p) *
-          (if ent.fixed = true then ent.p ^ ent.e else ent.p - 1) ≤
-        ent.p ^ N.factorization ent.p *
-          (if ent.fixed = true then sigmaPP ent.p ent.e else ent.p) := by
-      split_ifs with hfix
-      · rw [sigmaPP_eq_sigma hp_prime, hv.fixed_eq ent List.mem_cons_self hfix, mul_comm]
-      · exact le_of_lt (sigma_pp_lt_euler hp_prime)
-    have hmul := Nat.mul_le_mul hfac hrec
-    linarith
+    prodSigma N (entries.map (·.p)).toFinset * uDenOf entries ≤
+      prodPow N (entries.map (·.p)).toFinset * uNumOf entries :=
+  (ReflectiveCertSoundness.validEntries_bounds hv.toShared).2.2.2.2
 
 /-! ### Part 5: Local Exponent Filter & Straddling Soundness -/
 
@@ -516,7 +252,7 @@ private lemma checkExpWitness_sound {N p e : ℕ} {has3 : Bool} {primesInS : Lis
     have hq_pf : q ∈ N.primeFactors := hS q (mem_of_memNat hw.1)
     have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp
     have hdvd : q ∣ sigma (p ^ e) := by
-      rw [← sigmaPP_eq_sigma hp_prime]
+      rw [← Pure.ReflectivePrimitives.sigmaPP_eq_sigma hp_prime]
       exact Nat.dvd_of_mod_eq_zero hw.2
     exact qpn_exp_ne_of_coprime h_qpn hp hq_pf he hdvd
   | primeMod8 r =>
@@ -527,7 +263,7 @@ private lemma checkExpWitness_sound {N p e : ℕ} {has3 : Bool} {primesInS : Lis
     have hr_odd : r ≠ 2 := by omega
     have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp
     have hdvd : r ∣ sigma (p ^ e) := by
-      rw [← sigmaPP_eq_sigma hp_prime]
+      rw [← Pure.ReflectivePrimitives.sigmaPP_eq_sigma hp_prime]
       exact Nat.dvd_of_mod_eq_zero hw.2
     exact qpn_exp_ne_of_cattaneo h_qpn hp he hr_prime hr_odd hr_mod8 hdvd
 
@@ -572,15 +308,15 @@ private lemma getEntry?_mem {idx : ℕ} {entries : List Entry} {ent : Entry}
       exact List.mem_cons_of_mem x (ih h)
 
 private lemma map_p_updateEntry {idx e' : ℕ} {f' : Bool} {entries : List Entry} :
-    (updateEntry idx e' f' entries).map Entry.p = entries.map Entry.p := by
+    (updateEntry idx e' f' entries).map (·.p) = entries.map (·.p) := by
   induction entries generalizing idx with
-  | nil => simp [updateEntry]
+  | nil => simp [ReflectiveCertCore.updateEntry]
   | cons x xs ih =>
     cases idx with
     | zero => rfl
     | succ i =>
-      simp only [updateEntry, List.map_cons]
-      rw [ih]
+      simp only [ReflectiveCertCore.updateEntry, List.map_cons]
+      exact congrArg (x.p :: ·) ih
 
 private lemma validEntries_updateEntry {N idx e' : ℕ} {f' : Bool} {entries : List Entry}
     {ent : Entry}
@@ -600,13 +336,13 @@ private lemma validEntries_updateEntry {N idx e' : ℕ} {f' : Bool} {entries : L
         simp only [getEntry?, Option.some.injEq] at hget
         subst hget
         intro x hx
-        simp only [updateEntry, List.mem_cons] at hx
+        simp only [ReflectiveCertCore.updateEntry, List.mem_cons] at hx
         rcases hx with rfl | hxa
         · exact Or.inr rfl
         · exact Or.inl (List.mem_cons_of_mem a hxa)
       | succ i =>
         intro x hx
-        simp only [updateEntry, List.mem_cons] at hx
+        simp only [ReflectiveCertCore.updateEntry, List.mem_cons] at hx
         rcases hx with rfl | hxa
         · exact Or.inl List.mem_cons_self
         · rcases ih (hv := {
@@ -645,7 +381,7 @@ private lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List
     (h3 : has3 = true → 3 ∣ N)
     (hS : ∀ q ∈ primesInS, q ∈ N.primeFactors)
     (hv : ValidEntries N entries)
-    (hfull : (entries.map Entry.p).toFinset = N.primeFactors)
+    (hfull : (entries.map (·.p)).toFinset = N.primeFactors)
     (hcheck : checkStraddle has3 primesInS entries fuel t = true) :
     False := by
   induction fuel generalizing entries t with
@@ -673,10 +409,10 @@ private lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List
     | overflow =>
       unfold checkStraddle at hcheck
       simp only [Bool.and_eq_true, Nat.blt_eq, nat_mul_eq, nat_sub_eq] at hcheck
-      have hT : (entries.map Entry.p).toFinset ⊆ N.primeFactors := by rw [hfull]
+      have hT : (entries.map (·.p)).toFinset ⊆ N.primeFactors := by rw [hfull]
       have hlo := lNumOf_lDenOf_le hv
       have hpMin : lDenOf entries ≤ N := by
-        have h1 := lDenOf_le_prodPow hv
+        have h1 := (ReflectiveCertSoundness.validEntries_bounds hv.toShared).2.2.1
         rw [hfull, prodPow_full h_qpn.1.ne'] at h1
         exact h1
       exact qpn_abundant_contra h_qpn hT hlo hpMin hcheck.1 hcheck.2
@@ -696,7 +432,7 @@ private lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List
           have hent_even : 2 ∣ ent.e := hv.exp_even ent hent_mem
           by_cases hEq : N.factorization ent.p = ent.e
           · have hv_lo := validEntries_updateEntry (f' := true) hv hget hent_le hent_even (fun _ => hEq)
-            have hfull_lo : (updateEntry idx ent.e true entries |>.map Entry.p).toFinset =
+            have hfull_lo : (updateEntry idx ent.e true entries |>.map (·.p)).toFinset =
                 N.primeFactors := by
               rw [map_p_updateEntry]; exact hfull
             exact ih hv_lo hfull_lo hcheck.1.2
@@ -708,7 +444,7 @@ private lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List
               checkExpGap_sound h_qpn hent_pf hnext_even hnext_le h3 hS hcheck.1.1.2
             have hv_hi := validEntries_updateEntry (f' := false) hv hget hge_next heven_next
               (fun h => by cases h)
-            have hfull_hi : (updateEntry idx nextE false entries |>.map Entry.p).toFinset =
+            have hfull_hi : (updateEntry idx nextE false entries |>.map (·.p)).toFinset =
                 N.primeFactors := by
               rw [map_p_updateEntry]; exact hfull
             exact ih hv_hi hfull_hi hcheck.2
@@ -721,7 +457,7 @@ private lemma buildInitEntries_sound {N : ℕ} {has3 : Bool} {primesInS ps : Lis
     (hps_nodup : ps.Nodup)
     (hps_pf : ∀ p ∈ ps, p ∈ N.primeFactors)
     (hbuild : buildInitEntries has3 primesInS ps initExps = some entries) :
-    ValidEntries N entries ∧ entries.map Entry.p = ps := by
+    ValidEntries N entries ∧ entries.map (·.p) = ps := by
   induction ps generalizing initExps entries with
   | nil =>
     cases initExps with
@@ -798,17 +534,17 @@ private lemma euler_floor_contra {N : ℕ} {chosen rest : List ℕ}
   have hprod_eq : prodList (chosen ++ rest) = prodList chosen * prodList rest := by
     clear hfloor hcov hsub hall_nd hdisj hchosen_nd hrest_nd hchosen_pr hrest_pr
     induction chosen with
-    | nil => simp [prodList]
+    | nil => simp [Pure.ReflectivePrimitives.prodList]
     | cons p ps ih =>
-      simp only [List.cons_append, prodList, nat_mul_eq]
-      rw [ih, mul_assoc]
+      simp only [List.cons_append, Pure.ReflectivePrimitives.prodList, nat_mul_eq]
+      exact (congrArg (p * ·) ih).trans (mul_assoc _ _ _).symm
   have hpred_eq : prodPredList (chosen ++ rest) = prodPredList chosen * prodPredList rest := by
     clear hfloor hcov hsub hall_nd hdisj hchosen_nd hrest_nd hchosen_pr hrest_pr hprod_eq
     induction chosen with
-    | nil => simp [prodPredList]
+    | nil => simp [Pure.ReflectivePrimitives.prodPredList]
     | cons p ps ih =>
-      simp only [List.cons_append, prodPredList, nat_mul_eq, nat_sub_eq]
-      rw [ih, mul_assoc]
+      simp only [List.cons_append, Pure.ReflectivePrimitives.prodPredList, nat_mul_eq, nat_sub_eq]
+      exact (congrArg ((p - 1) * ·) ih).trans (mul_assoc _ _ _).symm
   -- sigma(N) * prod_{p ∈ chosen++rest} (p-1) ≤ N * prod_{p ∈ chosen++rest} p
   have hstep1 : sigma N * (∏ p ∈ N.primeFactors, (p - 1)) ≤
       N * (∏ p ∈ N.primeFactors, p) := by
@@ -835,7 +571,8 @@ private lemma euler_floor_contra {N : ℕ} {chosen rest : List ℕ}
   rw [← prodList_eq_finset hall_nd, ← prodPredList_eq_finset hall_nd,
     hprod_eq, hpred_eq, h_qpn.2] at hstep3
   have hpos : 0 < prodPredList chosen * prodPredList rest :=
-    Nat.mul_pos (prodPredList_pos hchosen_pr) (prodPredList_pos hrest_pr)
+    Nat.mul_pos (Pure.ReflectivePrimitives.prodPredList_pos (fun q hq => (hchosen_pr q hq).two_le))
+      (Pure.ReflectivePrimitives.prodPredList_pos (fun q hq => (hrest_pr q hq).two_le))
   nlinarith
 
 private lemma euler_ceil_contra {N : ℕ} {chosen : List ℕ} {has3 : Bool}
@@ -854,7 +591,7 @@ private lemma euler_ceil_contra {N : ℕ} {chosen : List ℕ} {has3 : Bool}
   have hpref := prefix_euler_prod_le_totient_ratio hN_gt1 hsub
   rw [euler_prod_rat_eq hchosen_nd hpr] at hpref
   have hden_pos : (0 : ℚ) < (prodPredList chosen : ℚ) := by
-    exact_mod_cast prodPredList_pos hpr
+    exact_mod_cast Pure.ReflectivePrimitives.prodPredList_pos (fun q hq => (hpr q hq).two_le)
   cases has3 with
   | true =>
     have htot := qpn_totient_bound_div_3 h_qpn (h3 rfl)
@@ -927,7 +664,7 @@ private lemma checkSmoothnessDFS_sound
         rw [← heNum, ← heDen]
         cases has3 with
         | true => simpa using hceil
-        | false => simpa [memNat] using hceil
+        | false => simpa [Pure.ReflectivePrimitives.memNat] using hceil
       exact euler_ceil_contra h_qpn hchosen_nd hchosen_pf h3_dvd h3_cop hceil'
     | false =>
       rw [hceil, cond_false] at hcheck
@@ -969,15 +706,15 @@ private lemma checkSmoothnessDFS_sound
             cases h5b : has5 with
             | true =>
               rw [h3b, h5b] at homega
-              simp only [memNat, Bool.not_false, Bool.not_true, Bool.and_self, Bool.false_and,
-                cond_false, cond_true, Nat.blt_eq, nat_add_eq, List.length_nil, add_zero,
-                UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at homega
+              simp only [Pure.ReflectivePrimitives.memNat, Bool.not_false, Bool.not_true,
+                Bool.and_self, Bool.false_and, cond_false, cond_true, Nat.blt_eq, nat_add_eq,
+                List.length_nil, add_zero, UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at homega
               have h9 := qpn_coprime_3_omega_ge_9 h_qpn hcop3
               omega
             | false =>
               rw [h3b, h5b] at homega
-              simp only [memNat, Bool.not_false, Bool.and_self, cond_false, cond_true,
-                Nat.blt_eq, nat_add_eq, List.length_nil, add_zero] at homega
+              simp only [Pure.ReflectivePrimitives.memNat, Bool.not_false, Bool.and_self,
+                cond_false, cond_true, Nat.blt_eq, nat_add_eq, List.length_nil, add_zero] at homega
               have h5_not : 5 ∉ chosen := fun hc => by
                 have := hhas5.mpr hc; rw [h5b] at this; cases this
               have h5_ndvd : ¬ (5 ∣ N) := fun hd => by
@@ -1006,7 +743,7 @@ private lemma checkSmoothnessDFS_sound
               dsimp only at hcheck
               obtain ⟨hv, hmap⟩ := buildInitEntries_sound h_qpn h3_dvd hchosen_pf hchosen_nd
                 hchosen_pf hbuild
-              have hfull : (entries.map Entry.p).toFinset = N.primeFactors := by
+              have hfull : (entries.map (·.p)).toFinset = N.primeFactors := by
                 rw [hmap]
                 ext p
                 simp only [List.mem_toFinset]
@@ -1148,8 +885,9 @@ private lemma checkSmoothnessDFS_sound
                 exact ⟨fun h => h.elim Or.inr (fun he => Or.inl he.symm),
                   fun h => h.elim (fun he => Or.inr he.symm) Or.inl⟩)
               (by simp [hcount])
-              (by unfold prodList; simp only [nat_mul_eq, heNum, mul_comm])
-              (by unfold prodPredList; simp only [nat_mul_eq, nat_sub_eq, heDen, mul_comm])
+              (by simp only [Pure.ReflectivePrimitives.prodList, nat_mul_eq, heNum, mul_comm])
+              (by simp only [Pure.ReflectivePrimitives.prodPredList, nat_mul_eq, nat_sub_eq, heDen,
+                mul_comm])
               hcheck.1
           · refine ih hps_nd hchosen_nd
               (fun q hq => hdisj q (List.mem_cons_of_mem p hq))

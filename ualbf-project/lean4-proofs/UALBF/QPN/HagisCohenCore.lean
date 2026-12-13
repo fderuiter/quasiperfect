@@ -1,3 +1,6 @@
+import UALBF.Pure.ReflectivePrimitives
+import UALBF.QPN.ReflectiveCertCore
+
 /-!
 # Hagis & Cohen (1982) Pure-Kernel Certificate Core
 
@@ -12,44 +15,11 @@ namespace UALBF.QPN.HagisCohen
 
 /-! ### Part 1: Kernel Primality and Compositeness Checks -/
 
-def checkDiv6 (n d : Nat) : Bool :=
-  cond (Nat.blt n (Nat.mul d d)) false
-    (cond (Nat.beq (Nat.mod n d) 0) (Nat.blt d n)
-      (cond (Nat.beq (Nat.mod n (Nat.add d 2)) 0) (Nat.blt (Nat.add d 2) n) false))
-
-def hasDivTree (n : Nat) : Nat → Nat → Bool
-  | 0, d => checkDiv6 n d
-  | k + 1, d =>
-    cond (Nat.blt n (Nat.mul d d)) false
-      (cond (hasDivTree n k d) true
-        (hasDivTree n k (Nat.add d (Nat.mul 6 (Nat.shiftLeft 1 k)))))
-
-def isComposite (n : Nat) : Bool :=
-  cond (Nat.ble n 1) true
-    (cond (Nat.beq n 2) false
-      (cond (Nat.beq (Nat.mod n 2) 0) true
-        (cond (Nat.beq n 3) false
-          (cond (Nat.beq (Nat.mod n 3) 0) true
-            (hasDivTree n 7 5)))))
-
-def isSmallComp (n : Nat) : Bool :=
-  cond (Nat.ble n 13) false
-    (cond (Nat.beq (Nat.mod n 2) 0) true
-      (cond (Nat.beq (Nat.mod n 3) 0) true
-        (cond (Nat.beq (Nat.mod n 5) 0) true
-          (cond (Nat.beq (Nat.mod n 7) 0) true
-            (cond (Nat.beq (Nat.mod n 11) 0) true
-              (Nat.beq (Nat.mod n 13) 0))))))
-
-def noDivRange (n : Nat) : Nat → Nat → Bool
-  | 0, d =>
-    cond (Nat.blt n (Nat.mul d d)) true
-      (!(Nat.beq (Nat.mod n d) 0))
-  | k + 1, d =>
-    cond (Nat.blt n (Nat.mul d d)) true
-      (cond (noDivRange n k d)
-        (noDivRange n k (Nat.add d (Nat.shiftLeft 1 k)))
-        false)
+abbrev checkDiv6 := UALBF.Pure.ReflectivePrimitives.checkDiv6
+abbrev hasDivTree := UALBF.Pure.ReflectivePrimitives.hasDivTree
+export UALBF.Pure.ReflectivePrimitives (isComposite)
+abbrev isSmallComp := UALBF.Pure.ReflectivePrimitives.isSmallComp
+abbrev noDivRange := UALBF.Pure.ReflectivePrimitives.noDivRange
 
 def isPrimeCheck (q : Nat) : Bool :=
   cond (Nat.ble q 1) false
@@ -59,52 +29,18 @@ def isPrimeCheck (q : Nat) : Bool :=
 
 /-! ### Part 2: Executable Arithmetic Helpers -/
 
-def sigmaPP (p e : Nat) : Nat :=
-  Nat.div (Nat.sub (Nat.pow p (Nat.add e 1)) 1) (Nat.sub p 1)
+abbrev sigmaPP := UALBF.Pure.ReflectivePrimitives.sigmaPP
 
-structure Entry where
-  p : Nat
-  e : Nat
-  fixed : Bool
+abbrev Entry := UALBF.QPN.ReflectiveCertCore.Entry
 
-def lNumOf : List Entry → Nat
-  | [] => 1
-  | x :: xs => Nat.mul (sigmaPP x.p x.e) (lNumOf xs)
-
-def lDenOf : List Entry → Nat
-  | [] => 1
-  | x :: xs => Nat.mul (Nat.pow x.p x.e) (lDenOf xs)
-
-def uNumOf : List Entry → Nat
-  | [] => 1
-  | x :: xs =>
-    let fac := cond x.fixed (sigmaPP x.p x.e) x.p
-    Nat.mul fac (uNumOf xs)
-
-def uDenOf : List Entry → Nat
-  | [] => 1
-  | x :: xs =>
-    let fac := cond x.fixed (Nat.pow x.p x.e) (Nat.sub x.p 1)
-    Nat.mul fac (uDenOf xs)
-
-def eNumOf : List Entry → Nat
-  | [] => 1
-  | x :: xs => Nat.mul x.p (eNumOf xs)
-
-def eDenOf : List Entry → Nat
-  | [] => 1
-  | x :: xs => Nat.mul (Nat.sub x.p 1) (eDenOf xs)
-
-def hasPrime (p : Nat) : List Entry → Bool
-  | [] => false
-  | x :: xs => cond (Nat.beq x.p p) true (hasPrime p xs)
-
-def updateEntry (idx : Nat) (e' : Nat) (f' : Bool) : List Entry → List Entry
-  | [] => []
-  | x :: xs =>
-    match idx with
-    | 0 => { x with e := e', fixed := f' } :: xs
-    | i + 1 => x :: updateEntry i e' f' xs
+abbrev lNumOf := UALBF.QPN.ReflectiveCertCore.lNumOf
+abbrev lDenOf := UALBF.QPN.ReflectiveCertCore.lDenOf
+abbrev uNumOf := UALBF.QPN.ReflectiveCertCore.uNumOf
+abbrev uDenOf := UALBF.QPN.ReflectiveCertCore.uDenOf
+abbrev eNumOf := UALBF.QPN.ReflectiveCertCore.eNumOf
+abbrev eDenOf := UALBF.QPN.ReflectiveCertCore.eDenOf
+abbrev hasPrime := UALBF.QPN.ReflectiveCertCore.hasPrime
+abbrev updateEntry := UALBF.QPN.ReflectiveCertCore.updateEntry
 
 /-! ### Part 3: Certificate Language and Pure-Kernel Verifier -/
 
@@ -121,15 +57,11 @@ inductive P6Witness where
   | modM : P6Witness
   | disc (s : Nat) : P6Witness
 
-inductive BTree (α : Type) where
-  | empty : BTree α
-  | node (k : Nat) (v : α) (l r : BTree α) : BTree α
-
-def lookupBTree {α : Type} (x : Nat) : BTree α → Option α
-  | .empty => none
-  | .node k v l r =>
-    cond (Nat.beq x k) (some v)
-      (cond (Nat.blt x k) (lookupBTree x l) (lookupBTree x r))
+abbrev BTree := UALBF.Pure.ReflectivePrimitives.BTree
+abbrev BTree.empty {α : Type} : BTree α := UALBF.Pure.ReflectivePrimitives.BTree.empty
+abbrev BTree.node {α : Type} (k : Nat) (v : α) (l r : BTree α) : BTree α :=
+  UALBF.Pure.ReflectivePrimitives.BTree.node k v l r
+abbrev lookupBTree := @UALBF.Pure.ReflectivePrimitives.lookupBTree
 
 inductive Cert where
   | abundant : Cert
@@ -138,7 +70,7 @@ inductive Cert where
   | branchNext (ps : List (Nat × Nat × List (Nat × ExpWitness) × Cert)) (T : Nat) (cTail : Cert) : Cert
   | lastPrimeRange (lo hi : Nat) (wits : List (Nat × P6Witness)) : Cert
   | p5Sweep (ln ld un ud lo hi depth : Nat)
-      (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert)) : Cert
+      (exceptions : UALBF.Pure.ReflectivePrimitives.BTree (Nat × List (Nat × ExpWitness) × Cert)) : Cert
   | multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : Cert
   | eulerCeiling (ceilNum ceilDen : Nat) : Cert
 
@@ -172,41 +104,14 @@ def checkEvenRange (es : List Entry) (p : Nat) (wits : List (Nat × ExpWitness))
       cond (checkExpWit es p k w) (checkEvenRange es p wits steps (Nat.add k 2)) false
     | none => false
 
-def isAbundantNat (lNum lDen pMin : Nat) : Bool :=
-  cond (Nat.blt (Nat.mul 2 lDen) lNum)
-    (Nat.blt lDen (Nat.mul (Nat.sub lNum (Nat.mul 2 lDen)) pMin))
-    false
-
-def prodList : List Nat → Nat
-  | [] => 1
-  | q :: qs => Nat.mul q (prodList qs)
-
-def prodPredList : List Nat → Nat
-  | [] => 1
-  | q :: qs => Nat.mul (Nat.sub q 1) (prodPredList qs)
-
-def memNat (x : Nat) : List Nat → Bool
-  | [] => false
-  | y :: ys => cond (Nat.beq x y) true (memNat x ys)
-
-def allInRange (lo hi : Nat) : List Nat → Bool
-  | [] => true
-  | q :: qs => Nat.blt lo q && Nat.blt q hi && allInRange lo hi qs
-
-def checkCompOutside (allowed : List Nat) : Nat → Nat → Bool
-  | 0, _ => true
-  | steps + 1, x =>
-    cond (cond (memNat x allowed) true (isComposite x))
-      (checkCompOutside allowed steps (Nat.add x 1))
-      false
-
-def allFixed : List Entry → Bool
-  | [] => true
-  | x :: xs => x.fixed && allFixed xs
-
-def sigmaModList (x : Nat) : List Entry → Nat
-  | [] => Nat.mod 1 x
-  | e :: es => Nat.mod (Nat.mul (Nat.mod (sigmaPP e.p e.e) x) (sigmaModList x es)) x
+abbrev isAbundantNat := UALBF.QPN.ReflectiveCertCore.isAbundantNat
+abbrev prodList := UALBF.Pure.ReflectivePrimitives.prodList
+abbrev prodPredList := UALBF.Pure.ReflectivePrimitives.prodPredList
+export UALBF.Pure.ReflectivePrimitives (memNat)
+abbrev allInRange := UALBF.QPN.ReflectiveCertCore.allInRange
+export UALBF.QPN.ReflectiveCertCore (checkCompOutside)
+abbrev allFixed := UALBF.QPN.ReflectiveCertCore.allFixed
+abbrev sigmaModList := UALBF.QPN.ReflectiveCertCore.sigmaModList
 
 def checkP6Wit (es : List Entry) (lNum lDen uNum uDen pMin x : Nat) : P6Witness → Bool
   | .comp d => Nat.blt 1 d && Nat.blt d x && Nat.beq (Nat.mod x d) 0
@@ -257,20 +162,8 @@ def checkP6Range (es : List Entry) (lNum lDen uNum uDen pMin : Nat) (wits : List
          | none => false)
     cond ok (checkP6Range es lNum lDen uNum uDen pMin wits steps (Nat.add x 1)) false
 
-def checkHiLoop (l5n l5d pMin x hi : Nat) : Nat → Bool
-  | 0 => false
-  | s + 1 =>
-    cond (Nat.ble hi x) true
-      (let h2 := Nat.mul hi hi
-       cond (isAbundantNat (Nat.mul l5n (Nat.add (Nat.add h2 hi) 1)) (Nat.mul l5d h2) pMin) true
-         (cond (isSmallComp hi) (checkHiLoop l5n l5d pMin x (Nat.sub hi 1) s) false))
-
-def checkRangeLU (l5n l5d u5n u5d pMin x : Nat) : Bool :=
-  cond (isAbundantNat l5n l5d pMin) true
-    (let u5d2 := Nat.mul 2 u5d
-     cond (Nat.ble u5d2 u5n) false
-       (let hi := Nat.div (Nat.sub u5d2 1) (Nat.sub u5d2 u5n)
-        checkHiLoop l5n l5d pMin x hi 12))
+abbrev checkHiLoop := UALBF.QPN.ReflectiveCertCore.checkHiLoop
+abbrev checkRangeLU := UALBF.QPN.ReflectiveCertCore.checkRangeLU
 
 def isSmallCompWheel (n : Nat) : Bool :=
   cond (Nat.ble n 13) false
@@ -329,48 +222,23 @@ def checkP5Wheel (checkChild : Cert → List Entry → Nat → Nat → Bool)
            checkEvenRange es x wits (Nat.div (Nat.sub eInit 2) 2) 2 &&
            checkChild child ({ p := x, e := eInit, fixed := false } :: es) x (Nat.sub rem 1))))
 
-def checkWheelBlock (checkChild : Cert → List Entry → Nat → Nat → Bool)
+abbrev checkWheelBlock (checkChild : Cert → List Entry → Nat → Nat → Bool)
     (div3 : Bool) (ln ld un ud pMin : Nat) (es : List Entry) (rem : Nat)
     (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert))
     (lo hi base : Nat) : Bool :=
-  cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 1))
-    (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 7))
-      (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 11))
-        (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 13))
-          (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 17))
-            (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 19))
-              (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 23))
-                (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 29))
-                false) false) false) false) false) false) false
+  UALBF.QPN.ReflectiveCertCore.checkWheelBlock
+    (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi) base
 
-def sweepWheel (checkChild : Cert → List Entry → Nat → Nat → Bool)
+abbrev sweepWheel (checkChild : Cert → List Entry → Nat → Nat → Bool)
     (div3 : Bool) (ln ld un ud pMin : Nat) (es : List Entry) (rem : Nat)
     (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert))
-    (lo hi : Nat) : Nat → Nat → Bool
-  | 0, base =>
-    cond (Nat.blt hi base) true
-      (checkWheelBlock checkChild div3 ln ld un ud pMin es rem exceptions lo hi base)
-  | d + 1, base =>
-    cond (Nat.blt hi base) true
-      (cond (sweepWheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi d base)
-        (sweepWheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi d
-          (Nat.add base (Nat.mul 30 (Nat.shiftLeft 1 d))))
-        false)
+    (lo hi : Nat) : Nat → Nat → Bool :=
+  UALBF.QPN.ReflectiveCertCore.sweepWheel
+    (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi) hi
 
-def applyMultilinearLifts :
-    List (Nat × Nat × List (Nat × ExpWitness)) → List Entry → Option (List Entry)
-  | [], es => some es
-  | (idx, eNext, wits) :: rest, es =>
-    match es[idx]? with
-    | none => none
-    | some x =>
-      cond (!x.fixed &&
-            Nat.beq (Nat.mod x.e 2) 0 &&
-            Nat.beq (Nat.mod eNext 2) 0 &&
-            Nat.blt x.e eNext &&
-            checkEvenRange es x.p wits (Nat.div (Nat.sub eNext x.e) 2) x.e)
-        (applyMultilinearLifts rest (updateEntry idx eNext false es))
-        none
+abbrev applyMultilinearLifts :
+    List (Nat × Nat × List (Nat × ExpWitness)) → List Entry → Option (List Entry) :=
+  UALBF.QPN.ReflectiveCertCore.applyMultilinearLifts checkEvenRange
 
 def verifyCertWithCeiling (ceilNum ceilDen : Nat) : Nat → Cert → List Entry → Nat → Nat → Bool
   | 0, _, _, _, _ => false

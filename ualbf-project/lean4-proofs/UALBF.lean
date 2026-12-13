@@ -17,6 +17,8 @@ import UALBF.Pure.MultiplicativeOrder
 import UALBF.Pure.ProductMinimization
 import UALBF.Pure.QuadraticObstruction
 import UALBF.Pure.RationalBounds
+import UALBF.Pure.ReflectivePrimitives
+import UALBF.Pure.ReflectivePrimitivesSoundness
 import UALBF.Pure.Zsigmondy
 
 -- Layer 2: QPN Theory (requires IsQuasiperfect)
@@ -32,6 +34,8 @@ import UALBF.QPN.LargestPrimeFactor
 import UALBF.QPN.MultiplicityBounds
 import UALBF.QPN.Obstruction
 import UALBF.QPN.PrasadSunitha
+import UALBF.QPN.ReflectiveCertCore
+import UALBF.QPN.ReflectiveCertSoundness
 import UALBF.QPN.SigmaDiophantine
 import UALBF.QPN.SmallestPrimeBound
 import UALBF.QPN.SmoothnessBound
