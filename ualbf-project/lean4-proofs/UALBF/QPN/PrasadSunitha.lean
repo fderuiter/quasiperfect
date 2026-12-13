@@ -11,6 +11,7 @@ import UALBF.FFI
 import UALBF.ManifestConstants
 import UALBF.QPN.HagisCohenCert
 import UALBF.QPN.Coprime3Omega8Cert
+import UALBF.QPN.Coprime15Omega16Cert
 
 namespace UALBF.QPN.PrasadSunitha
 
@@ -128,190 +129,13 @@ lemma not_in_p14_ge_split_aux (T : ℕ) (hT : T = (60 + 1)) : ∀ p ∈ Finset.I
   decide
 
 
+/-- Proved purely by Lean 4 kernel reduction (`UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16`):
+    a quasiperfect number `N` coprime to 15 has at least `PRASAD_SUNITHA_PROOF_BOUND` (= 16)
+    distinct prime factors, with zero custom axioms, zero `sorry`, and zero `native_decide`. -/
 @[ualbf_core_theorem]
 theorem qpn_coprime_15_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card := by
-  by_contra h_lt
-  push Not at h_lt
-  simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h_lt
-  have h_ge7 : ∀ p ∈ N.primeFactors, p ≥ 7 := qpn_coprime_15_primes_ge_7 h_qpn h_coprime
-  have h_prime : ∀ p ∈ N.primeFactors, p.Prime := fun p hp => (Nat.mem_primeFactors.mp hp).1
-
-  let T := UALBF.Manifest.PRIME_SPLIT_THRESHOLD
-  have h_T_eq : T = (60 + 1) := rfl
-
-  set head := N.primeFactors.filter (fun p => p ≤ T - 1)
-  set tail := N.primeFactors.filter (fun p => ¬ p ≤ T - 1)
-
-  have h_split : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) =
-      (∏ p ∈ head, ((p : ℚ) / ((p : ℚ) - 1))) * (∏ p ∈ tail, ((p : ℚ) / ((p : ℚ) - 1))) := by
-    rw [← Finset.prod_filter_mul_prod_filter_not N.primeFactors (fun p => p ≤ T - 1)]
-
-  have h_head_sub : head ⊆ P14 := by
-    intro p hp
-    rw [Finset.mem_filter] at hp
-    have hp_ge_7 := h_ge7 p hp.1
-    have h_p := h_prime p hp.1
-    exact not_in_p14_ge_split_aux T h_T_eq p (Finset.mem_Icc.mpr ⟨hp_ge_7, hp.2⟩) h_p
-
-  have _h_tail_card : tail.card = N.primeFactors.card - head.card := by
-    have : head.card + tail.card = N.primeFactors.card := by
-      exact Finset.card_filter_add_card_filter_not (fun p => p ≤ T - 1)
-    omega
-  have h_tail_le : tail.card ≤ 14 - head.card := by omega
-
-  have h_tail_bound : ∏ p ∈ tail, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (T / (T - 1) : ℚ) ^ tail.card := by
-    have h_eq : (T / (T - 1) : ℚ) ^ tail.card = ∏ _p ∈ tail, (T / (T - 1) : ℚ) := by rw [Finset.prod_const]
-    rw [h_eq]
-    apply Finset.prod_le_prod
-    · intro p hp
-      have hp_pos : (0 : ℚ) < (p : ℚ) - 1 := by
-        have : p ≥ 7 := h_ge7 p (Finset.mem_filter.mp hp).1
-        have hp_gt : (1 : ℚ) < (p : ℚ) := by exact_mod_cast (show 1 < p by omega)
-        linarith
-      exact le_of_lt (div_pos (by exact_mod_cast (show p > 0 by have := h_ge7 p (Finset.mem_filter.mp hp).1; omega)) hp_pos)
-    · intro p hp
-      have _hp_not : ¬ p ≤ T - 1 := (Finset.mem_filter.mp hp).2
-      have hp_ge_T : p ≥ T := by omega
-      have h_ge : (p : ℚ) / ((p : ℚ) - 1) ≤ (T : ℚ) / ((T : ℚ) - 1) := by
-        apply p_div_p_sub_one_le_generic T (by decide) hp_ge_T
-      exact h_ge
-
-  have h_tail_bound2 : (T / (T - 1) : ℚ) ^ tail.card ≤ (T / (T - 1) : ℚ) ^ (14 - head.card) := by
-    apply pow_le_pow_right₀ (by norm_num [h_T_eq]) h_tail_le
-
-  have h_tail_bound3 : ∏ p ∈ tail, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (T / (T - 1) : ℚ) ^ (14 - head.card) :=
-    le_trans h_tail_bound h_tail_bound2
-
-  have h_sdiff_card : (P14 \ head).card = 14 - head.card := by
-    rw [Finset.card_sdiff_of_subset h_head_sub, p14_card]
-  have h_sdiff_bound : (T / (T - 1) : ℚ) ^ (14 - head.card) ≤ ∏ p ∈ P14 \ head, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    rw [← h_sdiff_card]
-    have h_eq : (T / (T - 1) : ℚ) ^ (P14 \ head).card = ∏ _p ∈ P14 \ head, (T / (T - 1) : ℚ) := by rw [Finset.prod_const]
-    rw [h_eq]
-    apply Finset.prod_le_prod
-    · intro p hp; norm_num [h_T_eq]
-    · intro p hp
-      have hp_in : p ∈ P14 := (Finset.mem_sdiff.mp hp).1
-      have hp_le59 : p ≤ 59 := p14_le_59 hp_in
-      have hp_ge2 : p ≥ 2 := p14_ge_2 hp_in
-      have hp_le_T_minus_2 : p ≤ T - 2 := by omega
-      have h_ge : (T : ℚ) / ((T : ℚ) - 1) ≤ (p : ℚ) / ((p : ℚ) - 1) := by
-        apply p_div_p_sub_one_ge_generic T (by decide) hp_le_T_minus_2 hp_ge2
-      exact h_ge
-
-  have h_tail_bound4 : ∏ p ∈ tail, ((p : ℚ) / ((p : ℚ) - 1)) ≤ ∏ p ∈ P14 \ head, ((p : ℚ) / ((p : ℚ) - 1)) :=
-    le_trans h_tail_bound3 h_sdiff_bound
-
-  have h_combined_bound : (∏ p ∈ head, ((p : ℚ) / ((p : ℚ) - 1))) * (∏ p ∈ tail, ((p : ℚ) / ((p : ℚ) - 1)))
-      ≤ (∏ p ∈ head, ((p : ℚ) / ((p : ℚ) - 1))) * (∏ p ∈ P14 \ head, ((p : ℚ) / ((p : ℚ) - 1))) := by
-    apply mul_le_mul_of_nonneg_left h_tail_bound4
-    apply Finset.prod_nonneg
-    intro p hp
-    have hp_pos : (0 : ℚ) < (p : ℚ) - 1 := by
-      have : p ≥ 7 := h_ge7 p (Finset.mem_filter.mp hp).1
-      have hp_gt : (1 : ℚ) < (p : ℚ) := by exact_mod_cast (show 1 < p by omega)
-      linarith
-    exact le_of_lt (div_pos (by exact_mod_cast (show p > 0 by have := h_ge7 p (Finset.mem_filter.mp hp).1; omega)) hp_pos)
-
-  have h_prod_eq : (∏ p ∈ head, ((p : ℚ) / ((p : ℚ) - 1))) * (∏ p ∈ P14 \ head, ((p : ℚ) / ((p : ℚ) - 1))) =
-      ∏ p ∈ P14, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    calc
-      _ = (∏ p ∈ P14 \ head, ((p : ℚ) / ((p : ℚ) - 1))) * (∏ p ∈ head, ((p : ℚ) / ((p : ℚ) - 1))) := by ring
-      _ = ∏ p ∈ P14, ((p : ℚ) / ((p : ℚ) - 1)) := Finset.prod_sdiff h_head_sub
-
-  have h_tot_bound : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) ≤ ∏ p ∈ P14, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    rw [h_split]
-    exact le_trans h_combined_bound (le_of_eq h_prod_eq)
-
-  have h_tot_lt_2 : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) < 2 :=
-    lt_of_le_of_lt h_tot_bound p14_prod_lt_2
-
-  have hN_gt1 : N > 1 := by
-    by_contra hle; push Not at hle
-    have hp_cases : N = 0 ∨ N = 1 := by omega
-    rcases hp_cases with rfl | rfl
-    · have h_eq : sigma 0 = 2 * 0 + 1 := h_qpn.2; revert h_eq; decide
-    · have h_eq : sigma 1 = 2 * 1 + 1 := h_qpn.2; revert h_eq; decide
-
-  have h_decomp := UALBF.Pure.EulerProduct.totient_ratio_decomp hN_gt1
-  have h_abund : abundancy_index N = 2 + 1 / (N : ℚ) := by
-    have hn_pos : N > 0 := h_qpn.1
-    have hn_cast_ne_zero : (N : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.ne_of_gt hn_pos)
-    have h_sigma : sigma N = 2 * N + 1 := h_qpn.2
-    unfold abundancy_index
-    rw [h_sigma]
-    push_cast
-    have h_div : (2 * (N : ℚ) + 1) / (N : ℚ) = (2 * (N : ℚ)) / (N : ℚ) + 1 / (N : ℚ) := by ring
-    rw [h_div]
-    congr 1
-    exact mul_div_cancel_right₀ 2 hn_cast_ne_zero
-
-  have h_corr_ge1 : 1 ≤ ∏ p ∈ N.primeFactors, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
-    have h1 : (1 : ℚ) = ∏ _p ∈ N.primeFactors, (1 : ℚ) := Finset.prod_const_one.symm
-    rw [h1]
-    apply Finset.prod_le_prod
-    · intro p hp; norm_num
-    · intro p hp
-      have hp_prime := h_prime p hp
-      have hp_ge2 : p ≥ 2 := hp_prime.two_le
-      have _hp_pow_gt1 : (1 : ℚ) < (p : ℚ) ^ (N.factorization p + 1) := by
-        calc (1 : ℚ) < (p : ℚ) := by exact_mod_cast (show 1 < p by omega)
-             _ = (p : ℚ) ^ 1 := (pow_one _).symm
-             _ ≤ (p : ℚ) ^ (N.factorization p + 1) := by apply pow_le_pow_right₀ (by exact_mod_cast (show 1 ≤ p by omega)); omega
-      rw [le_div_iff₀ (by linarith)]
-      linarith
-
-  have h_abund_le : abundancy_index N ≤ (N : ℚ) / (N.totient : ℚ) := by
-    rw [h_decomp]
-    have h_abund_pos : 0 ≤ abundancy_index N := by unfold abundancy_index; positivity
-    calc abundancy_index N = abundancy_index N * 1 := by ring
-         _ ≤ abundancy_index N * ∏ p ∈ N.primeFactors, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
-           apply mul_le_mul_of_nonneg_left h_corr_ge1 h_abund_pos
-
-  have h_N_phi : (N : ℚ) / (N.totient : ℚ) = ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    have hT_pos : (0 : ℚ) < (N.totient : ℚ) := Nat.cast_pos.mpr (Nat.totient_pos.mpr (show 0 < N by omega))
-    have hT_ne_zero : (N.totient : ℚ) ≠ 0 := ne_of_gt hT_pos
-    have h_id := Nat.totient_mul_prod_primeFactors N
-    have h_id_q : (N.totient : ℚ) * (∏ p ∈ N.primeFactors, (p : ℚ)) =
-        (N : ℚ) * (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) := by
-      have h_cast_pred : (↑(∏ p ∈ N.primeFactors, (p - 1)) : ℚ) =
-          (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) := by
-        rw [Nat.cast_prod]
-        apply Finset.prod_congr rfl
-        intro p hp
-        have hp_prime := h_prime p hp
-        have hp_ge : 1 ≤ p := by have := hp_prime.two_le; omega
-        rw [Nat.cast_sub hp_ge, Nat.cast_one]
-      have h_cast_id : (↑(N.totient * ∏ p ∈ N.primeFactors, p) : ℚ) =
-          (↑(N * ∏ p ∈ N.primeFactors, (p - 1)) : ℚ) := by
-        exact_mod_cast h_id
-      rw [Nat.cast_mul, Nat.cast_prod] at h_cast_id
-      rw [Nat.cast_mul, h_cast_pred] at h_cast_id
-      exact h_cast_id
-    have h_prod_pred_ne : (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) ≠ 0 := by
-      rw [Finset.prod_ne_zero_iff]
-      intro p hp
-      have hp_prime := h_prime p hp
-      have : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_prime.two_le
-      linarith
-    rw [Finset.prod_div_distrib]
-    rw [div_eq_div_iff hT_ne_zero h_prod_pred_ne]
-    linarith [h_id_q]
-
-  have h_abund_le_prod : abundancy_index N ≤ ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    rw [← h_N_phi]
-    exact h_abund_le
-
-  have _h_abund_lt_2 : abundancy_index N < 2 := lt_of_le_of_lt h_abund_le_prod h_tot_lt_2
-
-  have _h_abund_gt_2 : abundancy_index N > 2 := by
-    rw [h_abund]
-    have hN_pos : (0 : ℚ) < (N : ℚ) := by exact_mod_cast (show N > 0 by omega)
-    have _h_inv_pos : (0 : ℚ) < 1 / (N : ℚ) := one_div_pos.mpr hN_pos
-    linarith
-
-  linarith
+    (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card :=
+  UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16 h_qpn h_coprime
 
 
 /-- A prime factor `p` of `N` is a *special factor* (Prasad & Sunitha 2017) if

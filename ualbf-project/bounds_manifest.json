@@ -1,9 +1,9 @@
 {
   "omega_bounds": {
     "prasad_sunitha": {
-      "proof_bound": 15,
+      "proof_bound": 16,
       "engine_justified_gap": 0,
-      "justification": "Engine bound matches the formal proof 15-factor lower bound exactly.",
+      "justification": "Proved in Lean 4 by pure-kernel rfl reduction (UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16 / UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound) using Cert.liftExp and certified valuation floors <= 100 without Cert.eulerCeiling: every quasiperfect number coprime to 15 has at least 16 distinct prime factors (zero custom axioms, zero sorry, zero native_decide).",
       "is_axiomatic": false,
       "citation": {
         "author": "Prasad, V. Siva Rama and Sunitha, C.",

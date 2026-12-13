@@ -73,6 +73,7 @@ inductive Cert where
       (exceptions : UALBF.Pure.ReflectivePrimitives.BTree (Nat × List (Nat × ExpWitness) × Cert)) : Cert
   | multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : Cert
   | eulerCeiling (ceilNum ceilDen : Nat) : Cert
+  | liftExp (idx eNext : Nat) (wits : List (Nat × ExpWitness)) (c : Cert) : Cert
 
 def checkExpWit (es : List Entry) (p k : Nat) : ExpWitness → Bool
   | .mod8 =>
@@ -318,6 +319,10 @@ def verifyCertWithCeiling (ceilNum ceilDen : Nat) : Nat → Cert → List Entry 
       Nat.beq cd ceilDen &&
       Nat.blt 0 ceilDen &&
       Nat.ble (Nat.mul ceilNum (eDenOf es)) (Nat.mul ceilDen (eNumOf es))
+    | .liftExp idx eNext wits c =>
+      match applyMultilinearLifts [(idx, eNext, wits)] es with
+      | none => false
+      | some es' => verifyCertWithCeiling ceilNum ceilDen fuel c es' lastP rem
 
 def verifyCert : Nat → Cert → List Entry → Nat → Nat → Bool
   | 0, _, _, _, _ => false
@@ -393,5 +398,9 @@ def verifyCert : Nat → Cert → List Entry → Nat → Nat → Bool
       | none => false
       | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
     | .eulerCeiling _ _ => false
+    | .liftExp idx eNext wits c =>
+      match applyMultilinearLifts [(idx, eNext, wits)] es with
+      | none => false
+      | some es' => verifyCert fuel c es' lastP rem
 
 end UALBF.QPN.HagisCohen

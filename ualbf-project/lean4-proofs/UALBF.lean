@@ -27,6 +27,7 @@ import UALBF.QPN.AbundancyBound
 import UALBF.QPN.AnalyticalLowerBound
 import UALBF.QPN.BaselineLowerBound
 import UALBF.QPN.BasicProperties
+import UALBF.QPN.Coprime15Omega16Cert
 import UALBF.QPN.Coprime3Omega9Cert
 import UALBF.QPN.Div3Omega8Core
 import UALBF.QPN.Div3Omega8Verifier

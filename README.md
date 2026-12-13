@@ -40,7 +40,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/site-overview-dark.png">
       <source media="(prefers-color-scheme: light)" srcset="docs/assets/site-overview-light.png">
-      <img alt="UALBF interactive research site overview showing 365 proven Lean 4 theorems, 17 conjectural theorems, 253 proof files, and omega(N) >= 15" src="docs/assets/site-overview-light.png" width="100%">
+      <img alt="UALBF interactive research site overview showing 369 proven Lean 4 theorems, 17 conjectural theorems, 254 proof files, and omega(N) >= 16" src="docs/assets/site-overview-light.png" width="100%">
     </picture>
   </a>
 </p>
@@ -55,10 +55,10 @@ A **quasiperfect number** (QPN) is a positive integer $N$ satisfying $\sigma(N) 
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bento-proofs-dark.png">
         <source media="(prefers-color-scheme: light)" srcset="docs/assets/bento-proofs-light.png">
-        <img alt="Lean 4 proof registry showing 365 proven and 17 conjectural theorems across 253 tracked files" src="docs/assets/bento-proofs-light.png" width="100%">
+        <img alt="Lean 4 proof registry showing 369 proven and 17 conjectural theorems across 254 tracked files" src="docs/assets/bento-proofs-light.png" width="100%">
       </picture>
       <h3>Pure-Kernel Lean 4 Proofs</h3>
-      <p>The proof library in <code>ualbf-project/lean4-proofs/</code> tracks 365 proven theorems and 17 isolated conjectural theorems across 253 Lean files in <code>ualbf-project/proof_manifest.json</code>. Pure-kernel certificate checkers (`checkCert_sound` and `checkShardedCert_sound`) depend only on standard Lean axioms and reject <code>native_decide</code>.</p>
+      <p>The proof library in <code>ualbf-project/lean4-proofs/</code> tracks 369 proven theorems and 17 isolated conjectural theorems across 254 Lean files in <code>ualbf-project/proof_manifest.json</code>. Pure-kernel certificate checkers (`checkCert_sound` and `checkShardedCert_sound`) depend only on standard Lean axioms and reject <code>native_decide</code>.</p>
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -308,7 +308,7 @@ All numerical bounds below are synchronized with `ualbf-project/bounds_manifest.
 | Coprime-3 Euler ceiling | $N / \varphi(N) < 2.0067$ (20067/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
 | 3-divisible Euler ceiling | $N / \varphi(N) < 2.0092$ (20092/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
 | Sub-partition Euler ceilings | $33 \mid N: < 2.00171$; $\gcd(N, 105) = 1: < 2.00074$; $3 \nmid N, 19 \mid N: < 2.00088$ | Proven in Lean 4 (`UALBF/QPN/AbundancyBound.lean`), synced in `bounds_manifest.json` |
-| Prasad-Sunitha bound | $\omega(N) \ge 15$ when $\gcd(N, 15) = 1$ | Proven in Lean 4 (`UALBF/QPN/PrasadSunitha.lean`) |
+| Coprime-15 factor bound | $\omega(N) \ge 16$ when $\gcd(N, 15) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction (`UALBF/QPN/Coprime15Omega16Cert.lean`, `UALBF/QPN/PrasadSunitha.lean`) |
 | Coprime-3 factor bound | $\omega(N) \ge 8$ when $\gcd(N, 3) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction |
 | Hagis-Cohen factor bound | $\omega(N) \ge 7$ unconditionally for all QPNs | Proven in Lean 4 (`qpn_hagis1982_omega_bound`) |
 | Overflow safety threshold | 2000001 / 1000000 | Synced in `bounds_manifest.json` |

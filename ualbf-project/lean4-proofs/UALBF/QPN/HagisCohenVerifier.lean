@@ -1413,6 +1413,15 @@ lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
       have hsub := validEntries_subset hs.entries_valid
       rw [eNumOf_eq_prod hs.entries_valid, eDenOf_eq_prod hs.entries_valid] at hbound
       exact eulerCeiling_contra h_qpn hsub hden_pos (h_ceil hden_pos) hbound
+    | liftExp idx eNext wits c =>
+      simp only [verifyCertWithCeiling] at hcheck
+      cases hml : applyMultilinearLifts [(idx, eNext, wits)] es with
+      | none => rw [hml] at hcheck; cases hcheck
+      | some es' =>
+        rw [hml] at hcheck
+        simp only at hcheck
+        have hs' := applyMultilinearLifts_valid h_qpn [(idx, eNext, wits)] hml hs
+        exact ih c es' lastP rem hcheck hs'
 
 private lemma verifyBranchList_congr {f g : Cert → List Entry → Nat → Nat → Bool}
     (hfg : ∀ c es lp r, f c es lp r = g c es lp r)
@@ -1473,6 +1482,11 @@ private lemma verifyCert_eq_verifyCertWithCeiling_zero :
     | multilinearResolve lifts => rfl
     | eulerCeiling cn cd =>
       simp [verifyCert, verifyCertWithCeiling]
+    | liftExp idx eNext wits c =>
+      simp only [verifyCert, verifyCertWithCeiling]
+      cases applyMultilinearLifts [(idx, eNext, wits)] es with
+      | none => rfl
+      | some es' => exact ih c es' lastP rem
 
 lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∀ fuel c es lastP rem,
@@ -1582,6 +1596,38 @@ theorem qpn_coprime_3_omega_bound_of_cert_with_ceiling {N : ℕ}
       omega
     · simp [h_lek]
   exact verifyCertWithCeiling_sound h_qpn ceilNum ceilDen (fun _ => h_ceil) fuel c [] 3 k hcert hs
+
+/-- Top-level soundness entry point for quasiperfect numbers coprime to 15:
+    any verified certificate starting at `[]` with `lastP = 5` and `rem = k`
+    refutes all quasiperfect numbers with `gcd(N, 15) = 1` and `≤ k` distinct prime factors. -/
+theorem qpn_coprime_15_omega_bound_of_cert {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (h_cop : N.gcd 15 = 1)
+    (k : ℕ) (h_lek : N.primeFactors.card ≤ k)
+    (fuel : ℕ) (c : Cert)
+    (hcert : verifyCert fuel c [] 5 k = true) :
+    False := by
+  have hs : ValidState N [] 5 k := by
+    refine ⟨⟨by simp, fun x hx => by simp at hx⟩, fun x hx => by simp at hx, ?_, ?_⟩
+    · intro p hp
+      right
+      have hp_prime := Nat.prime_of_mem_primeFactors hp
+      have hp_odd := qpn_prime_odd h_qpn hp
+      have hp_ne3 : p ≠ 3 := by
+        rintro rfl
+        have h3dvd : 3 ∣ N := Nat.dvd_of_mem_primeFactors hp
+        have h3gcd : 3 ∣ N.gcd 15 := Nat.dvd_gcd h3dvd (by decide)
+        rw [h_cop] at h3gcd
+        omega
+      have hp_ne5 : p ≠ 5 := by
+        rintro rfl
+        have h5dvd : 5 ∣ N := Nat.dvd_of_mem_primeFactors hp
+        have h5gcd : 5 ∣ N.gcd 15 := Nat.dvd_gcd h5dvd (by decide)
+        rw [h_cop] at h5gcd
+        omega
+      have := hp_prime.two_le
+      omega
+    · simp [h_lek]
+  exact verifyCert_sound h_qpn fuel c [] 5 k hcert hs
 
 end UALBF.QPN.HagisCohen
 
