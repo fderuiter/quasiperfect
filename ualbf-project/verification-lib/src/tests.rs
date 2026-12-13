@@ -179,7 +179,7 @@ fn create_minimal_tcb_fixture(root: &std::path::Path) {
             std::fs::create_dir_all(parent).unwrap();
         }
         let content = if rel == "proof_manifest.json" {
-            "{\n  \"verified_logic_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n  \"verified_extension_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\"\n}\n"
+            "{\n  \"theorems\": [],\n  \"proof_files\": [],\n  \"bounds_manifest_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\"\n}\n"
         } else {
             "// baseline fixture content\n"
         };
@@ -372,14 +372,36 @@ fn test_verify_certificate_non_null_terminated() {
 }
 
 #[test]
-fn test_normalize_proof_manifest() {
-    let raw = r#"{
-  "verified_logic_hash": "73b1c6a115b09bf8a39ac1c0536aefe55ef90731b75b3427cdddba8a365ee9f3",
-  "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-}"#;
-    let normalized = normalize_proof_manifest(raw);
-    assert!(normalized.contains("\"verified_logic_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\""));
-    assert!(normalized.contains("\"verified_extension_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\""));
+fn test_proof_manifest_hashed_raw_byte_for_byte() {
+    let temp_dir = std::env::temp_dir().join(format!(
+        "ualbf_tcb_raw_manifest_test_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&temp_dir);
+    create_minimal_tcb_fixture(&temp_dir);
+
+    let baseline = compute_verified_core_hash_runtime(&temp_dir).unwrap();
+
+    // Even a change on a line containing "verified_logic_hash" must change the digest
+    // because proof_manifest.json is hashed raw byte-for-byte without normalization.
+    let manifest_path = temp_dir.join("proof_manifest.json");
+    std::fs::write(
+        &manifest_path,
+        "{\n  \"verified_logic_hash\": \"1111111111111111111111111111111111111111111111111111111111111111\"\n}\n",
+    )
+    .unwrap();
+    let hash_a = compute_verified_core_hash_runtime(&temp_dir).unwrap();
+    assert_ne!(baseline, hash_a);
+
+    std::fs::write(
+        &manifest_path,
+        "{\n  \"verified_logic_hash\": \"2222222222222222222222222222222222222222222222222222222222222222\"\n}\n",
+    )
+    .unwrap();
+    let hash_b = compute_verified_core_hash_runtime(&temp_dir).unwrap();
+    assert_ne!(hash_a, hash_b);
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
 }
 
 #[cfg(feature = "signing")]

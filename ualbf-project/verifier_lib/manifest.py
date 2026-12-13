@@ -3,6 +3,7 @@
 import os
 import re
 import sys
+from collections.abc import Mapping
 from typing import Any
 
 import cert_util
@@ -195,7 +196,7 @@ def _verify_proof_files(
 def _resolve_local_file_hash(
     rel_file: str,
     base_dir: str,
-    file_hashes: dict[str, str],
+    file_hashes: Mapping[str, str],
     bounds_manifest_hash: str | None,
     checked_hashes: dict[str, str],
 ) -> str | None:
@@ -222,6 +223,68 @@ def _resolve_local_file_hash(
     return computed
 
 
+def verify_tcb_files_against_disk(
+    tcb_files: Any,
+    base_dir: str | None,
+    resolved_repo_root: str | None,
+    file_hashes: Mapping[str, str],
+    bounds_manifest_hash: str | None,
+    allow_logic_mismatch: bool,
+    *,
+    checked_hashes: dict[str, str] | None = None,
+    source_label: str = "TCB manifest",
+) -> int:
+    """Verify a list of {file, checksum} TCB file digests against on-disk sources."""
+    if not isinstance(tcb_files, list) or not tcb_files:
+        return 0
+    if not base_dir or not os.path.isdir(base_dir):
+        return 0
+
+    effective_allow_logic_mismatch = bool(allow_logic_mismatch) or cli_util.get_env_var(
+        "UALBF_ALLOW_LOGIC_MISMATCH", False
+    )
+    cache = checked_hashes if checked_hashes is not None else {}
+
+    verified_tcb_files = 0
+    for entry in tcb_files:
+        if not isinstance(entry, dict):
+            continue
+        rel_file = entry.get("file")
+        expected_checksum = entry.get("checksum")
+        if not rel_file or not expected_checksum:
+            continue
+        computed = _resolve_local_file_hash(
+            rel_file,
+            base_dir,
+            file_hashes,
+            bounds_manifest_hash,
+            cache,
+        )
+        if computed is None:
+            if resolved_repo_root is not None:
+                msg = f"TCB source file '{rel_file}' listed in {source_label} is missing on disk!"
+                if not effective_allow_logic_mismatch:
+                    print(f"ERROR: {msg}", file=sys.stderr)
+                    sys.exit(1)
+                print(f"WARNING: {msg}")
+            continue
+        verified_tcb_files += 1
+        if computed != expected_checksum:
+            msg = (
+                f"TCB file checksum mismatch for '{rel_file}'!\n"
+                f"Expected: {expected_checksum}\n"
+                f"Computed: {computed}"
+            )
+            if not effective_allow_logic_mismatch:
+                print(f"ERROR: {msg}", file=sys.stderr)
+                sys.exit(1)
+            print(f"WARNING: {msg}")
+
+    if verified_tcb_files > 0:
+        print(f"✓ Verified {verified_tcb_files} {source_label} file checksum(s).")
+    return verified_tcb_files
+
+
 def _verify_tcb_and_cross_language_files(
     manifest: dict[str, Any],
     manifest_path: str,
@@ -230,7 +293,7 @@ def _verify_tcb_and_cross_language_files(
     bounds_manifest_hash: str | None,
     allow_logic_mismatch: bool,
 ) -> None:
-    """Verify cross_language_bindings file_checksums and tcb_files digests when local sources exist."""
+    """Verify cross_language_bindings file_checksums and any legacy manifest tcb_files digests."""
     effective_allow_logic_mismatch = bool(allow_logic_mismatch) or cli_util.get_env_var(
         "UALBF_ALLOW_LOGIC_MISMATCH", False
     )
@@ -278,44 +341,16 @@ def _verify_tcb_and_cross_language_files(
             f"✓ Verified {verified_binding_files} cross-language binding file checksum(s)."
         )
 
-    tcb_files = manifest.get("tcb_files", [])
-    verified_tcb_files = 0
-    for entry in tcb_files:
-        if not isinstance(entry, dict):
-            continue
-        rel_file = entry.get("file")
-        expected_checksum = entry.get("checksum")
-        if not rel_file or not expected_checksum:
-            continue
-        computed = _resolve_local_file_hash(
-            rel_file,
-            base_dir,
-            file_hashes,
-            bounds_manifest_hash,
-            checked_hashes,
-        )
-        if computed is None:
-            if resolved_repo_root is not None:
-                msg = f"TCB source file '{rel_file}' listed in manifest is missing on disk!"
-                if not effective_allow_logic_mismatch:
-                    print(f"ERROR: {msg}", file=sys.stderr)
-                    sys.exit(1)
-                print(f"WARNING: {msg}")
-            continue
-        verified_tcb_files += 1
-        if computed != expected_checksum:
-            msg = (
-                f"TCB file checksum mismatch for '{rel_file}'!\n"
-                f"Expected: {expected_checksum}\n"
-                f"Computed: {computed}"
-            )
-            if not effective_allow_logic_mismatch:
-                print(f"ERROR: {msg}", file=sys.stderr)
-                sys.exit(1)
-            print(f"WARNING: {msg}")
-
-    if verified_tcb_files > 0:
-        print(f"✓ Verified {verified_tcb_files} TCB manifest file checksum(s).")
+    verify_tcb_files_against_disk(
+        manifest.get("tcb_files", []),
+        base_dir,
+        resolved_repo_root,
+        file_hashes,
+        bounds_manifest_hash,
+        effective_allow_logic_mismatch,
+        checked_hashes=checked_hashes,
+        source_label="TCB manifest",
+    )
 
 
 def _verify_theorem_checksums_and_summary(

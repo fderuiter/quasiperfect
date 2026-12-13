@@ -175,37 +175,6 @@ pub fn discover_core_tcb_files(repo_root: &std::path::Path) -> std::io::Result<C
     discover_core_tcb_files_inner(repo_root, true)
 }
 
-pub fn normalize_proof_manifest(content: &str) -> String {
-    let zero_hash = "0000000000000000000000000000000000000000000000000000000000000000";
-    let mut lines = Vec::new();
-    for line in content.lines() {
-        if line.contains("\"verified_logic_hash\":")
-            || line.contains("\"verified_extension_hash\":")
-        {
-            if let Some(first_colon) = line.find(':') {
-                if let Some(q1) = line[first_colon..].find('"') {
-                    let start = first_colon + q1 + 1;
-                    if let Some(q2) = line[start..].find('"') {
-                        let end = start + q2;
-                        let mut new_line = String::new();
-                        new_line.push_str(&line[..start]);
-                        new_line.push_str(zero_hash);
-                        new_line.push_str(&line[end..]);
-                        lines.push(new_line);
-                        continue;
-                    }
-                }
-            }
-        }
-        lines.push(line.to_string());
-    }
-    let mut result = lines.join("\n");
-    if content.ends_with('\n') {
-        result.push('\n');
-    }
-    result
-}
-
 #[macro_export]
 macro_rules! compute_extension_tcb_hash_at_compile_time {
     () => {
@@ -230,19 +199,13 @@ pub fn compute_verified_core_hash_runtime(repo_root: &std::path::Path) -> std::i
     for rel_path in &discovery.files {
         let abs_path = repo_root.join(rel_path);
         let content = std::fs::read(&abs_path)?;
-        if rel_path == "proof_manifest.json" {
-            let manifest_str = String::from_utf8_lossy(&content);
-            let normalized = normalize_proof_manifest(&manifest_str);
-            hash_framed_entry(&mut logic_hasher, rel_path, normalized.as_bytes());
-        } else {
-            hash_framed_entry(&mut logic_hasher, rel_path, &content);
-        }
+        hash_framed_entry(&mut logic_hasher, rel_path, &content);
     }
     Ok(hex::encode(logic_hasher.finalize()))
 }
 
 /// Computes sorted per-file SHA-256 digests for all core TCB files except `proof_manifest.json`
-/// (which cannot embed its own digest and is bound via `manifest_hash` and normalized TCB hashing).
+/// (which is independently bound via `manifest_hash` and hashed raw byte-for-byte in `compute_verified_core_hash_runtime`).
 pub fn compute_core_tcb_file_digests(
     repo_root: &std::path::Path,
 ) -> std::io::Result<Vec<CoreTcbFileDigest>> {

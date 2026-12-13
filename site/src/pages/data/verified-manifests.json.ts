@@ -1,9 +1,10 @@
 import type { APIRoute } from 'astro';
-import { loadBoundsManifest, loadProofManifest } from '../../lib/manifests';
+import { loadBoundsManifest, loadProofManifest, loadTcbManifest } from '../../lib/manifests';
 
 export const GET: APIRoute = () => {
   const bounds = loadBoundsManifest();
   const proofs = loadProofManifest();
+  const tcb = loadTcbManifest();
 
   const payload = {
     schema_version: '1.0',
@@ -12,8 +13,8 @@ export const GET: APIRoute = () => {
       proof_manifest: 'ualbf-project/proof_manifest.json',
     },
     hashes: {
-      verified_logic_hash: proofs.verified_logic_hash,
-      verified_extension_hash: proofs.verified_extension_hash,
+      verified_logic_hash: tcb.verified_logic_hash,
+      verified_extension_hash: tcb.verified_extension_hash,
       bounds_manifest_hash: proofs.bounds_manifest_hash,
     },
     bounds: {
@@ -39,7 +40,7 @@ export const GET: APIRoute = () => {
       checksum: t.checksum,
       ...(t.hypothesis_dependency ? { hypothesis_dependency: t.hypothesis_dependency } : {}),
     })),
-    tcb_files: proofs.tcb_files.map((entry) => ({
+    tcb_files: tcb.tcb_files.map((entry) => ({
       file: entry.file,
       checksum: entry.checksum,
     })),
