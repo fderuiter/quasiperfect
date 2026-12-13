@@ -18,12 +18,24 @@ reflecting the logical dependency structure of the proofs:
     (\texttt{IsQuasiperfect}) and structural components.
 
   \item \textbf{Pure (upstreamable) layer:}
-    General-purpose number-theoretic results---such as the Zsigmondy
-    sub-lemmas (\texttt{Pure/Cyclotomic.lean}), Pocklington primality
-    certification (\texttt{Pure/Arithmetic.lean}), fixed-point arithmetic
-    (\texttt{Pure/Fixed64.lean}), pure-$\mathbb{Q}$ tail bounds
-    (\texttt{Pure/RationalBounds.lean}), and pure radical and rational ABC
-    inequalities (\texttt{Pure/ABCConjecture.lean}, parameterized by
+    General-purpose number-theoretic results---including cyclotomic
+    polynomials (\texttt{Pure/\allowbreak{}Cyclotomic.\allowbreak{}lean}),
+    Zsigmondy primitive-prime-divisor bounds
+    (\texttt{Pure/\allowbreak{}Zsigmondy.\allowbreak{}lean}, notably
+    \texttt{sigma\_\allowbreak{}prime\_\allowbreak{}pow\_\allowbreak{}omega\_\allowbreak{}ge\_\allowbreak{}tau\_\allowbreak{}sub\_\allowbreak{}one}),
+    Pocklington and Brillhart--Lehmer--Selfridge primality certification
+    (\texttt{Pure/\allowbreak{}Arithmetic.\allowbreak{}lean}),
+    multiplicative-order and quadratic-residue obstructions
+    (\texttt{Pure/\allowbreak{}MultiplicativeOrder.\allowbreak{}lean} and
+    \texttt{Pure/\allowbreak{}QuadraticObstruction.\allowbreak{}lean}),
+    Diophantine power and Euler-product bounds
+    (\texttt{Pure/\allowbreak{}DiophantinePower.\allowbreak{}lean} and
+    \texttt{Pure/\allowbreak{}EulerProduct.\allowbreak{}lean}),
+    fixed-point arithmetic (\texttt{Pure/\allowbreak{}Fixed64.\allowbreak{}lean}),
+    pure-$\mathbb{Q}$ tail bounds
+    (\texttt{Pure/\allowbreak{}RationalBounds.\allowbreak{}lean}), and pure
+    radical and rational ABC inequalities
+    (\texttt{Pure/\allowbreak{}ABCConjecture.\allowbreak{}lean}, parameterized by
     \texttt{ABCConjectureStatement})---that are independent of the QPN
     problem and suitable for contribution to Mathlib.
 
@@ -34,18 +46,38 @@ reflecting the logical dependency structure of the proofs:
     ABC-to-QPN bridge theorems (\texttt{QPN/\allowbreak{}ABCBridge.\allowbreak{}lean}, parameterized
     by \texttt{ABCConjectureStatement} and never treated as unconditional
     proofs), exact prime-power valuations
-    (\texttt{QPN/\allowbreak{}Valuation.\allowbreak{}lean}), the modulo-8 obstruction
+    (\texttt{QPN/\allowbreak{}Valuation.\allowbreak{}lean}), layered valuation--obstruction
+    congruences (\texttt{QPN/\allowbreak{}ValuationObstruction.\allowbreak{}lean}, proving
+    \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}1296\_\allowbreak{}of\_\allowbreak{}3\_\allowbreak{}dvd}
+    and \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}81\_\allowbreak{}survival}),
+    prime-multiplicity and divisor-count lower bounds
+    (\texttt{QPN/\allowbreak{}MultiplicityBounds.\allowbreak{}lean}, establishing
+    \texttt{qpn\_\allowbreak{}bigOmega\_\allowbreak{}ge\_\allowbreak{}16}),
+    the modulo-8 obstruction
     (\texttt{QPN/\allowbreak{}Obstruction.\allowbreak{}lean}), Touchard modulo-24 congruences
-    (\texttt{QPN/\allowbreak{}TouchardQPN.\allowbreak{}lean}), smoothness bounds
-    (\texttt{QPN/\allowbreak{}SmoothnessBound.\allowbreak{}lean}), abundancy and Euler-ceiling
+    (\texttt{QPN/\allowbreak{}TouchardQPN.\allowbreak{}lean}), smoothness and
+    prime-factor bounds
+    (\texttt{QPN/\allowbreak{}SmoothnessBound.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}SmoothnessStraddleVerifier.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}SmallestPrimeBound.\allowbreak{}lean}, and
+    \texttt{QPN/\allowbreak{}LargestPrimeFactor.\allowbreak{}lean}),
+    Diophantine non-power and analytical lower bounds
+    (\texttt{QPN/\allowbreak{}SigmaDiophantine.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}AnalyticalLowerBound.\allowbreak{}lean}, and
+    \texttt{QPN/\allowbreak{}BaselineLowerBound.\allowbreak{}lean}),
+    abundancy and Euler-ceiling
     bounds (\texttt{QPN/\allowbreak{}AbundancyBound.\allowbreak{}lean}), the Prasad--Sunitha bound
     (\texttt{QPN/\allowbreak{}PrasadSunitha.\allowbreak{}lean}), pure-kernel factor-count
-    certificates (\texttt{QPN/\allowbreak{}HagisCohenCert.\allowbreak{}lean} and
-    \texttt{QPN/\allowbreak{}Coprime3Omega8Cert.\allowbreak{}lean}, verified without
+    and valuation-order certificates
+    (\texttt{QPN/\allowbreak{}HagisCohenCert.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Coprime3Omega8Cert.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Coprime3Omega9Cert.\allowbreak{}lean}, and
+    \texttt{QPN/\allowbreak{}ValuationOrderCert.\allowbreak{}lean}, verified without
     \texttt{sorry}, custom axioms, or \texttt{native\_\allowbreak{}decide}), and the
     pure-kernel sharded 7-prime reflective verifier
-    (\texttt{QPN/\allowbreak{}Div3Omega8Core.\allowbreak{}lean} and
-    \texttt{QPN/\allowbreak{}Div3Omega8Verifier.\allowbreak{}lean}).
+    (\texttt{QPN/\allowbreak{}Div3Omega8Core.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Div3Omega8Verifier.\allowbreak{}lean}, and
+    \texttt{QPN/\allowbreak{}Div3Omega8Cert.\allowbreak{}lean}).
 
   \item \textbf{Engine and Certificate layers:}
     Soundness proofs governing the computational search space---including
@@ -55,8 +87,12 @@ reflecting the logical dependency structure of the proofs:
     (\texttt{Engine/\allowbreak{}Mod3Bridge.\allowbreak{}lean}, \texttt{Engine/\allowbreak{}Mod5Bridge.\allowbreak{}lean},
     \texttt{Engine/\allowbreak{}Mod1155Bridge.\allowbreak{}lean}, and
     \texttt{Engine/\allowbreak{}TouchardBridge.\allowbreak{}lean})---together with the compositional
-    sharded proof-tree certificate checker in
-    \texttt{Certificate/\allowbreak{}Soundness.\allowbreak{}lean}.
+    sharded and streaming proof-tree certificate checkers
+    (\texttt{Certificate/\allowbreak{}Soundness.\allowbreak{}lean} and
+    \texttt{Certificate/\allowbreak{}StreamChecker.\allowbreak{}lean}) and the pure-Init
+    primality, compositeness, and sidecar resolution witness checkers
+    (\texttt{Certificate/\allowbreak{}WitnessCore.\allowbreak{}lean} and
+    \texttt{Certificate/\allowbreak{}WitnessSoundness.\allowbreak{}lean}).
 \end{enumerate}
 Finally, root-level \texttt{FFI.lean} and \texttt{FFI\_\allowbreak{}generated.lean}
 modules expose the executable definitions

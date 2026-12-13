@@ -206,7 +206,7 @@ restored on pop), driving several pruning mechanisms:
     only relative to that list, not for arbitrary~$N$.
 
   \item \textbf{Ray-Cast Space Exhaustion:}
-    When a prefix magnitude reaches the stopping threshold, the engine is designed to hand the remaining subspace to the exact ray-casting subroutine and stop extending that prefix.  The branch is then only as complete as the ray-cast enumeration, which is not formally verified and did not run in the search reported in \cref{sec:results}.
+    When a prefix magnitude reaches the stopping threshold, the engine is designed to hand the remaining subspace to the exact ray-casting subroutine and stop extending that prefix.  While 17~theorems in \texttt{Engine/\allowbreak{}SieveSoundness.\allowbreak{}lean} formally verify the persistent prime-stride cursors, exact-valuation quotient recurrences, per-tile survivor-drain partitioning, and narrow-width rejection equivalence (including \texttt{prime\_\allowbreak{}cursor\_\allowbreak{}hit\_\allowbreak{}advance}, \texttt{valuation\_\allowbreak{}cursor\_\allowbreak{}hit\_\allowbreak{}advance}, \texttt{tile\_\allowbreak{}drain\_\allowbreak{}filter\_\allowbreak{}eq}, and \texttt{uint64\_\allowbreak{}direct\_\allowbreak{}reject\_\allowbreak{}equiv}), full end-to-end ray-cast search completeness is not formally verified and did not run in the search reported in \cref{sec:results}.
 \end{itemize}
 
 %% -------------------------------------------------------------------

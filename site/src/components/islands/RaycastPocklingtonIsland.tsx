@@ -14,6 +14,15 @@ export interface RaycastPocklingtonProps {
   pocklingtonTheorem: string;
   pocklingtonChecksum: string;
   pocklingtonUrl: string;
+  primalityCertTheorem: string;
+  primalityCertChecksum: string;
+  primalityCertUrl: string;
+  compositenessWitnessTheorem: string;
+  compositenessWitnessChecksum: string;
+  compositenessWitnessUrl: string;
+  sidecarBundleTheorem: string;
+  sidecarBundleChecksum: string;
+  sidecarBundleUrl: string;
   mr20IsAxiomatic: boolean;
   prefixStopThreshold: number;
   factorizationUrl: string;
@@ -105,21 +114,21 @@ const STEPS = [
   },
   {
     id: 'threshold',
-    label: 'Check hybrid primality threshold at 2^64 (verified_is_prime)',
+    label: 'Route witness emission by bit width in verified_is_prime (TCB.md §3)',
     summary:
-      'In verified_is_prime (factorization.rs), candidates below 2^64 use explicit compositeness witness certificates; candidates ≥ 2^64 cannot rely on probabilistic Miller-Rabin alone.',
+      'In verified_is_prime (factorization.rs), composite candidates at all bit widths (< 2^64 and ≥ 2^64) emit arbitrary-precision divisor or Miller-Rabin compositeness witnesses checked by the compiled Lean 4 validator CLI (checkCompositenessWitness_sound).',
   },
   {
     id: 'prefilter',
     label: 'Run non-binding 20-base Miller-Rabin pre-filter',
     summary:
-      'bounds_manifest.json sets miller_rabin_20_base_sufficiency.is_axiomatic = false. For n ≥ 2^64, Miller-Rabin only rejects composites; passing candidates must obtain a certificate.',
+      'bounds_manifest.json sets miller_rabin_20_base_sufficiency.is_axiomatic = false. Miller-Rabin only rejects composites (emitting an arbitrary-precision witness); passing candidates must obtain a Lean-verified primality certificate.',
   },
   {
     id: 'certificate',
-    label: 'Certify via generate_and_verify_pocklington (factorization.rs)',
+    label: 'Certify via Pocklington / BLS F^3 > n − 1 & Lean 4 validator CLI',
     summary:
-      'Verifies F | (n−1) with F^2 > n−1, a^(n−1) ≡ 1 (mod n), and gcd(a^((n−1)/q) − 1, n) = 1 for every prime q | F using exact BigInt arithmetic.',
+      'generate_and_verify_pocklington (factorization.rs) emits recursive Pocklington (F^2 > n − 1) and BLS (F^3 > n − 1) certificates, while sidecar resolution bundles bind unresolved/overflow discharges for compiled Lean 4 validator verification (checkPrimalityCert_sound, checkSidecarResolutionBundle_sound).',
   },
 ] as const;
 
@@ -130,6 +139,15 @@ export default function RaycastPocklingtonIsland({
   pocklingtonTheorem,
   pocklingtonChecksum,
   pocklingtonUrl,
+  primalityCertTheorem,
+  primalityCertChecksum,
+  primalityCertUrl,
+  compositenessWitnessTheorem,
+  compositenessWitnessChecksum,
+  compositenessWitnessUrl,
+  sidecarBundleTheorem,
+  sidecarBundleChecksum,
+  sidecarBundleUrl,
   mr20IsAxiomatic,
   prefixStopThreshold,
   factorizationUrl,
@@ -225,35 +243,40 @@ export default function RaycastPocklingtonIsland({
     },
     {
       stepIdx: 1,
-      stage: '2. 2^64 Hybrid Gate',
-      codeRef: 'verified_is_prime (factorization.rs)',
-      value: isAboveThreshold ? 'n ≥ 2^64 ⇒ Certificate pathway required' : 'n < 2^64 ⇒ Compositeness witness pathway',
-      badge: isAboveThreshold ? '→ POCKLINGTON PATH' : '→ LOW-RANGE PATH',
+      stage: '2. Witness Dispatch Gate',
+      codeRef: 'verified_is_prime (factorization.rs) · validator CLI',
+      value: isAboveThreshold
+        ? 'n ≥ 2^64 ⇒ Recursive Pocklington / BLS F^3 > n−1 cert or decimal compositeness witness'
+        : 'n < 2^64 ⇒ Arbitrary-precision compositeness witness or recursive primality cert',
+      badge: isAboveThreshold ? '→ POCKLINGTON / BLS PATH' : '→ WITNESS PATH',
       badgeClass: 'pill pill-tcb',
     },
     {
       stepIdx: 2,
       stage: '3. 20-Base Miller-Rabin',
       codeRef: `is_axiomatic = ${String(mr20IsAxiomatic)} (bounds_manifest.json)`,
-      value: mrPasses ? 'Passes non-binding pre-filter' : 'Rejected as composite',
+      value: mrPasses
+        ? 'Passes non-binding pre-filter (Lean 4 validator required)'
+        : 'Rejected with arbitrary-precision compositeness witness',
       badge: '⚠ NON-BINDING FILTER',
       badgeClass: 'pill pill-unverified',
     },
     {
       stepIdx: 3,
-      stage: '4. Primality Certificate',
-      codeRef: 'generate_and_verify_pocklington (factorization.rs)',
+      stage: '4. Lean 4 Witness Verification',
+      codeRef: 'generate_and_verify_pocklington · validator CLI (TCB.md §3)',
       value: isAboveThreshold
         ? pocklington?.certified
-          ? `Certified prime (base a=${pocklington.base}, F^2 > n-1, all gcd=1)`
+          ? `Certified prime (base a=${pocklington.base}, F^2 > n-1 / BLS F^3 > n-1, sidecar bundle verified by validator)`
           : 'Certificate check failed'
-        : (candidate.compositenessWitness ?? 'Verified prime below 2^64 (no compositeness witness)'),
+        : (candidate.compositenessWitness ??
+          'Verified prime via recursive Pocklington / BLS cert (no compositeness witness)'),
       badge: isAboveThreshold
         ? pocklington?.certified
-          ? '✓ POCKLINGTON CERTIFIED'
+          ? '✓ LEAN 4 VALIDATOR CERTIFIED'
           : '✕ REJECTED'
         : mrPasses
-          ? '✓ VERIFIED < 2^64'
+          ? '✓ VERIFIED PRIME'
           : '✕ COMPOSITE WITNESS',
       badgeClass: mrPasses ? 'pill pill-proven' : 'pill pill-pruned',
     },
@@ -513,7 +536,7 @@ export default function RaycastPocklingtonIsland({
             ≥ 2^64
           </text>
 
-          {/* Top-right: < 2^64 Compositeness Witness Path */}
+          {/* Top-right: Arbitrary-Precision Compositeness Witness & Sidecar Path */}
           <g opacity={!isAboveThreshold ? 1 : 0.45}>
             <rect
               x="466"
@@ -525,18 +548,18 @@ export default function RaycastPocklingtonIsland({
               stroke={!isAboveThreshold ? (mrPasses ? '#15803d' : '#b91c1c') : '#cbd5e1'}
               stroke-width={!isAboveThreshold ? '2.5' : '1.5'}
             />
-            <text x="635" y="45" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">
-              LOW-RANGE PATH (n &lt; 2^64) · Explicit Witness
+            <text x="635" y="45" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a">
+              COMPOSITENESS WITNESSES (ALL BIT WIDTHS)
             </text>
-            <text x="635" y="66" text-anchor="middle" font-size="11" font-family="monospace" fill="#334155">
+            <text x="635" y="66" text-anchor="middle" font-size="10.5" font-family="monospace" fill="#334155">
               {!isAboveThreshold
                 ? mrPasses
-                  ? '✓ Prime verified (no compositeness witness)'
-                  : '✕ Compositeness witness emitted & verified'
-                : 'Emits divisor / MR base witness if composite'}
+                  ? '✓ Prime certified · no compositeness witness'
+                  : '✕ Arbitrary-precision witness verified in Lean 4'
+                : 'Decimal divisor / MR witness + sidecar bundle'}
             </text>
-            <text x="635" y="86" text-anchor="middle" font-size="10" fill="#475569">
-              No unverified 12-base assumption in TCB (TCB.md §3)
+            <text x="635" y="86" text-anchor="middle" font-size="9.5" fill="#475569">
+              Compiled Lean 4 validator CLI · Rust/Python outside TCB (TCB.md §3)
             </text>
           </g>
 
@@ -617,17 +640,17 @@ export default function RaycastPocklingtonIsland({
               stroke={stepIndex === 3 ? '#0f172a' : '#15803d'}
               stroke-width={stepIndex === 3 ? '3.5' : '2'}
             />
-            <text x="725" y="170" text-anchor="middle" font-size="10" font-weight="700" fill="#14532d">
-              STEP 4 · CERTIFICATE
+            <text x="725" y="170" text-anchor="middle" font-size="9.5" font-weight="700" fill="#14532d">
+              STEP 4 · LEAN 4 VALIDATOR
             </text>
-            <text x="725" y="190" text-anchor="middle" font-size="11.5" font-weight="700" fill="#14532d">
-              Pocklington
+            <text x="725" y="190" text-anchor="middle" font-size="11" font-weight="700" fill="#14532d">
+              Pocklington / BLS
             </text>
-            <text x="725" y="210" text-anchor="middle" font-size="10" font-family="monospace" fill="#14532d">
-              {isAboveThreshold && pocklington?.certified ? '✓ F^2 > n-1, gcd=1' : 'factorization.rs'}
+            <text x="725" y="210" text-anchor="middle" font-size="9.5" font-family="monospace" fill="#14532d">
+              {isAboveThreshold && pocklington?.certified ? '✓ F^2 / F^3 > n-1' : 'F^3 > n-1 · sidecar'}
             </text>
-            <text x="725" y="232" text-anchor="middle" font-size="10" fill="#14532d">
-              Mandatory ≥ 2^64
+            <text x="725" y="232" text-anchor="middle" font-size="9.5" fill="#14532d">
+              validator CLI · TCB §3
             </text>
           </g>
         </svg>
@@ -704,6 +727,18 @@ export default function RaycastPocklingtonIsland({
             <code>{pocklingtonTheorem}</code>
           </a>{' '}
           (<span class="hash">{pocklingtonChecksum.slice(0, 12)}…</span>) ·{' '}
+          <a href={primalityCertUrl} rel="noopener noreferrer">
+            <code>{primalityCertTheorem}</code>
+          </a>{' '}
+          (<span class="hash">{primalityCertChecksum.slice(0, 12)}…</span>) ·{' '}
+          <a href={compositenessWitnessUrl} rel="noopener noreferrer">
+            <code>{compositenessWitnessTheorem}</code>
+          </a>{' '}
+          (<span class="hash">{compositenessWitnessChecksum.slice(0, 12)}…</span>) ·{' '}
+          <a href={sidecarBundleUrl} rel="noopener noreferrer">
+            <code>{sidecarBundleTheorem}</code>
+          </a>{' '}
+          (<span class="hash">{sidecarBundleChecksum.slice(0, 12)}…</span>) ·{' '}
           <a href={factorizationUrl} rel="noopener noreferrer">
             <code>factorization.rs</code>
           </a>
