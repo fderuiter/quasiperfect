@@ -762,13 +762,24 @@ def write_telemetry_tex(
         if module_counts:
             verif_lines.extend(
                 [
-                    "\\begin{table}[htbp]\n",
-                    "\\centering\n",
-                    "\\small\n",
-                    "\\begin{tabular}{|l|r|r|}\n",
+                    "{\\small\n",
+                    "\\begin{longtable}{|l|r|r|}\n",
+                    "\\caption{Module-level Lean~4 theorem coverage synchronized with \\texttt{proof\\_manifest.json}.}\\label{tab:module_manifest} \\\\\n",
                     "\\hline\n",
                     "\\textbf{Lean~4 Module} & \\textbf{Proven} & \\textbf{Conjectural} \\\\\n",
                     "\\hline\n",
+                    "\\endfirsthead\n",
+                    "\\multicolumn{3}{c}{\\tablename\\ \\thetable{} -- continued from previous page} \\\\\n",
+                    "\\hline\n",
+                    "\\textbf{Lean~4 Module} & \\textbf{Proven} & \\textbf{Conjectural} \\\\\n",
+                    "\\hline\n",
+                    "\\endhead\n",
+                    "\\hline\n",
+                    "\\multicolumn{3}{|r|}{\\footnotesize\\textit{Continued on next page}} \\\\\n",
+                    "\\hline\n",
+                    "\\endfoot\n",
+                    "\\hline\n",
+                    "\\endlastfoot\n",
                 ]
             )
             for mod_file in sorted(module_counts):
@@ -781,11 +792,8 @@ def write_telemetry_tex(
                 [
                     "\\hline\n",
                     f"\\textbf{{Total ({len(module_counts)} modules)}} & \\textbf{{{len(proven_thms)}}} & \\textbf{{{len(conjectural_thms)}}} \\\\\n",
-                    "\\hline\n",
-                    "\\end{tabular}\n",
-                    "\\caption{Module-level Lean~4 theorem coverage synchronized with \\texttt{proof\\_manifest.json}.}\n",
-                    "\\label{tab:module_manifest}\n",
-                    "\\end{table}\n\n",
+                    "\\end{longtable}\n",
+                    "}\n\n",
                 ]
             )
 
