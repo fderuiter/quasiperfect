@@ -22,6 +22,11 @@ prime-power obstructions for every quasiperfect number `N`:
 - `qpn_sigma_not_cube`: `¬ ∃ y : ℕ, sigma N = y ^ 3` (via `ℤ[√(-2)]` UFD).
 - `qpn_sigma_not_fifth_power`: `¬ ∃ y : ℕ, sigma N = y ^ 5` (via `ℤ[√(-2)]` UFD, ruling out
   `m = 0` via `0 < N` and `m = 11` via `σ(121) = 133 ≠ 243`).
+- `qpn_sigma_not_perfect_power`: `¬ ∃ y k : ℕ, 2 ≤ k ∧ sigma N = y ^ k` (for all exponents `k ≥ 2`,
+  via `two_mul_sq_add_one_eq_pow_prime` and `qpn_sigma_largest_prime_factor_ge_19`).
+- `qpn_sigma_not_prime_power`: `¬ ∃ q k : ℕ, q.Prime ∧ sigma N = q ^ k`.
+- `qpn_sigma_omega_ge_two`: `2 ≤ (sigma N).primeFactors.card` (and `qpn_two_mul_add_one_omega_ge_two`
+  for `2 * N + 1`).
 - `qpn_sigma_prime_power_mod_48`: if `σ(N) = q ^ k` with `q` prime, then
   `((q % 48 = 19 ∧ k % 4 = 1) ∨ (q % 48 = 43 ∧ k % 4 = 3)) ∧ 7 ≤ k`.
 - `qpn_sigma_prime_power_exp_dvd`: if `σ(N) = q ^ k` with `q` prime, then for every
@@ -183,6 +188,102 @@ theorem qpn_sigma_not_fifth_power {N : ℕ} (h_qpn : IsQuasiperfect N) :
       norm_num [Finset.sum_range_succ]
     rw [hN121, hsigma121, hy3] at hy
     norm_num at hy
+
+/-- For every quasiperfect number `N`, `σ(N)` is not a perfect `k`-th power for any `k ≥ 2`.
+    Reduces any `k ≥ 2` to either `k = 2` (`qpn_sigma_not_square`) or an odd prime factor `p ∣ k`,
+    where `two_mul_sq_add_one_eq_pow_prime` forces `σ(N) = 3 ^ p`, contradicting
+    `qpn_sigma_largest_prime_factor_ge_19`. -/
+@[ualbf_core_theorem]
+theorem qpn_sigma_not_perfect_power {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ¬ ∃ y k : ℕ, 2 ≤ k ∧ sigma N = y ^ k := by
+  rintro ⟨y, k, hk, hyk⟩
+  obtain ⟨p, hp_prime, hp_dvd⟩ := Nat.exists_prime_and_dvd (by omega : k ≠ 1)
+  obtain ⟨t, ht⟩ := hp_dvd
+  have hpow : sigma N = (y ^ t) ^ p := by
+    rw [hyk, ht, mul_comm, pow_mul]
+  by_cases hp2 : p = 2
+  · rw [hp2, pow_two] at hpow
+    exact qpn_sigma_not_square h_qpn ⟨y ^ t, hpow⟩
+  · have hp_odd : Odd p := by
+      rcases Nat.even_or_odd p with ⟨s, hs⟩ | hodd
+      · exfalso
+        have h2_dvd : 2 ∣ p := ⟨s, by omega⟩
+        exact hp2 ((Nat.prime_dvd_prime_iff_eq (by decide : Nat.Prime 2) hp_prime).mp h2_dvd).symm
+      · exact hodd
+    obtain ⟨_, m, hm⟩ := qpn_is_odd_square h_qpn
+    have hm_ne0 : m ≠ 0 := by
+      intro hm0
+      have hN0 : N = 0 := by rw [hm, hm0]; norm_num
+      have hN_pos : 0 < N := h_qpn.1
+      omega
+    have heq : 2 * m ^ 2 + 1 = (y ^ t) ^ p := by
+      rw [← hm, ← h_qpn.2, hpow]
+    obtain ⟨hy3, _⟩ := two_mul_sq_add_one_eq_pow_prime hp_prime hp_odd hm_ne0 heq
+    rw [hy3] at hpow
+    obtain ⟨q, hq_mem, hq_ge19⟩ := qpn_sigma_largest_prime_factor_ge_19 h_qpn
+    have hq_prime : q.Prime := Nat.prime_of_mem_primeFactors hq_mem
+    have hq_dvd_3p : q ∣ 3 ^ p := by
+      rw [← hpow]
+      exact Nat.dvd_of_mem_primeFactors hq_mem
+    have hq_eq3 : q = 3 :=
+      (Nat.prime_dvd_prime_iff_eq hq_prime (by decide : Nat.Prime 3)).mp
+        (hq_prime.dvd_of_dvd_pow hq_dvd_3p)
+    omega
+
+/-- For every quasiperfect number `N`, `σ(N)` is not a prime power `q ^ k`. -/
+@[ualbf_core_theorem]
+theorem qpn_sigma_not_prime_power {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ¬ ∃ q k : ℕ, q.Prime ∧ sigma N = q ^ k := by
+  rintro ⟨q, k, hq_prime, h_eq⟩
+  have hsig_ge3 : 3 ≤ sigma N := by
+    have hN_pos : 0 < N := h_qpn.1
+    rw [h_qpn.2]
+    omega
+  by_cases hk0 : k = 0
+  · rw [hk0, pow_zero] at h_eq
+    omega
+  · by_cases hk1 : k = 1
+    · rw [hk1, pow_one] at h_eq
+      rw [← h_eq] at hq_prime
+      exact qpn_sigma_not_prime h_qpn hq_prime
+    · exact qpn_sigma_not_perfect_power h_qpn ⟨q, k, by omega, h_eq⟩
+
+/-- For every quasiperfect number `N`, `σ(N)` has at least two distinct prime factors:
+    `ω(σ(N)) ≥ 2`. -/
+@[ualbf_core_theorem]
+theorem qpn_sigma_omega_ge_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    2 ≤ (sigma N).primeFactors.card := by
+  by_contra hlt
+  have hsig_ge3 : 3 ≤ sigma N := by
+    have hN_pos : 0 < N := h_qpn.1
+    rw [h_qpn.2]
+    omega
+  have hcard_cases : (sigma N).primeFactors.card = 0 ∨ (sigma N).primeFactors.card = 1 := by
+    omega
+  rcases hcard_cases with h0 | h1
+  · obtain ⟨q, hq_prime, hq_dvd⟩ := Nat.exists_prime_and_dvd (by omega : sigma N ≠ 1)
+    have hq_mem : q ∈ (sigma N).primeFactors :=
+      Nat.mem_primeFactors.mpr ⟨hq_prime, hq_dvd, by omega⟩
+    have hpos : 0 < (sigma N).primeFactors.card := Finset.card_pos.mpr ⟨q, hq_mem⟩
+    omega
+  · obtain ⟨q, hq_eq⟩ := Finset.card_eq_one.mp h1
+    have hq_mem : q ∈ (sigma N).primeFactors := by
+      rw [hq_eq]
+      exact Finset.mem_singleton_self q
+    have hq_prime : q.Prime := Nat.prime_of_mem_primeFactors hq_mem
+    have hprod : sigma N = q ^ ((sigma N).factorization q) := by
+      have hfull := Nat.prod_factorization_pow_eq_self (by omega : sigma N ≠ 0)
+      rw [Finsupp.prod, Nat.support_factorization, hq_eq, Finset.prod_singleton] at hfull
+      exact hfull.symm
+    exact qpn_sigma_not_prime_power h_qpn ⟨q, (sigma N).factorization q, hq_prime, hprod⟩
+
+/-- Equivalent form stated directly in terms of `2 * N + 1`:
+    for every quasiperfect number `N`, `2 * N + 1` has at least two distinct prime factors. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_omega_ge_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    2 ≤ (2 * N + 1).primeFactors.card := by
+  rw [← h_qpn.2]
+  exact qpn_sigma_omega_ge_two h_qpn
 
 /-! ### Prime-Power Obstructions for `σ(N) = q ^ k` -/
 
