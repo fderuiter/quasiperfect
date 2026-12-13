@@ -127,6 +127,30 @@ if (!fs.existsSync(generatedDataPath)) {
       `verified-manifests.json theorem count (${generated.theorems?.length}) != proof_manifest.json (${proofManifest.theorems.length})`,
     );
   }
+  const generatedTheoremsByName = new Map();
+  for (const genThm of generated.theorems || []) {
+    if (generatedTheoremsByName.has(genThm.name)) {
+      fail(`Duplicate theorem in verified-manifests.json: ${genThm.name}`);
+    } else {
+      generatedTheoremsByName.set(genThm.name, genThm);
+    }
+  }
+  for (const thm of proofManifest.theorems) {
+    const genThm = generatedTheoremsByName.get(thm.name);
+    if (!genThm) {
+      fail(`Theorem from proof_manifest.json missing from dist/data/verified-manifests.json: ${thm.name}`);
+      continue;
+    }
+    if (genThm.file !== thm.file) {
+      fail(`verified-manifests.json file mismatch for ${thm.name}: "${genThm.file}" != "${thm.file}"`);
+    }
+    if (genThm.checksum !== thm.checksum) {
+      fail(`verified-manifests.json checksum mismatch for ${thm.name}: "${genThm.checksum}" != "${thm.checksum}"`);
+    }
+    if (genThm.status !== thm.status) {
+      fail(`verified-manifests.json status mismatch for ${thm.name}: "${genThm.status}" != "${thm.status}"`);
+    }
+  }
   if (generated.tcb_files?.length !== proofManifest.tcb_files.length) {
     fail(
       `verified-manifests.json tcb_files count (${generated.tcb_files?.length}) != proof_manifest.json (${proofManifest.tcb_files.length})`,
@@ -139,19 +163,25 @@ if (!fs.existsSync(generatedDataPath)) {
   }
 }
 
+const SSR_THEOREM_PAGE_SIZE = 25;
 const theoremSlug = (name) => `thm-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 const proofsHtml = pageContents.get('proofs/index.html') || '';
-for (const thm of proofManifest.theorems) {
+const firstPageTheorems = proofManifest.theorems.slice(0, SSR_THEOREM_PAGE_SIZE);
+for (const thm of firstPageTheorems) {
   const slug = theoremSlug(thm.name);
   if (!proofsHtml.includes(thm.name)) {
-    fail(`Theorem from proof_manifest.json missing from proofs page: ${thm.name}`);
+    fail(`First-page SSR theorem from proof_manifest.json missing from proofs page: ${thm.name}`);
   }
   if (!proofsHtml.includes(`id="${slug}"`)) {
-    fail(`Theorem row anchor id="${slug}" missing from proofs page: ${thm.name}`);
+    fail(`First-page SSR theorem row anchor id="${slug}" missing from proofs page: ${thm.name}`);
   }
   if (!proofsHtml.includes(`href="#${slug}"`)) {
-    fail(`Theorem permalink href="#${slug}" missing from proofs page: ${thm.name}`);
+    fail(`First-page SSR theorem permalink href="#${slug}" missing from proofs page: ${thm.name}`);
   }
+}
+const expectedManifestHref = `${BASE_PATH}/data/verified-manifests.json`;
+if (!proofsHtml.includes(`href="${expectedManifestHref}"`)) {
+  fail(`Built proofs/index.html is missing a direct link to ${expectedManifestHref} for JS-disabled access`);
 }
 for (const tcbEntry of proofManifest.tcb_files || []) {
   if (!proofsHtml.includes(tcbEntry.file)) {

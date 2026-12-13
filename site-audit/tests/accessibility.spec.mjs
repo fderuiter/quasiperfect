@@ -157,3 +157,73 @@ test('interactive islands on /foundations/ and /proofs/ operate via keyboard', a
   await page.keyboard.press('Enter');
   await expect(page.locator('.detail-box')).toBeVisible();
 });
+
+test('proofs page paginates SSR theorems, hydrates once from JSON, and resolves #thm-... beyond row 25', async ({
+  page,
+  browser,
+}) => {
+  const manifestRequests = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/data/verified-manifests.json')) {
+      manifestRequests.push(req.url());
+    }
+  });
+
+  await page.goto('/quasiperfect/proofs/', { waitUntil: 'networkidle' });
+  const islands = page.locator('astro-island');
+  for (let i = 0; i < (await islands.count()); i += 1) {
+    await islands.nth(i).scrollIntoViewIfNeeded();
+  }
+  await page.waitForTimeout(300);
+
+  // Both islands share one cached fetch to verified-manifests.json
+  expect(manifestRequests.length).toBe(1);
+
+  // Page 1 renders 25 rows; Next/Previous/Show all work
+  const rows = page.locator('.thm-tbl tbody tr');
+  await expect(rows).toHaveCount(25);
+
+  const paginationNav = page.locator('nav[aria-label="Theorem table pagination"]');
+  await paginationNav.getByRole('button', { name: 'Next' }).click();
+  await expect(paginationNav).toContainText('Page 2 of');
+  await expect(rows).toHaveCount(25);
+
+  await paginationNav.getByRole('button', { name: 'Previous' }).click();
+  await expect(paginationNav).toContainText('Page 1 of');
+
+  const showAllBtn = paginationNav.getByRole('button', { name: /Show all/ });
+  await showAllBtn.click();
+  await expect(showAllBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(await rows.count()).toBeGreaterThan(25);
+
+  // Selecting a non-default module in ProofGraphIsland populates its theorem list from the shared cache
+  const moduleSelect = page.locator('#module-select');
+  await moduleSelect.selectOption('FFI');
+  await expect(page.locator('.detail-box ul li').first()).toBeVisible();
+  expect(manifestRequests.length).toBe(1);
+
+  // Deep-link #thm-... beyond row 25 resolves after JSON hydration, switches page, and highlights the row
+  const manifestData = await page.evaluate(async () => {
+    const res = await fetch('/quasiperfect/data/verified-manifests.json');
+    return res.json();
+  });
+  const deepTheorem = manifestData.theorems[60];
+  const deepSlug = `thm-${deepTheorem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+
+  await page.goto(`/quasiperfect/proofs/?status=conjectural#${deepSlug}`, { waitUntil: 'networkidle' });
+  const targetRow = page.locator(`#${deepSlug}`);
+  await expect(targetRow).toBeVisible();
+  await expect(targetRow).toHaveClass(/row-highlight-active/);
+  await expect(paginationNav).toContainText('Page 3 of');
+
+  // JS-disabled rendering preserves SVG graph, first 25 rows, TCB table, and direct JSON manifest link
+  const noJsContext = await browser.newContext({ javaScriptEnabled: false });
+  const noJsPage = await noJsContext.newPage();
+  await noJsPage.goto('/quasiperfect/proofs/', { waitUntil: 'domcontentloaded' });
+  await expect(noJsPage.locator('#proof-svg-title')).toBeAttached();
+  await expect(noJsPage.locator('.thm-tbl tbody tr')).toHaveCount(25);
+  expect(await noJsPage.locator('.tcb-tbl tbody tr').count()).toBeGreaterThanOrEqual(80);
+  const manifestLink = noJsPage.locator('a[href="/quasiperfect/data/verified-manifests.json"]').first();
+  await expect(manifestLink).toBeVisible();
+  await noJsContext.close();
+});

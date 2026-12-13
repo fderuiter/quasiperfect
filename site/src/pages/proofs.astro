@@ -2,11 +2,20 @@
 import ProofGraphIsland from '../components/islands/ProofGraphIsland';
 import TheoremExplorerIsland, { type FileModuleInfo } from '../components/islands/TheoremExplorerIsland';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveTheoremModule } from '../lib/leanGraph';
+import {
+  buildLeanProofGraph,
+  buildModuleFilterOptions,
+  EXTRA_FFI_FILES,
+  PROOF_LAYERS,
+  resolveTheoremModule,
+} from '../lib/leanGraph';
 import { getTheoremByName, loadProofManifest, REPO_BASE_URL, theoremSourceUrl } from '../lib/manifests';
+import { SSR_THEOREM_PAGE_SIZE } from '../lib/proofsDataClient';
+import { withBase } from '../lib/url';
 
 const proofManifest = loadProofManifest();
 const graphNodes = buildLeanProofGraph();
+const manifestsUrl = withBase('/data/verified-manifests.json');
 const layerIndexMap = new Map<string, number>(PROOF_LAYERS.map((layer, idx) => [layer, idx]));
 const compactTheoremName = (name: string, label: string): string => {
   const prefix = `UALBF.${label}.`;
@@ -17,18 +26,24 @@ const compactTheoremName = (name: string, label: string): string => {
 const defaultFileForLabel = (label: string): string => `UALBF/${label.replace(/\./g, '/')}.lean`;
 const defaultIdForLabel = (label: string): string => label.split('.').pop() ?? label;
 
+const DEFAULT_GRAPH_NODE_ID = 'Soundness';
+
 const compactGraphNodes = graphNodes
   .map((node) => {
-    const thms = node.theorems
-      .map((t) => {
-        const shortName = compactTheoremName(t.name, node.label);
-        const hyp = t.hypothesis_dependency ?? '';
-        if (t.status !== 'conjectural' && !hyp) {
-          return shortName;
-        }
-        return `${shortName};${t.status === 'conjectural' ? 'c' : 'p'};${hyp}`;
-      })
-      .join('|');
+    const isDefaultNode = node.id === DEFAULT_GRAPH_NODE_ID;
+    const thms = isDefaultNode
+      ? node.theorems
+          .map((t) => {
+            const shortName = compactTheoremName(t.name, node.label);
+            const hyp = t.hypothesis_dependency ?? '';
+            if (t.status !== 'conjectural' && !hyp) {
+              return shortName;
+            }
+            return `${shortName};${t.status === 'conjectural' ? 'c' : 'p'};${hyp}`;
+          })
+          .join('|')
+      : '';
+    const hasConjectural = node.theorems.some((t) => t.status === 'conjectural') ? '1' : '0';
     const shortId = node.id === defaultIdForLabel(node.label) ? '' : node.id;
     const shortFile = node.file === defaultFileForLabel(node.label) ? '' : node.file;
     const layerIdx = layerIndexMap.get(node.layer) ?? 0;
@@ -42,10 +57,13 @@ const compactGraphNodes = graphNodes
       node.summary,
       node.imports.join(','),
       node.fileChecksum,
+      node.theorems.length,
+      hasConjectural,
       thms,
     ].join('\t');
   })
   .join('\n');
+const compactFfiFiles = [...EXTRA_FFI_FILES].sort().join('\n');
 const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
 const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
 const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sound');
@@ -59,38 +77,42 @@ const moduleOptions = buildModuleFilterOptions(proofManifest.theorems);
 const fileIndexMap = new Map<string, number>();
 const explorerFiles: FileModuleInfo[] = [];
 const layerCounts = new Map<string, number>();
+const ssrTheoremLines: string[] = [];
 
-const compactTheorems = proofManifest.theorems
-  .map((thm) => {
-    let fileIdx = fileIndexMap.get(thm.file);
-    if (fileIdx === undefined) {
-      const mod = resolveTheoremModule(thm.file);
-      fileIdx = explorerFiles.length;
-      fileIndexMap.set(thm.file, fileIdx);
-      explorerFiles.push({
-        file: thm.file,
-        moduleId: mod.id,
-        moduleLabel: mod.label,
-        layer: mod.layer,
-        checksum: thm.checksum,
-      });
-    }
-    const fileEntry = explorerFiles[fileIdx];
-    const layer = fileEntry.layer;
-    layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
-    const shortName = compactTheoremName(thm.name, fileEntry.moduleLabel);
-    const statusCode = thm.status === 'conjectural' ? 'c' : 'p';
-    const checksumOverride = thm.checksum === fileEntry.checksum ? '' : thm.checksum;
-    const hyp = thm.hypothesis_dependency ?? '';
-    if (statusCode === 'p' && !checksumOverride && !hyp) {
-      return `${shortName}\t${fileIdx}`;
-    }
-    if (!checksumOverride && !hyp) {
-      return `${shortName}\t${fileIdx}\t${statusCode}`;
-    }
-    return `${shortName}\t${fileIdx}\t${statusCode}\t${checksumOverride}\t${hyp}`;
-  })
-  .join('\n');
+proofManifest.theorems.forEach((thm, index) => {
+  let fileIdx = fileIndexMap.get(thm.file);
+  if (fileIdx === undefined) {
+    const mod = resolveTheoremModule(thm.file);
+    fileIdx = explorerFiles.length;
+    fileIndexMap.set(thm.file, fileIdx);
+    explorerFiles.push({
+      file: thm.file,
+      moduleId: mod.id,
+      moduleLabel: mod.label,
+      layer: mod.layer,
+      checksum: thm.checksum,
+    });
+  }
+  const fileEntry = explorerFiles[fileIdx];
+  const layer = fileEntry.layer;
+  layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
+  if (index >= SSR_THEOREM_PAGE_SIZE) {
+    return;
+  }
+  const shortName = compactTheoremName(thm.name, fileEntry.moduleLabel);
+  const statusCode = thm.status === 'conjectural' ? 'c' : 'p';
+  const checksumOverride = thm.checksum === fileEntry.checksum ? '' : thm.checksum;
+  const hyp = thm.hypothesis_dependency ?? '';
+  if (statusCode === 'p' && !checksumOverride && !hyp) {
+    ssrTheoremLines.push(`${shortName}\t${fileIdx}`);
+  } else if (!checksumOverride && !hyp) {
+    ssrTheoremLines.push(`${shortName}\t${fileIdx}\t${statusCode}`);
+  } else {
+    ssrTheoremLines.push(`${shortName}\t${fileIdx}\t${statusCode}\t${checksumOverride}\t${hyp}`);
+  }
+});
+
+const compactTheorems = ssrTheoremLines.join('\n');
 
 const compactExplorerFiles = explorerFiles
   .map((f) =>
@@ -155,6 +177,8 @@ const compactFfiBindings = proofManifest.cross_language_bindings
   <ProofGraphIsland
     client:visible
     compactNodes={compactGraphNodes}
+    compactFfiFiles={compactFfiFiles}
+    manifestsUrl={manifestsUrl}
     checkCertTheoremName={checkCertThm.name}
     checkCertChecksum={checkCertThm.checksum}
     checkCertUrl={theoremSourceUrl(checkCertThm.file)}
@@ -169,6 +193,10 @@ const compactFfiBindings = proofManifest.cross_language_bindings
     compactModuleOptions={compactModuleOptions}
     compactLayers={compactLayers}
     compactFfiBindings={compactFfiBindings}
+    totalTheoremCount={proofManifest.theorems.length}
+    provenCount={provenCount}
+    conjecturalCount={conjecturalCount}
+    manifestsUrl={manifestsUrl}
   />
 
   <section aria-labelledby="tcb-files-heading">
@@ -178,7 +206,7 @@ const compactFfiBindings = proofManifest.cross_language_bindings
       <span class="hash">{proofManifest.verified_logic_hash.slice(0, 16)}…</span>,{' '}
       <code>verified_extension_hash</code>:{' '}
       <span class="hash">{proofManifest.verified_extension_hash.slice(0, 16)}…</span>) and published in{' '}
-      <code>data/verified-manifests.json</code>.
+      <a href={manifestsUrl}><code>data/verified-manifests.json</code></a>.
     </p>
     <div class="table-wrap" tabindex="0">
       <table class="tcb-tbl">
