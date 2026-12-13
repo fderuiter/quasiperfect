@@ -40,7 +40,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/site-overview-dark.png">
       <source media="(prefers-color-scheme: light)" srcset="docs/assets/site-overview-light.png">
-      <img alt="UALBF interactive research site overview showing 343 proven Lean 4 theorems, 17 conjectural theorems, 166 proof files, and omega(N) >= 15" src="docs/assets/site-overview-light.png" width="100%">
+      <img alt="UALBF interactive research site overview showing 348 proven Lean 4 theorems, 17 conjectural theorems, 166 proof files, and omega(N) >= 15" src="docs/assets/site-overview-light.png" width="100%">
     </picture>
   </a>
 </p>
@@ -55,10 +55,10 @@ A **quasiperfect number** (QPN) is a positive integer $N$ satisfying $\sigma(N) 
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bento-proofs-dark.png">
         <source media="(prefers-color-scheme: light)" srcset="docs/assets/bento-proofs-light.png">
-        <img alt="Lean 4 proof registry showing 343 proven and 17 conjectural theorems across 166 tracked files" src="docs/assets/bento-proofs-light.png" width="100%">
+        <img alt="Lean 4 proof registry showing 348 proven and 17 conjectural theorems across 166 tracked files" src="docs/assets/bento-proofs-light.png" width="100%">
       </picture>
       <h3>Pure-Kernel Lean 4 Proofs</h3>
-      <p>The proof library in <code>ualbf-project/lean4-proofs/</code> tracks 343 proven theorems and 17 isolated conjectural theorems across 166 Lean files in <code>ualbf-project/proof_manifest.json</code>. Pure-kernel certificate checkers (`checkCert_sound` and `checkShardedCert_sound`) depend only on standard Lean axioms and reject <code>native_decide</code>.</p>
+      <p>The proof library in <code>ualbf-project/lean4-proofs/</code> tracks 348 proven theorems and 17 isolated conjectural theorems across 166 Lean files in <code>ualbf-project/proof_manifest.json</code>. Pure-kernel certificate checkers (`checkCert_sound` and `checkShardedCert_sound`) depend only on standard Lean axioms and reject <code>native_decide</code>.</p>
     </td>
     <td width="50%" valign="top">
       <picture>

@@ -508,99 +508,138 @@ $\varphi(N)/N = \prod_{p\mid N}(1 - 1/p) = \prod(p-1)/p$.
 \paragraph{Bounding the correction factor~$C$.}
 The correction factor
 $C = \prod_{p\mid N} p^{v_p+1}/(p^{v_p+1}-1)$ measures how far $H(N)$
-lies below the Euler ceiling.  For QPNs coprime to~15, we prove
-$C < 1.022$ via the following chain of arguments:
+lies below the Euler ceiling.  We prove partitioned upper bounds on~$C$
+via the following pure-$\mathbb{Q}$ chain of arguments in
+\texttt{QPN/AbundancyBound.lean} and \texttt{Pure/RationalBounds.lean}:
 
 \begin{enumerate}
-  \item \textbf{Exponent bound:}
+  \item \textbf{Partition-aware exponent floors:}
     Since every QPN is an odd square $N = m^2$, every prime factor has
-    even exponent, and being a prime factor forces $v_p \ge 1$;
-    combining, $v_p \ge 2$ for all $p \mid N$.
+    even exponent $v_p \ge 2$ (\texttt{qpn\_\allowbreak{}factorization\_\allowbreak{}ge\_\allowbreak{}two}).
+    Modular obstructions further force
+    $v_p \ge 6$ whenever $p \equiv 5 \pmod{8}$ (\texttt{val\_\allowbreak{}ge\_\allowbreak{}6\_\allowbreak{}of\_\allowbreak{}mod8\_\allowbreak{}5}),
+    $v_p \ge 4$ whenever $p \equiv 3 \pmod{8}$ (\texttt{qpn\_\allowbreak{}exp\_\allowbreak{}mod8\_\allowbreak{}3}),
+    and $v_p \ge 4$ when $3 \mid N$ and $p \equiv 1 \pmod{3}$
+    (\texttt{qpn\_\allowbreak{}exp\_\allowbreak{}mod3\_\allowbreak{}rule}).
+    For the small primes $3$ and $5$, we additionally have
+    $v_3(N) \ge 4$ (\texttt{val\_\allowbreak{}3\_\allowbreak{}ge\_\allowbreak{}4}) when $3 \mid N$
+    and $v_5(N) \ge 6$ (\texttt{val\_\allowbreak{}5\_\allowbreak{}ge\_\allowbreak{}6}) when $5 \mid N$.
 
   \item \textbf{Anti-monotonicity:}
     The function $x/(x-1)$ is strictly decreasing for $x > 1$.
-    Since $v_p \ge 2$ and $p \ge 7$ (when $\gcd(N,15)=1$), we have
-    $p^{v_p+1} \ge p^3 \ge 7^3 = 343$, so each factor satisfies
+    Hence $v_p \ge k$ implies
+    $p^{v_p+1}/(p^{v_p+1}-1) \le p^{k+1}/(p^{k+1}-1)$, and in particular
+    every prime $p \ge 7$ satisfies
     \[
       \frac{p^{v_p+1}}{p^{v_p+1}-1}
       \;\le\;
-      \frac{p^3}{p^3-1}
-      \;\le\;
-      \frac{343}{342}.
+      \frac{p^3}{p^3-1}.
     \]
 
   \item \textbf{Head--tail split:}
-    We partition $\{p \mid N\}$ into a \emph{head} (primes $\le 61$)
-    and a \emph{tail} (primes $> 61$).
+    We separate $\{3, 5\}$ when present and partition the remaining
+    primes $p \ge 7$ into a \emph{head} ($7 \le p \le 61$)
+    and a \emph{tail} ($p > 61$).
 
   \item \textbf{Head product:}
     \begin{sloppypar}
-    The product
-    $\prod_{p \in \{7,11,\ldots,61\}} \frac{p^3}{p^3-1}$ over all
-    15~primes in $[7,61]$ is evaluated by exact rational arithmetic
-    to be less than $10048/10000 = 1.0048$.  Since each factor is
-    $\ge 1$, the product over any subset of these primes is bounded
-    by the same quantity.
+    Applying the partition-aware valuation floors to all 15~primes
+    in $[7,61]$, exact rational arithmetic (\texttt{decide} and
+    \texttt{norm\_\allowbreak{}num}) evaluates the full head product to
+    be strictly less than $100328/100000$ when $3 \nmid N$ and strictly
+    less than $100038/100000$ when $3 \mid N$.  Since each factor is
+    $\ge 1$, the product over any subset of these primes obeys the same
+    bound.
     \end{sloppypar}
 
   \item \textbf{Tail product:}
-    For any finite set of primes $\ge 62$,
-    $\prod p^3/(p^3-1) \le 61/60$.  This uses the \emph{Weierstrass
-    product inequality}: if $0 < x_i < 1$ and $\sum x_i < 1$, then
-    $\prod 1/(1-x_i) \le 1/(1-\sum x_i)$.  Setting $x_p = 1/p^3$
-    and applying the \emph{telescoping bound}
-    $\sum_{p \ge K} 1/p^3 \le 1/(K-1)$ (via partial fractions
-    $1/n^3 \le 1/(n(n-1)) = 1/(n-1) - 1/n$ and telescoping), we
-    obtain $\sum 1/p^3 \le 1/61$ for $K = 62$, hence
-    $\prod 1/(1-1/p^3) \le 1/(1-1/61) = 61/60$.
+    For any finite set of primes $p > 61$, writing
+    $p^3/(p^3-1) = 1/(1 - 1/p^3)$ and applying the \emph{Weierstrass
+    inverse inequality} together with squared-reciprocal telescoping
+    ($1/n^3 \le \frac{1}{2}(1/(n-1)^2 - 1/n^2)$) yields the all-integer
+    tail bound $\prod p^3/(p^3-1) \le 2\cdot 61^2/(2\cdot 61^2 - 1) = 7442/7441$.
+    Exploiting that every prime $p \ge 5$ satisfies $p \equiv 1$ or
+    $5 \pmod{6}$ (\texttt{tail\_\allowbreak{}correction\_\allowbreak{}bound\_\allowbreak{}mod6}
+    and \texttt{tail\_\allowbreak{}correction\_\allowbreak{}bound\_\allowbreak{}generic})
+    tightens the tail at $T = 61$ ($K = (T-1)/6 = 10$) to
+    $\prod_{p > 61} p^3/(p^3-1) \le 6(6K)^2/(6(6K)^2 - 1) = 21600/21599$.
 
-  \item \textbf{Combined bound:}
-    $C < 10048/10000 \times 61/60 < 1022/1000 = 1.022$.
+  \item \textbf{Combined partitioned bounds:}
+    Multiplying the head, tail, and $\{3, 5\}$ factors yields:
+    \begin{itemize}
+      \item $\gcd(N,15)=1$ (\texttt{correction\_\allowbreak{}factor\_\allowbreak{}bound}):
+        $C < \frac{100328}{100000} \cdot \frac{21600}{21599} < \frac{100333}{100000}$.
+      \item $3 \nmid N \land 5 \mid N$
+        (\texttt{correction\_\allowbreak{}factor\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}5\_\allowbreak{}coprime\_\allowbreak{}3}):
+        $C < \frac{5^7}{5^7-1} \cdot \frac{100328}{100000} \cdot \frac{21600}{21599} < \frac{100334}{100000}$.
+      \item $3 \mid N$
+        (\texttt{correction\_\allowbreak{}factor\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}3}):
+        $C < \frac{3^5}{3^5-1} \cdot \frac{5^7}{5^7-1} \cdot \frac{100038}{100000} \cdot \frac{21600}{21599} < \frac{100458}{100000}$.
+    \end{itemize}
 \end{enumerate}
 
 
 \medskip
-This yields the main totient ratio bound:
+This yields the partitioned totient ratio bounds:
 
-\begin{theorem}[Totient Geometric Window]\label{thm:totient-bound}
-  For a QPN $N > 10^{\TelemetryMinLog}$ with $\gcd(N,15)=1$,
+\begin{theorem}[Totient Geometric Window for $3 \nmid N$]\label{thm:totient-bound}
+  For any quasiperfect number $N$ with $3 \nmid N$ (covering both
+  $\gcd(N,15)=1$ and $3 \nmid N \land 5 \mid N$),
   \[
-    \frac{N}{\varphi(N)} \;<\; 2.0442.
+    \frac{N}{\varphi(N)}
+    \;<\;
+    \frac{\ManifestEulerCeilingNum}{\ManifestEulerCeilingDen}
+    \;=\;
+    \ManifestEulerCeilingRatio.
   \]
 \end{theorem}
 
 \begin{proof}
 By \cref{thm:totient-decomp}, $N/\varphi(N) = H(N) \cdot C$.
-Since $N$ is a QPN, $H(N) = 2 + 1/N < 2 + 1/10^{\TelemetryMinLog} < 20001/10000$.
-The correction factor bound gives $C < 1022/1000$.
-Hence $N/\varphi(N) < (20001/10000)(1022/1000) = 20441022/10^7 < 2.0442$.
+Since every QPN satisfies $N > 10^6$, we have
+$H(N) = 2 + 1/N < 2 + 1/10^6$.
+For $\gcd(N,15)=1$, \texttt{correction\_\allowbreak{}factor\_\allowbreak{}bound}
+gives $C < 100333/100000$, and for $3 \nmid N \land 5 \mid N$,
+\texttt{correction\_\allowbreak{}factor\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}5\_\allowbreak{}coprime\_\allowbreak{}3}
+gives $C < 100334/100000$.
+In both cases,
+$N/\varphi(N) < (2 + 1/10^6)(100334/100000) < \ManifestEulerCeilingNum/\ManifestEulerCeilingDen = \ManifestEulerCeilingRatio$.
 \end{proof}
 
 This bound constrains the Euler product of any QPN candidate; in the
 current Rust engine (\texttt{dfs\_\allowbreak{}tree/eval/stages.rs}), branches whose
-accumulated $\prod p/(p-1)$ exceeds $2.0442$ are logged as diagnostic
+accumulated $\prod p/(p-1)$ exceeds the partition ceiling
+($\ManifestEulerCeilingRatio$ for $3 \nmid N$) are logged as diagnostic
 telemetry events rather than pruned.
-The head--tail split proof path is formalised in \texttt{QPN/AbundancyBound.lean},
-where \texttt{correction\_\allowbreak{}factor\_\allowbreak{}bound}
-establishes $C < 1.022$ via \texttt{decide} and \texttt{norm\_\allowbreak{}num} for the
-head product and the Weierstrass inequality for the tail, yielding
-\texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound}.  For the
-complementary 3-divisible branch ($3 \mid N$), combining the forced
-valuations $v_3(N) \ge 4$ (\texttt{val\_\allowbreak{}3\_\allowbreak{}ge\_\allowbreak{}4})
-and $v_5(N) \ge 6$ (\texttt{val\_\allowbreak{}5\_\allowbreak{}ge\_\allowbreak{}6})
-with the same pure-$\mathbb{Q}$ tail machinery yields a partitioned
-Euler ceiling:
+The head--tail split proof path is formalised in \texttt{QPN/AbundancyBound.lean}
+as \texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound} ($\gcd(N,15)=1$),
+\texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}5\_\allowbreak{}coprime\_\allowbreak{}3}
+($3 \nmid N \land 5 \mid N$), and their combination
+\texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound\_\allowbreak{}coprime\_\allowbreak{}3}
+($\gcd(N,3)=1$).  For the complementary 3-divisible branch ($3 \mid N$),
+combining the forced valuations $v_3(N) \ge 4$
+(\texttt{val\_\allowbreak{}3\_\allowbreak{}ge\_\allowbreak{}4}) and
+$v_5(N) \ge 6$ (\texttt{val\_\allowbreak{}5\_\allowbreak{}ge\_\allowbreak{}6})
+with \texttt{correction\_\allowbreak{}factor\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}3}
+($C < 100458/100000$) yields the partitioned and unconditional Euler ceiling:
 
-\begin{theorem}[Partitioned Euler Ceiling for $3 \mid N$]\label{thm:totient-bound-div-3}
-  For any quasiperfect number $N$ with $3 \mid N$,
+\begin{theorem}[Partitioned and Unconditional Euler Ceiling]\label{thm:totient-bound-div-3}
+  For any quasiperfect number $N$ with $3 \mid N$---and therefore
+  unconditionally for every quasiperfect number $N$---
   \[
-    \frac{N}{\varphi(N)} \;<\; \frac{20092}{10000} \;=\; 2.0092.
+    \frac{N}{\varphi(N)}
+    \;<\;
+    \frac{\ManifestEulerCeilingDivThreeNum}{\ManifestEulerCeilingDivThreeDen}
+    \;=\;
+    \ManifestEulerCeilingDivThreeRatio.
   \]
 \end{theorem}
 
 \noindent
 This theorem is verified in \texttt{QPN/AbundancyBound.lean} as
-\texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}3},
+\texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}3}
+and
+\texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound\_\allowbreak{}unconditional},
 matching \texttt{euler\_\allowbreak{}ceiling.div\_\allowbreak{}3} in
 \texttt{bounds\_\allowbreak{}manifest.json}.
 
@@ -609,15 +648,16 @@ matching \texttt{euler\_\allowbreak{}ceiling.div\_\allowbreak{}3} in
 \subsection{Standalone Correction Factor Module (Pure \texorpdfstring{$\mathbb{Q}$}{Q} Approach)}
 \label{subsec:correction_factor_standalone}
 
-The correction factor bound $C < 1.022$ established in the preceding
-subsection via the head--tail split (in \texttt{QPN/AbundancyBound.lean}) relies on
+The partitioned correction factor bounds established in the preceding
+subsection via the head--tail split (in \texttt{QPN/AbundancyBound.lean}) rely on
 a kernel-certified \texttt{decide} step to evaluate the explicit
 product over 15~primes and a \texttt{norm\_\allowbreak{}num} step to verify
 the head product bound. We provide
 a self-contained module \texttt{Pure/RationalBounds.lean} that houses
-this specific pure-$\mathbb{Q}$ telescoping strategy, which serves as a unified 
-dependency for the tail approximation without any real-analysis imports. 
-The module establishes five lemmas, each with a complete self-contained proof.
+this pure-$\mathbb{Q}$ telescoping strategy, which serves as a unified
+dependency for the tail approximation without any real-analysis imports.
+The module establishes the following core lemmas, each with a complete
+self-contained proof.
 
 \begin{lemma}[Cube Reciprocal Monotonicity]\label{lem:cf-mono}
 For $p \ge 7$ and $v \ge 2$:
@@ -629,21 +669,22 @@ to show $p^3 \le p^{v+1}$.  Since $v+1 \ge 3$ and $p \ge 1$, this follows
 from monotonicity of powers.
 \end{proof}
 
-\begin{lemma}[Telescoping Sum Bound]\label{lem:cf-tele}
+\begin{lemma}[Squared-Reciprocal Telescoping Sum Bound]\label{lem:cf-tele}
 For any finite set $S$ of distinct naturals all $\ge K$ with $K \ge 2$:
-$\displaystyle\sum_{n \in S} \frac{1}{n^3} \le \frac{1}{K-1}$.
+$\displaystyle\sum_{n \in S} \frac{1}{n^3} \le \frac{1}{2(K-1)^2}$.
 \end{lemma}
 \begin{proof}
-For $n \ge 2$, the squared-reciprocal partial-fraction decomposition gives
-$1/n^3 \le 1/(n(n-1)) = 1/(n-1) - 1/n$. Each term on the right is non-negative, so
-embedding $S \subseteq \{K, \ldots, \max S\}$ and telescoping:
-\[
+For $n \ge 2$, the squared-reciprocal inequality gives
+$1/n^3 \le \frac{1}{2}\!\left(1/(n-1)^2 - 1/n^2\right)$
+(equivalent to $2(n-1)^2 \le n(2n-1)$, i.e., $2 \le 3n$). Each term on
+the right is non-negative, so embedding $S \subseteq \{K, \ldots, \max S\}$
+and telescoping:
+\begin{align*}
   \sum_{n \in S}\!\frac{1}{n^3}
-  \;\le\;
-  \sum_{n=K}^{\max S}\!\left(\frac{1}{n-1}-\frac{1}{n}\right)
-  = \frac{1}{K-1} - \frac{1}{\max S}
-  \le \frac{1}{K-1}. \qedhere
-\]
+  &\le \frac{1}{2}\sum_{n=K}^{\max S}\!\left(\frac{1}{(n-1)^2}-\frac{1}{n^2}\right) \\
+  &= \frac{1}{2}\!\left(\frac{1}{(K-1)^2} - \frac{1}{(\max S)^2}\right)
+  \le \frac{1}{2(K-1)^2}. \qedhere
+\end{align*}
 \end{proof}
 
 \begin{lemma}[Weierstrass Inverse Inequality]\label{lem:cf-weier}
@@ -658,16 +699,29 @@ $\frac{1}{1-x_a}\prod_{S'}\frac{1}{1-x_i} \le \frac{1}{(1-x_a)(1-\Sigma')} = \fr
 where the final step uses $x_a \Sigma' \ge 0$.
 \end{proof}
 
-\begin{theorem}[Correction Factor Tail Bound: 61/60 Telescoping]\label{thm:cf-assembly}
+\begin{theorem}[Correction Factor Tail Bound]\label{thm:cf-assembly}
 For any finite set $S$ of primes $\ge 62$:
-$\prod_{p \in S} \frac{p^3}{p^3-1} \le \frac{61}{60}$.
+\[
+  \prod_{p \in S} \frac{p^3}{p^3-1}
+  \;\le\;
+  \frac{21600}{21599}
+  \;<\;
+  \frac{2 \cdot 61^2}{2 \cdot 61^2 - 1}
+  \;=\;
+  \frac{7442}{7441}.
+\]
 \end{theorem}
 \begin{proof}
 Writing $p^3/(p^3-1) = 1/(1-1/p^3)$ and setting $x_p = 1/p^3$:
-By \cref{lem:cf-tele} with $K=62$,
-$\sum x_p = \sum 1/p^3 \le 1/61 < 1$.
-By \cref{lem:cf-weier}:
-$\prod \frac{1}{1-x_p} \le \frac{1}{1-\sum x_p} \le \frac{1}{1-1/61} = \frac{61}{60}$.
+applying \cref{lem:cf-tele} with $K=62$ gives
+$\sum x_p \le 1/(2\cdot 61^2) = 1/7442 < 1$, and \cref{lem:cf-weier}
+yields the all-integer bound $2\cdot 61^2/(2\cdot 61^2 - 1) = 7442/7441$.
+Restricting the telescoping sum to the prime residue classes
+$p \equiv 1, 5 \pmod{6}$ (\texttt{tail\_\allowbreak{}correction\_\allowbreak{}bound\_\allowbreak{}mod6}
+at $K = (61-1)/6 = 10$) tightens $\sum x_p \le 1/(6\cdot 60^2) = 1/21600$,
+whence \cref{lem:cf-weier} gives
+$\prod \frac{1}{1-x_p} \le \frac{1}{1-1/21600} = \frac{21600}{21599}$
+(\texttt{tail\_\allowbreak{}correction\_\allowbreak{}bound}).
 \end{proof}
 
 %% -------------------------------------------------------------------

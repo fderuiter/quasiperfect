@@ -55,7 +55,12 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
                 "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
                 "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
             },
-            "euler_ceiling": 100,
+            "euler_ceiling": {
+                "num": 20067,
+                "den": 10000,
+                "div_5_coprime_3": {"num": 20067, "den": 10000},
+                "div_3": {"num": 20092, "den": 10000},
+            },
             "search_bounds": {
                 "target_min_log10": {"value": 35},
                 "target_max_log10": {"value": 37},
