@@ -124,7 +124,8 @@ def test_ghost_pruning_bindings_present_in_manifest():
         assert "check_starvation_kill" in gb
         assert "check_abundancy_overflow" in gb
         assert "lean_abundancy_starvation_theorem" in gb
-        assert "check_cdg_forced_kill" in gb
+        assert "check_cdg_forced_kill" not in gb
+        assert "is_cdg_forced_pruned" not in gb
         assert "lemma_sigma_multiplicative" in gb
 
         # Verify that each binding points to a Lean theorem and SHA-256 hash
@@ -135,13 +136,12 @@ def test_ghost_pruning_bindings_present_in_manifest():
         )
         assert len(starv_binding["theorem_hash"]) == 64
 
-        # Ensure no non-CDG ghost function uses zsigmondy_forced_exclusion as a fallback
-        for fn_name, binding in gb.items():
-            if fn_name != "check_cdg_forced_kill":
-                assert (
-                    binding["lean_theorem"]
-                    != "UALBF.Engine.CyclotomicGraph.zsigmondy_forced_exclusion"
-                )
+        # Ensure no ghost function uses zsigmondy_forced_exclusion as a fallback
+        for binding in gb.values():
+            assert (
+                binding["lean_theorem"]
+                != "UALBF.Engine.CyclotomicGraph.zsigmondy_forced_exclusion"
+            )
 
 
 @pytest.mark.skipif(
