@@ -3,6 +3,7 @@ import Mathlib.Tactic
 import UALBF.Basic
 import UALBF.Pure.Arithmetic
 import UALBF.Pure.MultiplicativeOrder
+import UALBF.Pure.ReflectivePrimitivesSoundness
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Obstruction
 import UALBF.QPN.Valuation
@@ -24,180 +25,13 @@ namespace UALBF.QPN.ValuationOrderCert
 open UALBF
 open UALBF.Pure.Arithmetic
 open UALBF.Pure.MultiplicativeOrder
+open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.Valuation
 open UALBF.QPN.ValuationOrder
 
-/-! ### Part 1: Pure-Init Primitive Normalization Helpers -/
-
-private lemma nat_add_eq (a b : Nat) : Nat.add a b = a + b := rfl
-private lemma nat_sub_eq (a b : Nat) : Nat.sub a b = a - b := rfl
-private lemma nat_mul_eq (a b : Nat) : Nat.mul a b = a * b := rfl
-private lemma nat_div_eq (a b : Nat) : Nat.div a b = a / b := rfl
-private lemma nat_mod_eq (a b : Nat) : Nat.mod a b = a % b := rfl
-private lemma nat_pow_eq (a b : Nat) : Nat.pow a b = a ^ b := rfl
-private lemma nat_beq_eq_beq (a b : Nat) : Nat.beq a b = (a == b) := by
-  rw [Bool.eq_iff_iff]; simp [Nat.beq_eq]
-private lemma nat_ble_eq_decide (a b : Nat) : Nat.ble a b = decide (a ≤ b) := by
-  rw [Bool.eq_iff_iff]; simp [Nat.ble_eq]
-private lemma nat_blt_eq_decide (a b : Nat) : Nat.blt a b = decide (a < b) := by
-  rw [Bool.eq_iff_iff]; simp [Nat.blt_eq]
-private lemma cond_eq_ite {α : Type*} (b : Bool) (t f : α) :
-    cond b t f = if b = true then t else f := by
-  cases b <;> rfl
-
-/-! ### Part 2: Soundness of `isPrimeSmall`, `modPow`, and `checkPrimalityCert` -/
-
-private lemma noDivRange_sound (n k d : Nat) (h : noDivRange n k d = true) :
-    ∀ x, d ≤ x → x < d + 2 ^ k → x * x ≤ n → ¬ (x ∣ n) := by
-  induction k generalizing d with
-  | zero =>
-    intro x hx1 hx2 hxsq hdvd
-    have hxeq : x = d := by simp at hx2; omega
-    subst hxeq
-    unfold noDivRange at h
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq, nat_beq_eq_beq, nat_mod_eq] at h
-    split at h
-    · rename_i hlt
-      simp only [decide_eq_true_eq] at hlt
-      omega
-    · have hmod : n % x = 0 := Nat.mod_eq_zero_of_dvd hdvd
-      simp [hmod] at h
-  | succ k' ih =>
-    intro x hx1 hx2 hxsq hdvd
-    unfold noDivRange at h
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq] at h
-    split at h
-    · rename_i hlt
-      simp only [decide_eq_true_eq] at hlt
-      have hdd : d * d ≤ x * x := Nat.mul_le_mul hx1 hx1
-      omega
-    · rw [cond_eq_ite] at h
-      split at h
-      · rename_i hleft
-        have hshift : Nat.add d (Nat.shiftLeft 1 k') = d + 2 ^ k' := by
-          simp [Nat.shiftLeft_eq]
-        rw [hshift] at h
-        by_cases hmid : x < d + 2 ^ k'
-        · exact ih d hleft x hx1 hmid hxsq hdvd
-        · have hge : d + 2 ^ k' ≤ x := Nat.le_of_not_lt hmid
-          have hlt2 : x < (d + 2 ^ k') + 2 ^ k' := by
-            have : 2 ^ (k' + 1) = 2 ^ k' + 2 ^ k' := by ring
-            omega
-          exact ih (d + 2 ^ k') h x hge hlt2 hxsq hdvd
-      · simp at h
-
-private lemma isPrimeSmall_sound (n : Nat) (h : isPrimeSmall n = true) : n.Prime := by
-  unfold isPrimeSmall TRIAL_DIV_THRESHOLD at h
-  rw [cond_eq_ite, nat_blt_eq_decide] at h
-  split at h
-  · simp at h
-  · rename_i hge2
-    simp only [decide_eq_true_eq, not_lt] at hge2
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq] at h
-    split at h
-    · rename_i hsmall
-      simp only [decide_eq_true_eq] at hsmall
-      by_contra hnp
-      obtain ⟨p, hp, hpdvd, hpsq⟩ := lemma_composite_has_prime_factor_le_sqrt n (by omega) hnp
-      have hp2 : 2 ≤ p := hp.two_le
-      have hplt : p < 2 + 2 ^ 10 := by
-        by_contra hge
-        have : 1026 ≤ p := by omega
-        have : 1026 * 1026 ≤ p * p := Nat.mul_le_mul this this
-        omega
-      exact noDivRange_sound n 10 2 h p hp2 hplt hpsq hpdvd
-    · simp at h
-
-private lemma modPowAux_sound (m fuel b e acc : Nat) (hm : 0 < m)
-    (hacc : acc < m) (he : e < 2 ^ fuel) :
-    modPowAux m fuel b e acc = (acc * b ^ e) % m := by
-  induction fuel generalizing b e acc with
-  | zero =>
-    have he0 : e = 0 := by simp at he; omega
-    subst he0
-    simp [modPowAux, Nat.mod_eq_of_lt hacc]
-  | succ fuel' ih =>
-    unfold modPowAux
-    rw [cond_eq_ite, nat_beq_eq_beq]
-    split
-    · rename_i he0
-      simp only [beq_iff_eq] at he0
-      subst he0
-      simp [Nat.mod_eq_of_lt hacc]
-    · rename_i hne0
-      have he_half : e / 2 < 2 ^ fuel' := by
-        have : 2 ^ (fuel' + 1) = 2 * 2 ^ fuel' := by ring
-        omega
-      set acc' := cond (Nat.beq (Nat.mod e 2) 1) (Nat.mod (Nat.mul acc b) m) acc
-      have hacc' : acc' < m := by
-        dsimp [acc']
-        rw [cond_eq_ite]
-        split
-        · exact Nat.mod_lt _ hm
-        · exact hacc
-      rw [ih (Nat.mod (Nat.mul b b) m) (Nat.div e 2) acc' hacc' he_half]
-      have hpow_b : (b * b % m) ^ (e / 2) % m = b ^ (2 * (e / 2)) % m := by
-        calc (b * b % m) ^ (e / 2) % m = (b * b) ^ (e / 2) % m := (Nat.pow_mod _ _ _).symm
-          _ = (b ^ 2) ^ (e / 2) % m := by rw [pow_two]
-          _ = b ^ (2 * (e / 2)) % m := by rw [← pow_mul]
-      dsimp [acc']
-      simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_div_eq]
-      split
-      · rename_i hodd
-        simp only [beq_iff_eq] at hodd
-        have he_eq : e = 2 * (e / 2) + 1 := by omega
-        have hbpow : b * b ^ (2 * (e / 2)) = b ^ e := by
-          rw [← pow_succ', ← he_eq]
-        calc (acc * b % m * ((b * b % m) ^ (e / 2))) % m
-            = ((acc * b % m) % m * ((b * b % m) ^ (e / 2) % m)) % m := Nat.mul_mod _ _ _
-          _ = ((acc * b % m) * (b ^ (2 * (e / 2)) % m)) % m := by rw [Nat.mod_mod, hpow_b]
-          _ = (acc * b * b ^ (2 * (e / 2))) % m := by rw [← Nat.mul_mod]
-          _ = (acc * (b * b ^ (2 * (e / 2)))) % m := by rw [mul_assoc]
-          _ = (acc * b ^ e) % m := by rw [hbpow]
-      · rename_i heven
-        simp only [beq_iff_eq] at heven
-        have he_eq : e = 2 * (e / 2) := by omega
-        calc (acc * ((b * b % m) ^ (e / 2))) % m
-            = (acc % m * ((b * b % m) ^ (e / 2) % m)) % m := Nat.mul_mod _ _ _
-          _ = (acc % m * (b ^ (2 * (e / 2)) % m)) % m := by rw [hpow_b]
-          _ = (acc * b ^ (2 * (e / 2))) % m := by rw [← Nat.mul_mod]
-          _ = (acc * b ^ e) % m := by rw [← he_eq]
-
-private lemma modPow_sound (b e m : Nat) (hm : 1 < m) :
-    modPow b e m = b ^ e % m := by
-  unfold modPow
-  rw [cond_eq_ite, nat_beq_eq_beq]
-  have hm0 : (m == 0) = false := by simp; omega
-  rw [if_neg (by simp [hm0])]
-  have h1lt : 1 % m < m := Nat.mod_lt 1 (by omega)
-  have hlog : e < 2 ^ (Nat.log2 e + 1) := by
-    by_cases he : e = 0
-    · subst he; norm_num
-    · exact Nat.lt_log2_self
-  rw [nat_add_eq, nat_mod_eq, nat_mod_eq,
-    modPowAux_sound m (Nat.log2 e + 1) (b % m) e (1 % m) (by omega) h1lt hlog]
-  rw [Nat.mod_eq_of_lt hm, one_mul, ← Nat.pow_mod]
-
-private lemma prodPrimePows_mem_dvd (factors : List (Nat × Nat)) (q : Nat) (hq : q.Prime)
-    (hdvd : q ∣ prodPrimePows factors)
-    (hall : ∀ pe ∈ factors, pe.1.Prime) :
-    ∃ pe ∈ factors, pe.1 = q := by
-  induction factors with
-  | nil =>
-    simp [prodPrimePows] at hdvd
-    exact absurd hdvd hq.ne_one
-  | cons pe rest ih =>
-    rcases pe with ⟨p, e⟩
-    simp only [prodPrimePows, nat_mul_eq, nat_pow_eq] at hdvd
-    rcases hq.dvd_mul.mp hdvd with hd1 | hd2
-    · have hqp : q ∣ p := hq.dvd_of_dvd_pow hd1
-      have hp : p.Prime := hall (p, e) (by simp)
-      have heq : q = p := (hp.eq_one_or_self_of_dvd q hqp).resolve_left hq.ne_one
-      exact ⟨(p, e), by simp, heq.symm⟩
-    · obtain ⟨pe', hmem, hpeq⟩ := ih hd2 (fun x hx => hall x (by simp [hx]))
-      exact ⟨pe', by simp [hmem], hpeq⟩
+/-! ### Part 1: Soundness of `checkPrimalityCert` -/
 
 mutual
   /-- Soundness of the pure-Init Pocklington / trial-division primality certificate checker. -/

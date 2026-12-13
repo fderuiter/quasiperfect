@@ -228,6 +228,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/ProductMinimization.lean`
 - `UALBF/Pure/QuadraticObstruction.lean`
 - `UALBF/Pure/RationalBounds.lean`
+- `UALBF/Pure/ReflectivePrimitives.lean`
+- `UALBF/Pure/ReflectivePrimitivesSoundness.lean`
 - `UALBF/Pure/Zsigmondy.lean`
 - `UALBF/QPN/ABCBridge.lean`
 - `UALBF/QPN/AbundancyBound.lean`
@@ -335,6 +337,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/MultiplicityBounds.lean`
 - `UALBF/QPN/Obstruction.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
+- `UALBF/QPN/ReflectiveCertCore.lean`
+- `UALBF/QPN/ReflectiveCertSoundness.lean`
 - `UALBF/QPN/SigmaDiophantine.lean`
 - `UALBF/QPN/SmallestPrimeBound.lean`
 - `UALBF/QPN/SmoothnessBound.lean`

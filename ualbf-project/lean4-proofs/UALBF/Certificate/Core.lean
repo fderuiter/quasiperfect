@@ -1,5 +1,6 @@
 import UALBF.ManifestConstants
 import UALBF.Certificate.Schema
+import UALBF.Pure.ReflectivePrimitives
 
 /-!
 # UALBF Pure-Kernel Proof-Tree Certificate Core
@@ -17,34 +18,9 @@ namespace UALBF.Certificate
 
 /-! ### Part 1: Pure-Kernel Primality, Divisor Sum, and Integer Square Root -/
 
-/-- Binary-tree divisor check verifying no `x ∈ [d, d + 2^k)` with `x * x ≤ n`
-    divides `n`. Modeled on `UALBF.QPN.HagisCohen.noDivRange`. -/
-def noDivRange (n : Nat) : Nat → Nat → Bool
-  | 0, d =>
-    cond (Nat.blt n (Nat.mul d d)) true
-      (!(Nat.beq (Nat.mod n d) 0))
-  | k + 1, d =>
-    cond (Nat.blt n (Nat.mul d d)) true
-      (cond (noDivRange n k d)
-        (noDivRange n k (Nat.add d (Nat.shiftLeft 1 k)))
-        false)
-
-/-- Fallback trial-division primality helper checking that no `d` in `[d0, d0 + fuel)`
-    with `d * d ≤ n` divides `n`. -/
-def noDivisorFrom (n d : Nat) : Nat → Bool
-  | 0 => true
-  | fuel' + 1 =>
-    cond (Nat.blt n (Nat.mul d d)) true
-      (cond (Nat.beq (Nat.mod n d) 0) false
-        (noDivisorFrom n (Nat.add d 1) fuel'))
-
-/-- Total computable primality test for `Nat` using binary-tree divisor checks
-    for `n < 1026 * 1026` and pure `Init` fallback for larger inputs. -/
-def isPrimeBool (n : Nat) : Bool :=
-  cond (Nat.blt n 2) false
-    (cond (Nat.blt n (Nat.mul 1026 1026))
-      (noDivRange n 10 2)
-      (noDivisorFrom n 2 n))
+abbrev noDivRange := UALBF.Pure.ReflectivePrimitives.noDivRange
+abbrev noDivisorFrom := UALBF.Pure.ReflectivePrimitives.noDivisorFrom
+abbrev isPrimeBool := UALBF.Pure.ReflectivePrimitives.isPrimeBool
 
 /-- Computes `σ(p^k) = 1 + p + p^2 + ... + p^k` via Horner's rule. -/
 def sigmaPrimePow (p : Nat) : Nat → Nat
@@ -103,25 +79,9 @@ def TRIAL_DIV_PRIME_THRESHOLD : Nat :=
 def TRIAL_DIV_SUFFIX_THRESHOLD : Nat :=
   1026
 
-/-- Structurally recursive binary modular exponentiation helper.
-    When `e < 2 ^ fuel`, `m > 0`, and `acc < m`, returns `(acc * b ^ e) % m`. -/
-def modPowAux (m : Nat) : Nat → Nat → Nat → Nat → Nat
-  | 0, _, _, acc => acc
-  | fuel + 1, b, e, acc =>
-    cond (Nat.beq e 0) acc
-      (let acc' := cond (Nat.beq (Nat.mod e 2) 1) (Nat.mod (Nat.mul acc b) m) acc
-       let b' := Nat.mod (Nat.mul b b) m
-       modPowAux m fuel b' (Nat.div e 2) acc')
-
-/-- Pure-Init arbitrary-precision modular exponentiation `(b ^ e) % m`. -/
-def modPow (b e m : Nat) : Nat :=
-  cond (Nat.beq m 0) 0
-    (modPowAux m (Nat.add (Nat.log2 e) 1) (Nat.mod b m) e (Nat.mod 1 m))
-
-/-- Product `∏_{(p, e) ∈ fs} p ^ e`. -/
-def prodPrimePows : List (Nat × Nat) → Nat
-  | [] => 1
-  | (p, e) :: rest => Nat.mul (Nat.pow p e) (prodPrimePows rest)
+abbrev modPowAux := UALBF.Pure.ReflectivePrimitives.modPowAux
+abbrev modPow := UALBF.Pure.ReflectivePrimitives.modPow
+abbrev prodPrimePows := UALBF.Pure.ReflectivePrimitives.prodPrimePows
 
 /-- Check that all exponents in `fs` are `≥ 1` and bases are strictly increasing
     (guaranteeing pairwise distinct primes). -/
@@ -221,12 +181,7 @@ def checkPrimeFactorCerts : List (Nat × Nat) → List PrimalityCert → Bool
       false
   | _, _ => false
 
-/-- Fast binary-tree trial division strictly below `TRIAL_DIV_PRIME_THRESHOLD`. -/
-def isPrimeSmall (n : Nat) : Bool :=
-  cond (Nat.blt n 2) false
-    (cond (Nat.blt n TRIAL_DIV_PRIME_THRESHOLD)
-      (noDivRange n 10 2)
-      false)
+abbrev isPrimeSmall := UALBF.Pure.ReflectivePrimitives.isPrimeSmall
 
 /-- Witness-checked primality verifier:
     - With `some cert`: verifies `cert.target == n` and `checkPrimalityCert cert` in polylog time.
