@@ -254,6 +254,20 @@ const explainerHtml = pageContents.get('explainer/index.html') || '';
 if (/<script\b/i.test(explainerHtml)) {
   fail('Explainer page explainer/index.html must ship zero client JavaScript (<script> tag detected)');
 }
+const expectedExplainerTokens = [
+  String(boundsManifest.euler_ceiling.num),
+  String(boundsManifest.euler_ceiling.den),
+  (boundsManifest.euler_ceiling.num / boundsManifest.euler_ceiling.den).toFixed(4),
+  String(boundsManifest.euler_ceiling.div_3.num),
+  String(boundsManifest.euler_ceiling.div_3.den),
+  (boundsManifest.euler_ceiling.div_3.num / boundsManifest.euler_ceiling.div_3.den).toFixed(4),
+  'qpn_totient_bound_div_3',
+];
+for (const token of expectedExplainerTokens) {
+  if (!explainerHtml.includes(token)) {
+    fail(`Expected Euler ceiling reference "${token}" missing from explainer/index.html`);
+  }
+}
 
 // 4. Verify all four declarative SVG modules render statically (JS-disabled readiness)
 const foundationsHtml = pageContents.get('foundations/index.html') || '';

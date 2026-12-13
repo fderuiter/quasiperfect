@@ -43,9 +43,15 @@ we mechanically verify that every QPN is an odd perfect square
 establish a modulo-8 obstruction on prime factors of $\sigma(N)$.
 We prove the abundancy index $H(N)$ is bounded by the Euler
 totient ratio $N/\varphi(N)$, decomposed into $H(N)$ times a correction
-factor $C < 1.022$. This leverages pure-$\mathbb{Q}$ telescoping-sum identities
-(the 61/60 tail bound) without real-analysis imports. The chain
-bounds $N/\varphi(N) < 2.0442$ for QPNs coprime to~15.
+factor $C$ bounded per divisibility partition ($C < 100333/100000$ for
+$\gcd(N,15)=1$, $C < 100334/100000$ for $3 \nmid N \land 5 \mid N$, and
+$C < 100458/100000$ for $3 \mid N$). This leverages pure-$\mathbb{Q}$
+telescoping-sum identities (the mod-6 prime tail bound $21600/21599$ at
+$T=61$) without real-analysis imports. The chain bounds
+$N/\varphi(N) < \ManifestEulerCeilingNum/\ManifestEulerCeilingDen = \ManifestEulerCeilingRatio$
+for QPNs with $3 \nmid N$ and
+$N/\varphi(N) < \ManifestEulerCeilingDivThreeNum/\ManifestEulerCeilingDivThreeDen = \ManifestEulerCeilingDivThreeRatio$
+for $3 \mid N$ and unconditionally.
 
 We further formalise the Prasad--Sunitha bound $\omega(N)\ge 15$ for
 $\gcd(N,15)=1$, and a fully decomposed structural proof of Zsigmondy's

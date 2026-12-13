@@ -72,8 +72,12 @@ In this paper, we present the following core contributions:
     We formally verify that the abundancy index
     $H(N) = \sigma(N)/N$ is strictly bounded by the Euler totient ratio
     $N/\varphi(N)$, decompose this ratio into $H(N) \times C$ where $C$
-    is a correction factor product, and prove $C < 1.022$ for QPNs
-    coprime to~15, yielding $N/\varphi(N) < 2.0442$
+    is a correction factor product, and prove partitioned bounds
+    ($C < 100333/100000$ for $\gcd(N,15)=1$, $C < 100334/100000$ for
+    $3 \nmid N \land 5 \mid N$, and $C < 100458/100000$ for $3 \mid N$),
+    yielding $N/\varphi(N) < \ManifestEulerCeilingRatio$ for $3 \nmid N$
+    and $N/\varphi(N) < \ManifestEulerCeilingDivThreeRatio$ for $3 \mid N$
+    and unconditionally
     (\cref{subsec:abundancy_euler_ceiling,subsec:totient_decomposition}).
 
   \item \textbf{Cyclotomic Factorisation and Zsigmondy Obstructions:}
@@ -89,9 +93,13 @@ In this paper, we present the following core contributions:
 
   \item \textbf{Standalone Correction Factor Module:}
     We provide a pure-$\mathbb{Q}$ telescoping-sum framework in
-    \texttt{Pure/RationalBounds.lean} (the 61/60 pure identity machinery), 
-    which serves as a direct mathematical dependency to bound the product 
-    tail for the unified 2.0442 Euler ceiling theorem, requiring no real-analysis imports
+    \texttt{Pure/RationalBounds.lean} (squared-reciprocal telescoping
+    and the mod-6 prime tail bound $21600/21599$ at $T=61$),
+    which serves as a direct mathematical dependency to bound the product
+    tail for the partitioned Euler ceiling theorems
+    ($\ManifestEulerCeilingRatio$ for $3 \nmid N$ and
+    $\ManifestEulerCeilingDivThreeRatio$ unconditionally), requiring no
+    real-analysis imports
     (\cref{subsec:correction_factor_standalone}).
 
   \item \textbf{Bipartition Congruence Lemma:}
