@@ -42,7 +42,7 @@
       "is_axiomatic": false
     },
     "target_max_log10": {
-      "value": 43,
+      "value": 46,
       "is_axiomatic": false
     },
     "sieve_limit": {

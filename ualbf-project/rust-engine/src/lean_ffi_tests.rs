@@ -127,7 +127,11 @@ fn test_dummy_baseline_min_prime_factors_value() {
 fn test_dummy_prasad_sunitha_bound_value() {
     setup();
     let value = get_prasad_sunitha_bound();
-    assert_eq!(value, 15, "expected prasad_sunitha_bound to match 15");
+    assert_eq!(
+        value,
+        crate::manifest_constants::PRASAD_SUNITHA_PROOF_BOUND as usize,
+        "expected prasad_sunitha_bound to match the manifest proof bound"
+    );
 }
 
 /// Verify the dummy stub value for div_5_coprime_3_bound.
@@ -408,7 +412,10 @@ fn test_dynamic_bounds_under_proof_modes() {
         div_5_bound_axiomatic,
         crate::manifest_constants::DIV_5_COPRIME_3_PROOF_BOUND as usize
     );
-    assert_eq!(get_prasad_sunitha_bound(), 15);
+    assert_eq!(
+        get_prasad_sunitha_bound(),
+        crate::manifest_constants::PRASAD_SUNITHA_PROOF_BOUND as usize
+    );
 
     std::env::set_var("UALBF_PROOF_MODE", "pure");
     let baseline_pure = get_baseline_min_prime_factors();
@@ -423,7 +430,10 @@ fn test_dynamic_bounds_under_proof_modes() {
         div_5_bound_pure,
         crate::manifest_constants::DIV_5_COPRIME_3_PROOF_BOUND as usize
     );
-    assert_eq!(ps_bound_pure, 15);
+    assert_eq!(
+        ps_bound_pure,
+        crate::manifest_constants::PRASAD_SUNITHA_PROOF_BOUND as usize
+    );
 
     // Verify all 16 masks of ualbf_evaluate_baseline_min_ffi match manifest bounds
     for i in 0..16u32 {

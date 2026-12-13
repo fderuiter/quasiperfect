@@ -174,7 +174,7 @@ python3 run_gui.py --headless --threads 8 --allow-ephemeral-signing-key
 | --- | --- |
 | **--version** | Show dashboard and engine version metadata and exit |
 | **--min** | Lower bound exponent (default: 37, corresponding to $10^{37}$) |
-| **--max** | Upper bound exponent (default: 43, corresponding to $10^{43}$) |
+| **--max** | Upper bound exponent (default: 46, corresponding to $10^{46}$) |
 | **--sieve-limit** | Prime sieve upper limit (0 derives dynamically from manifest bounds) |
 | **--max-exponent** | Maximum even exponent for prime powers (0 derives dynamically from target bound) |
 | **--prefix-stop** | Prefix stop threshold (default from `ualbf-project/bounds_manifest.json`) |
@@ -216,7 +216,7 @@ python3 run_gui.py --headless --threads 8 --allow-ephemeral-signing-key
 All runtime environment variables are registered in `env_manifest.json` and documented in the generated table at [ualbf-project/ENV_REFERENCE.md](ualbf-project/ENV_REFERENCE.md). Common variables include:
 
 - `UALBF_CONFIG`: Path to a JSON configuration file supplying engine defaults.
-- `UALBF_TARGET_MIN_LOG10` / `UALBF_TARGET_MAX_LOG10`: Search window exponents (defaults: `37` and `43`).
+- `UALBF_TARGET_MIN_LOG10` / `UALBF_TARGET_MAX_LOG10`: Search window exponents (defaults: `37` and `46`).
 - `UALBF_SIEVE_LIMIT` / `UALBF_MAX_EXPONENT`: Sieve and exponent caps (`0` derives dynamically from `ualbf-project/bounds_manifest.json`).
 - `UALBF_CHECKPOINT_PATH` / `UALBF_CHECKPOINT_INTERVAL_SEC`: Crash-safe checkpoint path and flush interval.
 - `UALBF_SIGNING_KEY_PATH`: Persistent Ed25519 signing key path.
@@ -312,7 +312,7 @@ All numerical bounds below are synchronized with `ualbf-project/bounds_manifest.
 | Coprime-3 factor bound | $\omega(N) \ge 8$ when $\gcd(N, 3) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction |
 | Hagis-Cohen factor bound | $\omega(N) \ge 7$ unconditionally for all QPNs | Proven in Lean 4 (`qpn_hagis1982_omega_bound`) |
 | Overflow safety threshold | 2000001 / 1000000 | Synced in `bounds_manifest.json` |
-| **Search toward 10⁴³** | Target window $10^{37} < N < 10^{43}$ (dynamic sieve_limit = 0 and max_exponent = 0) | Prototype target in `bounds_manifest.json`, no lower bound claimed |
+| **Search toward 10⁴⁶** | Target window $10^{37} < N < 10^{46}$ (dynamic sieve_limit = 0 and max_exponent = 0) | Prototype target in `bounds_manifest.json`, no lower bound claimed |
 
 ### Historical Context and Literature
 

@@ -2476,7 +2476,7 @@
     },
     {
       "file": "UALBF/ManifestConstants.lean",
-      "checksum": "ba33b1e63bc0e0f6b29d47e9581d746c135f9d27090474065fc5e66d90e2cbc2"
+      "checksum": "f288f827cfa21afc98543ef31de367f20f73fb9992d2fc9c6024eddb8b7ad253"
     },
     {
       "file": "UALBF/Pure/ABCConjecture.lean",
@@ -3359,7 +3359,7 @@
       "checksum": "e97af7eeb85886d8201a3c98f885ab66a6ffa0b240316b6347ba5ae391ee6974"
     }
   ],
-  "bounds_manifest_hash": "dbaf49fe53c8b7529a39a24358537ac5cabc6193c17378820a4d06c9a2467ea0",
+  "bounds_manifest_hash": "17d60bfb3c433b4896a4fac02f609da0ee788d09a7d713e58c69f589257a341f",
   "ghost_pruning_bindings": {
     "ruleA_safe": {
       "lean_theorem": "UALBF.Engine.ruleA_safe",
