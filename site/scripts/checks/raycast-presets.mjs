@@ -121,13 +121,31 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
     );
   }
 
-  const requiredCitations = ['verified_is_prime', 'generate_and_verify_pocklington', 'factorization.rs', 'TCB.md §3'];
+  const requiredCitations = [
+    'verified_is_prime',
+    'generate_and_verify_pocklington',
+    'factorization.rs',
+    'TCB.md §3',
+    'checkPrimalityCert_sound',
+    'checkCompositenessWitness_sound',
+    'checkSidecarResolutionBundle_sound',
+  ];
   for (const citation of requiredCitations) {
     if (!raycastIslandSrc.includes(citation)) {
       fail(`RaycastPocklingtonIsland.tsx is missing required citation "${citation}"`);
     }
     if (!foundationsHtml.includes(citation)) {
       fail(`Built foundations/index.html is missing required citation "${citation}"`);
+    }
+  }
+
+  const supersededPhrases = ['No unverified 12-base assumption in TCB'];
+  for (const phrase of supersededPhrases) {
+    if (raycastIslandSrc.includes(phrase)) {
+      fail(`RaycastPocklingtonIsland.tsx contains superseded TCB phrase "${phrase}"`);
+    }
+    if (foundationsHtml.includes(phrase)) {
+      fail(`Built foundations/index.html contains superseded TCB phrase "${phrase}"`);
     }
   }
 

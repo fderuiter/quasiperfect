@@ -16,6 +16,14 @@ export interface ProofGraphProps {
   checkCertTheoremName: string;
   checkCertChecksum: string;
   checkCertUrl: string;
+  checkShardedCertTheoremName: string;
+  checkShardedCertChecksum: string;
+  checkShardedCertUrl: string;
+  witnessSoundnessChecksum: string;
+  witnessSoundnessUrl: string;
+  primalityCertTheoremName: string;
+  compositenessWitnessTheoremName: string;
+  sidecarBundleTheoremName: string;
   schemaUrl: string;
   checkerUrl: string;
 }
@@ -117,8 +125,15 @@ const CERT_TREE_CONSTRUCTORS = [
     status: 'accepted' as const,
   },
   {
-    name: 'CertTree.leaf (proven LeafReason)',
-    detail: 'targetBound, sieveMod8/3/5, touchardMod24, prasadSunitha, suffixCongruence, directCheck',
+    name: 'CertTree.shardRef',
+    detail:
+      'SHA-256-pinned sharded proof-tree bundle reference checked compositionally by checkShardedCert_sound (rejected in monolithic checkCert)',
+    status: 'accepted' as const,
+  },
+  {
+    name: 'CertTree.leaf (23 proven LeafReason)',
+    detail:
+      'targetBound, sieveMod8/3/5, touchardMod24/72, mod16Conservation, eulerCeiling, prasadSunitha, coprime3Omega8, div3Omega7, suffixCongruence, directCheck, …',
     status: 'accepted' as const,
   },
   {
@@ -135,6 +150,14 @@ export default function ProofGraphIsland({
   checkCertTheoremName,
   checkCertChecksum,
   checkCertUrl,
+  checkShardedCertTheoremName,
+  checkShardedCertChecksum,
+  checkShardedCertUrl,
+  witnessSoundnessChecksum,
+  witnessSoundnessUrl,
+  primalityCertTheoremName,
+  compositenessWitnessTheoremName,
+  sidecarBundleTheoremName,
   schemaUrl,
   checkerUrl,
 }: ProofGraphProps) {
@@ -265,8 +288,9 @@ export default function ProofGraphIsland({
       <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
         Toggle between <strong>Proof-Tree Certificate Mode</strong> and <strong>Legacy FFI Mode</strong> to audit which
         components belong to the Trusted Computing Base (TCB). In Proof-Tree mode, <code>checkCert</code> (
-        <code>Checker.lean</code>) and <code>{checkCertTheoremName}</code> remove the Rust engine and C-FFI from
-        certified bounds.
+        <code>Checker.lean</code>), <code>{checkCertTheoremName}</code>, <code>{checkShardedCertTheoremName}</code>, and{' '}
+        <code>WitnessSoundness</code> remove the Rust engine, Python verifier, and C-FFI from certified bounds and
+        witness checks.
       </p>
 
       <div class="island-controls">
@@ -377,8 +401,9 @@ export default function ProofGraphIsland({
                 stroke="#15803d"
                 stroke-width="2"
               />
-              <text x="18" y="24" font-size="11.5" font-weight="700" fill="#14532d">
-                ✓ PROOF-TREE MODE: Residual TCB = Lean 4 Kernel/Compiler + Validator.lean JSON Decoder (checkCert_sound)
+              <text x="18" y="24" font-size="10" font-weight="700" fill="#14532d">
+                ✓ PROOF-TREE MODE: Residual TCB = Lean 4 Kernel/Compiler + ValidatorLib (checkCert_sound ·
+                checkShardedCert_sound · WitnessSoundness)
               </text>
               <rect
                 x="6"
@@ -595,7 +620,7 @@ export default function ProofGraphIsland({
           }}
         >
           <strong>
-            <code>CertTree</code> Schema &amp; <code>checkCert</code> Boundary
+            <code>CertTree</code> Schema, Sharded Bundles &amp; <code>WitnessSoundness</code> Boundary
           </strong>
           <span style={{ fontSize: '0.84rem' }}>
             <a href={schemaUrl} rel="noopener noreferrer">
@@ -609,7 +634,18 @@ export default function ProofGraphIsland({
             <a href={checkCertUrl} rel="noopener noreferrer">
               <code>{checkCertTheoremName}</code>
             </a>{' '}
-            (<span class="hash">{checkCertChecksum.slice(0, 12)}…</span>)
+            (<span class="hash">{checkCertChecksum.slice(0, 12)}…</span>) ·{' '}
+            <a href={checkShardedCertUrl} rel="noopener noreferrer">
+              <code>{checkShardedCertTheoremName}</code>
+            </a>{' '}
+            (<span class="hash">{checkShardedCertChecksum.slice(0, 12)}…</span>) ·{' '}
+            <a href={witnessSoundnessUrl} rel="noopener noreferrer">
+              <code>WitnessSoundness</code>
+            </a>{' '}
+            (<span class="hash">{witnessSoundnessChecksum.slice(0, 12)}…</span>:{' '}
+            <code>{primalityCertTheoremName.split('.').pop()}</code>,{' '}
+            <code>{compositenessWitnessTheoremName.split('.').pop()}</code>,{' '}
+            <code>{sidecarBundleTheoremName.split('.').pop()}</code>)
           </span>
         </div>
         <div class="cert-grid">

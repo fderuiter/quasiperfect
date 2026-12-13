@@ -280,6 +280,42 @@ for (const marker of foundationSvgTitles) {
 if (!proofsHtml.includes('id="proof-svg-title"')) {
   fail('Missing static SSR declarative SVG marker id="proof-svg-title" in proofs/index.html');
 }
+
+const requiredFoundationsTcbCitations = [
+  'checkPrimalityCert_sound',
+  'checkCompositenessWitness_sound',
+  'checkSidecarResolutionBundle_sound',
+];
+for (const token of requiredFoundationsTcbCitations) {
+  if (!foundationsHtml.includes(token)) {
+    fail(`Expected TCB witness soundness citation "${token}" missing from foundations/index.html`);
+  }
+}
+
+const requiredProofsTcbCitations = [
+  'checkShardedCert_sound',
+  'checkPrimalityCert_sound',
+  'checkCompositenessWitness_sound',
+  'checkSidecarResolutionBundle_sound',
+  'CertTree.shardRef',
+];
+for (const token of requiredProofsTcbCitations) {
+  if (!proofsHtml.includes(token)) {
+    fail(`Expected TCB certificate/witness citation "${token}" missing from proofs/index.html`);
+  }
+}
+
+const supersededTcbPhrases = ['No unverified 12-base assumption in TCB'];
+for (const [page, html] of [
+  ['foundations/index.html', foundationsHtml],
+  ['proofs/index.html', proofsHtml],
+]) {
+  for (const phrase of supersededTcbPhrases) {
+    if (html.includes(phrase)) {
+      fail(`Superseded TCB phrase "${phrase}" detected in ${page}`);
+    }
+  }
+}
 for (const [page, html] of [
   ['foundations/index.html', foundationsHtml],
   ['proofs/index.html', proofsHtml],

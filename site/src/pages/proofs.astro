@@ -74,11 +74,16 @@ const compactFfiFiles = [...EXTRA_FFI_FILES].sort().join('\n');
 const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
 const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
 const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sound');
-if (!checkCertThm) {
-  throw new Error('Required theorem UALBF.Certificate.Soundness.checkCert_sound missing from proof_manifest.json');
+const checkShardedCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkShardedCert_sound');
+const primalityCertThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound');
+const compositenessWitnessThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound');
+const sidecarBundleThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkSidecarResolutionBundle_sound');
+if (!checkCertThm || !checkShardedCertThm || !primalityCertThm || !compositenessWitnessThm || !sidecarBundleThm) {
+  throw new Error('Required certificate or witness soundness theorems missing from proof_manifest.json');
 }
 const schemaUrl = theoremSourceUrl('UALBF/Certificate/Schema.lean');
 const checkerUrl = theoremSourceUrl('UALBF/Certificate/Checker.lean');
+const witnessSoundnessUrl = theoremSourceUrl(primalityCertThm.file);
 
 const moduleOptions = buildModuleFilterOptions(proofManifest.theorems);
 const fileIndexMap = new Map<string, number>();
@@ -189,6 +194,14 @@ const compactFfiBindings = proofManifest.cross_language_bindings
     checkCertTheoremName={checkCertThm.name}
     checkCertChecksum={checkCertThm.checksum}
     checkCertUrl={theoremSourceUrl(checkCertThm.file)}
+    checkShardedCertTheoremName={checkShardedCertThm.name}
+    checkShardedCertChecksum={checkShardedCertThm.checksum}
+    checkShardedCertUrl={theoremSourceUrl(checkShardedCertThm.file)}
+    witnessSoundnessChecksum={primalityCertThm.checksum}
+    witnessSoundnessUrl={witnessSoundnessUrl}
+    primalityCertTheoremName={primalityCertThm.name}
+    compositenessWitnessTheoremName={compositenessWitnessThm.name}
+    sidecarBundleTheoremName={sidecarBundleThm.name}
     schemaUrl={schemaUrl}
     checkerUrl={checkerUrl}
   />
