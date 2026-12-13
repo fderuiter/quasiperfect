@@ -128,6 +128,7 @@ lemma not_in_p14_ge_split_aux (T : ℕ) (hT : T = (60 + 1)) : ∀ p ∈ Finset.I
   decide
 
 
+@[ualbf_core_theorem]
 theorem qpn_coprime_15_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card := by
   by_contra h_lt
@@ -354,6 +355,7 @@ private lemma sigma_pp_mod_4_special {N p : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- ℤ/4ℤ mod-16 conservation law: for every quasiperfect number `N`,
     `(∑ p ∈ N.primeFactors, χ₁₆ (σ(p^(v_p(N))))) % 4 = 1`. -/
+@[ualbf_core_theorem]
 theorem qpn_mod16_conservation {N : ℕ} (h_qpn : IsQuasiperfect N) :
     (∑ p ∈ N.primeFactors, UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 = 1 := by
   have h_sigma_prod : sigma N = ∏ p ∈ N.primeFactors, sigma (p ^ (N.factorization p)) := by
@@ -399,6 +401,7 @@ private lemma sum_mod_2_eq_card_filter {α : Type*} (S : Finset α) (f : α → 
     Every quasiperfect number has an odd number of special factors (primes `p ∣ N`
     with `p ≡ 1 (mod 4)` and `v_p(N) ≡ 2 (mod 4)`), obtained as the mod-2 projection
     of `qpn_mod16_conservation`. -/
+@[ualbf_core_theorem]
 theorem qpn_odd_special_factors {N : ℕ} (h_qpn : IsQuasiperfect N) :
     Odd (specialFactors N).card := by
   have h_cons := qpn_mod16_conservation h_qpn
@@ -617,6 +620,7 @@ lemma qpn_prod_ratio_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
     it is divisible by 3. Combines the 3-divisible kernel-checked certificate proof
     (`UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) with the coprime-to-3 8-factor
     kernel-checked certificate proof (`UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8`). -/
+@[ualbf_core_theorem]
 theorem qpn_hagis1982_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ N.primeFactors.card := by
   by_cases h3 : 3 ∣ N
@@ -629,6 +633,7 @@ theorem qpn_hagis1982_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
 
 /-- Unconditional lower bound on the number of distinct prime factors of any
     quasiperfect number (`BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND` = 7). -/
+@[ualbf_core_theorem]
 theorem qpn_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ N.primeFactors.card :=
   qpn_hagis1982_omega_bound h_qpn
@@ -637,6 +642,7 @@ theorem qpn_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     prime factor `p₁(N) = N.minFac = 3`. Combines `qpn_coprime_3_omega_ge_8`
     (which forces `ω(N) ≥ 8` when `3 ∤ N`) with `qpn_is_odd_square` (which excludes
     `2 ∣ N`). -/
+@[ualbf_core_theorem]
 theorem qpn_omega7_minFac_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
     3 ∣ N ∧ N.minFac = 3 := by
@@ -662,11 +668,13 @@ theorem qpn_omega7_minFac_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Upper bound `p₁(N) ≤ 3` on the smallest prime factor of any quasiperfect number `N`
     with `ω(N) = 7`. -/
+@[ualbf_core_theorem]
 theorem qpn_omega7_p1_le_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
     N.minFac ≤ 3 :=
   le_of_eq (qpn_omega7_minFac_eq_3 h_qpn h_omega).2
 
+@[ualbf_core_theorem]
 theorem verify_prasad_sunitha {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card :=
   qpn_coprime_15_omega_bound h_qpn h_coprime

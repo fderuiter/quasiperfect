@@ -294,6 +294,7 @@ lemma zsigmondy_theorem (p e : ℕ) (hp : p.Prime) (hp_ge_3 : 3 ≤ p) (he : 2 *
   4. By `isPrimitiveRoot_of_dvd_cyclotomic` and `IsPrimitiveRoot.eq_orderOf`, `d = orderOf (p : ZMod q_d)`,
      making `d ↦ q_d` injective on `S`.
 -/
+@[ualbf_core_theorem]
 theorem sigma_prime_pow_omega_ge_tau_sub_one (p e : ℕ) (hp : p.Prime) (hp_ge_3 : 3 ≤ p) :
     (2 * e + 1).divisors.card - 1 ≤ (sigma (p ^ (2 * e))).primeFactors.card := by
   classical
@@ -378,6 +379,7 @@ theorem sigma_prime_pow_omega_ge_tau_sub_one (p e : ℕ) (hp : p.Prime) (hp_ge_3
   Immediate corollary of `sigma_prime_pow_omega_ge_tau_sub_one`:
   `τ(2e + 1) - 1 ≤ ω(σ(p^(2e))) = ω(q^a) ≤ 1`, so `τ(2e + 1) = 2`.
 -/
+@[ualbf_core_theorem]
 theorem sigma_prime_pow_eq_prime_pow_imp_prime (p e q a : ℕ)
     (hp : p.Prime) (hp_ge_3 : 3 ≤ p) (he : 1 ≤ e) (hq : q.Prime)
     (h_eq : sigma (p ^ (2 * e)) = q ^ a) :

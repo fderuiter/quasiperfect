@@ -49,6 +49,7 @@ lemma exact_val_sigma_dvd {n p e : ℕ}
   that certain modular congruences of sigma(p^(2e)) are forbidden
   because they would imply a forbidden divisibility of sigma(N).
 -/
+@[ualbf_core_theorem]
 class ModularSieve (m : ℕ) where
   cond : ℕ → Prop
   ForbiddenComponent : ℕ → ℕ → Prop
@@ -75,6 +76,7 @@ theorem rust_sieve_soundness_generic (m : ℕ) [S : ModularSieve m] {N p e : ℕ
   If sigma(p^(2e)) contains a prime factor q ≡ 5 or 7 (mod 8),
   then p^(2e) CANNOT exactly divide a Quasiperfect Number N.
 -/
+@[ualbf_core_theorem]
 theorem rust_sieve_soundness {N p e q : ℕ}
   (h_qpn : IsQuasiperfect N)
   (hp_prime : p.Prime)
@@ -102,6 +104,7 @@ instance : ModularSieve 3 where
 /--
   Soundness of the Rust Engine's Modulo-3 Sieve.
 -/
+@[ualbf_core_theorem]
 theorem rust_sieve_soundness_mod_3 {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (h_mod3 : N % 3 = 0)
@@ -124,6 +127,7 @@ instance ModularSieve9 : ModularSieve 3 where
 /--
   Soundness of the Rust Engine's Modulo-9 Sieve.
 -/
+@[ualbf_core_theorem]
 theorem rust_sieve_soundness_mod_9 {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (h_mod9 : N % 9 = 0)
@@ -144,6 +148,7 @@ instance ModularSieve5 : ModularSieve 5 where
 /--
   Soundness of the Rust Engine's Modulo-5 Sieve.
 -/
+@[ualbf_core_theorem]
 theorem rust_sieve_soundness_mod_5 {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (hp_prime : p.Prime)
@@ -163,6 +168,7 @@ instance ModularSieve7 : ModularSieve 7 where
 /--
   Soundness of the Rust Engine's Modulo-7 Sieve.
 -/
+@[ualbf_core_theorem]
 theorem rust_sieve_soundness_mod_7 {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (hp_prime : p.Prime)
@@ -182,6 +188,7 @@ instance ModularSieve13 : ModularSieve 13 where
 /--
   Soundness of the Rust Engine's Modulo-13 Sieve.
 -/
+@[ualbf_core_theorem]
 theorem rust_sieve_soundness_mod_13 {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (hp_prime : p.Prime)
@@ -189,10 +196,12 @@ theorem rust_sieve_soundness_mod_13 {N p e : ℕ}
   ¬ ExactValuation p (2 * e) N :=
   rust_sieve_soundness_generic 13 (S := ModularSieve13) h_qpn True.intro hp_prime h_bad_mod
 
+@[ualbf_core_theorem]
 theorem passes_raycast_sieve_spec (z pe pe1 : ℕ) (_hpe : 0 < pe) (_hpe1 : 0 < pe1) :
     ¬ (z % pe = 0 ∧ z % pe1 ≠ 0) ↔ (z % pe ≠ 0 ∨ z % pe1 = 0) := by
   tauto
 
+@[ualbf_core_theorem]
 theorem verified_passes_raycast_sieve (z pe pe1 : ℕ) (hpe : 0 < pe) (hpe1 : 0 < pe1) :
     ¬ (z % pe = 0 ∧ z % pe1 ≠ 0) ↔ (z % pe ≠ 0 ∨ z % pe1 = 0) :=
   passes_raycast_sieve_spec z pe pe1 hpe hpe1

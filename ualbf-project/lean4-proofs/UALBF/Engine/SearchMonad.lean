@@ -27,6 +27,7 @@ def ruleB_pruning : SearchM Bool := do
   pruning the branch loses no candidate `N ≤ target_bound`. This says nothing about
   quasiperfect numbers above `target_bound`.
 -/
+@[ualbf_core_theorem]
 theorem ruleA_safe (s : SearchState) (target_bound : Nat) (N : Nat)
     (h_prune : s.n_l > target_bound)
     (h_ext : s.n_l ∣ N)
@@ -40,6 +41,7 @@ theorem ruleA_safe (s : SearchState) (target_bound : Nat) (N : Nat)
   `σ(p^(2e))` for some exact-valued component `p^(2e) ‖ N`, and `ruleB_pruning` detects
   a collision between `s.sigma_factors` and `s.factors`, then `N` cannot be quasiperfect.
 -/
+@[ualbf_core_theorem]
 theorem ruleB_exclusion_safe (s : SearchState) (N : ℕ)
     (h_qpn : IsQuasiperfect N)
     (h_factors : ∀ f ∈ s.factors.toList, f.toNat ∣ N)
@@ -68,6 +70,7 @@ theorem ruleB_exclusion_safe (s : SearchState) (N : ℕ)
   and therefore cannot yield a quasiperfect number when the component count is strictly
   less than the required Prasad-Sunitha bound.
 -/
+@[ualbf_core_theorem]
 theorem prasad_sunitha_component_bound {N : ℕ} {components : Finset ℕ} {bound : ℕ}
     (h_sub : N.primeFactors ⊆ components)
     (h_ps_bound : bound ≤ N.primeFactors.card) :
@@ -78,6 +81,7 @@ theorem prasad_sunitha_component_bound {N : ℕ} {components : Finset ℕ} {boun
   Corollary connecting a quasiperfect candidate integer N coprime to 15
   and constructed from a component list to the Prasad-Sunitha bound (15).
 -/
+@[ualbf_core_theorem]
 theorem prasad_sunitha_component_bound_qpn {N : ℕ} {components : Finset ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1)
@@ -89,6 +93,7 @@ theorem prasad_sunitha_component_bound_qpn {N : ℕ} {components : Finset ℕ}
   Corollary connecting a quasiperfect candidate integer N coprime to 3
   and constructed from a component list to the 8-factor lower bound.
 -/
+@[ualbf_core_theorem]
 theorem coprime_3_component_bound_qpn {N : ℕ} {components : Finset ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1)
@@ -100,6 +105,7 @@ theorem coprime_3_component_bound_qpn {N : ℕ} {components : Finset ℕ}
   Corollary connecting any quasiperfect candidate integer N constructed from
   a component list to the unconditional 7-factor lower bound.
 -/
+@[ualbf_core_theorem]
 theorem baseline_component_bound_qpn {N : ℕ} {components : Finset ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_sub : N.primeFactors ⊆ components) :
@@ -110,6 +116,7 @@ theorem baseline_component_bound_qpn {N : ℕ} {components : Finset ℕ}
   Corollary connecting a quasiperfect candidate integer N divisible by 5 and coprime to 3
   and constructed from a component list to the div-5-coprime-3 bound (8).
 -/
+@[ualbf_core_theorem]
 theorem prasad_sunitha_component_bound_div_5_coprime_3 {N : ℕ} {components : Finset ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1)
@@ -123,6 +130,7 @@ theorem prasad_sunitha_component_bound_div_5_coprime_3 {N : ℕ} {components : F
   Corollary connecting any quasiperfect candidate integer N constructed from a component list
   to the unconditional Hagis & Cohen (1982) 7-factor lower bound.
 -/
+@[ualbf_core_theorem]
 theorem prasad_sunitha_component_bound_hagis1982 {N : ℕ} {components : Finset ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_sub : N.primeFactors ⊆ components) :

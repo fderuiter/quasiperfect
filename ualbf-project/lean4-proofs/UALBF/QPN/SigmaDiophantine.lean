@@ -104,6 +104,7 @@ private lemma one_lt_sigma_prime_pow_of_mem {N p : ℕ} (h_qpn : IsQuasiperfect 
 /-! ### Non-Primality and Non-Power Obstructions -/
 
 /-- For every quasiperfect number `N`, `σ(N)` is not prime. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_not_prime {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ¬ (sigma N).Prime := by
   have hcard : 7 ≤ N.primeFactors.card := by
@@ -140,6 +141,7 @@ theorem qpn_sigma_not_prime {N : ℕ} (h_qpn : IsQuasiperfect N) :
   exact Nat.not_prime_mul (by omega) (by omega)
 
 /-- For every quasiperfect number `N`, `σ(N)` is not a perfect square. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_not_square {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ¬ IsSquare (sigma N) := by
   rintro ⟨k, hk⟩
@@ -150,6 +152,7 @@ theorem qpn_sigma_not_square {N : ℕ} (h_qpn : IsQuasiperfect N) :
     (rw [Nat.mul_mod, h] at hmod4; norm_num at hmod4)
 
 /-- For every quasiperfect number `N`, `σ(N)` is not a perfect cube. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_not_cube {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ¬ ∃ y : ℕ, sigma N = y ^ 3 := by
   rintro ⟨y, hy⟩
@@ -162,6 +165,7 @@ theorem qpn_sigma_not_cube {N : ℕ} (h_qpn : IsQuasiperfect N) :
   omega
 
 /-- For every quasiperfect number `N`, `σ(N)` is not a perfect fifth power. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_not_fifth_power {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ¬ ∃ y : ℕ, sigma N = y ^ 5 := by
   rintro ⟨y, hy⟩
@@ -264,6 +268,7 @@ private lemma prime_pow_mod_48_cases {q k : ℕ}
 /-- If `σ(N) = q ^ k` with `q` prime for a quasiperfect number `N`, then
     `q ≡ 19 (mod 48)` with `k ≡ 1 (mod 4)`, or `q ≡ 43 (mod 48)` with `k ≡ 3 (mod 4)`,
     and `7 ≤ k`. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_prime_power_mod_48 {N q k : ℕ} (h_qpn : IsQuasiperfect N)
     (hq : q.Prime) (h_eq : sigma N = q ^ k) :
     ((q % 48 = 19 ∧ k % 4 = 1) ∨ (q % 48 = 43 ∧ k % 4 = 3)) ∧ 7 ≤ k := by
@@ -330,6 +335,7 @@ theorem qpn_sigma_prime_power_mod_48 {N q k : ℕ} (h_qpn : IsQuasiperfect N)
 /-- If `σ(N) = q ^ k` with `q` prime for a quasiperfect number `N`, then for every
     prime factor `p ∈ N.primeFactors` and every prime `r ∣ N.factorization p + 1`,
     we have `r ∣ q - 1`. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_prime_power_exp_dvd {N q k p r : ℕ} (h_qpn : IsQuasiperfect N)
     (hq : q.Prime) (h_eq : sigma N = q ^ k)
     (hp : p ∈ N.primeFactors) (hr : r.Prime) (hr_dvd : r ∣ N.factorization p + 1) :

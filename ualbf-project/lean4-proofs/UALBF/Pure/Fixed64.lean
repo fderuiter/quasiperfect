@@ -1,5 +1,6 @@
 import Mathlib.Data.Nat.Basic
 import UALBF.ManifestConstants
+import UALBF.Attributes
 
 namespace UALBF.Fixed64
 
@@ -13,6 +14,7 @@ def scaleBoundCeil (bound : Nat) (p : Nat) : Nat :=
 /-- Formal machine-checked proof that `scaleBoundCeil` operates as a conservative mathematical upper bound.
     It guarantees that `(p - 1) * scaleBoundCeil bound p >= bound * p` for all `p > 1`,
     eliminating the Fixed-Point Scaling Conservatism TCB assumption. -/
+@[ualbf_core_theorem]
 theorem scaleBoundCeil_conservative (bound p : Nat) (hp : p > 1) :
     bound * p ≤ (p - 1) * scaleBoundCeil bound p := by
   unfold scaleBoundCeil

@@ -169,6 +169,7 @@ private lemma card_divisors_eq_prod_primeFactors {N : ℕ} (hN : N ≠ 0) :
 
 /-- For every prime factor `p` of a quasiperfect number `N`, Zsigmondy's multiplicity
     bound gives `τ(v_p(N) + 1) - 1 ≤ ω(2N + 1)`. -/
+@[ualbf_core_theorem]
 theorem qpn_two_mul_add_one_omega_ge_tau_val_sub_one {N p : ℕ}
     (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors) :
     (N.factorization p + 1).divisors.card - 1 ≤ (2 * N + 1).primeFactors.card := by
@@ -194,6 +195,7 @@ theorem qpn_two_mul_add_one_omega_ge_tau_val_sub_one {N p : ℕ}
 /-- For every quasiperfect number `N`, `ω(N) ≤ Ω(2N + 1)`:
     each prime-power component `σ(p^{v_p(N)})` contributes at least one prime factor
     (counted with multiplicity) to `σ(N) = 2N + 1`. -/
+@[ualbf_core_theorem]
 theorem qpn_omega_le_two_mul_add_one_bigOmega {N : ℕ} (h_qpn : IsQuasiperfect N) :
     N.primeFactors.card ≤ (2 * N + 1).factorization.sum (fun _ k => k) := by
   have hN_ne : N ≠ 0 := h_qpn.1.ne'
@@ -221,6 +223,7 @@ theorem qpn_omega_le_two_mul_add_one_bigOmega {N : ℕ} (h_qpn : IsQuasiperfect 
         Finset.sum_le_sum fun p hp => one_le_bigOmega_of_two_le (h_each_ge_2 p hp)
 
 /-- Unconditional lower bound: `Ω(2N + 1) ≥ 7` for every quasiperfect number `N`. -/
+@[ualbf_core_theorem]
 theorem qpn_two_mul_add_one_bigOmega_ge_7 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     7 ≤ (2 * N + 1).factorization.sum (fun _ k => k) := by
   have h7 := qpn_hagis1982_omega_bound h_qpn
@@ -228,6 +231,7 @@ theorem qpn_two_mul_add_one_bigOmega_ge_7 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   exact le_trans h7 (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
 
 /-- Coprime-to-3 lower bound: `Ω(2N + 1) ≥ 9` when `gcd(N, 3) = 1`. -/
+@[ualbf_core_theorem]
 theorem qpn_two_mul_add_one_bigOmega_ge_9_coprime_3 {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h_coprime : N.gcd 3 = 1) :
     9 ≤ (2 * N + 1).factorization.sum (fun _ k => k) := by
@@ -236,12 +240,14 @@ theorem qpn_two_mul_add_one_bigOmega_ge_9_coprime_3 {N : ℕ}
   exact le_trans h9 (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
 
 /-- Coprime-to-3 lower bound: `Ω(2N + 1) ≥ 8` when `gcd(N, 3) = 1`. -/
+@[ualbf_core_theorem]
 theorem qpn_two_mul_add_one_bigOmega_ge_8_coprime_3 {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h_coprime : N.gcd 3 = 1) :
     8 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
   le_trans (by omega) (qpn_two_mul_add_one_bigOmega_ge_9_coprime_3 h_qpn h_coprime)
 
 /-- Coprime-to-15 lower bound: `Ω(2N + 1) ≥ 15` when `gcd(N, 15) = 1`. -/
+@[ualbf_core_theorem]
 theorem qpn_two_mul_add_one_bigOmega_ge_15_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) : 15 ≤ (2 * N + 1).factorization.sum (fun _ k => k) := by
   have h15 := qpn_coprime_15_omega_bound h_qpn h_coprime
@@ -252,6 +258,7 @@ theorem qpn_two_mul_add_one_bigOmega_ge_15_coprime_15 {N : ℕ} (h_qpn : IsQuasi
 
 /-- Branch `3 ∣ N`: `Ω(N) ≥ 16` (since `v_3(N) ≥ 4`, `v_p(N) ≥ 2` for all `p ∣ N`,
     and `ω(N) ≥ 7`, giving `4 + 6 * 2 = 16`). -/
+@[ualbf_core_theorem]
 theorem qpn_bigOmega_ge_16_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
     16 ≤ N.factorization.sum (fun _ k => k) := by
   have h3_mem : 3 ∈ N.primeFactors :=
@@ -278,6 +285,7 @@ theorem qpn_bigOmega_ge_16_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 �
 
 /-- Branch `gcd(N, 3) = 1` and `5 ∣ N`: `Ω(N) ≥ 22` (since `v_5(N) ≥ 6`, `v_p(N) ≥ 2`
     for all `p ∣ N`, and `ω(N) ≥ 9`, giving `6 + 8 * 2 = 22`). -/
+@[ualbf_core_theorem]
 theorem qpn_bigOmega_ge_22_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) :
     22 ≤ N.factorization.sum (fun _ k => k) := by
@@ -304,6 +312,7 @@ theorem qpn_bigOmega_ge_22_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   omega
 
 /-- Branch `gcd(N, 3) = 1` and `5 ∣ N`: `Ω(N) ≥ 20` (corollary of `qpn_bigOmega_ge_22_div_5_coprime_3`). -/
+@[ualbf_core_theorem]
 theorem qpn_bigOmega_ge_20_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) :
     20 ≤ N.factorization.sum (fun _ k => k) :=
@@ -311,6 +320,7 @@ theorem qpn_bigOmega_ge_20_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Branch `gcd(N, 15) = 1`: `Ω(N) ≥ 30` (since `v_p(N) ≥ 2` for all `p ∣ N`
     and `ω(N) ≥ 15`, giving `15 * 2 = 30`). -/
+@[ualbf_core_theorem]
 theorem qpn_bigOmega_ge_30_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
     30 ≤ N.factorization.sum (fun _ k => k) := by
@@ -325,6 +335,7 @@ theorem qpn_bigOmega_ge_30_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
   omega
 
 /-- Unconditional lower bound: `Ω(N) ≥ 16` for every quasiperfect number `N`. -/
+@[ualbf_core_theorem]
 theorem qpn_bigOmega_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     16 ≤ N.factorization.sum (fun _ k => k) := by
   by_cases h3 : 3 ∣ N
@@ -344,6 +355,7 @@ theorem qpn_bigOmega_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 /-! ### Part 4: `τ(N)` (`N.divisors.card`) Bounds -/
 
 /-- Branch `3 ∣ N`: `τ(N) ≥ 3645 = 5 * 3^6`. -/
+@[ualbf_core_theorem]
 theorem qpn_tau_ge_3645_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
     3645 ≤ N.divisors.card := by
   have h3_mem : 3 ∈ N.primeFactors :=
@@ -373,6 +385,7 @@ theorem qpn_tau_ge_3645_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N
   exact h_mul
 
 /-- Branch `gcd(N, 3) = 1` and `5 ∣ N`: `τ(N) ≥ 45927 = 7 * 3^8`. -/
+@[ualbf_core_theorem]
 theorem qpn_tau_ge_45927_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) :
     45927 ≤ N.divisors.card := by
@@ -404,12 +417,14 @@ theorem qpn_tau_ge_45927_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Branch `gcd(N, 3) = 1` and `5 ∣ N`: `τ(N) ≥ 15309 = 7 * 3^7`
     (corollary of `qpn_tau_ge_45927_div_5_coprime_3`). -/
+@[ualbf_core_theorem]
 theorem qpn_tau_ge_15309_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) :
     15309 ≤ N.divisors.card :=
   le_trans (by omega) (qpn_tau_ge_45927_div_5_coprime_3 h_qpn h_coprime h5)
 
 /-- Branch `gcd(N, 15) = 1`: `τ(N) ≥ 14348907 = 3^15`. -/
+@[ualbf_core_theorem]
 theorem qpn_tau_ge_14348907_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
     14348907 ≤ N.divisors.card := by
@@ -432,6 +447,7 @@ theorem qpn_tau_ge_14348907_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
   exact le_trans h_pow h_prod
 
 /-- Unconditional lower bound: `τ(N) ≥ 3645` for every quasiperfect number `N`. -/
+@[ualbf_core_theorem]
 theorem qpn_tau_ge_3645 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     3645 ≤ N.divisors.card := by
   by_cases h3 : 3 ∣ N

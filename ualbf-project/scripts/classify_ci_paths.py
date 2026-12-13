@@ -27,25 +27,34 @@ import manifest_util  # noqa: E402
 
 @dataclass(frozen=True)
 class PipelineFlags:
-    """Boolean gate flags for the four optional CI pipelines."""
+    """Boolean gate flags for the five optional CI pipelines."""
 
     core: bool = False
     python: bool = False
     paper: bool = False
-    frontend: bool = False
+    frontend_static: bool = False
+    frontend_full: bool = False
 
     def __or__(self, other: "PipelineFlags") -> "PipelineFlags":
         return PipelineFlags(
             core=self.core or other.core,
             python=self.python or other.python,
             paper=self.paper or other.paper,
-            frontend=self.frontend or other.frontend,
+            frontend_static=self.frontend_static or other.frontend_static,
+            frontend_full=self.frontend_full or other.frontend_full,
         )
 
 
-FULL_FLAGS = PipelineFlags(core=True, python=True, paper=True, frontend=True)
-NONE_FLAGS = PipelineFlags(core=False, python=False, paper=False, frontend=False)
-FRONTEND_ONLY_FLAGS = PipelineFlags(frontend=True)
+FULL_FLAGS = PipelineFlags(
+    core=True, python=True, paper=True, frontend_static=True, frontend_full=True
+)
+NONE_FLAGS = PipelineFlags(
+    core=False, python=False, paper=False, frontend_static=False, frontend_full=False
+)
+FRONTEND_ONLY_FLAGS = PipelineFlags(frontend_static=True, frontend_full=True)
+CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS = PipelineFlags(
+    core=True, python=True, paper=True, frontend_static=True, frontend_full=False
+)
 CORE_PYTHON_PAPER_FLAGS = PipelineFlags(core=True, python=True, paper=True)
 CORE_PYTHON_FLAGS = PipelineFlags(core=True, python=True)
 PAPER_PYTHON_FLAGS = PipelineFlags(python=True, paper=True)
@@ -102,8 +111,6 @@ ROUTING_RULES: tuple[PathRule, ...] = (
             {
                 ".github/workflows/ci.yml",
                 "ualbf-project/Makefile",
-                "ualbf-project/proof_manifest.json",
-                "ualbf-project/bounds_manifest.json",
                 "ualbf-project/scripts/classify_ci_paths.py",
                 "ualbf-project/manifest_util.py",
             }
@@ -120,6 +127,17 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         ),
     ),
     PathRule(
+        name="lean_and_frontend_manifests",
+        flags=CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS,
+        exact=frozenset(
+            {
+                "ualbf-project/proof_manifest.json",
+                "ualbf-project/bounds_manifest.json",
+            }
+        ),
+        prefixes=("ualbf-project/lean4-proofs/",),
+    ),
+    PathRule(
         name="rust_and_lean_core",
         flags=CORE_PYTHON_PAPER_FLAGS,
         exact=frozenset(
@@ -134,7 +152,6 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         ),
         prefixes=(
             "ualbf-project/rust-engine/",
-            "ualbf-project/lean4-proofs/",
             "ualbf-project/verification-lib/",
         ),
     ),
@@ -175,6 +192,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 "ualbf-project/scripts/check_literals.py",
                 "ualbf-project/scripts/export_lean_specs.py",
                 "ualbf-project/scripts/check_coverage_gates.py",
+                "ualbf-project/scripts/query_lean_theorems.lean",
                 "ualbf-project/auditor.py",
                 "ualbf-project/verify_cert.py",
                 "ualbf-project/verify_metadata.py",
@@ -291,16 +309,21 @@ class ClassificationResult:
         return self.flags.paper
 
     @property
-    def frontend(self) -> bool:
-        return self.flags.frontend
+    def frontend_static(self) -> bool:
+        return self.flags.frontend_static
+
+    @property
+    def frontend_full(self) -> bool:
+        return self.flags.frontend_full
 
     def to_github_outputs(self) -> dict[str, str]:
-        """Return the exact four GitHub Actions output key/value pairs."""
+        """Return the exact five GitHub Actions output key/value pairs."""
         return {
             "core": _bool_str(self.core),
             "python": _bool_str(self.python),
             "paper": _bool_str(self.paper),
-            "frontend": _bool_str(self.frontend),
+            "frontend_static": _bool_str(self.frontend_static),
+            "frontend_full": _bool_str(self.frontend_full),
         }
 
 
@@ -465,7 +488,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"core={outputs['core']}, "
         f"python={outputs['python']}, "
         f"paper={outputs['paper']}, "
-        f"frontend={outputs['frontend']}"
+        f"frontend_static={outputs['frontend_static']}, "
+        f"frontend_full={outputs['frontend_full']}"
     )
 
     if args.github_output is not None:

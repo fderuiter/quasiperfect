@@ -16,6 +16,9 @@ UALBF_ROOT = REPO_ROOT / "ualbf-project"
 FULL = classify_ci_paths.FULL_FLAGS
 NONE = classify_ci_paths.NONE_FLAGS
 FRONTEND_ONLY = classify_ci_paths.FRONTEND_ONLY_FLAGS
+CORE_PYTHON_PAPER_FRONTEND_STATIC = (
+    classify_ci_paths.CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS
+)
 CORE_PYTHON_PAPER = classify_ci_paths.CORE_PYTHON_PAPER_FLAGS
 CORE_PYTHON = classify_ci_paths.CORE_PYTHON_FLAGS
 PAPER_PYTHON = classify_ci_paths.PAPER_PYTHON_FLAGS
@@ -47,8 +50,6 @@ def test_shared_full_pipeline_paths() -> None:
         ".github/actions/setup-node/action.yml",
         ".github/actions/populate-lean-objects/action.yml",
         "ualbf-project/Makefile",
-        "ualbf-project/proof_manifest.json",
-        "ualbf-project/bounds_manifest.json",
         "ualbf-project/scripts/classify_ci_paths.py",
         "ualbf-project/manifest_util.py",
     ]
@@ -56,6 +57,16 @@ def test_shared_full_pipeline_paths() -> None:
         match = classify_ci_paths.classify_path(path)
         assert match.rule_name == "shared_full_pipeline", path
         assert match.flags == FULL, path
+
+    for path in (
+        "ualbf-project/proof_manifest.json",
+        "ualbf-project/bounds_manifest.json",
+    ):
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "lean_and_frontend_manifests", path
+        assert match.flags == CORE_PYTHON_PAPER_FRONTEND_STATIC, path
+        assert match.flags.frontend_static is True
+        assert match.flags.frontend_full is False
 
 
 def test_every_script_in_ualbf_scripts_routes_to_exact_required_flags() -> None:
@@ -68,6 +79,7 @@ def test_every_script_in_ualbf_scripts_routes_to_exact_required_flags() -> None:
         "ualbf-project/scripts/check-code-quality.sh": CORE_PYTHON,
         "ualbf-project/scripts/check_lean_fmt.sh": CORE_PYTHON,
         "ualbf-project/scripts/fetch_proofwidgets_assets.sh": CORE_PYTHON,
+        "ualbf-project/scripts/query_lean_theorems.lean": CORE_PYTHON,
         "ualbf-project/scripts/setup_lean_validator.sh": CORE_PYTHON,
         "ualbf-project/scripts/verify_paper_sync.py": PAPER_PYTHON,
         "ualbf-project/scripts/validate_paper.py": PAPER_PYTHON,
@@ -134,7 +146,7 @@ def test_every_package_and_paper_file_routes_to_exact_required_flags() -> None:
         assert classify_ci_paths.classify_path(path).flags == CORE_PYTHON_PAPER, path
 
 
-def test_rust_and_lean_paths_trigger_core_python_and_paper_without_frontend() -> None:
+def test_rust_and_lean_paths_trigger_expected_ci_flags() -> None:
     core_config_paths = [
         "ualbf-project/Cargo.toml",
         "ualbf-project/Cargo.lock",
@@ -147,11 +159,11 @@ def test_rust_and_lean_paths_trigger_core_python_and_paper_without_frontend() ->
         match = classify_ci_paths.classify_path(path)
         assert match.flags == CORE_PYTHON_PAPER, path
         assert match.flags.paper is True
-        assert match.flags.frontend is False
+        assert match.flags.frontend_static is False
+        assert match.flags.frontend_full is False
 
     for rel_dir in (
         "ualbf-project/rust-engine/",
-        "ualbf-project/lean4-proofs/",
         "ualbf-project/verification-lib/",
     ):
         for tracked_path in _tracked_files_under(rel_dir):
@@ -160,7 +172,17 @@ def test_rust_and_lean_paths_trigger_core_python_and_paper_without_frontend() ->
                 f"{tracked_path}: expected {CORE_PYTHON_PAPER}, got {match.flags}"
             )
             assert match.flags.paper is True
-            assert match.flags.frontend is False
+            assert match.flags.frontend_static is False
+            assert match.flags.frontend_full is False
+
+    for tracked_path in _tracked_files_under("ualbf-project/lean4-proofs/"):
+        match = classify_ci_paths.classify_path(tracked_path)
+        assert match.flags == CORE_PYTHON_PAPER_FRONTEND_STATIC, (
+            f"{tracked_path}: expected {CORE_PYTHON_PAPER_FRONTEND_STATIC}, got {match.flags}"
+        )
+        assert match.flags.paper is True
+        assert match.flags.frontend_static is True
+        assert match.flags.frontend_full is False
 
 
 def test_frontend_paths_route_to_frontend_only() -> None:
@@ -396,7 +418,7 @@ def test_cli_writes_github_output_from_stdin_and_file(
     rc = classify_ci_paths.main(["--github-output", str(gh_out)])
     assert rc == 0
     assert gh_out.read_text(encoding="utf-8") == (
-        "core=true\npython=true\npaper=false\nfrontend=false\n"
+        "core=true\npython=true\npaper=false\nfrontend_static=false\nfrontend_full=false\n"
     )
 
     # Reading from a file path with unrecognized path fails closed with warning
@@ -406,7 +428,7 @@ def test_cli_writes_github_output_from_stdin_and_file(
     rc_2 = classify_ci_paths.main([str(files_txt), "--github-output", str(gh_out_2)])
     assert rc_2 == 0
     assert gh_out_2.read_text(encoding="utf-8") == (
-        "core=true\npython=true\npaper=true\nfrontend=true\n"
+        "core=true\npython=true\npaper=true\nfrontend_static=true\nfrontend_full=true\n"
     )
 
     # Missing file returns non-zero without writing github output

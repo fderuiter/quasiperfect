@@ -153,6 +153,7 @@ lemma qpn_not_double_square {n : ℕ} (h : IsQuasiperfect n) :
   n = 2m^2 (leading to a contradiction in abundancy limits and parity), n must
   be an odd perfect square.
 -/
+@[ualbf_core_theorem]
 theorem qpn_is_odd_square {n : ℕ} (h : IsQuasiperfect n) :
   Odd n ∧ ∃ m : ℕ, n = m ^ 2 := by
   have h_odd_sigma : Odd (sigma n) := qpn_sigma_odd h
@@ -200,6 +201,7 @@ lemma qpn_exact_val {N p : ℕ} (h_qpn : IsQuasiperfect N)
   omega
 
 /-- Every quasiperfect number `N` is coprime to `σ(N)`, immediate from `σ(N) = 2N + 1`. -/
+@[ualbf_core_theorem]
 theorem qpn_coprime_sigma {N : ℕ} (h_qpn : IsQuasiperfect N) :
     Nat.Coprime N (sigma N) := by
   rw [h_qpn.2]
@@ -222,6 +224,7 @@ lemma qpn_dvd_sigma_not_dvd {N q : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Relational exclusion corollary of `qpn_coprime_sigma`: if `p^(2e) ‖ N` and
     `q ∣ σ(p^(2e))` for primes `p, q`, then `q ∤ N`. -/
+@[ualbf_core_theorem]
 theorem qpn_exact_val_sigma_not_dvd {N p e q : ℕ}
     (h_qpn : IsQuasiperfect N) (hp : p.Prime) (hq : q.Prime)
     (h_exact : ExactValuation p (2 * e) N) (hdvd : q ∣ sigma (p ^ (2 * e))) :

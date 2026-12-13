@@ -83,6 +83,7 @@ def PrefixExcluded (S : Finset (ℕ × ℕ)) (q : ℕ) : Prop :=
   component of a quasiperfect number `N` and `PrefixExcluded S q`, then `q ∤ N`
   and `q ≡ 1` or `3 (mod 8)`.
 -/
+@[ualbf_core_theorem]
 theorem prefix_exclusion_sound {N q : ℕ} {S : Finset (ℕ × ℕ)}
     (h_qpn : IsQuasiperfect N)
     (hS : ∀ pe ∈ S, pe.1.Prime ∧ ExactValuation pe.1 (2 * pe.2) N)
@@ -105,6 +106,7 @@ theorem prefix_exclusion_sound {N q : ℕ} {S : Finset (ℕ × ℕ)}
   some component in `S` excludes `q`, and `(q, e) ∈ S` with `e ≥ 1`, then `N`
   cannot be quasiperfect.
 -/
+@[ualbf_core_theorem]
 theorem prefix_collision_refutes_qpn {N q e : ℕ} {S : Finset (ℕ × ℕ)}
     (hS : ∀ pe ∈ S, pe.1.Prime ∧ ExactValuation pe.1 (2 * pe.2) N)
     (h_excl : PrefixExcluded S q)
@@ -122,6 +124,7 @@ theorem prefix_collision_refutes_qpn {N q e : ℕ} {S : Finset (ℕ × ℕ)}
   if `p^(2e) ‖ N` for a quasiperfect `N`, `d ∣ (2e + 1)`, and `q ∣ |Φ_d(p)|`
   with `q` prime and `1 < d`, then `q ∤ N` and `q ≡ 1` or `3 (mod 8)`.
 -/
+@[ualbf_core_theorem]
 theorem cyclotomic_factor_excludes_and_mod8 {N p e d q : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp_prime : p.Prime)
@@ -147,6 +150,7 @@ theorem cyclotomic_factor_excludes_and_mod8 {N p e d q : ℕ}
   a single prime witness `q ∣ |Φ_d(p)|` with `q ≡ 5` or `7 (mod 8)` rules out
   `ExactValuation p (2 * e) N` for every quasiperfect `N` and every `e` with `d ∣ (2e + 1)`.
 -/
+@[ualbf_core_theorem]
 theorem cyclotomic_mod8_obstruction {N p e d q : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp_prime : p.Prime)
@@ -164,6 +168,7 @@ theorem cyclotomic_mod8_obstruction {N p e d q : ℕ}
   every divisor `d > 1` of `2e + 1` yields a prime `q ≡ 1 (mod d)` dividing `σ(N)`
   that is excluded from dividing `N` and satisfies `q ≡ 1` or `3 (mod 8)`.
 -/
+@[ualbf_core_theorem]
 theorem zsigmondy_forced_exclusion {p e N : ℕ}
     (hp_prime : p.Prime)
     (hp_ge_3 : 3 ≤ p)
@@ -192,6 +197,7 @@ theorem zsigmondy_forced_exclusion {p e N : ℕ}
   Derives the Zsigmondy odd-prime and exponent preconditions (`3 ≤ p`, `3 ≤ 2e + 1`,
   and `ExactValuation p (2e) N`) directly from `p ∈ N.primeFactors` and `IsQuasiperfect N`.
 -/
+@[ualbf_core_theorem]
 theorem zsigmondy_odd_prime_preconditions {N p : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) :
@@ -236,6 +242,7 @@ class RelationalObstruction where
   Generic soundness theorem for relational cyclotomic obstruction.
   Concludes that a component satisfying `RelationalObstruction` cannot be exactly valued.
 -/
+@[ualbf_core_theorem]
 theorem relational_sieve_soundness_generic [S : RelationalObstruction] {N p e d q : ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_cond : S.cond N q)

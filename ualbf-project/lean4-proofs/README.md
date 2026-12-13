@@ -190,6 +190,7 @@ lean4-proofs/
 To ensure 100% layout coverage and prevent documentation drift, the following complete list of active Lean proof files in this sub-module are indexed and verified:
 
 - `UALBF.lean`
+- `UALBF/Attributes.lean`
 - `UALBF/Basic.lean`
 - `UALBF/BloomFilter.lean`
 - `UALBF/Certificate/Bound10Cert.lean`

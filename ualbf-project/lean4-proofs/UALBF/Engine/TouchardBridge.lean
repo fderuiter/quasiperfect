@@ -38,6 +38,7 @@ theorem sigma_p_mod_2 (p e : ℕ) (hp : p.Prime) (hp1 : p % 2 = 1) (he : e % 2 =
   rw [h_e_zmod]
   rfl
 
+@[ualbf_core_theorem]
 theorem touchard_bridge (p e : ℕ) (hp : p.Prime)
   (h_p : p % 2 = 1) (h_e : e % 2 = 1) :
   sigma (p ^ e) % 2 = 0 := by
@@ -64,6 +65,7 @@ theorem ualbf_check_touchard_soundness_ffi (p : UInt64) (two_e : UInt32) (hp : p
     exact h_val
   exact touchard_bridge p.toNat two_e.toNat hp h_p h_e
 
+@[ualbf_core_theorem]
 theorem reachability_soundness {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 24 = 3 ∨ sigma N % 24 = 19 := by
   exact qpn_sigma_mod_24 h_qpn

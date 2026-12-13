@@ -1,5 +1,6 @@
 import Mathlib.Data.UInt
 import Mathlib.Tactic.Ring
+import UALBF.Attributes
 -- AUTO-GENERATED from schema_manifest.json. DO NOT EDIT.
 set_option linter.all false
 set_option exponentiation.threshold 512
@@ -60,7 +61,7 @@ macro_rules
   rw [h2_64, h2_128, h2_192, h2_256, h2_320, h2_384, h2_448] at *
   )
 
-@[simp] theorem U512.w0_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w0 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w0 := by
+@[simp, ualbf_core_theorem] theorem U512.w0_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w0 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w0 := by
   apply UInt64.ext
   simp [U512.w0, U512.mk]
   have _h0 : w0.toNat < 2^64 := w0.toNat_lt
@@ -73,7 +74,7 @@ macro_rules
   have _h7 : w7.toNat < 2^64 := w7.toNat_lt
   u512_omega_prep
   omega
-@[simp] theorem U512.w1_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w1 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w1 := by
+@[simp, ualbf_core_theorem] theorem U512.w1_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w1 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w1 := by
   apply UInt64.ext
   simp [U512.w1, U512.mk]
   have _h0 : w0.toNat < 2^64 := w0.toNat_lt
@@ -86,7 +87,7 @@ macro_rules
   have _h7 : w7.toNat < 2^64 := w7.toNat_lt
   u512_omega_prep
   omega
-@[simp] theorem U512.w2_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w2 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w2 := by
+@[simp, ualbf_core_theorem] theorem U512.w2_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w2 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w2 := by
   apply UInt64.ext
   simp [U512.w2, U512.mk]
   have _h0 : w0.toNat < 2^64 := w0.toNat_lt
@@ -99,7 +100,7 @@ macro_rules
   have _h7 : w7.toNat < 2^64 := w7.toNat_lt
   u512_omega_prep
   omega
-@[simp] theorem U512.w3_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w3 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w3 := by
+@[simp, ualbf_core_theorem] theorem U512.w3_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w3 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w3 := by
   apply UInt64.ext
   simp [U512.w3, U512.mk]
   have _h0 : w0.toNat < 2^64 := w0.toNat_lt
@@ -112,7 +113,7 @@ macro_rules
   have _h7 : w7.toNat < 2^64 := w7.toNat_lt
   u512_omega_prep
   omega
-@[simp] theorem U512.w4_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w4 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w4 := by
+@[simp, ualbf_core_theorem] theorem U512.w4_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w4 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w4 := by
   apply UInt64.ext
   simp [U512.w4, U512.mk]
   have _h0 : w0.toNat < 2^64 := w0.toNat_lt
@@ -125,7 +126,7 @@ macro_rules
   have _h7 : w7.toNat < 2^64 := w7.toNat_lt
   u512_omega_prep
   omega
-@[simp] theorem U512.w5_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w5 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w5 := by
+@[simp, ualbf_core_theorem] theorem U512.w5_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w5 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w5 := by
   apply UInt64.ext
   simp [U512.w5, U512.mk]
   have _h0 : w0.toNat < 2^64 := w0.toNat_lt
@@ -138,7 +139,7 @@ macro_rules
   have _h7 : w7.toNat < 2^64 := w7.toNat_lt
   u512_omega_prep
   omega
-@[simp] theorem U512.w6_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w6 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w6 := by
+@[simp, ualbf_core_theorem] theorem U512.w6_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w6 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w6 := by
   apply UInt64.ext
   simp [U512.w6, U512.mk]
   have _h0 : w0.toNat < 2^64 := w0.toNat_lt
@@ -151,7 +152,7 @@ macro_rules
   have _h7 : w7.toNat < 2^64 := w7.toNat_lt
   u512_omega_prep
   omega
-@[simp] theorem U512.w7_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w7 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w7 := by
+@[simp, ualbf_core_theorem] theorem U512.w7_mk (w0 w1 w2 w3 w4 w5 w6 w7 : UInt64) : U512.w7 (U512.mk w0 w1 w2 w3 w4 w5 w6 w7) = w7 := by
   apply UInt64.ext
   simp [U512.w7, U512.mk]
   have _h0 : w0.toNat < 2^64 := w0.toNat_lt
@@ -179,7 +180,7 @@ def fromU512 (u : U512) : Nat :=
   u.w7.toNat * (2 ^ 448)
 
 set_option exponentiation.threshold 512 in
-@[csimp] theorem fromU512_eq_fromU512Fast : @fromU512 = @fromU512Fast := by
+@[csimp, ualbf_core_theorem] theorem fromU512_eq_fromU512Fast : @fromU512 = @fromU512Fast := by
   funext u
   unfold fromU512 fromU512Fast
   simp only [Nat.shiftLeft_eq]

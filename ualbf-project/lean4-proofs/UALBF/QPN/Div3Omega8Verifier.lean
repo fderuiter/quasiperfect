@@ -2645,6 +2645,7 @@ private lemma checkSkeletonNodeFuel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (
         exact qpn_abundant_contra h_qpn hsub hlo hpMin hgt hgap
 
 /-- Structural soundness of `checkSkeletonNode` given verified shard trees for all `specs`. -/
+@[ualbf_core_theorem]
 theorem checkSkeletonNode_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
     (tree : Div3Cert) (st : PartitionState)
     (specs : List ShardSpec) (shards : String → Option Div3Cert)
@@ -2685,6 +2686,7 @@ lemma root_validState {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
 /-- Top-level soundness theorem for sharded 7-prime refutation trees:
     if `checkDiv3Omega8 root specs shards = true`, then no quasiperfect number `N`
     with `3 ∣ N` and `N.primeFactors.card = 7` exists. -/
+@[ualbf_core_theorem]
 theorem checkDiv3Omega8_sound (root : Div3Cert) (specs : List ShardSpec)
     (shards : String → Option Div3Cert)
     (hcheck : checkDiv3Omega8 root specs shards = true) :
@@ -3109,6 +3111,7 @@ theorem checkConditionalSkeletonNode_sound {N : ℕ} (h_qpn : IsQuasiperfect N) 
     if `checkDiv3Omega8Conditional root specs shards = true`, then no quasiperfect number `N`
     with `3 ∣ N`, `¬ FermatStemHighExp N`, and `N.primeFactors.card = 7` exists.
     Strictly separated from the unconditional `checkDiv3Omega8_sound`. -/
+@[ualbf_core_theorem]
 theorem checkDiv3Omega8_conditional_sound (root : Div3Cert) (specs : List ShardSpec)
     (shards : String → Option Div3Cert)
     (hcheck : checkDiv3Omega8Conditional root specs shards = true) :

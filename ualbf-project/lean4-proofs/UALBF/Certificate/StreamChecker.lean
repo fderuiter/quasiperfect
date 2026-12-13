@@ -1,4 +1,5 @@
 import UALBF.Certificate.Core
+import UALBF.Attributes
 
 /-!
 # UALBF Formally Verified Streaming Shard Checker
@@ -2230,6 +2231,7 @@ private theorem foldlM_stepStream_preserves_inv
 /-- Main machine-checked soundness theorem for the pure streaming shard checker:
     acceptance of `evs` guarantees that `evs` parses to a `CertTree` passing
     `UALBF.Certificate.checkShardTreeWithSpecs`. -/
+@[ualbf_core_theorem]
 theorem runStream_sound
     (rootCtx : BranchCtx) (bound : Nat) (sortedSpecs : Array ShardSpec) (level : Nat)
     (evs : List ShardEvent)

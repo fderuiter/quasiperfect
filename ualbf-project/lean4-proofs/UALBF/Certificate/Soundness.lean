@@ -3813,6 +3813,7 @@ decreasing_by
   Global Soundness Theorem for the UALBF Proof-Tree Certificate Checker.
   If `checkCert tree bound = true`, then no quasiperfect number `N ≤ bound` exists.
 -/
+@[ualbf_core_theorem]
 theorem checkCert_sound (tree : CertTree) (bound : Nat)
     (h : checkCert tree bound = true) :
     ∀ N ≤ bound, ¬ IsQuasiperfect N := by
@@ -4832,6 +4833,7 @@ decreasing_by
   If `checkShardedCert root bound specs shards = true`, then no quasiperfect
   number `N ≤ bound` exists.
 -/
+@[ualbf_core_theorem]
 theorem checkShardedCert_sound (root : CertTree) (bound : Nat)
     (specs : List ShardSpec) (shards : String → Option CertTree)
     (h : checkShardedCert root bound specs shards = true) :
@@ -4864,6 +4866,7 @@ theorem checkShardedCert_sound (root : CertTree) (bound : Nat)
   `UALBF.Certificate.StreamChecker.runStreamCheck`, then no quasiperfect number
   `N ≤ bound` exists.
 -/
+@[ualbf_core_theorem]
 theorem checkShardedStreamCert_sound (root : CertTree) (bound : Nat)
     (specs : List ShardSpec) (shardEvents : String → Option (List StreamChecker.ShardEvent))
     (hskel : checkSkeletonNode root BranchCtx.root bound specs = true)

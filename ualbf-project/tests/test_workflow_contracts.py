@@ -297,7 +297,7 @@ def test_setup_python_action_uses_hash_locked_requirements_and_cache_glob() -> N
 
 
 def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
-    """Verify ci.yml 7 native jobs, daily schedule, cross-trigger coverage, and static-site upload."""
+    """Verify ci.yml native jobs, daily schedule, cross-trigger coverage, and static-site upload."""
     repo_root = Path(__file__).resolve().parents[2]
     workflow_path = repo_root / ".github" / "workflows" / "ci.yml"
     content = workflow_path.read_text(encoding="utf-8")
@@ -313,12 +313,13 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert 'cron: "0 0 * * *"' in on_block
     assert "\n  workflow_dispatch:\n" in f"\n{on_block}"
 
-    # detect-changes outputs exactly core, python, paper, frontend
+    # detect-changes outputs core, python, paper, frontend_static, frontend_full
     detect_idx = content.index("\n  detect-changes:\n")
     lint_idx = content.index("\n  lint:\n")
     lean_idx = content.index("\n  lean:\n")
     vlib_idx = content.index("\n  build-vlib:\n")
-    fe_idx = content.index("\n  frontend:\n")
+    fe_static_idx = content.index("\n  frontend-static:\n")
+    fe_full_idx = content.index("\n  frontend-full:\n")
     rust_idx = content.index("\n  rust:\n")
     py_idx = content.index("\n  python:\n")
     paper_idx = content.index("\n  paper:\n")
@@ -329,7 +330,8 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         < lint_idx
         < lean_idx
         < vlib_idx
-        < fe_idx
+        < fe_static_idx
+        < fe_full_idx
         < rust_idx
         < py_idx
         < paper_idx
@@ -338,7 +340,13 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     )
 
     detect_block = content[detect_idx:lint_idx]
-    for output_name in ("core", "python", "paper", "frontend"):
+    for output_name in (
+        "core",
+        "python",
+        "paper",
+        "frontend_static",
+        "frontend_full",
+    ):
         assert (
             f"{output_name}: ${{{{ steps.changes.outputs.{output_name} }}}}"
             in detect_block
@@ -391,7 +399,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "name: lean-lake" in lean_block
 
     # build-vlib runs once per run when core || python || paper
-    vlib_block = content[vlib_idx:fe_idx]
+    vlib_block = content[vlib_idx:fe_static_idx]
     assert (
         "if: needs.detect-changes.outputs.core == 'true' || "
         "needs.detect-changes.outputs.python == 'true' || "
@@ -401,21 +409,32 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "make verification-lib" in vlib_block
     assert "name: verification-lib" in vlib_block
 
-    # frontend job uses setup-node + Biome + Playwright + Lighthouse and uploads static-site on non-PR
-    fe_block = content[fe_idx:rust_idx]
-    assert "if: needs.detect-changes.outputs.frontend == 'true'" in fe_block
-    assert "uses: ./.github/actions/setup-node" in fe_block
-    assert "tool: biome@2.5.0" in fe_block
-    assert "npm run lint" in fe_block
-    assert "npm run typecheck" in fe_block
-    assert "npm run build" in fe_block
-    assert "npm run check:static" in fe_block
-    assert "npm run test:a11y" in fe_block
-    assert "npm run test:lighthouse" in fe_block
-    assert "if: github.event_name != 'pull_request'" in fe_block
-    assert "LC_ALL=C sort -z" in fe_block
-    assert "../site.sha256" in fe_block
-    assert "name: static-site" in fe_block
+    # frontend-static runs Biome, typecheck, Astro build, static checks, and uploads static-site on non-PR
+    fe_static_block = content[fe_static_idx:fe_full_idx]
+    assert (
+        "if: needs.detect-changes.outputs.frontend_static == 'true' || "
+        "needs.detect-changes.outputs.frontend_full == 'true'"
+    ) in fe_static_block
+    assert "uses: ./.github/actions/setup-node" in fe_static_block
+    assert "tool: biome@2.5.0" in fe_static_block
+    assert "npm run lint" in fe_static_block
+    assert "npm run typecheck" in fe_static_block
+    assert "npm run build" in fe_static_block
+    assert "npm run check" in fe_static_block
+    assert "npm run check:static" in fe_static_block
+    assert "if: github.event_name != 'pull_request'" in fe_static_block
+    assert "LC_ALL=C sort -z" in fe_static_block
+    assert "../site.sha256" in fe_static_block
+    assert "name: static-site" in fe_static_block
+
+    # frontend-full runs Playwright WCAG and Lighthouse CI when frontend_full == 'true'
+    fe_full_block = content[fe_full_idx:rust_idx]
+    assert "needs: [detect-changes, frontend-static]" in fe_full_block
+    assert "if: needs.detect-changes.outputs.frontend_full == 'true'" in fe_full_block
+    assert "uses: ./.github/actions/setup-node" in fe_full_block
+    assert "tool: biome@2.5.0" in fe_full_block
+    assert "npm run test:a11y" in fe_full_block
+    assert "npm run test:lighthouse" in fe_full_block
 
     # rust job consolidates quality, sync, release tests, and proof-tree bundle smoke test on one runner
     rust_block = content[rust_idx:py_idx]
@@ -557,7 +576,7 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     assert "permissions:" not in gate_block
     assert "write" not in gate_block
 
-    # ci-gate must depend on all 8 upstream verification jobs
+    # ci-gate must depend on all 9 upstream verification jobs
     expected_needs = [
         "detect-changes",
         "lint",
@@ -566,7 +585,8 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         "rust",
         "python",
         "paper",
-        "frontend",
+        "frontend-static",
+        "frontend-full",
     ]
     needs_match = re.search(
         r"^    needs:\n((?:      - [^\n]+\n)+)", gate_block, flags=re.MULTILINE
@@ -578,7 +598,13 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     # All upstream job results and detect-changes outputs must be passed via env:
     for job_name in expected_needs:
         assert f"${{{{ needs.{job_name}.result }}}}" in gate_block
-    for output_name in ("core", "python", "paper", "frontend"):
+    for output_name in (
+        "core",
+        "python",
+        "paper",
+        "frontend_static",
+        "frontend_full",
+    ):
         assert f"${{{{ needs.detect-changes.outputs.{output_name} }}}}" in gate_block
 
     # Behavioral verification of the embedded fail-closed bash script
@@ -594,11 +620,13 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
             "RUST_RESULT": "success",
             "PYTHON_RESULT": "success",
             "PAPER_RESULT": "success",
-            "FRONTEND_RESULT": "success",
+            "FRONTEND_STATIC_RESULT": "success",
+            "FRONTEND_FULL_RESULT": "success",
             "OUT_CORE": "true",
             "OUT_PYTHON": "true",
             "OUT_PAPER": "true",
-            "OUT_FRONTEND": "true",
+            "OUT_FRONTEND_STATIC": "true",
+            "OUT_FRONTEND_FULL": "true",
         }
         base_env.update(overrides)
         return subprocess.run(
@@ -612,18 +640,20 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     # 1. Full pipeline pass (e.g. merge_group or core+frontend PR)
     assert run_gate({}).returncode == 0
 
-    # 2. Docs-only PR: all 4 optional flags false, optional jobs skipped
+    # 2. Docs-only PR: all 5 optional flags false, optional jobs skipped
     docs_only = {
         "OUT_CORE": "false",
         "OUT_PYTHON": "false",
         "OUT_PAPER": "false",
-        "OUT_FRONTEND": "false",
+        "OUT_FRONTEND_STATIC": "false",
+        "OUT_FRONTEND_FULL": "false",
         "LEAN_RESULT": "skipped",
         "BUILD_VLIB_RESULT": "skipped",
         "RUST_RESULT": "skipped",
         "PYTHON_RESULT": "skipped",
         "PAPER_RESULT": "skipped",
-        "FRONTEND_RESULT": "skipped",
+        "FRONTEND_STATIC_RESULT": "skipped",
+        "FRONTEND_FULL_RESULT": "skipped",
     }
     assert run_gate(docs_only).returncode == 0
 
@@ -643,7 +673,7 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         == 0
     )
 
-    # 4. Core-only PR (e.g. rust-engine/lean4-proofs): lean + rust + python + paper + build-vlib succeed, frontend skipped
+    # 4. Core/Lean PR: lean + rust + python + paper + build-vlib + frontend-static succeed, frontend-full skipped
     assert (
         run_gate(
             {
@@ -651,11 +681,13 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
                 "OUT_CORE": "true",
                 "OUT_PYTHON": "true",
                 "OUT_PAPER": "true",
+                "OUT_FRONTEND_STATIC": "true",
                 "LEAN_RESULT": "success",
                 "BUILD_VLIB_RESULT": "success",
                 "RUST_RESULT": "success",
                 "PYTHON_RESULT": "success",
                 "PAPER_RESULT": "success",
+                "FRONTEND_STATIC_RESULT": "success",
             }
         ).returncode
         == 0
@@ -670,7 +702,8 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
                 "OUT_CORE": "",
                 "OUT_PYTHON": "",
                 "OUT_PAPER": "",
-                "OUT_FRONTEND": "",
+                "OUT_FRONTEND_STATIC": "",
+                "OUT_FRONTEND_FULL": "",
             }
         ).returncode
         != 0
@@ -684,8 +717,12 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     # 7. Fail if any upstream job fails or is cancelled
     assert run_gate({"RUST_RESULT": "failure"}).returncode != 0
     assert run_gate({"LEAN_RESULT": "failure"}).returncode != 0
-    assert run_gate({"FRONTEND_RESULT": "cancelled"}).returncode != 0
-    assert run_gate({**docs_only, "FRONTEND_RESULT": "cancelled"}).returncode != 0
+    assert run_gate({"FRONTEND_STATIC_RESULT": "cancelled"}).returncode != 0
+    assert run_gate({"FRONTEND_FULL_RESULT": "cancelled"}).returncode != 0
+    assert (
+        run_gate({**docs_only, "FRONTEND_STATIC_RESULT": "cancelled"}).returncode != 0
+    )
+    assert run_gate({**docs_only, "FRONTEND_FULL_RESULT": "cancelled"}).returncode != 0
 
     # 8. Fail if an enabled pipeline job is unexpectedly skipped or missing (empty)
     assert run_gate({"RUST_RESULT": "skipped"}).returncode != 0
@@ -695,6 +732,8 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     assert run_gate({"PYTHON_RESULT": "skipped"}).returncode != 0
     assert run_gate({"PAPER_RESULT": "skipped"}).returncode != 0
     assert run_gate({"PAPER_RESULT": ""}).returncode != 0
+    assert run_gate({"FRONTEND_STATIC_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"FRONTEND_FULL_RESULT": "skipped"}).returncode != 0
     assert (
         run_gate(
             {

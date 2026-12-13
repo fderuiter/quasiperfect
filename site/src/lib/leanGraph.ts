@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadProofManifest, type TheoremEntry, theoremSourceUrl } from './manifests';
 
 export type ProofLayer = 'Layer 0: Basic' | 'Layer 1: Pure' | 'Layer 2: QPN' | 'Layer 3: Engine' | 'FFI & Cert';
@@ -29,7 +32,7 @@ export interface ModuleFilterOption {
   count: number;
 }
 
-interface ModuleSpec {
+export interface ModuleSpec {
   id: string;
   label: string;
   file: string;
@@ -40,507 +43,13 @@ interface ModuleSpec {
   imports: string[];
 }
 
-type AutoRowModuleSpec = Omit<ModuleSpec, 'row'> & { row?: number };
-
-function withAutoRows(specs: AutoRowModuleSpec[]): ModuleSpec[] {
-  const nextRowByCol = new Map<number, number>();
-  return specs.map((spec) => {
-    const row = spec.row ?? nextRowByCol.get(spec.col) ?? 0;
-    nextRowByCol.set(spec.col, Math.max(nextRowByCol.get(spec.col) ?? 0, row + 1));
-    return { ...spec, row };
-  });
+interface ModuleOverride {
+  id?: string;
+  label?: string;
+  summary?: string;
+  row?: number;
+  includeWithoutTheorems?: boolean;
 }
-
-export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
-  {
-    id: 'Basic',
-    label: 'Basic',
-    file: 'UALBF/Basic.lean',
-    layer: 'Layer 0: Basic',
-    col: 0,
-    row: 1,
-    summary: 'Core definitions: sigma(N), IsQuasiperfect, abundancy_index, ExactValuation, Bipartition.',
-    imports: [],
-  },
-  {
-    id: 'Arithmetic',
-    label: 'Pure.Arithmetic',
-    file: 'UALBF/Pure/Arithmetic.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary: 'Primality, multiplicative order, Fermat little theorem, and Pocklington certificate lemmas.',
-    imports: ['Basic'],
-  },
-  {
-    id: 'Cyclotomic',
-    label: 'Pure.Cyclotomic',
-    file: 'UALBF/Pure/Cyclotomic.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary: 'Cyclotomic polynomial divisibility, LTE lemma, and primitive prime divisor structure.',
-    imports: ['Arithmetic'],
-  },
-  {
-    id: 'Zsigmondy',
-    label: 'Pure.Zsigmondy',
-    file: 'UALBF/Pure/Zsigmondy.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary: "Complete 7-sub-lemma formalization of Zsigmondy's theorem in Lean 4 / Mathlib.",
-    imports: ['Cyclotomic'],
-  },
-  {
-    id: 'Fixed64',
-    label: 'Pure.Fixed64',
-    file: 'UALBF/Pure/Fixed64.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary: 'Conservative 64-bit fixed-point scaling upper bounds for suffix abundancy checks.',
-    imports: [],
-  },
-  {
-    id: 'ABCConjecture',
-    label: 'Pure.ABCConjecture',
-    file: 'UALBF/Pure/ABCConjecture.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary:
-      'Pure radical calculus, E_gap-th root floor extraction, Chebyshev primorial bound rad(n) <= 4^(P^+(n)), and global/local prime-power ABC inequalities.',
-    imports: ['Basic'],
-  },
-  {
-    id: 'MultiplicativeOrder',
-    label: 'Pure.MultiplicativeOrder',
-    file: 'UALBF/Pure/MultiplicativeOrder.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary: 'Pure prime-power divisor-sum equivalences: q | sigma(p^k) iff q | (k+1) or ord_q(p) | (k+1).',
-    imports: ['Basic', 'Arithmetic'],
-  },
-  {
-    id: 'QuadraticObstruction',
-    label: 'Pure.QuadraticObstruction',
-    file: 'UALBF/Pure/QuadraticObstruction.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary:
-      'Pure ZMod q quadratic-residue image cardinality and closed-form prime-power/CRT survival cardinality formulas.',
-    imports: [],
-  },
-  {
-    id: 'DiophantinePower',
-    label: 'Pure.DiophantinePower',
-    file: 'UALBF/Pure/DiophantinePower.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary:
-      'Self-contained Z[sqrt(-2)] EuclideanDomain/UFD, exact N solutions to 2m^2 + 1 = y^3 and y^5, and local sigma(p^2)/sigma(p^4) non-square theorems.',
-    imports: ['Basic'],
-  },
-  {
-    id: 'RationalBounds',
-    label: 'Pure.RationalBounds',
-    file: 'UALBF/Pure/RationalBounds.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary: 'Pure rational inequalities, geometric-series upper bounds, and injective-map tail bounds over Finset.',
-    imports: [],
-  },
-  {
-    id: 'ProductMinimization',
-    label: 'Pure.ProductMinimization',
-    file: 'UALBF/Pure/ProductMinimization.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary: 'Pure rational threshold and Euler-product-coupled Lagrangian product minimization lemmas over Finset.',
-    imports: [],
-  },
-  {
-    id: 'EulerProduct',
-    label: 'Pure.EulerProduct',
-    file: 'UALBF/Pure/EulerProduct.lean',
-    layer: 'Layer 1: Pure',
-    col: 1,
-    summary:
-      'Pure Euler totient ratio decomposition and odd-integer telescoping upper bound (prod p/(p-1))^2 < (m + 2k - 2)/(m - 2).',
-    imports: ['Basic'],
-  },
-  {
-    id: 'BasicProperties',
-    label: 'QPN.BasicProperties',
-    file: 'UALBF/QPN/BasicProperties.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary: 'Cattaneo (1951): every quasiperfect number is an odd perfect square with odd sigma(N).',
-    imports: ['Basic', 'Arithmetic'],
-  },
-  {
-    id: 'Obstruction',
-    label: 'QPN.Obstruction',
-    file: 'UALBF/QPN/Obstruction.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Legendre-Cattaneo mod-8 filter and parametric odd-prime QR obstruction (qpn_sigma_mod_prime_qr) instantiated through q = 43.',
-    imports: ['BasicProperties', 'QuadraticObstruction'],
-  },
-  {
-    id: 'TouchardQPN',
-    label: 'QPN.TouchardQPN',
-    file: 'UALBF/QPN/TouchardQPN.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary: 'Touchard-style congruence: sigma(N) = 3 (mod 16), 3 or 19 (mod 48), and mod-8 screening.',
-    imports: ['Basic', 'BasicProperties'],
-  },
-  {
-    id: 'PrasadSunitha',
-    label: 'QPN.PrasadSunitha',
-    file: 'UALBF/QPN/PrasadSunitha.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Factor lower bounds: omega(N) >= 7 unconditionally (Hagis-Cohen), p_1(N) = 3 when omega(N) = 7 (qpn_omega7_minFac_eq_3), and >= 15 when gcd(N, 15) = 1.',
-    imports: ['BasicProperties'],
-  },
-  {
-    id: 'BaselineLowerBound',
-    label: 'QPN.BaselineLowerBound',
-    file: 'UALBF/QPN/BaselineLowerBound.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Lightweight pure odd-square baseline lower bounds (N >= 2.35e13 unconditionally, >= 1.52e43 when gcd(N,15)=1).',
-    imports: ['Basic', 'BasicProperties', 'PrasadSunitha'],
-  },
-  {
-    id: 'AbundancyBound',
-    label: 'QPN.AbundancyBound',
-    file: 'UALBF/QPN/AbundancyBound.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Integrated abundancy bounds N/phi(N) < 2.0067 (coprime to 3), < 2.0092 (3 | N), sub-partition ceilings (33 | N, gcd(N,105)=1, 3 ∤ N ∧ 19 | N), E(N) > 2, and Fixed64 starvation pruning.',
-    imports: ['BasicProperties', 'PrasadSunitha', 'BaselineLowerBound'],
-  },
-  {
-    id: 'Valuation',
-    label: 'QPN.Valuation',
-    file: 'UALBF/QPN/Valuation.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Cattaneo mod-8, Hagis-Cohen mod-3, universal multiplicative-order obstructions, infinite progression families, and periodic v_3/v_5 rules.',
-    imports: ['BasicProperties', 'Obstruction', 'SieveSoundness', 'MultiplicativeOrder'],
-  },
-  {
-    id: 'ValuationOrderCore',
-    label: 'QPN.ValuationOrderCore',
-    file: 'UALBF/QPN/ValuationOrderCore.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Zero-Mathlib pure-kernel reflective witness checker and 70-prime improved valuation floor table with Pocklington primality certificates.',
-    imports: [],
-  },
-  {
-    id: 'ValuationOrderCert',
-    label: 'QPN.ValuationOrderCert',
-    file: 'UALBF/QPN/ValuationOrderCert.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Pure-kernel soundness checkFloorTable_sound and 70-prime certification (val_11_ge_16, val_19_ge_16, val_23_ge_4, val_29_ge_22, val_37_ge_30).',
-    imports: ['Arithmetic', 'MultiplicativeOrder', 'Valuation', 'ValuationOrderCore'],
-  },
-  {
-    id: 'SmoothnessBound',
-    label: 'QPN.SmoothnessBound',
-    file: 'UALBF/QPN/SmoothnessBound.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Unconditional lower bounds P^+(2N+1) >= 19 (18-smoothness) and P^+(2N+1) >= 43 (42-smoothness exclusion, qpn_sigma_largest_prime_factor_ge_43).',
-    imports: ['BasicProperties', 'LargestPrimeFactor', 'Obstruction', 'TouchardQPN', 'Valuation', 'Zsigmondy'],
-  },
-  {
-    id: 'AnalyticalLowerBound',
-    label: 'QPN.AnalyticalLowerBound',
-    file: 'UALBF/QPN/AnalyticalLowerBound.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Abundancy-coupled valuation-floor lower bounds (N >= 5.89e22 unconditionally, >= 1.93e41 for gcd(N,3)=1, >= 9.44e118 for gcd(N,15)=1).',
-    imports: [
-      'Basic',
-      'ProductMinimization',
-      'BasicProperties',
-      'Valuation',
-      'ValuationOrderCert',
-      'PrasadSunitha',
-      'BaselineLowerBound',
-      'AbundancyBound',
-      'Coprime3Omega9Cert',
-    ],
-  },
-  {
-    id: 'SmallestPrimeBound',
-    label: 'QPN.SmallestPrimeBound',
-    file: 'UALBF/QPN/SmallestPrimeBound.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Unconditional smallest-prime bounds for IsQuasiperfect N: 3*p1 < 2*omega + 6, omega = 7 (p1 = 3, p2 <= 13, p3 <= 67), omega = 8 (p1 = 3, p2 <= 13), omega <= 14 (p1 <= 5), and 3 ∤ N, omega = 9 (35 | N, p1 = 5, p2 = 7, p3 <= 13).',
-    imports: ['EulerProduct', 'PrasadSunitha', 'Coprime3Omega9Cert'],
-  },
-  {
-    id: 'SmoothnessStraddleCore',
-    label: 'QPN.SmoothnessStraddleCore',
-    file: 'UALBF/QPN/SmoothnessStraddleCore.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Zero-Mathlib pure-kernel reflective smoothness-straddle core (verifySmoothnessBound) with Euler-window pruning, omega bounds, mod-8/coprimality filters, and exponent straddling.',
-    imports: [],
-  },
-  {
-    id: 'SmoothnessStraddleVerifier',
-    label: 'QPN.SmoothnessStraddleVerifier',
-    file: 'UALBF/QPN/SmoothnessStraddleVerifier.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Pure-kernel soundness proof verifySmoothnessBound_sound bridging SmoothnessStraddleCore to unconditional P^+(N) >= B bounds for IsQuasiperfect N.',
-    imports: [
-      'SmoothnessStraddleCore',
-      'AbundancyBound',
-      'Coprime3Omega9Cert',
-      'Obstruction',
-      'PrasadSunitha',
-      'Valuation',
-    ],
-  },
-  {
-    id: 'LargestPrimeFactor',
-    label: 'QPN.LargestPrimeFactor',
-    file: 'UALBF/QPN/LargestPrimeFactor.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Unconditional lower bounds for IsQuasiperfect N: P^+(N) >= 59 (largestPrimeFactor_ge_59, largestPrimeFactor_ge_53, largestPrimeFactor_ge_29) and P^+(2N+1) >= 43 (largestPrimeFactor_sigma_ge_43).',
-    imports: [
-      'Basic',
-      'Arithmetic',
-      'DiophantinePower',
-      'RationalBounds',
-      'Zsigmondy',
-      'AbundancyBound',
-      'BasicProperties',
-      'Obstruction',
-      'PrasadSunitha',
-      'SmoothnessStraddleVerifier',
-      'Valuation',
-      'SieveSoundness',
-    ],
-  },
-  {
-    id: 'Div3Omega8Core',
-    label: 'QPN.Div3Omega8Core',
-    file: 'UALBF/QPN/Div3Omega8Core.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Zero-Mathlib pure-kernel 7-prime reflective verifier types and executable sharded checker (checkSkeletonNode, checkDiv3Omega8).',
-    imports: [],
-  },
-  {
-    id: 'Div3Omega8Verifier',
-    label: 'QPN.Div3Omega8Verifier',
-    file: 'UALBF/QPN/Div3Omega8Verifier.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Pure-kernel soundness proofs checkSkeletonNode_sound, checkDiv3Omega8_sound, and checkDiv3Omega8_conditional_sound for the 3-divisible 7-factor partition problem (3 | N, omega(N) = 7).',
-    imports: ['Div3Omega8Core', 'SmoothnessBound', 'AbundancyBound', 'TouchardQPN', 'PrasadSunitha'],
-  },
-  {
-    id: 'Div3Omega8Cert',
-    label: 'QPN.Div3Omega8Cert',
-    file: 'UALBF/QPN/Div3Omega8Cert.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      '79-shard pure-kernel certificate proving qpn_div_3_omega_ge_8_outside_fermat_high_exp (3 | N -> not FermatStemHighExp N -> 8 <= omega(N)).',
-    imports: ['Div3Omega8Verifier', 'PrasadSunitha'],
-  },
-  {
-    id: 'Coprime3Omega9Cert',
-    label: 'QPN.Coprime3Omega9Cert',
-    file: 'UALBF/QPN/Coprime3Omega9Cert.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Pure-kernel certificate proving omega(N) >= 9 for all quasiperfect numbers coprime to 3 (3 ∤ N) via the Euler-ceiling leaf and multilinear resolution.',
-    imports: ['AbundancyBound', 'PrasadSunitha'],
-  },
-  {
-    id: 'ValuationObstruction',
-    label: 'QPN.ValuationObstruction',
-    file: 'UALBF/QPN/ValuationObstruction.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Parametric prime-power survival bridge lifting valuation floors to mod 5^6, 11^4, 13^6, joint 3^4*7^4, and lifted primes 17..43.',
-    imports: ['QuadraticObstruction', 'Obstruction', 'Valuation'],
-  },
-  {
-    id: 'MultiplicityBounds',
-    label: 'QPN.MultiplicityBounds',
-    file: 'UALBF/QPN/MultiplicityBounds.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Partitioned and unconditional bounds on omega(2N+1), Omega(2N+1) (>= 7/8/15), Omega(N) (>= 16/20/30), and tau(N) (>= 3645/15309/14348907).',
-    imports: ['Basic', 'BasicProperties', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
-  },
-  {
-    id: 'SigmaDiophantine',
-    label: 'QPN.SigmaDiophantine',
-    file: 'UALBF/QPN/SigmaDiophantine.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Unconditional Diophantine obstructions on sigma(N) = 2m^2 + 1: non-prime, non-square, non-cube, non-fifth-power, and mod-48 / Zsigmondy prime-power restrictions.',
-    imports: [
-      'Basic',
-      'DiophantinePower',
-      'Zsigmondy',
-      'BasicProperties',
-      'Obstruction',
-      'PrasadSunitha',
-      'SmoothnessBound',
-      'TouchardQPN',
-    ],
-  },
-  {
-    id: 'ABCBridge',
-    label: 'QPN.ABCBridge',
-    file: 'UALBF/QPN/ABCBridge.lean',
-    layer: 'Layer 2: QPN',
-    col: 2,
-    summary:
-      'Unconditional 4-full radical bounds plus conditional ABC-to-QPN bridge: tight effective ceilings (N <= 48), local prime-power valuation bridges, 4-full squarefull finiteness, and P^+(2N+1) smoothness growth.',
-    imports: ['Basic', 'ABCConjecture', 'BasicProperties', 'Valuation', 'LargestPrimeFactor'],
-  },
-  {
-    id: 'Bipartition',
-    label: 'Engine.Bipartition',
-    file: 'UALBF/Engine/Bipartition.lean',
-    layer: 'Layer 3: Engine',
-    col: 3,
-    summary: 'Prefix-suffix coprime multiplicativity and bipartition congruence lemma no_solution_no_qpn.',
-    imports: ['Basic'],
-  },
-  {
-    id: 'SieveSoundness',
-    label: 'Engine.SieveSoundness',
-    file: 'UALBF/Engine/SieveSoundness.lean',
-    layer: 'Layer 3: Engine',
-    col: 3,
-    summary: 'Soundness of Phase 1 modular sieves (mod 3, 5, 7, 8, 9, 13) and Phase 4 raycast valuation filter.',
-    imports: ['Basic', 'Bipartition', 'Obstruction'],
-  },
-  {
-    id: 'CyclotomicGraph',
-    label: 'Engine.CyclotomicGraph',
-    file: 'UALBF/Engine/CyclotomicGraph.lean',
-    layer: 'Layer 3: Engine',
-    col: 3,
-    summary: 'Zsigmondy preconditions and cyclotomic prime-divisor inclusion properties for sigma(N).',
-    imports: ['Basic', 'Cyclotomic', 'Zsigmondy', 'SieveSoundness'],
-  },
-  {
-    id: 'SearchMonad',
-    label: 'Engine.SearchMonad',
-    file: 'UALBF/Engine/SearchMonad.lean',
-    layer: 'Layer 3: Engine',
-    col: 3,
-    summary: 'Pruning rule safety (ruleA_safe, ruleB_safe) and component lower-bound invariants.',
-    imports: ['Basic', 'CyclotomicGraph', 'PrasadSunitha'],
-  },
-  {
-    id: 'EngineObstruction',
-    label: 'Engine.Obstruction',
-    file: 'UALBF/Engine/Obstruction.lean',
-    layer: 'Layer 3: Engine',
-    col: 3,
-    summary:
-      'Modular sigma(N) obstruction wrappers for primes up to 43 and prime powers (5^6, 11^4, 13^6, 3^4*7^4, 17..43).',
-    imports: ['BasicProperties', 'QuadraticObstruction', 'Obstruction', 'ValuationObstruction', 'Zsigmondy'],
-  },
-  {
-    id: 'FFI',
-    label: 'FFI & Bridges',
-    file: 'UALBF/FFI.lean',
-    layer: 'FFI & Cert',
-    col: 4,
-    row: 1,
-    summary: 'C-exported verified U512 arithmetic, modular inverse, and Mod3/Mod5/Mod1155/Touchard FFI bridges.',
-    imports: ['Fixed64', 'Arithmetic', 'Cyclotomic', 'SieveSoundness', 'TouchardQPN', 'EngineObstruction'],
-  },
-  {
-    id: 'Soundness',
-    label: 'Certificate.Soundness',
-    file: 'UALBF/Certificate/Soundness.lean',
-    layer: 'FFI & Cert',
-    col: 4,
-    row: 3,
-    summary:
-      'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedStreamCert_sound), removing Rust from the TCB.',
-    imports: [
-      'BasicProperties',
-      'Valuation',
-      'AbundancyBound',
-      'SearchMonad',
-      'SieveSoundness',
-      'Bipartition',
-      'StreamChecker',
-    ],
-  },
-  {
-    id: 'WitnessSoundness',
-    label: 'Certificate.WitnessSoundness',
-    file: 'UALBF/Certificate/WitnessSoundness.lean',
-    layer: 'FFI & Cert',
-    col: 4,
-    row: 5,
-    summary:
-      'Soundness proofs for pure-Init primality (Pocklington/BLS), compositeness (divisor/MR), and sidecar resolution witness checkers.',
-    imports: ['Basic', 'Arithmetic'],
-  },
-  {
-    id: 'StreamChecker',
-    label: 'Certificate.StreamChecker',
-    file: 'UALBF/Certificate/StreamChecker.lean',
-    layer: 'FFI & Cert',
-    col: 4,
-    row: 7,
-    summary:
-      'Zero-Mathlib pure streaming shard verifier state machine with explicit-stack O(depth) memory and soundness proof (runStream_sound).',
-    imports: [],
-  },
-]);
-
-export const EXTRA_FFI_FILES = new Set([
-  'UALBF/FFI.lean',
-  'UALBF/FFI_generated.lean',
-  'UALBF/Engine/Mod3Bridge.lean',
-  'UALBF/Engine/Mod5Bridge.lean',
-  'UALBF/Engine/Mod1155Bridge.lean',
-  'UALBF/Engine/TouchardBridge.lean',
-]);
-
-const MODULE_SPEC_BY_FILE = new Map(MODULE_SPECS.map((spec) => [spec.file, spec]));
 
 export const PROOF_LAYERS: ProofLayer[] = [
   'Layer 0: Basic',
@@ -550,13 +59,287 @@ export const PROOF_LAYERS: ProofLayer[] = [
   'FFI & Cert',
 ];
 
-function inferLayerFromFile(file: string): ProofLayer {
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DEFAULT_LEAN_PROOFS_DIR = path.resolve(__dirname, '../../../ualbf-project/lean4-proofs');
+
+function resolveLeanProofsDir(): string {
+  return process.env.UALBF_LEAN_PROOFS_DIR || DEFAULT_LEAN_PROOFS_DIR;
+}
+
+/**
+ * Small optional override map for curated display labels, concise summaries,
+ * sparse-column row placement, and foundational zero-theorem helper modules.
+ * New Lean theorem modules require zero entries here.
+ */
+const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
+  'UALBF/Basic.lean': {
+    id: 'Basic',
+    label: 'Basic',
+    row: 1,
+    includeWithoutTheorems: true,
+    summary: 'Core definitions: sigma(N), IsQuasiperfect, abundancy_index, ExactValuation, Bipartition.',
+  },
+  'UALBF/Pure/Cyclotomic.lean': {
+    includeWithoutTheorems: true,
+    summary: 'Cyclotomic polynomial divisibility, LTE lemma, and primitive prime divisor structure.',
+  },
+  'UALBF/Pure/ProductMinimization.lean': {
+    includeWithoutTheorems: true,
+    summary: 'Pure rational threshold and Euler-product-coupled Lagrangian product minimization lemmas over Finset.',
+  },
+  'UALBF/QPN/ValuationOrderCore.lean': {
+    includeWithoutTheorems: true,
+    summary:
+      'Zero-Mathlib pure-kernel reflective witness checker and 70-prime improved valuation floor table with Pocklington primality certificates.',
+  },
+  'UALBF/QPN/SmoothnessStraddleCore.lean': {
+    includeWithoutTheorems: true,
+    summary:
+      'Zero-Mathlib pure-kernel reflective smoothness-straddle core (verifySmoothnessBound) with Euler-window pruning, omega bounds, mod-8/coprimality filters, and exponent straddling.',
+  },
+  'UALBF/QPN/Div3Omega8Core.lean': {
+    includeWithoutTheorems: true,
+    summary:
+      'Zero-Mathlib pure-kernel 7-prime reflective verifier types and executable sharded checker (checkSkeletonNode, checkDiv3Omega8).',
+  },
+  'UALBF/Engine/Obstruction.lean': {
+    id: 'EngineObstruction',
+    summary:
+      'Modular sigma(N) obstruction wrappers for primes up to 43 and prime powers (5^6, 11^4, 13^6, 3^4*7^4, 17..43).',
+  },
+  'UALBF/FFI.lean': {
+    id: 'FFI',
+    label: 'FFI & Bridges',
+    row: 1,
+    summary: 'C-exported verified U512 arithmetic, modular inverse, and Mod3/Mod5/Mod1155/Touchard FFI bridges.',
+  },
+  'UALBF/Certificate/Soundness.lean': {
+    row: 3,
+    summary:
+      'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedStreamCert_sound), removing Rust from the TCB.',
+  },
+  'UALBF/Certificate/WitnessSoundness.lean': {
+    row: 5,
+    summary:
+      'Soundness proofs for pure-Init primality (Pocklington/BLS), compositeness (divisor/MR), and sidecar resolution witness checkers.',
+  },
+  'UALBF/Certificate/StreamChecker.lean': {
+    row: 7,
+    summary:
+      'Zero-Mathlib pure streaming shard verifier state machine with explicit-stack O(depth) memory and soundness proof (runStream_sound).',
+  },
+};
+
+const LEAN_IMPORT_RE = /^\s*import\s+(UALBF(?:\.[A-Za-z0-9_']+)+)\b/gm;
+
+function readLeanSource(leanProofsDir: string, relFile: string): string | null {
+  const fullPath = path.join(leanProofsDir, relFile);
+  if (!fs.existsSync(fullPath)) {
+    return null;
+  }
+  return fs.readFileSync(fullPath, 'utf-8');
+}
+
+function parseLeanUalbfImports(source: string): string[] {
+  const imports: string[] = [];
+  const seen = new Set<string>();
+  for (const match of source.matchAll(LEAN_IMPORT_RE)) {
+    const modName = match[1];
+    if (!seen.has(modName)) {
+      seen.add(modName);
+      imports.push(modName);
+    }
+  }
+  return imports;
+}
+
+function leanModuleToRelFile(modName: string): string {
+  return `${modName.replace(/\./g, '/')}.lean`;
+}
+
+function discoverFfiFiles(leanProofsDir: string): Set<string> {
+  const ffiFiles = new Set<string>(['UALBF/FFI.lean', 'UALBF/FFI_generated.lean']);
+  const engineDir = path.join(leanProofsDir, 'UALBF', 'Engine');
+  if (fs.existsSync(engineDir)) {
+    for (const entry of fs.readdirSync(engineDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.lean')) continue;
+      const relFile = `UALBF/Engine/${entry.name}`;
+      const source = readLeanSource(leanProofsDir, relFile);
+      if (source && parseLeanUalbfImports(source).includes('UALBF.FFI')) {
+        ffiFiles.add(relFile);
+      }
+    }
+  }
+  return ffiFiles;
+}
+
+export function inferLayerFromFile(file: string): ProofLayer {
   if (file.startsWith('UALBF/Pure/')) return 'Layer 1: Pure';
   if (file.startsWith('UALBF/QPN/')) return 'Layer 2: QPN';
   if (file.startsWith('UALBF/Engine/')) return 'Layer 3: Engine';
   if (file.startsWith('UALBF/Certificate/') || file.startsWith('UALBF/FFI')) return 'FFI & Cert';
   return 'Layer 0: Basic';
 }
+
+function extractModuleDocstringSummary(source: string | null, fallbackLabel: string): string {
+  if (source) {
+    const docMatch = source.match(/\/-!([\s\S]*?)-\//);
+    if (docMatch) {
+      const cleanedLines = docMatch[1]
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith('#') && !line.startsWith('---'));
+      const joined = cleanedLines
+        .join(' ')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (joined.length > 0) {
+        if (joined.length <= 220) {
+          return joined;
+        }
+        const firstSentence = joined.match(/^.{20,210}?[.!?](?:\s|$)/);
+        if (firstSentence) {
+          return firstSentence[0].trim();
+        }
+        return `${joined.slice(0, 217).replace(/\s+\S*$/, '')}...`;
+      }
+    }
+  }
+  return `Formally verified Lean 4 module ${fallbackLabel}.`;
+}
+
+function defaultLabelFromFile(file: string): string {
+  return file
+    .replace(/^UALBF\//, '')
+    .replace(/\.lean$/, '')
+    .replace(/\//g, '.');
+}
+
+function defaultBaseIdFromFile(file: string): string {
+  const normalized = file.replace(/^UALBF\//, '').replace(/\.lean$/, '');
+  const parts = normalized.split('/');
+  return parts[parts.length - 1] || normalized;
+}
+
+function assignCollisionFreeRows(drafts: Array<Omit<ModuleSpec, 'row'> & { preferredRow?: number }>): ModuleSpec[] {
+  const usedRowsByCol = new Map<number, Set<number>>();
+  const nextRowByCol = new Map<number, number>();
+
+  return drafts.map((draft) => {
+    const used = usedRowsByCol.get(draft.col) ?? new Set<number>();
+    usedRowsByCol.set(draft.col, used);
+
+    let row: number;
+    if (draft.preferredRow !== undefined && !used.has(draft.preferredRow)) {
+      row = draft.preferredRow;
+    } else {
+      row = nextRowByCol.get(draft.col) ?? 0;
+      while (used.has(row)) {
+        row += 1;
+      }
+    }
+    used.add(row);
+    nextRowByCol.set(draft.col, Math.max(nextRowByCol.get(draft.col) ?? 0, row + 1));
+
+    const { preferredRow: _preferredRow, ...rest } = draft;
+    return { ...rest, row };
+  });
+}
+
+function deriveModuleSpecs(leanProofsDir: string, ffiFiles: Set<string>): ModuleSpec[] {
+  const manifest = loadProofManifest();
+
+  const activeFiles = new Set<string>();
+  for (const thm of manifest.theorems) {
+    if (ffiFiles.has(thm.file)) {
+      activeFiles.add('UALBF/FFI.lean');
+    } else {
+      activeFiles.add(thm.file);
+    }
+  }
+  for (const [file, override] of Object.entries(MODULE_OVERRIDES)) {
+    if (override.includeWithoutTheorems && fs.existsSync(path.join(leanProofsDir, file))) {
+      activeFiles.add(file);
+    }
+  }
+
+  const sortedFiles = [...activeFiles].sort((a, b) => {
+    const colA = PROOF_LAYERS.indexOf(inferLayerFromFile(a));
+    const colB = PROOF_LAYERS.indexOf(inferLayerFromFile(b));
+    if (colA !== colB) return colA - colB;
+    return a.localeCompare(b);
+  });
+
+  // Assign unique, deterministic node IDs (disambiguating shared basenames across layers).
+  const baseIdCounts = new Map<string, number>();
+  for (const file of sortedFiles) {
+    const override = MODULE_OVERRIDES[file];
+    const candidateId = override?.id ?? defaultBaseIdFromFile(file);
+    baseIdCounts.set(candidateId, (baseIdCounts.get(candidateId) ?? 0) + 1);
+  }
+
+  const fileToId = new Map<string, string>();
+  const usedIds = new Set<string>();
+  for (const file of sortedFiles) {
+    const override = MODULE_OVERRIDES[file];
+    let id = override?.id ?? defaultBaseIdFromFile(file);
+    if ((baseIdCounts.get(id) ?? 0) > 1 || usedIds.has(id)) {
+      const qualified = file
+        .replace(/^UALBF\//, '')
+        .replace(/\.lean$/, '')
+        .replace(/\//g, '');
+      id = qualified;
+    }
+    usedIds.add(id);
+    fileToId.set(file, id);
+  }
+
+  const drafts = sortedFiles.map((file) => {
+    const override = MODULE_OVERRIDES[file];
+    const id = fileToId.get(file) ?? defaultBaseIdFromFile(file);
+    const label = override?.label ?? defaultLabelFromFile(file);
+    const layer = inferLayerFromFile(file);
+    const col = PROOF_LAYERS.indexOf(layer);
+    const source = readLeanSource(leanProofsDir, file);
+    const summary = override?.summary ?? extractModuleDocstringSummary(source, label);
+
+    const sourceFiles = id === 'FFI' ? [...ffiFiles].sort() : [file];
+    const importedIds = new Set<string>();
+    for (const srcFile of sourceFiles) {
+      const srcContent = readLeanSource(leanProofsDir, srcFile);
+      if (!srcContent) continue;
+      for (const impMod of parseLeanUalbfImports(srcContent)) {
+        const impFile = leanModuleToRelFile(impMod);
+        const canonicalFile = ffiFiles.has(impFile) ? 'UALBF/FFI.lean' : impFile;
+        const targetId = fileToId.get(canonicalFile);
+        if (targetId && targetId !== id) {
+          importedIds.add(targetId);
+        }
+      }
+    }
+
+    return {
+      id,
+      label,
+      file,
+      layer,
+      col,
+      preferredRow: override?.row,
+      summary,
+      imports: [...importedIds].sort(),
+    };
+  });
+
+  return assignCollisionFreeRows(drafts);
+}
+
+const LEAN_PROOFS_DIR = resolveLeanProofsDir();
+export const EXTRA_FFI_FILES: Set<string> = discoverFfiFiles(LEAN_PROOFS_DIR);
+export const MODULE_SPECS: ModuleSpec[] = deriveModuleSpecs(LEAN_PROOFS_DIR, EXTRA_FFI_FILES);
+const MODULE_SPEC_BY_FILE = new Map(MODULE_SPECS.map((spec) => [spec.file, spec]));
 
 export function resolveTheoremModule(file: string): { id: string; label: string; layer: ProofLayer } {
   if (EXTRA_FFI_FILES.has(file)) {

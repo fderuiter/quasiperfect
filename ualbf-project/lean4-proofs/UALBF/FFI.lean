@@ -30,6 +30,7 @@ open UALBF UALBF.Pure.Arithmetic Finset Nat
   **FFI Bridge Theorem**: Formal bijectivity between `Nat` and `U512`.
   Proves that serialization logic is lossless for 512-bit values.
 -/
+@[ualbf_core_theorem]
 theorem fromU512_toU512 (n : Nat) (hn : n < 2 ^ 512) : fromU512 (toU512 n) = n := by
   unfold fromU512 toU512
   -- In Lean 4, Nat.toUInt64 x is x % 2^64, and toNat extracts it.
@@ -45,6 +46,7 @@ theorem fromU512_toU512 (n : Nat) (hn : n < 2 ^ 512) : fromU512 (toU512 n) = n :
   simp only [U512.w0_mk, U512.w1_mk, U512.w2_mk, U512.w3_mk, U512.w4_mk, U512.w5_mk, U512.w6_mk, U512.w7_mk, h0, h1, h2, h3, h4, h5, h6, h7]
   omega
 
+@[ualbf_core_theorem]
 theorem toU512_fromU512 (u : U512) (hu : u < 2 ^ 512) : toU512 (fromU512 u) = u := by
   have h_from_eq : fromU512 u = u := by
     unfold fromU512 U512.w0 U512.w1 U512.w2 U512.w3 U512.w4 U512.w5 U512.w6 U512.w7
@@ -221,6 +223,7 @@ private def modInverse (a m : Int) : Option Int :=
   Correctness of `modInverse`: when it returns `Some v`, we have
   `(a * v) % m = 1 % m`, i.e., `v` is a true modular inverse of `a` mod `m`.
 -/
+@[ualbf_core_theorem]
 theorem modInverse_spec (a m : Int) (v : Int)
     (hm_pos : m > 0)
     (hv : modInverse a m = some v) :
@@ -397,6 +400,7 @@ def ualbf_mod_inverse_impl (a_obj : @& U512) (a_neg : UInt8) (m_obj : @& U512) :
 def ualbf_mod_inverse_opt_impl (a0 a1 a2 a3 a4 a5 a6 a7 : UInt64) (a_neg : UInt8) (m0 m1 m2 m3 m4 m5 m6 m7 : UInt64) : Option U512 :=
   ualbf_mod_inverse_impl (U512.mk a0 a1 a2 a3 a4 a5 a6 a7) a_neg (U512.mk m0 m1 m2 m3 m4 m5 m6 m7)
 
+@[ualbf_core_theorem]
 theorem ualbf_mod_inverse_opt_eq (a0 a1 a2 a3 a4 a5 a6 a7 : UInt64) (a_neg : UInt8) (m0 m1 m2 m3 m4 m5 m6 m7 : UInt64) :
     ualbf_mod_inverse_opt_impl a0 a1 a2 a3 a4 a5 a6 a7 a_neg m0 m1 m2 m3 m4 m5 m6 m7 =
       ualbf_mod_inverse_impl (U512.mk a0 a1 a2 a3 a4 a5 a6 a7) a_neg (U512.mk m0 m1 m2 m3 m4 m5 m6 m7) := by
@@ -429,11 +433,13 @@ def ualbf_mod_inverse_limb_impl (a0 a1 a2 a3 a4 a5 a6 a7 : UInt64) (a_neg : UInt
   (ualbf_mod_inverse_impl (U512.mk a0 a1 a2 a3 a4 a5 a6 a7) a_neg (U512.mk m0 m1 m2 m3 m4 m5 m6 m7)).elim 0
     (fun res => U512.limbAt res limb_idx)
 
+@[ualbf_core_theorem]
 theorem ualbf_mod_inverse_ok_limbs_eq (a0 a1 a2 a3 a4 a5 a6 a7 : UInt64) (a_neg : UInt8) (m0 m1 m2 m3 m4 m5 m6 m7 : UInt64) :
     ualbf_mod_inverse_ok_limbs_impl a0 a1 a2 a3 a4 a5 a6 a7 a_neg m0 m1 m2 m3 m4 m5 m6 m7 =
       (ualbf_mod_inverse_impl (U512.mk a0 a1 a2 a3 a4 a5 a6 a7) a_neg (U512.mk m0 m1 m2 m3 m4 m5 m6 m7)).isSome := by
   rw [ualbf_mod_inverse_ok_limbs_impl]
 
+@[ualbf_core_theorem]
 theorem ualbf_mod_inverse_limb_eq (a0 a1 a2 a3 a4 a5 a6 a7 : UInt64) (a_neg : UInt8) (m0 m1 m2 m3 m4 m5 m6 m7 : UInt64) (limb_idx : UInt32) :
     ualbf_mod_inverse_limb_impl a0 a1 a2 a3 a4 a5 a6 a7 a_neg m0 m1 m2 m3 m4 m5 m6 m7 limb_idx =
       (ualbf_mod_inverse_impl (U512.mk a0 a1 a2 a3 a4 a5 a6 a7) a_neg (U512.mk m0 m1 m2 m3 m4 m5 m6 m7)).elim 0
@@ -671,6 +677,7 @@ def ualbf_check_crt_1155_limbs_impl (z0 z1 z2 z3 z4 z5 z6 z7 : UInt64) (xl0 xl1 
   let z2 := z ^ 2
   (z2 % 3 == xl % 3) && (z2 % 5 == xl % 5) && (z2 % 7 == xl % 7) && (z2 % 11 == xl % 11)
 
+@[ualbf_core_theorem]
 theorem ualbf_check_crt_1155_limbs_eq (z0 z1 z2 z3 z4 z5 z6 z7 xl0 xl1 xl2 xl3 xl4 xl5 xl6 xl7 : UInt64) :
     ualbf_check_crt_1155_limbs_impl z0 z1 z2 z3 z4 z5 z6 z7 xl0 xl1 xl2 xl3 xl4 xl5 xl6 xl7 =
       ualbf_check_crt_1155_impl (U512.mk z0 z1 z2 z3 z4 z5 z6 z7) (U512.mk xl0 xl1 xl2 xl3 xl4 xl5 xl6 xl7) := by
@@ -737,5 +744,3 @@ theorem ualbf_check_cdg_forced_kill_iff
         (u128FromLimbs nl_lo nl_hi * u128FromLimbs fden_lo fden_hi) * tnum.toNat := by
   unfold ualbf_check_cdg_forced_kill_impl
   simp [decide_eq_true_eq]
-
-

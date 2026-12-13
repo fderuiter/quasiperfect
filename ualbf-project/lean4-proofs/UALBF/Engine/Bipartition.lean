@@ -38,6 +38,7 @@ lemma abundancy_index_mul_bipartition (b : UALBF.Bipartition) :
   This proves the Modular Inverse in Phase 4 is mathematically guaranteed to exist.
   Note: This requires the QPN hypothesis, supplied separately from the bipartition.
 -/
+@[ualbf_core_theorem]
 theorem prefix_sigma_coprime (b : UALBF.Bipartition) (h_qpn : IsQuasiperfect b.N) :
     b.N_L.Coprime (sigma b.N_L) := by
   let d := b.N_L.gcd (sigma b.N_L)
@@ -70,6 +71,7 @@ theorem prefix_sigma_coprime (b : UALBF.Bipartition) (h_qpn : IsQuasiperfect b.N
   This proves the exact target modulo equation used in the Rust raycast.
   Note: This requires the QPN hypothesis, supplied separately from the bipartition.
 -/
+@[ualbf_core_theorem]
 theorem ambs_suffix_target (b : UALBF.Bipartition) (h_qpn : IsQuasiperfect b.N) :
     (b.N_R : ZMod (sigma b.N_L)) * (2 * b.N_L : ZMod (sigma b.N_L)) = -1 := by
   have h_eq : sigma b.N_L * sigma b.N_R = 2 * b.N_L * b.N_R + 1 := by
@@ -100,12 +102,14 @@ theorem ambs_suffix_target (b : UALBF.Bipartition) (h_qpn : IsQuasiperfect b.N) 
   If no N_R satisfying the bipartition's constraints also satisfies the modular
   QPN equation, then N cannot be quasiperfect.
 -/
+@[ualbf_core_theorem]
 theorem no_solution_no_qpn (b : UALBF.Bipartition)
     (h_no_sol : (b.N_R : ZMod (sigma b.N_L)) * (2 * b.N_L : ZMod (sigma b.N_L)) ≠ -1) :
     ¬ IsQuasiperfect b.N := by
   intro h_qpn
   exact h_no_sol (ambs_suffix_target b h_qpn)
 
+@[ualbf_core_theorem]
 theorem coprime_multiplicative_nonlinear («prefix» suffix prefix_num prefix_den suffix_num suffix_den cand_num cand_den : ℕ)
     (h1 : prefix_den = «prefix»)
     (h2 : suffix_den = suffix)
@@ -115,6 +119,7 @@ theorem coprime_multiplicative_nonlinear («prefix» suffix prefix_num prefix_de
   subst h1 h2 h3 h4
   ring
 
+@[ualbf_core_theorem]
 theorem coprime_multiplicative («prefix» suffix prefix_num prefix_den suffix_num suffix_den cand_num cand_den : ℕ)
     (h1 : prefix_den = «prefix»)
     (h2 : suffix_den = suffix)
@@ -129,6 +134,7 @@ theorem coprime_multiplicative («prefix» suffix prefix_num prefix_den suffix_n
   rw [Nat.Coprime.sum_divisors_mul h_cop]
   ring
 
+@[ualbf_core_theorem]
 theorem disjoint_by_construction («prefix» suffix new_factor : ℕ)
     (h1 : «prefix».Coprime suffix)
     (h2 : «prefix».Coprime new_factor)

@@ -56,6 +56,7 @@ theorem qpn_mod_9_eq_1 {n : ℕ} (h_qpn : IsQuasiperfect n) (h_9_dvd : 9 ∣ n) 
   The Universal Modulo-8 Obstruction (Legendre-Cattaneo).
   If q is an odd prime factor of σ(N) for a quasiperfect N, then q ≡ 1 or 3 (mod 8).
 -/
+@[ualbf_core_theorem]
 theorem legendre_cattaneo_obstruction {n q : ℕ}
   (h_qpn : IsQuasiperfect n)
   (hq_prime : q.Prime)
@@ -142,6 +143,7 @@ theorem legendre_cattaneo_obstruction {n q : ℕ}
     exact h_val
 
 
+@[ualbf_core_theorem]
 theorem qpn_mod_16_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N) : sigma N % 16 = 3 := by
   have ⟨h_odd, m, hm_sq⟩ := qpn_is_odd_square h_qpn
   have h_sigma : sigma N = 2 * m ^ 2 + 1 := by rw [h_qpn.2, hm_sq]
@@ -193,6 +195,7 @@ theorem qpn_mod_5_neq {N : ℕ} (h_qpn : IsQuasiperfect N) : sigma N % 5 ≠ 0 �
     exact h_sigma_zmod.2 h_zmod_2
   exact ⟨h_neq_0, h_neq_2⟩
 
+@[ualbf_core_theorem]
 theorem is_valid_mod_8 (q : ℕ) (_hq : q.Prime) (_hq_odd : q ≠ 2) (h_mod : q % 8 = 1 ∨ q % 8 = 3) :
     q % 8 ≠ 5 ∧ q % 8 ≠ 7 := by
   rcases h_mod with h1 | h3 <;> omega
@@ -221,12 +224,14 @@ theorem qpn_mod_8_eq_1 {N : ℕ} (h_qpn : IsQuasiperfect N) : N % 8 = 1 := by
   rw [ZMod.val_natCast] at h_val
   exact h_val
 
+@[ualbf_core_theorem]
 theorem qpn_mod_81_eq_1 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_81_dvd : 81 ∣ N) :
     sigma N % 81 = 1 := by
   have _h_sigma : sigma N = 2 * N + 1 := h_qpn.2
   rcases h_81_dvd with ⟨k, rfl⟩
   omega
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_1296_of_81_dvd {N : ℕ} (h_qpn : IsQuasiperfect N) (h_81_dvd : 81 ∣ N) :
     sigma N % 1296 = 163 := by
   have _h_mod8 : N % 8 = 1 := qpn_mod_8_eq_1 h_qpn
@@ -234,12 +239,14 @@ theorem qpn_sigma_mod_1296_of_81_dvd {N : ℕ} (h_qpn : IsQuasiperfect N) (h_81_
   rcases h_81_dvd with ⟨k, rfl⟩
   omega
 
+@[ualbf_core_theorem]
 theorem qpn_mod_15625_eq_1 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_15625_dvd : 15625 ∣ N) :
     sigma N % 15625 = 1 := by
   have _h_sigma : sigma N = 2 * N + 1 := h_qpn.2
   rcases h_15625_dvd with ⟨k, rfl⟩
   omega
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_250000_of_15625_dvd {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_15625_dvd : 15625 ∣ N) : sigma N % 250000 = 31251 := by
   have _h_mod8 : N % 8 = 1 := qpn_mod_8_eq_1 h_qpn
@@ -247,6 +254,7 @@ theorem qpn_sigma_mod_250000_of_15625_dvd {N : ℕ} (h_qpn : IsQuasiperfect N)
   rcases h_15625_dvd with ⟨k, rfl⟩
   omega
 
+@[ualbf_core_theorem]
 theorem qpn_mod_7_neq {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 7 ≠ 0 ∧ sigma N % 7 ≠ 4 ∧ sigma N % 7 ≠ 6 := by
   have ⟨_, m, hm_sq⟩ := qpn_is_odd_square h_qpn
@@ -267,6 +275,7 @@ theorem qpn_mod_7_neq {N : ℕ} (h_qpn : IsQuasiperfect N) :
     have h_zmod : (sigma N : ZMod 7) = 6 := by rw [← ZMod.natCast_mod (sigma N) 7, h_eq]; rfl
     exact h_sigma_zmod.2.2 h_zmod
 
+@[ualbf_core_theorem]
 theorem qpn_mod_11_neq {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 11 ≠ 2 ∧ sigma N % 11 ≠ 4 ∧ sigma N % 11 ≠ 5 ∧
       sigma N % 11 ≠ 6 ∧ sigma N % 11 ≠ 10 := by
@@ -295,6 +304,7 @@ theorem qpn_mod_11_neq {N : ℕ} (h_qpn : IsQuasiperfect N) :
     have h_zmod : (sigma N : ZMod 11) = 10 := by rw [← ZMod.natCast_mod (sigma N) 11, h_eq]; rfl
     exact h_sigma_zmod.2.2.2.2 h_zmod
 
+@[ualbf_core_theorem]
 theorem qpn_mod_13_neq {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 13 ≠ 0 ∧ sigma N % 13 ≠ 2 ∧ sigma N % 13 ≠ 4 ∧
       sigma N % 13 ≠ 5 ∧ sigma N % 13 ≠ 10 ∧ sigma N % 13 ≠ 11 := by
@@ -330,6 +340,7 @@ theorem qpn_mod_13_neq {N : ℕ} (h_qpn : IsQuasiperfect N) :
     for every odd prime `q`, `σ(N) % q` lies in the `(q + 1) / 2`-element image
     `quadResidues q` of `m ↦ (2 * m^2 + 1) % q`, and when `q ≡ 5` or `7 (mod 8)`
     residue `0` is excluded by `legendre_cattaneo_obstruction`. -/
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_prime_qr {N q : ℕ} (h_qpn : IsQuasiperfect N)
     (hq_prime : q.Prime) (hq_odd : q ≠ 2) :
     sigma N % q ∈ quadResidues q ∧
@@ -344,70 +355,86 @@ theorem qpn_sigma_mod_prime_qr {N q : ℕ} (h_qpn : IsQuasiperfect N)
     have hgood := legendre_cattaneo_obstruction h_qpn hq_prime hq_odd hdvd
     omega
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_17_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 17 ∈ quadResidues 17 :=
   (qpn_sigma_mod_prime_qr h_qpn (by norm_num) (by decide)).1
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_17_survival_card :
     (quadResidues 17).card = 9 := by
   rw [card_quadResidues (by norm_num) (by decide)]
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_19_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 19 ∈ quadResidues 19 :=
   (qpn_sigma_mod_prime_qr h_qpn (by norm_num) (by decide)).1
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_19_survival_card :
     (quadResidues 19).card = 10 := by
   rw [card_quadResidues (by norm_num) (by decide)]
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_23_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 23 ∈ quadResidues 23 ∧ sigma N % 23 ≠ 0 :=
   have h := qpn_sigma_mod_prime_qr h_qpn (q := 23) (by norm_num) (by decide)
   ⟨h.1, h.2 (by decide)⟩
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_23_survival_card :
     (quadResidues 23).card = 12 := by
   rw [card_quadResidues (by norm_num) (by decide)]
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_29_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 29 ∈ quadResidues 29 ∧ sigma N % 29 ≠ 0 :=
   have h := qpn_sigma_mod_prime_qr h_qpn (q := 29) (by norm_num) (by decide)
   ⟨h.1, h.2 (by decide)⟩
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_29_survival_card :
     (quadResidues 29).card = 15 := by
   rw [card_quadResidues (by norm_num) (by decide)]
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_31_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 31 ∈ quadResidues 31 ∧ sigma N % 31 ≠ 0 :=
   have h := qpn_sigma_mod_prime_qr h_qpn (q := 31) (by norm_num) (by decide)
   ⟨h.1, h.2 (by decide)⟩
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_31_survival_card :
     (quadResidues 31).card = 16 := by
   rw [card_quadResidues (by norm_num) (by decide)]
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_37_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 37 ∈ quadResidues 37 ∧ sigma N % 37 ≠ 0 :=
   have h := qpn_sigma_mod_prime_qr h_qpn (q := 37) (by norm_num) (by decide)
   ⟨h.1, h.2 (by decide)⟩
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_37_survival_card :
     (quadResidues 37).card = 19 := by
   rw [card_quadResidues (by norm_num) (by decide)]
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_41_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 41 ∈ quadResidues 41 :=
   (qpn_sigma_mod_prime_qr h_qpn (by norm_num) (by decide)).1
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_41_survival_card :
     (quadResidues 41).card = 21 := by
   rw [card_quadResidues (by norm_num) (by decide)]
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_43_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
     sigma N % 43 ∈ quadResidues 43 :=
   (qpn_sigma_mod_prime_qr h_qpn (by norm_num) (by decide)).1
 
+@[ualbf_core_theorem]
 theorem qpn_sigma_mod_43_survival_card :
     (quadResidues 43).card = 22 := by
   rw [card_quadResidues (by norm_num) (by decide)]
