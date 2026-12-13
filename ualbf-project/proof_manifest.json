@@ -2865,10 +2865,6 @@
       "lean_theorem": "UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
       "theorem_hash": "3404b1ea6f280991fe952bacb01d646c420e3ce0139e216ff8267757d4f28992"
     },
-    "check_cdg_forced_kill": {
-      "lean_theorem": "UALBF.Engine.CyclotomicGraph.zsigmondy_forced_exclusion",
-      "theorem_hash": "3ee2e7ed15ae34136ee15413ead8b6f5fbd7caad9f6cf2f5cfda9247b71965c1"
-    },
     "lean_abundancy_starvation_theorem": {
       "lean_theorem": "UALBF.QPN.AbundancyBound.lean_abundancy_starvation_theorem",
       "theorem_hash": "3404b1ea6f280991fe952bacb01d646c420e3ce0139e216ff8267757d4f28992"
@@ -2880,10 +2876,6 @@
     "is_starved": {
       "lean_theorem": "UALBF.QPN.AbundancyBound.is_starved_bound",
       "theorem_hash": "3404b1ea6f280991fe952bacb01d646c420e3ce0139e216ff8267757d4f28992"
-    },
-    "is_cdg_forced_pruned": {
-      "lean_theorem": "UALBF.Engine.CyclotomicGraph.prefix_collision_refutes_qpn",
-      "theorem_hash": "3ee2e7ed15ae34136ee15413ead8b6f5fbd7caad9f6cf2f5cfda9247b71965c1"
     },
     "lemma_sigma_multiplicative": {
       "lean_theorem": "UALBF.Engine.Bipartition.prefix_sigma_coprime",
