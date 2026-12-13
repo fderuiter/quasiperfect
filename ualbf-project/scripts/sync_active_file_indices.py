@@ -37,6 +37,7 @@ ROOT_IMPORT_EXCLUDED_FILES = frozenset(
         "UALBF/QPN/HagisCohenCert.lean",
         "UALBF/QPN/HagisCohenCore.lean",
         "UALBF/QPN/HagisCohenVerifier.lean",
+        "UALBF/QPN/Smoothness97CertAssembly.lean",
     }
 )
 SHARD_FILE_RE = re.compile(r"(?:Shard\d+|Cert\d+)\.lean$")

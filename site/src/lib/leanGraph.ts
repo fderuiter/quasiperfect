@@ -104,7 +104,7 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
   'UALBF/QPN/SmoothnessStraddleCore.lean': {
     includeWithoutTheorems: true,
     summary:
-      'Zero-Mathlib pure-kernel reflective smoothness-straddle core (verifySmoothnessBound) with Euler-window pruning, omega bounds, mod-8/coprimality filters, and exponent straddling.',
+      'Zero-Mathlib pure-kernel reflective smoothness-straddle core (verifySmoothnessBound, checkSmoothnessSkeleton/Shard) with 70-prime certified valuation floors, O(1) incremental suffix products, early overflow pruning, internal p=3/p=7 straddling, and prefix-sharded rfl verification.',
   },
   'UALBF/QPN/Div3Omega8Core.lean': {
     includeWithoutTheorems: true,
