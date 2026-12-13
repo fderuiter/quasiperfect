@@ -3164,7 +3164,7 @@
     },
     {
       "file": "rust-engine/build/c_ir.rs",
-      "checksum": "e620c21ed0a03e346d192e278fdee7c73a2d1f5eff4d8181d376a811aa0bb1d5"
+      "checksum": "d98ae2cadc6fd69bbec7cfffe2bcfd1edb77c3c392952cb5e8cd9cc50b79cc1a"
     },
     {
       "file": "rust-engine/build/lean.rs",
@@ -3471,6 +3471,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "6649f0dfd1d1bbe4c8d52ba8a682560486562bec245027ff697bb9954313f952",
+  "verified_logic_hash": "7ff1b5dbf9b62eded8828d1220e0341ed95a16537aab7128677f4bbea674d87d",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

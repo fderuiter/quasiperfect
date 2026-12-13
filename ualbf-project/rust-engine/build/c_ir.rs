@@ -123,11 +123,15 @@ pub fn discover_c_ir_files(dir: &Path, c_files: &mut Vec<PathBuf>) -> std::io::R
 pub fn generate_dynamic_stubs_source(c_files: &[PathBuf]) -> String {
     let mut extern_funcs = HashSet::new();
     let mut defined_funcs = HashSet::new();
+    let mut references_register_tag_attr = false;
 
     for f in c_files {
         if let Ok(content) = fs::read_to_string(f) {
             for mut line in content.lines() {
                 line = line.trim();
+                if line.contains("l_Lean_registerTagAttribute(") {
+                    references_register_tag_attr = true;
+                }
                 if let Some(idx) = line.find("extern lean_object* ") {
                     let rest = &line[idx + "extern lean_object* ".len()..];
                     if let Some(end) = rest.find('(') {
@@ -153,6 +157,9 @@ pub fn generate_dynamic_stubs_source(c_files: &[PathBuf]) -> String {
     let mut stubs = String::new();
     stubs.push_str("#include <lean/lean.h>\n#include <stdlib.h>\n\n");
 
+    let references_lean_attributes_init = extern_funcs.contains("initialize_Lean_Attributes")
+        && !defined_funcs.contains("initialize_Lean_Attributes");
+
     let mut extern_funcs_sorted: Vec<_> = extern_funcs.into_iter().collect();
     extern_funcs_sorted.sort();
 
@@ -173,6 +180,21 @@ pub fn generate_dynamic_stubs_source(c_files: &[PathBuf]) -> String {
                 ));
             }
         }
+    }
+
+    // Compile-time Lean 4 tag attribute registration (UALBF/Attributes.lean)
+    // references Lean.Attributes and Lean.registerTagAttribute from libLean.a,
+    // which is not linked into ualbf_engine. Emit no-op runtime stubs only for
+    // those two compile-time metadata symbols when referenced in Lean C-IR.
+    if references_lean_attributes_init {
+        stubs.push_str(
+            "LEAN_EXPORT lean_object* initialize_Lean_Attributes(uint8_t builtin) { (void)builtin; return lean_io_result_mk_ok(lean_box(0)); }\n",
+        );
+    }
+    if references_register_tag_attr && !defined_funcs.contains("l_Lean_registerTagAttribute") {
+        stubs.push_str(
+            "LEAN_EXPORT lean_object* l_Lean_registerTagAttribute(lean_object* name, lean_object* descr, lean_object* validate, lean_object* ref, uint8_t application_time, lean_object* world) { (void)application_time; (void)world; lean_dec(name); lean_dec(descr); lean_dec(validate); lean_dec(ref); return lean_io_result_mk_ok(lean_box(0)); }\n",
+        );
     }
 
     stubs
@@ -303,6 +325,32 @@ LEAN_EXPORT lean_object* lp_ualbf_defined(lean_object* x) { return x; }
         assert!(!stubs.contains("initialize_UALBF_Local"));
         assert!(!stubs.contains("lp_ualbf_defined"));
         assert!(!stubs.contains("regular_helper"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_generate_dynamic_stubs_source_emits_lean_attribute_shims_when_referenced() {
+        let dir = std::env::temp_dir().join(format!(
+            "ualbf_c_ir_attr_stubs_unit_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let attr_file = dir.join("Attributes.c");
+        fs::write(
+            &attr_file,
+            r#"
+lean_object* initialize_Lean_Attributes(uint8_t builtin);
+lean_object* l_Lean_registerTagAttribute(lean_object*, lean_object*, lean_object*, lean_object*, uint8_t, lean_object*);
+"#,
+        )
+        .unwrap();
+
+        let stubs = generate_dynamic_stubs_source(&[attr_file]);
+        assert!(stubs.contains("LEAN_EXPORT lean_object* initialize_Lean_Attributes("));
+        assert!(stubs.contains("LEAN_EXPORT lean_object* l_Lean_registerTagAttribute("));
 
         let _ = fs::remove_dir_all(&dir);
     }
