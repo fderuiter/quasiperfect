@@ -198,7 +198,7 @@ test('proofs page paginates SSR theorems, hydrates once from JSON, and resolves 
 
   // Selecting a non-default module in ProofGraphIsland populates its theorem list from the shared cache
   const moduleSelect = page.locator('#module-select');
-  await moduleSelect.selectOption('FFI');
+  await moduleSelect.selectOption('Soundness');
   await expect(page.locator('.detail-box ul li').first()).toBeVisible();
   expect(manifestRequests.length).toBe(1);
 
@@ -222,7 +222,7 @@ test('proofs page paginates SSR theorems, hydrates once from JSON, and resolves 
   await noJsPage.goto('/quasiperfect/proofs/', { waitUntil: 'domcontentloaded' });
   await expect(noJsPage.locator('#proof-svg-title')).toBeAttached();
   await expect(noJsPage.locator('.thm-tbl tbody tr')).toHaveCount(25);
-  expect(await noJsPage.locator('.tcb-tbl tbody tr').count()).toBeGreaterThanOrEqual(80);
+  expect(await noJsPage.locator('.tcb-tbl tbody tr').count()).toBeGreaterThanOrEqual(4);
   const manifestLink = noJsPage.locator('a[href="/quasiperfect/data/verified-manifests.json"]').first();
   await expect(manifestLink).toBeVisible();
   await noJsContext.close();

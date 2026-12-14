@@ -10,26 +10,6 @@ REPO_ROOT = PROJECT_ROOT.parent
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 
 
-def _make_rust_summary(entries: list[tuple[str, int, int]]) -> dict:
-    """Build a cargo llvm-cov --json --summary-only payload."""
-    files = []
-    for filename, covered, total in entries:
-        pct = (100.0 * covered / total) if total else 100.0
-        files.append(
-            {
-                "filename": f"/app/quasiperfect/ualbf-project/{filename}",
-                "summary": {
-                    "functions": {
-                        "count": total,
-                        "covered": covered,
-                        "percent": pct,
-                    }
-                },
-            }
-        )
-    return {"data": [{"files": files}]}
-
-
 def _write_cobertura_xml(path: Path, entries: list[tuple[str, int, int]]) -> Path:
     """Write a synthetic Cobertura XML report with exact covered/total line counts."""
     classes_xml = []
