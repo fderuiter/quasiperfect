@@ -335,4 +335,10 @@ theorem val_37_ge_30 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_37 : 37 ∈ N.prime
     N.factorization 37 ≥ 30 :=
   hasFloor_improvedPrimeFloorTable_sound (by decide) h_qpn h_37
 
+/-- Pure-kernel certified floor for `p = 47`: `47 ∣ N → v_47(N) ≥ 6`. -/
+@[ualbf_core_theorem]
+theorem val_47_ge_6 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_47 : 47 ∈ N.primeFactors) :
+    N.factorization 47 ≥ 6 :=
+  hasFloor_improvedPrimeFloorTable_sound (by decide) h_qpn h_47
+
 end UALBF.QPN.ValuationOrderCert

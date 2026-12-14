@@ -23,4 +23,16 @@ theorem qpn_div_3_omega_ge_8_outside_fermat_high_exp {N : ℕ}
     checkDiv3Omega8_conditional_sound rootSkeleton shardSpecs shardMap cert_ok N h_qpn h3 hnot
   omega
 
+/-- Unconditional pure-kernel machine-checked lower bound: every quasiperfect number
+    divisible by `3` and not divisible by `5` has at least `8` distinct prime factors.
+    Since `FermatStemHighExp N` requires `5 ∈ N.primeFactors`, `¬(5 ∣ N)` immediately
+    discharges `¬ FermatStemHighExp N`. -/
+@[ualbf_core_theorem]
+theorem qpn_div_3_not_div_5_omega_ge_8 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
+    8 ≤ N.primeFactors.card := by
+  apply qpn_div_3_omega_ge_8_outside_fermat_high_exp h_qpn h3
+  intro hferm
+  exact h5 (Nat.dvd_of_mem_primeFactors hferm.2.2.1)
+
 end UALBF.QPN.Div3Omega8.Div3Omega8Cert
