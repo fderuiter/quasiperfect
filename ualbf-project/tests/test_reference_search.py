@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 import subprocess
 import sys
@@ -19,25 +18,9 @@ import pytest
 
 import cli_util
 import reference_search as rs
-from verify_cert import find_lean_validator, verify_proof_tree_file
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = PROJECT_ROOT.parent
-
-
-def _find_rust_engine_binary() -> Path | None:
-    candidates = [
-        PROJECT_ROOT / "target" / "release" / "ualbf_engine",
-        PROJECT_ROOT / "rust-engine" / "target" / "release" / "ualbf_engine",
-        REPO_ROOT / "target" / "release" / "ualbf_engine",
-    ]
-    cargo_target = os.environ.get("CARGO_TARGET_DIR")
-    if cargo_target:
-        candidates.insert(0, Path(cargo_target) / "release" / "ualbf_engine")
-    for cand in candidates:
-        if cand.is_file() and os.access(cand, os.X_OK):
-            return cand
-    return None
 
 
 class TestExactPrimalityAndFactorization:
@@ -233,7 +216,7 @@ class TestReferenceSearchAndFailClosed:
 
 class TestProofTreeEmissionAndVerification:
     @pytest.mark.parametrize("bound", [100, 1000, 10**6, 10**8])
-    def test_emit_proof_tree_passes_local_and_lean_checker(
+    def test_emit_proof_tree_passes_local_checker(
         self, tmp_path: Path, bound: int
     ) -> None:
         cert = rs.emit_proof_tree(bound)
@@ -244,12 +227,6 @@ class TestProofTreeEmissionAndVerification:
         reloaded = json.loads(out_file.read_text(encoding="utf-8"))
         assert reloaded["bound"] == str(bound)
 
-        if find_lean_validator():
-            result = verify_proof_tree_file(str(out_file))
-            assert isinstance(result, dict)
-            assert result["bound"] == str(bound)
-            assert len(result["sha256"]) == 64
-
     def test_emit_proof_tree_10_to_10_passes_verification(self, tmp_path: Path) -> None:
         bound = 10**10
         cert = rs.emit_proof_tree(bound)
@@ -257,14 +234,8 @@ class TestProofTreeEmissionAndVerification:
         assert out_file.is_file()
         assert out_file.stat().st_size > 0
 
-        if find_lean_validator():
-            result = verify_proof_tree_file(str(out_file))
-            assert isinstance(result, dict)
-            assert result["bound"] == str(bound)
-            assert len(result["sha256"]) == 64
-        else:
-            ok, msg = rs.verify_tree_locally(cert)
-            assert ok, msg
+        ok, msg = rs.verify_tree_locally(cert)
+        assert ok, msg
 
     def test_emit_proof_tree_aborts_on_forced_factorization_failure(self) -> None:
         def failing_factor(
@@ -626,37 +597,6 @@ class TestCrossCheckWithRustEmitterAndBruteForce:
         assert cert["tree"]["not_div"]["node"] == "split_prime_power"
         assert cert["tree"]["not_div"]["p"] == 5
 
-    @pytest.mark.parametrize("bound", [100, 1000])
-    def test_cross_check_against_rust_engine_emitter_when_built(
-        self, tmp_path: Path, bound: int
-    ) -> None:
-        engine = _find_rust_engine_binary()
-        if engine is None:
-            pytest.skip("Compiled Rust ualbf_engine binary not built")
-
-        rust_out = tmp_path / f"rust_tree_{bound}.json"
-        proc = subprocess.run(
-            [str(engine), "--emit-proof-tree", str(bound), str(rust_out)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, proc.stderr
-
-        rust_cert = json.loads(rust_out.read_text(encoding="utf-8"))
-        py_cert = rs.emit_proof_tree(bound)
-
-        ok_rust, msg_rust = rs.verify_tree_locally(rust_cert)
-        ok_py, msg_py = rs.verify_tree_locally(py_cert)
-        assert ok_rust, msg_rust
-        assert ok_py, msg_py
-        assert rust_cert["bound"] == py_cert["bound"] == str(bound)
-        assert py_cert["tree"]["p"] == 3
-        if rust_cert["tree"]["node"] == "split_prime_power":
-            assert rust_cert["tree"]["p"] == 3
-        else:
-            assert rust_cert["tree"]["node"] == "leaf"
-
 
 class TestCLIAndPackagingIntegration:
     def test_parse_bound_formats(self) -> None:
@@ -779,21 +719,21 @@ class TestCLIAndPackagingIntegration:
     ) -> None:
         out_path = tmp_path / "verified_err.json"
 
-        def _fail_verify(path: str) -> None:
+        def _fail_verify(cert: dict[str, object]) -> tuple[bool, str]:
             raise cli_util.CLIInputError(
-                "ERROR: Compiled Lean 4 validator binary not found.",
-                hint="Build it with: cd ualbf-project && make lean",
+                "ERROR: Local proof-tree verification unavailable.",
+                hint="Check the generated certificate.",
                 exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
             )
 
-        monkeypatch.setattr(rs.verify_cert, "verify_proof_tree_file", _fail_verify)
+        monkeypatch.setattr(rs, "verify_tree_locally", _fail_verify)
 
         rc = rs.main(["--bound", "10^4", "--output", str(out_path), "--verify"])
         captured = capsys.readouterr()
         assert rc == cli_util.EXIT_RUNTIME_IO_ERROR
-        assert "ERROR: Compiled Lean 4 validator binary not found." in captured.err
+        assert "ERROR: Local proof-tree verification unavailable." in captured.err
         assert "ERROR: ERROR:" not in captured.err
-        assert "Hint: Build it with: cd ualbf-project && make lean" in captured.err
+        assert "Hint: Check the generated certificate." in captured.err
         assert "Traceback" not in captured.err
 
     def test_cli_invalid_bipartition_threshold_returns_config_error_without_traceback(
@@ -830,19 +770,21 @@ class TestCLIAndPackagingIntegration:
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         out_path = tmp_path / "verified_ok.json"
-        verified_paths: list[str] = []
+        verified_certs: list[dict[str, object]] = []
 
-        def _ok_verify(path: str) -> None:
-            verified_paths.append(path)
+        def _ok_verify(cert: dict[str, object]) -> tuple[bool, str]:
+            verified_certs.append(cert)
+            return True, "ok"
 
-        monkeypatch.setattr(rs.verify_cert, "verify_proof_tree_file", _ok_verify)
+        monkeypatch.setattr(rs, "verify_tree_locally", _ok_verify)
 
         rc = rs.main(["--bound", "10^4", "--output", str(out_path), "--verify"])
         captured = capsys.readouterr()
         assert rc == 0
         assert captured.err == ""
         assert out_path.is_file()
-        assert verified_paths == [str(out_path)]
+        assert len(verified_certs) == 1
+        assert verified_certs[0]["bound"] == "10000"
 
     def test_cli_search_mode_rejects_output_flag(
         self,
@@ -927,7 +869,7 @@ class TestCLIAndPackagingIntegration:
     ) -> None:
         out_path = tmp_path / "cfg_err.json"
 
-        def _fail_config(path: str) -> None:
+        def _fail_config(cert: dict[str, object]) -> tuple[bool, str]:
             raise cli_util.CLIInputError(
                 "ERROR: Invalid proof-tree config.",
                 hint="Check flags.",
@@ -935,7 +877,7 @@ class TestCLIAndPackagingIntegration:
                 exit_code=cli_util.EXIT_CONFIG_ERROR,
             )
 
-        monkeypatch.setattr(rs.verify_cert, "verify_proof_tree_file", _fail_config)
+        monkeypatch.setattr(rs, "verify_tree_locally", _fail_config)
 
         rc_text = rs.main(["--bound", "100", "--output", str(out_path), "--verify"])
         captured_text = capsys.readouterr()
@@ -976,9 +918,9 @@ class TestCLIAndPackagingIntegration:
 
         out_path = tmp_path / "json_tree.json"
         monkeypatch.setattr(
-            rs.verify_cert,
-            "verify_proof_tree_file",
-            lambda path: print("verified ok"),
+            rs,
+            "verify_tree_locally",
+            lambda cert: (True, "ok"),
         )
         rc_pt = rs.main(
             ["--bound", "10^4", "--output", str(out_path), "--verify", "--json"]
@@ -1015,9 +957,9 @@ class TestCLIAndPackagingIntegration:
             re.MULTILINE,
         )
         assert re.search(r"^\.PHONY:.*\breference-proof-tree\b", makefile, re.MULTILINE)
-        assert re.search(r"^reference-proof-tree:\s*lean\s*##", makefile, re.MULTILINE)
+        assert re.search(r"^reference-proof-tree:\s*##", makefile, re.MULTILINE)
         assert "python3 reference_search.py" in makefile
-        assert "verify_cert.py --proof-tree" in makefile
+        assert "--verify" in makefile
 
     @pytest.mark.parametrize(
         "e,expected_ok", [(2, True), (3, True), (1, False), (4, False)]

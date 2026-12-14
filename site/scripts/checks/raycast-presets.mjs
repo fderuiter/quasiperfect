@@ -150,22 +150,7 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
   }
 
   const ualbfDirAvailable = fs.existsSync(ualbfDir);
-  const factorizationRsPath =
-    process.env.UALBF_FACTORIZATION_RS_PATH || path.join(ualbfDir, 'rust-engine', 'src', 'math', 'factorization.rs');
   const tcbMdPath = process.env.UALBF_TCB_MD_PATH || path.join(ualbfDir, 'TCB.md');
-
-  if (ualbfDirAvailable || process.env.UALBF_FACTORIZATION_RS_PATH) {
-    if (!fs.existsSync(factorizationRsPath)) {
-      fail(`Missing factorization.rs at ${factorizationRsPath} for citation verification`);
-    } else {
-      const factorizationSrc = fs.readFileSync(factorizationRsPath, 'utf-8');
-      for (const requiredSymbol of ['pub fn verified_is_prime(', 'pub fn generate_and_verify_pocklington(']) {
-        if (!factorizationSrc.includes(requiredSymbol)) {
-          fail(`Missing expected symbol "${requiredSymbol}" in ${factorizationRsPath}`);
-        }
-      }
-    }
-  }
 
   if (ualbfDirAvailable || process.env.UALBF_TCB_MD_PATH) {
     if (!fs.existsSync(tcbMdPath)) {
@@ -173,12 +158,12 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
     } else {
       const tcbSrc = fs.readFileSync(tcbMdPath, 'utf-8');
       for (const requiredMarker of [
-        '## 3. Formally Verified Primality, Compositeness, and Sidecar Resolution Witness Checking',
+        '## 2. Pure-Init Primality, Compositeness, and Sidecar Resolution Checkers',
         'checkPrimalityCert_sound',
         'checkCompositenessWitness_sound',
       ]) {
         if (!tcbSrc.includes(requiredMarker)) {
-          fail(`Missing expected TCB.md §3 marker "${requiredMarker}" in ${tcbMdPath}`);
+          fail(`Missing expected TCB.md marker "${requiredMarker}" in ${tcbMdPath}`);
         }
       }
     }

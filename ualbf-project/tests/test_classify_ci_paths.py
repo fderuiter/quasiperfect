@@ -31,7 +31,11 @@ def _git_ls_files() -> list[str]:
         cwd=REPO_ROOT,
         text=True,
     )
-    return [line.strip() for line in output.splitlines() if line.strip()]
+    return [
+        line.strip()
+        for line in output.splitlines()
+        if line.strip() and (REPO_ROOT / line.strip()).exists()
+    ]
 
 
 def _tracked_files_under(rel_dir: str) -> list[str]:
@@ -73,15 +77,11 @@ def test_every_script_in_ualbf_scripts_routes_to_exact_required_flags() -> None:
     expected_by_script = {
         "ualbf-project/scripts/classify_ci_paths.py": FULL,
         "ualbf-project/scripts/materialize_manifests.py": FULL,
-        "ualbf-project/scripts/check_cert_axioms.py": CORE_PYTHON,
         "ualbf-project/scripts/check_literals.py": CORE_PYTHON,
-        "ualbf-project/scripts/export_lean_specs.py": CORE_PYTHON,
         "ualbf-project/scripts/check_coverage_gates.py": CORE_PYTHON,
         "ualbf-project/scripts/check-code-quality.sh": CORE_PYTHON,
         "ualbf-project/scripts/check_lean_fmt.sh": CORE_PYTHON,
         "ualbf-project/scripts/fetch_proofwidgets_assets.sh": CORE_PYTHON,
-        "ualbf-project/scripts/query_lean_theorems.lean": CORE_PYTHON,
-        "ualbf-project/scripts/setup_lean_validator.sh": CORE_PYTHON,
         "ualbf-project/scripts/verify_paper_sync.py": PAPER_PYTHON,
         "ualbf-project/scripts/validate_paper.py": PAPER_PYTHON,
         "ualbf-project/scripts/parse_latex_log.py": PAPER_PYTHON,
@@ -89,10 +89,6 @@ def test_every_script_in_ualbf_scripts_routes_to_exact_required_flags() -> None:
         "ualbf-project/scripts/check_action_pins.py": PYTHON_ONLY,
         "ualbf-project/scripts/check_python_quality.py": PYTHON_ONLY,
         "ualbf-project/scripts/check_readme_humanization.py": PYTHON_ONLY,
-        "ualbf-project/scripts/refresh_tcb_hashes.py": PYTHON_ONLY,
-        "ualbf-project/scripts/sync_active_file_indices.py": PYTHON_ONLY,
-        "ualbf-project/scripts/validate_docs.py": PYTHON_ONLY,
-        "ualbf-project/scripts/validate_tuning_guide.py": PYTHON_ONLY,
     }
 
     on_disk_scripts = sorted(
@@ -113,11 +109,6 @@ def test_every_script_in_ualbf_scripts_routes_to_exact_required_flags() -> None:
 
 def test_every_package_and_paper_file_routes_to_exact_required_flags() -> None:
     expected_by_dir = {
-        "ualbf-project/auditor_lib/": CORE_PYTHON,
-        "ualbf-project/verifier_lib/": CORE_PYTHON,
-        "ualbf-project/spec_export_lib/": CORE_PYTHON,
-        "ualbf-project/metadata_lib/": CORE_PYTHON,
-        "ualbf-project/cert_lib/": CORE_PYTHON_PAPER,
         "ualbf-project/paper/": PAPER_PYTHON,
     }
     for rel_dir, expected_flags in expected_by_dir.items():
@@ -127,63 +118,37 @@ def test_every_package_and_paper_file_routes_to_exact_required_flags() -> None:
                 f"{tracked_path}: expected {expected_flags}, got {match.flags} (rule={match.rule_name})"
             )
 
-    # Top-level core and paper Python entrypoints
-    for path in (
-        "ualbf-project/auditor.py",
-        "ualbf-project/verify_cert.py",
-        "ualbf-project/verify_metadata.py",
-        "ualbf-project/lean_util.py",
-    ):
-        assert classify_ci_paths.classify_path(path).flags == CORE_PYTHON, path
-
     for path in (
         "ualbf-project/cert_util.py",
         "ualbf-project/cli_util.py",
         "ualbf-project/env_util.py",
         "ualbf-project/hash_util.py",
-        "ualbf-project/matrix_utils.py",
         "ualbf-project/time_utils.py",
     ):
         assert classify_ci_paths.classify_path(path).flags == CORE_PYTHON_PAPER, path
 
 
-def test_rust_and_lean_paths_trigger_expected_ci_flags() -> None:
-    core_config_paths = [
-        "ualbf-project/Cargo.toml",
-        "ualbf-project/Cargo.lock",
-        "ualbf-project/clippy.toml",
-        "ualbf-project/rustfmt.toml",
-        "ualbf-project/coverage_ratchet.json",
-        "ualbf-project/profile.json",
-    ]
-    for path in core_config_paths:
-        match = classify_ci_paths.classify_path(path)
-        assert match.flags == CORE_PYTHON_PAPER, path
-        assert match.flags.paper is True
-        assert match.flags.frontend_static is False
-        assert match.flags.frontend_full is False
+def test_lean_and_core_config_paths_trigger_expected_ci_flags() -> None:
+    match = classify_ci_paths.classify_path("ualbf-project/coverage_ratchet.json")
+    assert match.flags == CORE_PYTHON_PAPER
+    assert match.flags.paper is True
+    assert match.flags.frontend_static is False
+    assert match.flags.frontend_full is False
 
     for rel_dir in (
-        "ualbf-project/rust-engine/",
-        "ualbf-project/verification-lib/",
+        "NumberTheory/",
+        "Quasiperfect/",
+        "QuasiperfectCerts/",
+        "Search/",
     ):
         for tracked_path in _tracked_files_under(rel_dir):
             match = classify_ci_paths.classify_path(tracked_path)
-            assert match.flags == CORE_PYTHON_PAPER, (
-                f"{tracked_path}: expected {CORE_PYTHON_PAPER}, got {match.flags}"
+            assert match.flags == CORE_PYTHON_PAPER_FRONTEND_STATIC, (
+                f"{tracked_path}: expected {CORE_PYTHON_PAPER_FRONTEND_STATIC}, got {match.flags}"
             )
             assert match.flags.paper is True
-            assert match.flags.frontend_static is False
+            assert match.flags.frontend_static is True
             assert match.flags.frontend_full is False
-
-    for tracked_path in _tracked_files_under("ualbf-project/lean4-proofs/"):
-        match = classify_ci_paths.classify_path(tracked_path)
-        assert match.flags == CORE_PYTHON_PAPER_FRONTEND_STATIC, (
-            f"{tracked_path}: expected {CORE_PYTHON_PAPER_FRONTEND_STATIC}, got {match.flags}"
-        )
-        assert match.flags.paper is True
-        assert match.flags.frontend_static is True
-        assert match.flags.frontend_full is False
 
 
 def test_frontend_paths_route_to_frontend_only() -> None:
@@ -217,7 +182,6 @@ def test_editor_config_docs_and_doc_allowlist_routing() -> None:
         "AGENTS.md",
         "ualbf-project/TODO.md",
         "ualbf-project/TCB.md",
-        "ualbf-project/TUNING.md",
         "ualbf-project/ENV_REFERENCE.md",
         ".jules/skills/tdd/SKILL.md",
         "ualbf-project/prototypes/experiment.py",
@@ -225,11 +189,6 @@ def test_editor_config_docs_and_doc_allowlist_routing() -> None:
     for path in static_only_paths:
         result = classify_ci_paths.classify_paths([path])
         assert result.flags == NONE, f"{path}: got {result.flags}"
-
-    doc_allowlist = classify_ci_paths.classify_paths(
-        ["ualbf-project/doc_allowlist.json"]
-    )
-    assert doc_allowlist.flags == PYTHON_ONLY
 
 
 @pytest.mark.parametrize(
@@ -258,78 +217,19 @@ def test_fail_closed_on_empty_invalid_traversal_or_unrecognized_paths(
 
 
 def test_replay_audit_commits() -> None:
-    """Replay the four audited commits verifying zero gate bypasses and zero frontend over-triggers."""
-    # d0a8676 (PR #809): core Python modules + cert_util.py + dashboard + tests
-    commit_d0a8676 = [
+    """Replay representative commits verifying zero gate bypasses and zero frontend over-triggers."""
+    # Core Python modules + cert_util.py + tests
+    commit_core_py = [
         "pyproject.toml",
-        "ualbf-project/auditor.py",
-        "ualbf-project/auditor_lib/bindings.py",
-        "ualbf-project/auditor_lib/docs.py",
-        "ualbf-project/auditor_lib/env.py",
-        "ualbf-project/auditor_lib/imports.py",
-        "ualbf-project/auditor_lib/json_output.py",
-        "ualbf-project/auditor_lib/manifest.py",
-        "ualbf-project/auditor_lib/manifest_lean.py",
-        "ualbf-project/auditor_lib/staging.py",
         "ualbf-project/cert_util.py",
-        "ualbf-project/dashboard/lean_status.py",
-        "ualbf-project/dashboard/pipeline.py",
-        "ualbf-project/dashboard/rendering.py",
-        "ualbf-project/dashboard/telemetry.py",
-        "ualbf-project/dashboard/trace_writer.py",
-        "ualbf-project/matrix_utils.py",
-        "ualbf-project/tests/test_dashboard_scope_metadata.py",
-        "ualbf-project/tests/test_python_lint_config.py",
-        "ualbf-project/tests/test_terminal_dashboard_integration.py",
-        "ualbf-project/time_utils.py",
-        "ualbf-project/verifier_lib/audit.py",
-        "ualbf-project/verifier_lib/certificate.py",
-        "ualbf-project/verifier_lib/cli.py",
-        "ualbf-project/verifier_lib/manifest.py",
-        "ualbf-project/verifier_lib/meta.py",
-        "ualbf-project/verifier_lib/proof_tree.py",
-        "ualbf-project/verifier_lib/trace.py",
-        "ualbf-project/verifier_lib/witnesses.py",
-    ]
-    res_d0a8676 = classify_ci_paths.classify_paths(commit_d0a8676)
-    assert res_d0a8676.flags == CORE_PYTHON_PAPER
-    assert res_d0a8676.fallback_paths == ()
-
-    # 8ddb89c (PR #799): auditor_lib, cert_lib, spec_export_lib, metadata_lib, verifier_lib, verify_cert.py
-    commit_8ddb89c = [
-        "pyproject.toml",
-        "ualbf-project/auditor_lib/bindings.py",
-        "ualbf-project/cert_lib/envelope.py",
-        "ualbf-project/cert_lib/json_loader.py",
-        "ualbf-project/cert_lib/schema.py",
-        "ualbf-project/cert_lib/signing.py",
-        "ualbf-project/dashboard/pipeline.py",
-        "ualbf-project/docs_validation_lib/cli.py",
-        "ualbf-project/metadata_lib/runner.py",
-        "ualbf-project/spec_export_lib/runner.py",
-        "ualbf-project/verifier_lib/certificate.py",
-        "ualbf-project/verify_cert.py",
-        "ualbf-project/verify_metadata.py",
-    ]
-    res_8ddb89c = classify_ci_paths.classify_paths(commit_8ddb89c)
-    assert res_8ddb89c.flags == CORE_PYTHON_PAPER
-    assert res_8ddb89c.fallback_paths == ()
-
-    # d790b96 (PR #785): auditor.py, auditor_lib, cli_util.py, verifier_lib/cli.py
-    commit_d790b96 = [
-        "ualbf-project/auditor.py",
-        "ualbf-project/auditor_lib/env.py",
-        "ualbf-project/auditor_lib/json_output.py",
-        "ualbf-project/auditor_lib/manifest.py",
         "ualbf-project/cli_util.py",
-        "ualbf-project/tests/test_auditor_transactional_and_check.py",
+        "ualbf-project/time_utils.py",
+        "ualbf-project/tests/test_python_lint_config.py",
         "ualbf-project/tests/test_cli_error_handling.py",
-        "ualbf-project/tests/test_verify_cert_json.py",
-        "ualbf-project/verifier_lib/cli.py",
     ]
-    res_d790b96 = classify_ci_paths.classify_paths(commit_d790b96)
-    assert res_d790b96.flags == CORE_PYTHON_PAPER
-    assert res_d790b96.fallback_paths == ()
+    res_core_py = classify_ci_paths.classify_paths(commit_core_py)
+    assert res_core_py.flags == CORE_PYTHON_PAPER
+    assert res_core_py.fallback_paths == ()
 
     # 26c143f (PR #813): editor/devcontainer/README only
     commit_26c143f = [

@@ -17,7 +17,6 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 import materialize_manifests  # noqa: E402
-from auditor_lib.env import GHOST_PRUNING_BINDINGS  # noqa: E402
 
 
 def _make_sample_repo(tmp_path: Path) -> tuple[Path, Path, dict]:
@@ -31,22 +30,18 @@ def _make_sample_repo(tmp_path: Path) -> tuple[Path, Path, dict]:
     extra_file = repo_root / "Quasiperfect" / "Extra.lean"
     extra_file.write_text("-- extra\n", encoding="utf-8")
 
-    theorems = []
-    for lean_thm in sorted(set(GHOST_PRUNING_BINDINGS.values())):
-        theorems.append(
-            {
-                "name": lean_thm,
-                "file": "NumberTheory/Arithmetic.lean",
-                "status": "proven",
-            }
-        )
-    theorems.append(
+    theorems = [
+        {
+            "name": "UALBF.Pure.Arithmetic.lemma_pocklington_certificate",
+            "file": "NumberTheory/Arithmetic.lean",
+            "status": "proven",
+        },
         {
             "name": "UALBF.QPN.ABCBridge.qpn_abc_example",
             "file": "Quasiperfect/Extra.lean",
             "status": "conjectural",
-        }
-    )
+        },
+    ]
 
     manifest = {
         "schema_version": "2.0",
@@ -60,23 +55,9 @@ def _make_sample_repo(tmp_path: Path) -> tuple[Path, Path, dict]:
     return repo_root, manifest_path, manifest
 
 
-def test_materialize_and_main_roundtrip(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+def test_materialize_and_main_roundtrip(tmp_path: Path):
     repo_root, manifest_path, _ = _make_sample_repo(tmp_path)
     out_dir = tmp_path / "out"
-
-    monkeypatch.setattr(
-        materialize_manifests,
-        "parse_semantic_verification_report",
-        lambda *_args, **_kwargs: [
-            {
-                "section": "1. Test",
-                "lean_symbols": ["a"],
-                "rust_functions": ["b"],
-            }
-        ],
-    )
 
     rc = materialize_manifests.main(
         [
@@ -100,13 +81,8 @@ def test_materialize_and_main_roundtrip(
 
     proof_data = json.loads(proof_path.read_text(encoding="utf-8"))
     assert proof_data["bounds_manifest_hash"] == expected_bounds_hash
-    assert set(proof_data["ghost_pruning_bindings"].keys()) == set(
-        GHOST_PRUNING_BINDINGS.keys()
-    )
-    for rust_fn, lean_thm in GHOST_PRUNING_BINDINGS.items():
-        binding = proof_data["ghost_pruning_bindings"][rust_fn]
-        assert binding["lean_theorem"] == lean_thm
-        assert len(binding["theorem_hash"]) == 64
+    assert proof_data["ghost_pruning_bindings"] == {}
+    assert proof_data["cross_language_bindings"] == []
 
     conjectural = [t for t in proof_data["theorems"] if t["status"] == "conjectural"]
     assert len(conjectural) == 1
@@ -115,7 +91,6 @@ def test_materialize_and_main_roundtrip(
     proof_file_names = {pf["file"] for pf in proof_data["proof_files"]}
     assert "NumberTheory/Arithmetic.lean" in proof_file_names
     assert "Quasiperfect/Extra.lean" in proof_file_names
-    assert len(proof_data["cross_language_bindings"]) == 1
 
 
 def test_materialize_rejects_invalid_inputs(tmp_path: Path):
@@ -138,23 +113,3 @@ def test_materialize_rejects_invalid_inputs(tmp_path: Path):
     )
     with pytest.raises(ValueError, match="'theorems' field must be a list"):
         materialize_manifests.materialize(bad_theorems, out_dir, repo_root)
-
-    missing_ghost = tmp_path / "missing_ghost.json"
-    missing_ghost.write_text(
-        json.dumps(
-            {
-                "bounds": {"a": 1},
-                "theorems": [
-                    "ignored-non-dict",
-                    {
-                        "name": "UALBF.Other.thm",
-                        "file": "NumberTheory/Arithmetic.lean",
-                        "status": "proven",
-                    },
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-    with pytest.raises(ValueError, match="Missing required ghost pruning theorems"):
-        materialize_manifests.materialize(missing_ghost, out_dir, repo_root)

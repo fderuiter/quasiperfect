@@ -34,27 +34,16 @@ compromise mathematical soundness without any visible failure.
 
 \paragraph{Our contribution.}
 The Unified Algebraic-Lattice Bipartition Framework (UALBF) attacks the
-verification gap head-on.  Instead of presenting mathematics and
-computation as separate concerns, the UALBF \emph{fuses} them: the Rust
-search engine calls compiled Lean~4 binaries through a C-level Foreign
-Function Interface (FFI)\@.  Critical hot-path operations---512-bit
-modular inverses and exact $\sigma(p^{2e})$
-evaluations---are dispatched into Lean code whose correctness is
-established by formal bridge theorems:
-\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma\_\allowbreak{}eq\_\allowbreak{}sigma}
-proves that the FFI's $\sigma$ computation equals Mathlib's
-sum-of-divisors function, and \texttt{extGcdAux\_\allowbreak{}bezout} establishes
-B\'ezout's identity for the extended GCD underlying every modular inverse.
-Runtime overflow is prevented by 512-bit \texttt{Option~U512} exports
-(\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma} and
-\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse}, together with the
-limb-wise check
-\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse\_\allowbreak{}ok\_\allowbreak{}limbs})
-that return \texttt{none} whenever $\sigma(p^{2e}) \ge 2^{512}$ or no
-modular inverse exists, preventing truncated values from entering the
-search arithmetic.  The result is a system that executes
-\emph{mathematically certified, C-linked binaries} inside a high-speed,
-lock-free search engine.
+verification gap head-on by collapsing the entire Trusted Computing Base
+(TCB) to the Lean~4 kernel and Mathlib4.  Rather than trusting an
+external search engine or C-FFI bridge, every structural theorem,
+modular obstruction, and finite-case certificate is checked directly
+inside Lean~4 via pure-kernel reflection (\texttt{rfl} with zero
+\texttt{sorry}, zero \texttt{native\_decide}, and zero custom axioms).
+Theorem metadata and axiom audits are emitted directly by the Lean~4
+metaprogramming exporter (\texttt{Search/\allowbreak{}ExportManifest.lean}
+via \texttt{Lean.collectAxioms}), ensuring a single verifiable source of
+truth from formal proofs to published tables and visualisations.
 
 \smallskip
 In this paper, we present the following core contributions:

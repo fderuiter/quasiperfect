@@ -148,25 +148,15 @@ ROUTING_RULES: tuple[PathRule, ...] = (
             "Quasiperfect/",
             "QuasiperfectCerts/",
             "Search/",
-            "ualbf-project/lean4-proofs/",
         ),
     ),
     PathRule(
-        name="rust_and_lean_core",
+        name="lean_and_coverage_config",
         flags=CORE_PYTHON_PAPER_FLAGS,
         exact=frozenset(
             {
-                "ualbf-project/Cargo.toml",
-                "ualbf-project/Cargo.lock",
-                "ualbf-project/clippy.toml",
-                "ualbf-project/rustfmt.toml",
                 "ualbf-project/coverage_ratchet.json",
-                "ualbf-project/profile.json",
             }
-        ),
-        prefixes=(
-            "ualbf-project/rust-engine/",
-            "ualbf-project/verification-lib/",
         ),
     ),
     PathRule(
@@ -177,8 +167,6 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 "docs_manifest.json",
                 "env_manifest.json",
                 "env_manifest.schema.json",
-                "ualbf-project/schema_manifest.json",
-                "ualbf-project/metadata_manifest.json",
             }
         ),
     ),
@@ -191,33 +179,18 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 "ualbf-project/cli_util.py",
                 "ualbf-project/env_util.py",
                 "ualbf-project/hash_util.py",
-                "ualbf-project/matrix_utils.py",
                 "ualbf-project/time_utils.py",
             }
         ),
-        prefixes=("ualbf-project/cert_lib/",),
     ),
     PathRule(
         name="core_python_and_scripts",
         flags=CORE_PYTHON_FLAGS,
         exact=frozenset(
             {
-                "ualbf-project/scripts/check_cert_axioms.py",
                 "ualbf-project/scripts/check_literals.py",
-                "ualbf-project/scripts/export_lean_specs.py",
                 "ualbf-project/scripts/check_coverage_gates.py",
-                "ualbf-project/scripts/query_lean_theorems.lean",
-                "ualbf-project/auditor.py",
-                "ualbf-project/verify_cert.py",
-                "ualbf-project/verify_metadata.py",
-                "ualbf-project/lean_util.py",
             }
-        ),
-        prefixes=(
-            "ualbf-project/auditor_lib/",
-            "ualbf-project/verifier_lib/",
-            "ualbf-project/spec_export_lib/",
-            "ualbf-project/metadata_lib/",
         ),
         dir_suffixes=(("ualbf-project/scripts/", ".sh"),),
     ),
@@ -238,7 +211,6 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         flags=PYTHON_ONLY_FLAGS,
         exact=frozenset(
             {
-                "ualbf-project/doc_allowlist.json",
                 ".github/workflows/pages.yml",
                 ".github/workflows/auto-merge.yml",
                 ".github/workflows/readme-maintenance.yml",
@@ -248,16 +220,10 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 "ualbf-project/scripts/check_action_pins.py",
                 "ualbf-project/scripts/check_python_quality.py",
                 "ualbf-project/scripts/check_readme_humanization.py",
-                "ualbf-project/scripts/refresh_tcb_hashes.py",
-                "ualbf-project/scripts/sync_active_file_indices.py",
-                "ualbf-project/scripts/validate_docs.py",
-                "ualbf-project/scripts/validate_tuning_guide.py",
             }
         ),
         prefixes=(
             "ualbf-project/tests/",
-            "ualbf-project/dashboard/",
-            "ualbf-project/docs_validation_lib/",
             "ualbf-project/reference_search_lib/",
         ),
     ),

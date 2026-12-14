@@ -12,7 +12,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import cert_util
 import validate_paper
 
 scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
@@ -351,7 +350,7 @@ class TestValidatePaperUnit(unittest.TestCase):
                 f.write("% intentionally missing labels\n")
             self.assertFalse(validate_paper.validate_paper_sources(p_dir, tmp_dir))
 
-    def test_manifests_present_without_verification_lib_falls_back_cleanly(self):
+    def test_manifests_present_falls_back_cleanly(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             p_dir = os.path.join(tmp_dir, "paper")
             os.makedirs(p_dir, exist_ok=True)
@@ -372,8 +371,7 @@ class TestValidatePaperUnit(unittest.TestCase):
                     "See \\cref{tab:module_manifest} and \\cref{tab:verification_manifest}.\n"
                 )
 
-            with patch.object(cert_util, "_has_verification_lib", False):
-                self.assertTrue(validate_paper.validate_paper_sources(p_dir, tmp_dir))
+            self.assertTrue(validate_paper.validate_paper_sources(p_dir, tmp_dir))
 
 
 if __name__ == "__main__":

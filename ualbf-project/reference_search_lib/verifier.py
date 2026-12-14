@@ -256,12 +256,15 @@ def _check_prasad_sunitha(state: _VerifyState, reason: dict[str, Any]) -> str | 
 
 @lru_cache(maxsize=1)
 def _load_euler_ceilings() -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
-    """Load proven Euler totient ceilings from `bounds_manifest.json`.
+    """Load proven Euler totient ceilings from `bounds_manifest.json`, with
+    fallback to the canonical constants in `NumberTheory/Constants.lean`.
 
     Returns ``((coprime15_num, coprime15_den), (div5_coprime3_num, div5_coprime3_den),
     (div3_num, div3_den))``.
     """
     manifest_path = Path(__file__).resolve().parent.parent / "bounds_manifest.json"
+    if not manifest_path.is_file():
+        return (20067, 10000), (20067, 10000), (20092, 10000)
     with manifest_path.open("r", encoding="utf-8") as handle:
         data = json.load(handle)
     ec = data["euler_ceiling"]

@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
-import io
 import json
 import sys
 from typing import Any
 
 import cli_util
-import verify_cert
 from reference_search_lib import resolve_reference_search_attr
 from reference_search_lib.dfs import run_reference_search
 from reference_search_lib.factorization import (
@@ -80,7 +77,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--verify",
         action="store_true",
         help=(
-            "Verify the emitted proof tree via verify_cert.py --proof-tree "
+            "Verify the emitted proof tree using the local Python mirror verifier "
             "(requires --mode proof-tree and --output)."
         ),
     )
@@ -205,7 +202,11 @@ def main(argv: list[str] | None = None) -> int:
     write_iter_fn = resolve_reference_search_attr(
         "_write_tree_json_iterative", _write_tree_json_iterative
     )
-    verify_cert_mod = resolve_reference_search_attr("verify_cert", verify_cert)
+    from reference_search_lib.verifier import verify_tree_locally
+
+    verify_local_fn = resolve_reference_search_attr(
+        "verify_tree_locally", verify_tree_locally
+    )
 
     try:
         if args.mode == "search":
@@ -243,13 +244,11 @@ def main(argv: list[str] | None = None) -> int:
             out_path = write_tree_fn(cert, args.output)
             if json_mode:
                 if args.verify:
-                    stdout_buf = io.StringIO()
-                    stderr_buf = io.StringIO()
-                    with (
-                        contextlib.redirect_stdout(stdout_buf),
-                        contextlib.redirect_stderr(stderr_buf),
-                    ):
-                        verify_cert_mod.verify_proof_tree_file(str(out_path))
+                    ok, msg = verify_local_fn(cert)
+                    if not ok:
+                        raise ReferenceSearchError(
+                            f"Proof tree verification failed: {msg}"
+                        )
                 cli_util.emit_json_result(
                     cli_util.build_json_envelope(
                         tool="reference_search",
@@ -265,7 +264,12 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"Wrote proof-tree certificate for N <= {bound} to {out_path}")
                 if args.verify:
-                    verify_cert_mod.verify_proof_tree_file(str(out_path))
+                    ok, msg = verify_local_fn(cert)
+                    if not ok:
+                        raise ReferenceSearchError(
+                            f"Proof tree verification failed: {msg}"
+                        )
+                    print(msg)
         elif json_mode:
             cli_util.emit_json_result(
                 cli_util.build_json_envelope(

@@ -94,13 +94,6 @@ jobs:
           fi
 
           cat "$CLASSIFIER_OUT" >> "$GITHUB_OUTPUT"
-          legacy_frontend="$(sed -n 's/^frontend=//p' "$CLASSIFIER_OUT" | tail -n 1)"
-          if ! grep -q '^frontend_static=' "$CLASSIFIER_OUT"; then
-            echo "frontend_static=${legacy_frontend:-true}" >> "$GITHUB_OUTPUT"
-          fi
-          if ! grep -q '^frontend_full=' "$CLASSIFIER_OUT"; then
-            echo "frontend_full=${legacy_frontend:-true}" >> "$GITHUB_OUTPUT"
-          fi
 
   # Stage 1: Fast Parallel Native Checks & Builds
   lint:
@@ -141,7 +134,7 @@ jobs:
           actionlint
           yamllint .github/workflows/*.yml .github/actions/*/action.yml .github/dependabot.yml .pre-commit-config.yaml .yamllint.yml
 
-      - name: Run Python Static Linters, Literals & Doc Validators
+      - name: Run Python Static Linters, Literals & Paper Validators
         run: |
           set -euo pipefail
           cd ualbf-project
@@ -149,14 +142,14 @@ jobs:
           ruff format --check .
           ruff check .
           mypy .
-          python3 scripts/validate_docs.py --check-specs
-          python3 scripts/sync_active_file_indices.py --check
-          python3 scripts/validate_tuning_guide.py
           python3 scripts/validate_paper.py
           python3 scripts/check_readme_humanization.py
 
-      - name: Run Lean Formatting Check
-        run: ualbf-project/scripts/check_lean_fmt.sh
+      - name: Run Lean Formatting & Code Quality Checks
+        run: |
+          set -euo pipefail
+          ualbf-project/scripts/check_lean_fmt.sh
+          ualbf-project/scripts/check-code-quality.sh
 
       - name: Run Markdownlint on Root Docs
         run: |
@@ -189,7 +182,7 @@ jobs:
       - name: Build Lean 4 Proof Libraries (Warnings as Errors)
         run: |
           set -euo pipefail
-          lake build NumberTheory Quasiperfect Search NumberTheory:static Quasiperfect:static Search:static
+          lake build NumberTheory Quasiperfect Search
           lake build QuasiperfectCerts.Bound10Cert
           lake build export-manifest
 
@@ -208,56 +201,6 @@ jobs:
             manifest.json
             ualbf-project/proof_manifest.json
             ualbf-project/bounds_manifest.json
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Package Pre-built Lean Objects
-        if: success()
-        run: |
-          set -euo pipefail
-          tar -czf "${RUNNER_TEMP}/lean-lake.tar.gz" .lake
-
-      - name: Upload Pre-built Lean Objects
-        if: success()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lean-lake
-          path: ${{ runner.temp }}/lean-lake.tar.gz
-          retention-days: 1
-          if-no-files-found: error
-
-  build-vlib:
-    name: Build verification-lib Extension
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: [detect-changes]
-    if: needs.detect-changes.outputs.core == 'true' || needs.detect-changes.outputs.python == 'true' || needs.detect-changes.outputs.paper == 'true'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Python
-        uses: ./.github/actions/setup-python
-        with:
-          install-dev: "false"
-
-      - name: Setup Rust & Cache
-        uses: ./.github/actions/setup-rust
-        with:
-          workspaces: ualbf-project
-          shared-key: verification-lib
-
-      - name: Build verification-lib
-        working-directory: ualbf-project
-        run: make verification-lib
-
-      - name: Upload verification-lib Artifact
-        if: success()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: verification-lib
-          path: ualbf-project/verification_lib.so
           retention-days: 1
           if-no-files-found: error
 
@@ -446,146 +389,12 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Stage 2: Parallel Quality & Release Verification (Rust, Python, Paper)
-  rust:
-    name: Verify Rust Quality, Sync & Release Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    needs: [detect-changes, lean, build-vlib]
-    if: needs.detect-changes.outputs.core == 'true'
-    env:
-      UALBF_SKIP_BUILD_LITERALS_CHECK: "1"
-      GIT_HASH: ${{ github.sha }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Python
-        uses: ./.github/actions/setup-python
-
-      - name: Setup Rust & Cache
-        uses: ./.github/actions/setup-rust
-        with:
-          workspaces: ualbf-project
-          install-llvm-cov: "true"
-
-      - name: Setup Lean 4 Toolchain
-        uses: ./.github/actions/setup-lean
-        with:
-          lake-package-directory: .
-          build: "false"
-          use-mathlib-cache: "false"
-          use-github-cache: "false"
-
-      - name: Download Build-Time Manifest Artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: lean-manifest
-          path: .
-
-      - name: Download Pre-built Lean Objects
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: lean-lake
-          path: ${{ runner.temp }}/lean-artifact
-
-      - name: Download Pre-built verification-lib
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: verification-lib
-          path: ualbf-project
-
-      - name: Populate Pre-built Lean Objects
-        uses: ./.github/actions/populate-lean-objects
-        with:
-          archive-path: ${{ runner.temp }}/lean-artifact/lean-lake.tar.gz
-
-      - name: Stage Native verification_lib for Linker
-        run: |
-          set -euo pipefail
-          mkdir -p ualbf-project/target/release
-          cp -f ualbf-project/verification_lib.so ualbf-project/target/release/libverification_lib.so
-
-      - name: Run Unified Core Quality Checks
-        run: |
-          set -euo pipefail
-          (cd ualbf-project && make check-core SKIP_LEAN_FMT=1) > make_check.log 2>&1 || {
-            cat make_check.log
-            TAIL_MSG="$(tail -n 25 make_check.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}')"
-            echo "::error title=make check-core failed::${TAIL_MSG}"
-            exit 1
-          }
-
-      - name: Write Failure Log to Job Summary
-        if: failure()
-        continue-on-error: true
-        run: |
-          if [ -f make_check.log ]; then
-            {
-              echo "### CI Failure Log"
-              echo '````'
-              cat make_check.log
-              echo '````'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Upload Failure Log Artifact
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-failure-log
-          path: make_check.log
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Verify Workspace Cleanliness & Spec Sync
-        working-directory: ualbf-project
-        run: |
-          set -euo pipefail
-          set +e
-          make verify-sync SKIP_VERIFICATION_LIB=1 2>&1 | tee "${RUNNER_TEMP}/verify_sync.log"
-          rc=${PIPESTATUS[0]}
-          set -e
-          if [ "$rc" -ne 0 ]; then
-            echo "::error title=make verify-sync failed::$(tail -n 15 "${RUNNER_TEMP}/verify_sync.log" | tr '\n' ' ' | tail -c 1200)"
-            exit "$rc"
-          fi
-
-      - name: Upload Rust Coverage Report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-coverage-xml
-          path: ualbf-project/coverage.xml
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Run Cargo Release Tests
-        working-directory: ualbf-project
-        run: |
-          set -euo pipefail
-          cargo test --workspace --release
-          cargo test -p verification-lib --features cli,signing --release
-          cargo test -p ualbf_engine --features lattice --release lattice
-
-      - name: Run Sharded Proof-Tree Bundle Smoke Test
-        working-directory: ualbf-project
-        run: |
-          set -euo pipefail
-          cargo build --release --bin ualbf_engine
-          (cd .. && mkdir -p .lake/build/c && cc -c -fPIC -I"$(lean --print-prefix)/include" -Iualbf-project/lean4-proofs/include ualbf-project/lean4-proofs/ffi.c -o .lake/build/c/ffi.o && lake build validator)
-          TMP_BUNDLE="$(mktemp -d)"
-          trap 'rm -rf "${TMP_BUNDLE}"' EXIT
-          ./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 "${TMP_BUNDLE}/bundle" --shard-depth 2 --threads 2
-          python3 verify_cert.py --proof-tree-bundle "${TMP_BUNDLE}/bundle" --workers 2 --checkpoint "${TMP_BUNDLE}/ckpt.json"
-          python3 verify_cert.py --proof-tree-bundle "${TMP_BUNDLE}/bundle" --workers 2 --checkpoint "${TMP_BUNDLE}/ckpt.json" --json
-
+  # Stage 2: Parallel Quality & Release Verification (Python, Paper)
   python:
     name: Run Python Quality & Coverage Checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [detect-changes, lean, build-vlib]
+    needs: [detect-changes, lean]
     if: needs.detect-changes.outputs.python == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -601,15 +410,9 @@ jobs:
           name: lean-manifest
           path: .
 
-      - name: Download Pre-built verification-lib
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: verification-lib
-          path: ualbf-project
-
       - name: Run Python Quality Checks
         working-directory: ualbf-project
-        run: make check-python SKIP_LITERALS_CHECK=1 SKIP_STATIC_LINTERS=1 SKIP_VERIFICATION_LIB=1
+        run: make check-python SKIP_LITERALS_CHECK=1 SKIP_STATIC_LINTERS=1
 
       - name: Upload Python Coverage Report
         if: always()
@@ -624,7 +427,7 @@ jobs:
     name: Verify Paper Sync & Compile LaTeX PDF
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [detect-changes, lean, build-vlib]
+    needs: [detect-changes, lean]
     if: needs.detect-changes.outputs.paper == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -640,15 +443,9 @@ jobs:
           name: lean-manifest
           path: .
 
-      - name: Download Pre-built verification-lib
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: verification-lib
-          path: ualbf-project
-
       - name: Run Paper Sync & Compliance Checks
         working-directory: ualbf-project
-        run: make check-paper SKIP_VERIFICATION_LIB=1
+        run: make check-paper
 
       - name: Generate Publication-Mode Telemetry Macros
         working-directory: ualbf-project/paper
@@ -696,8 +493,6 @@ jobs:
       - detect-changes
       - lint
       - lean
-      - build-vlib
-      - rust
       - python
       - paper
       - frontend-static
@@ -709,8 +504,6 @@ jobs:
           DETECT_CHANGES_RESULT: ${{ needs.detect-changes.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           LEAN_RESULT: ${{ needs.lean.result }}
-          BUILD_VLIB_RESULT: ${{ needs.build-vlib.result }}
-          RUST_RESULT: ${{ needs.rust.result }}
           PYTHON_RESULT: ${{ needs.python.result }}
           PAPER_RESULT: ${{ needs.paper.result }}
           FRONTEND_STATIC_RESULT: ${{ needs.frontend-static.result }}
@@ -783,19 +576,12 @@ jobs:
             req_lean="true"
           fi
 
-          req_build_vlib="false"
-          if [ "${OUT_CORE}" = "true" ] || [ "${OUT_PYTHON}" = "true" ] || [ "${OUT_PAPER}" = "true" ]; then
-            req_build_vlib="true"
-          fi
-
           req_frontend_static="false"
           if [ "${OUT_FRONTEND_STATIC}" = "true" ] || [ "${OUT_FRONTEND_FULL}" = "true" ]; then
             req_frontend_static="true"
           fi
 
           check_job "lean" "${req_lean}" "${LEAN_RESULT}"
-          check_job "build-vlib" "${req_build_vlib}" "${BUILD_VLIB_RESULT}"
-          check_job "rust" "${OUT_CORE}" "${RUST_RESULT}"
           check_job "python" "${OUT_PYTHON}" "${PYTHON_RESULT}"
           check_job "paper" "${OUT_PAPER}" "${PAPER_RESULT}"
           check_job "frontend-static" "${req_frontend_static}" "${FRONTEND_STATIC_RESULT}"

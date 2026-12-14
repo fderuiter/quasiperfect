@@ -249,20 +249,20 @@ def test_load_proof_manifest_counts_valid_and_live_repo(tmp_path: Path):
     assert manifest_util.load_proof_manifest_counts(ualbf_dir) == expected
     assert manifest_util.load_proof_manifest_counts(manifest_path) == expected
 
-    # Verify against live repository proof_manifest.json dynamically
+    # Verify against live repository proof_manifest.json when materialized at build time
     live_project = Path(__file__).resolve().parent.parent
-    live_raw = json.loads(
-        (live_project / "proof_manifest.json").read_text(encoding="utf-8")
-    )
-    live_counts = manifest_util.load_proof_manifest_counts(live_project)
-    assert live_counts.total == len(live_raw["theorems"])
-    assert live_counts.proof_files == len(live_raw["proof_files"])
-    assert live_counts.proven == sum(
-        1 for t in live_raw["theorems"] if t["status"] == "proven"
-    )
-    assert live_counts.conjectural == sum(
-        1 for t in live_raw["theorems"] if t["status"] == "conjectural"
-    )
+    live_manifest = live_project / "proof_manifest.json"
+    if live_manifest.exists():
+        live_raw = json.loads(live_manifest.read_text(encoding="utf-8"))
+        live_counts = manifest_util.load_proof_manifest_counts(live_project)
+        assert live_counts.total == len(live_raw["theorems"])
+        assert live_counts.proof_files == len(live_raw["proof_files"])
+        assert live_counts.proven == sum(
+            1 for t in live_raw["theorems"] if t["status"] == "proven"
+        )
+        assert live_counts.conjectural == sum(
+            1 for t in live_raw["theorems"] if t["status"] == "conjectural"
+        )
 
 
 def test_load_proof_manifest_counts_missing_and_malformed(tmp_path: Path):

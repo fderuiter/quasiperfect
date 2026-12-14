@@ -268,8 +268,6 @@ def load_bounds(bounds_path: str | None = None) -> dict:
 
 
 def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
-    cert_util.require_verification_lib()
-
     if manifest_path is None:
         try:
             manifest_path = cli_util.get_env_var("UALBF_PROOF_MANIFEST")
@@ -587,13 +585,13 @@ def write_telemetry_tex(
         bounds_exceeded = tel.get("bounds_exceeded", False)
         if bounds_exceeded:
             raise IngestError(
-                "Error: Search space boundaries were exceeded during telemetry capture."
+                "Error: bounds_exceeded is true; search space boundaries were exceeded during telemetry capture."
             )
 
         math_interruptions = tel.get("math_interruptions", 0)
         if math_interruptions > 0:
             raise IngestError(
-                f"Error: Telemetry reported {math_interruptions} math interruptions. Search is incomplete."
+                f"Error: Telemetry reported math_interruptions={math_interruptions}. Search is incomplete."
             )
 
         # Enforce recursive chain of trust before rendering or touching disk

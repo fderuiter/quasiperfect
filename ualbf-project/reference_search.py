@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import sys
 
-import verify_cert
 from reference_search_lib.bounds import (
     LastPrimeSolution,
     abundancy_limit_cutoff,
@@ -93,7 +92,6 @@ __all__ = [
     "sigma_prime_power",
     "solve_last_prime_quadratic",
     "solve_last_prime_tail",
-    "verify_cert",
     "verify_tree_locally",
     "write_proof_tree_json",
 ]

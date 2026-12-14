@@ -1,14 +1,13 @@
 # Contributing to UALBF
 
-Contributions are welcome across the Lean 4 proof library, Rust search engine, Python verification tools, LaTeX paper, and Astro research site.
+Contributions are welcome across the Lean 4 proof library, Python reference and build tooling, LaTeX paper, and Astro research site.
 
 ## Development Environment
 
 Install the native toolchains matching `.github/actions/`:
 
-- **Python (>=3.11) and `uv`**: install project and dev dependencies (`cryptography`, `ruff`, `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, `pygments`, `yamllint`).
-- **Rust (`1.96.0`)**: install via `rustup` with `clippy`, `rustfmt`, and `llvm-tools-preview`, plus native system libraries (`libz3-dev`, `libgmp-dev`, `libuv1-dev`, `libclang-dev`, `m4`, `pkg-config`).
 - **Lean 4**: install via `elan` (version pinned in `lean-toolchain`).
+- **Python (>=3.11) and `uv`**: install project and dev dependencies (`cryptography`, `ruff`, `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, `pygments`, `yamllint`).
 - **Node.js 22 and Biome**: for Astro site changes in `site/` and `site-audit/`.
 
 See [AGENTS.md](AGENTS.md) for the complete local CI-parity guide and per-pipeline commands.
@@ -23,8 +22,8 @@ pre-commit run --all-files
 
 Before opening a pull request, run the checks that match the area you modified from `ualbf-project/`:
 
-- Lean 4 proofs and Rust engine: `make check-core` and `cargo test --workspace --release`
-- Python scripts, manifests, and docs: `make check-python` and `make verify-sync`
+- Lean 4 proofs: `make lean` and `make check-core`
+- Python scripts and tests: `make check-python`
 - LaTeX paper: `make check-paper`
 - Astro research site: `make site-check`
 - Root documentation and SVG prose guardrails: `python3 scripts/check_readme_humanization.py`

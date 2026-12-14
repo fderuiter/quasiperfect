@@ -2,7 +2,6 @@ import Quasiperfect.Basic
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Tactic.Ring
-import Search.FFI
 import Search.SieveSoundness
 import Quasiperfect.BasicProperties
 namespace UALBF.Engine.Mod3Bridge
@@ -11,22 +10,30 @@ open UALBF
 open UALBF.Engine.SieveSoundness
 open UALBF.QPN.BasicProperties
 
+def check_mod_3_loop (p_mod : UInt64) : Nat → UInt64 → UInt64 → Bool
+  | 0, _, sum => sum == 0
+  | n + 1, term, sum =>
+    check_mod_3_loop p_mod n ((term * p_mod) % 3) ((sum + term) % 3)
+
+def check_mod_3_impl (p : UInt64) (two_e : UInt32) : Bool :=
+  check_mod_3_loop (p % 3) (two_e.toNat + 1) 1 0
+
 private lemma ualbf_check_mod_3_loop_spec (p_mod : UInt64) (hp_mod : p_mod.toNat < 3) :
     ∀ (n : ℕ) (term sum : UInt64),
       term.toNat < 3 → sum.toNat < 3 →
-      UALBF.FFI.ualbf_check_mod_3_loop p_mod n term sum = true →
+      check_mod_3_loop p_mod n term sum = true →
       ((sum.toNat : ZMod 3) + (term.toNat : ZMod 3) * ∑ x ∈ Finset.range n, (p_mod.toNat : ZMod 3) ^ x) = 0 := by
   intro n
   induction n with
   | zero =>
     intro term sum _ _ h_loop
-    unfold UALBF.FFI.ualbf_check_mod_3_loop at h_loop
+    unfold check_mod_3_loop at h_loop
     simp only [beq_iff_eq] at h_loop
     subst h_loop
     simp
   | succ k ih =>
     intro term sum h_term h_sum h_loop
-    unfold UALBF.FFI.ualbf_check_mod_3_loop at h_loop
+    unfold check_mod_3_loop at h_loop
     have h_next_term_toNat : ((term * p_mod) % 3).toNat = (term.toNat * p_mod.toNat) % 3 := by
       have h_mul_le : term.toNat * p_mod.toNat ≤ 2 * 2 :=
         Nat.mul_le_mul (by omega) (by omega)
@@ -70,7 +77,7 @@ private lemma ualbf_check_mod_3_loop_spec (p_mod : UInt64) (hp_mod : p_mod.toNat
 @[ualbf_core_theorem]
 theorem ualbf_check_mod_3_soundness_ffi (p : UInt64) (two_e : UInt32) (hp : p.toNat.Prime)
     (h_even : two_e.toNat % 2 = 0)
-    (h_ffi : UALBF.FFI.ualbf_check_mod_3_impl p two_e = true)
+    (h_ffi : check_mod_3_impl p two_e = true)
     {N : ℕ} (h_qpn : IsQuasiperfect N) (h_mod3 : N % 3 = 0) :
     ¬ ExactValuation p.toNat two_e.toNat N := by
   have h_p_mod_lt : (p % 3).toNat < 3 := by

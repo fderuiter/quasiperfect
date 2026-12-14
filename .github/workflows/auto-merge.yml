@@ -70,17 +70,7 @@ jobs:
             cat policy_eval.log
 
             if [ "$POLICY_RC" -eq 0 ] && grep -q "^AUTO_MERGE_ALLOWED=1$" policy_eval.log; then
-              set +e
-              python3 ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt > doc_validation.log 2>&1
-              DOCS_RC=$?
-              set -e
-              cat doc_validation.log
-
-              if [ "$DOCS_RC" -eq 0 ] && ! grep -q "AUTHORITATIVE_TOUCHED=1" doc_validation.log; then
-                ELIGIBLE=true
-              else
-                echo "Documentation classification blocked auto-merge (exit code: $DOCS_RC)."
-              fi
+              ELIGIBLE=true
             else
               echo "Allowlist policy blocked auto-merge (exit code: $POLICY_RC)."
             fi

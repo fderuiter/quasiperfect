@@ -131,7 +131,7 @@ export default function Mod8SieveIsland({ primes, theoremName, theoremChecksum, 
         Select an odd prime <code>p</code> from <code>bounds_manifest.json</code> and even exponent <code>2e</code>.
         Exact client-side <code>BigInt</code> arithmetic computes <code>sigma(p^(2e))</code>, factorizes it, and tests
         whether any odd prime factor <code>q</code> satisfies <code>q ≡ 5 or 7 (mod 8)</code> (
-        <code>ualbf-project/rust-engine/src/sieve.rs</code>).
+        <code>Quasiperfect/Obstruction.lean</code>).
       </p>
 
       <div class="island-controls">

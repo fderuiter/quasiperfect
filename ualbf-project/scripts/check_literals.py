@@ -4,7 +4,7 @@ UALBF Literals and Hardcoded Bounds Check
 =========================================
 
 This script ensures that specific forbidden hardcoded numeric literals and patterns
-are not hardcoded in either Rust source files or Lean proof scripts.
+are not hardcoded in Lean proof scripts.
 Instead, these values should be read from manifest configurations to prevent
 configuration drift. All local testing environments must also conform to this standard.
 """
@@ -13,35 +13,6 @@ import json
 import os
 import re
 import sys
-
-
-def get_rs_files(start_dir):
-    rs_files = []
-    for root, _, files in os.walk(start_dir):
-        for file in files:
-            if file.endswith(".rs") and file != "manifest_constants.rs":
-                rs_files.append(
-                    os.path.relpath(
-                        os.path.join(root, file), os.path.dirname(start_dir)
-                    )
-                )
-    return rs_files
-
-
-FILES_TO_CHECK = get_rs_files(
-    os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "rust-engine",
-        "src",
-    )
-)
-
-FORBIDDEN_PATTERNS = [
-    r"TARGET_ABUNDANCE\s*:\s*f64",
-    r"chunk_size\s*=\s*std::cmp::min\([^,]+,\s*\d+\)",
-    r"<<\s*65",
-    r"2\.058",
-]
 
 
 def strip_comments(content):
@@ -61,9 +32,6 @@ def main():
         for d in ("NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search")
         if os.path.isdir(os.path.join(monorepo_root, d))
     ]
-    legacy_lean_dir = os.path.join(project_root, "lean4-proofs", "UALBF")
-    if os.path.isdir(legacy_lean_dir):
-        lean_search_dirs.append(legacy_lean_dir)
 
     lean_files = []
     for lean_dir in lean_search_dirs:
@@ -76,7 +44,6 @@ def main():
                         "ManifestConstants.lean",
                         "Constants.lean",
                         "ExportManifest.lean",
-                        "FFI.lean",
                     ]
                     and not re.fullmatch(
                         r"(?:Bound|Div3Omega|Smoothness|SigmaSmoothness)\d+Cert(?:Assembly|Shard\d+)?\.lean",
@@ -145,22 +112,6 @@ def main():
     bounds = bounds - ignored_bounds
 
     failed = False
-    for filepath in FILES_TO_CHECK:
-        full_path = os.path.join(project_root, "rust-engine", filepath)
-        try:
-            with open(full_path, encoding="utf-8") as f:
-                content = f.read()
-                for pattern in FORBIDDEN_PATTERNS:
-                    if re.search(pattern, content):
-                        print(
-                            f"ERROR: Found forbidden hardcoded literal matching '{pattern}' in {filepath}",
-                            file=sys.stderr,
-                        )
-                        failed = True
-        except Exception as e:
-            print(f"Failed to read {filepath}: {e}", file=sys.stderr)
-            failed = True
-
     for filepath in lean_files:
         try:
             with open(filepath, encoding="utf-8") as f:

@@ -1,12 +1,14 @@
 import Quasiperfect.Basic
 import Mathlib.Data.Nat.Basic
-import Search.FFI
 import Search.Obstruction
 namespace UALBF.Engine.Mod1155Bridge
 
 open UALBF
-open UALBF.FFI
 open UALBF.Engine.Obstruction
+
+def check_crt_1155_impl (z xl : ℕ) : Bool :=
+  let z2 := z ^ 2
+  (z2 % 3 == xl % 3) && (z2 % 5 == xl % 5) && (z2 % 7 == xl % 7) && (z2 % 11 == xl % 11)
 
 @[ualbf_core_theorem]
 theorem mod_eq_of_mod_eq_of_dvd {a b m d : ℕ} (h_eq : a % m = b % m) (hd : d ∣ m) : a % d = b % d := by
@@ -41,15 +43,15 @@ theorem mod1155_soundness (z v : ℕ) (h : z^2 % 1155 = v % 1155) :
   exact ⟨mod1155_to_mod3 z v h, mod1155_to_mod5 z v h, mod1155_to_mod7 z v h, mod1155_to_mod11 z v h⟩
 
 @[ualbf_core_theorem]
-theorem ualbf_check_crt_1155_sound (z_val x_l_val : U512)
-  (h_prune : ualbf_check_crt_1155_impl z_val x_l_val = false) :
-  (fromU512 z_val) ^ 2 % 1155 ≠ (fromU512 x_l_val) % 1155 := by
-  unfold ualbf_check_crt_1155_impl at h_prune
+theorem ualbf_check_crt_1155_sound (z_val x_l_val : ℕ)
+  (h_prune : check_crt_1155_impl z_val x_l_val = false) :
+  z_val ^ 2 % 1155 ≠ x_l_val % 1155 := by
+  unfold check_crt_1155_impl at h_prune
   intro h_eq
-  have h3 := mod1155_to_mod3 (fromU512 z_val) (fromU512 x_l_val) h_eq
-  have h5 := mod1155_to_mod5 (fromU512 z_val) (fromU512 x_l_val) h_eq
-  have h7 := mod1155_to_mod7 (fromU512 z_val) (fromU512 x_l_val) h_eq
-  have h11 := mod1155_to_mod11 (fromU512 z_val) (fromU512 x_l_val) h_eq
+  have h3 := mod1155_to_mod3 z_val x_l_val h_eq
+  have h5 := mod1155_to_mod5 z_val x_l_val h_eq
+  have h7 := mod1155_to_mod7 z_val x_l_val h_eq
+  have h11 := mod1155_to_mod11 z_val x_l_val h_eq
   simp [h3, h5, h7, h11] at h_prune
 
 /-- When `1155 ∣ s_l`, squaring any term `r_i + c * s_l` in the root progression preserves
@@ -62,12 +64,12 @@ theorem root_progression_sq_mod1155 (r_i c s_l : ℕ) (h_dvd : 1155 ∣ s_l) :
     ring
   rw [h_expand, Nat.add_mul_mod_self_left]
 
-/-- Root-level soundness of `ualbf_check_crt_1155_impl`: if `1155 ∣ s_l` and the check rejects
+/-- Root-level soundness of `check_crt_1155_impl`: if `1155 ∣ s_l` and the check rejects
     the root `r_i`, then every offset `z = r_i + c * s_l` in that progression is also rejected. -/
-theorem ualbf_check_crt_1155_root_sound (r_i x_l : U512) (c s_l : ℕ) (h_dvd : 1155 ∣ s_l)
-    (h_prune : ualbf_check_crt_1155_impl r_i x_l = false) :
-    (fromU512 r_i + c * s_l) ^ 2 % 1155 ≠ fromU512 x_l % 1155 := by
-  rw [root_progression_sq_mod1155 (fromU512 r_i) c s_l h_dvd]
+theorem ualbf_check_crt_1155_root_sound (r_i x_l : ℕ) (c s_l : ℕ) (h_dvd : 1155 ∣ s_l)
+    (h_prune : check_crt_1155_impl r_i x_l = false) :
+    (r_i + c * s_l) ^ 2 % 1155 ≠ x_l % 1155 := by
+  rw [root_progression_sq_mod1155 r_i c s_l h_dvd]
   exact ualbf_check_crt_1155_sound r_i x_l h_prune
 
 /-- Bridges `σ(N) % 1155` to the explicit forbidden residue classes modulo 5, 7, and 11. -/

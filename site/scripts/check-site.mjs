@@ -244,7 +244,6 @@ const expectedIndexMilestones = [
   'UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3',
   'UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3',
   'UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound',
-  'omega_cert.rs',
 ];
 for (const token of expectedIndexMilestones) {
   if (!indexHtml.includes(token)) {
