@@ -46,7 +46,7 @@ def main():
                         "ExportManifest.lean",
                     ]
                     and not re.fullmatch(
-                        r"(?:Bound|Div3Omega|Smoothness|SigmaSmoothness)\d+Cert(?:Assembly|Shard\d+)?\.lean",
+                        r"(?:Bound|Div3Omega|SecondLargest|Smoothness|SigmaSmoothness)\d+Cert(?:Assembly|Shard\d+)?\.lean",
                         file,
                     )
                 ):

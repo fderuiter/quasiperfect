@@ -89,14 +89,14 @@ private lemma sigma_prime_pow_mul_pred {p : ℕ} (hp : p.Prime) (e : ℕ) :
     rw [he2]
     omega
 
-private lemma sigmaPPFast_eq_sigma {p e : ℕ} (hp : p.Prime) :
+lemma sigmaPPFast_eq_sigma {p e : ℕ} (hp : p.Prime) :
     sigmaPPFast p e = sigma (p ^ e) := by
   unfold sigmaPPFast
   simp only [nat_div_eq, nat_sub_eq, nat_pow_eq, nat_add_eq]
   have hpm1 : 0 < p - 1 := by have := hp.two_le; omega
   rw [← sigma_prime_pow_mul_pred hp e, Nat.mul_div_cancel _ hpm1]
 
-private lemma sigmaPPFast_mul_eq_sigma {p e : ℕ} (hp : p.Prime) :
+lemma sigmaPPFast_mul_eq_sigma {p e : ℕ} (hp : p.Prime) :
     Nat.div (Nat.sub (Nat.mul (Nat.pow p e) p) 1) (Nat.sub p 1) = sigma (p ^ e) := by
   simp only [nat_div_eq, nat_sub_eq, nat_mul_eq, nat_pow_eq]
   rw [← pow_succ]
@@ -251,7 +251,7 @@ private lemma lookupImprovedFloor_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
       checkPrimeFloor_even (checkFloorTable_mem improvedPrimeFloorTable_valid e hmem)
     exact ⟨hle, hev⟩
 
-private lemma minExpFor_sound {N p : ℕ} {has3 : Bool}
+lemma minExpFor_sound {N p : ℕ} {has3 : Bool}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
     (h3 : has3 = true → 3 ∣ N) :
@@ -303,7 +303,7 @@ private lemma minExpFor_sound {N p : ℕ} {has3 : Bool}
 
 /-! ### Part 4: Exact Arithmetic & ValidEntries Invariants -/
 
-private lemma prodList_eq_finset {xs : List ℕ} (hnodup : xs.Nodup) :
+lemma prodList_eq_finset {xs : List ℕ} (hnodup : xs.Nodup) :
     prodList xs = ∏ p ∈ xs.toFinset, p := by
   induction xs with
   | nil => simp [Pure.ReflectivePrimitives.prodList]
@@ -314,7 +314,7 @@ private lemma prodList_eq_finset {xs : List ℕ} (hnodup : xs.Nodup) :
     rw [Finset.prod_insert (by simpa using hnot)]
     exact congrArg (p * ·) (ih hnd)
 
-private lemma prodPredList_eq_finset {xs : List ℕ} (hnodup : xs.Nodup) :
+lemma prodPredList_eq_finset {xs : List ℕ} (hnodup : xs.Nodup) :
     prodPredList xs = ∏ p ∈ xs.toFinset, (p - 1) := by
   induction xs with
   | nil => simp [Pure.ReflectivePrimitives.prodPredList]
@@ -338,19 +338,19 @@ private lemma euler_prod_rat_eq {xs : List ℕ} (hnodup : xs.Nodup) (hpr : ∀ p
     rw [Nat.cast_sub (by omega), Nat.cast_one]
 
 /-- Soundness invariant on a list of prime-power entries for a quasiperfect number `N`. -/
-private structure ValidEntries (N : ℕ) (entries : List Entry) : Prop where
+structure ValidEntries (N : ℕ) (entries : List Entry) : Prop where
   nodup : (entries.map (·.p)).Nodup
   mem_pf : ∀ ent ∈ entries, ent.p ∈ N.primeFactors
   exp_le : ∀ ent ∈ entries, ent.e ≤ N.factorization ent.p
   exp_even : ∀ ent ∈ entries, 2 ∣ ent.e
   fixed_eq : ∀ ent ∈ entries, ent.fixed = true → N.factorization ent.p = ent.e
 
-private def ValidEntries.toShared {N : ℕ} {entries : List Entry}
+def ValidEntries.toShared {N : ℕ} {entries : List Entry}
     (hv : ValidEntries N entries) :
     UALBF.QPN.ReflectiveCertSoundness.ValidEntries N entries :=
   ⟨hv.nodup, fun x hx => ⟨hv.mem_pf x hx, hv.exp_le x hx, hv.fixed_eq x hx⟩⟩
 
-private lemma lNumOfFast_eq {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
+lemma lNumOfFast_eq {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
     lNumOfFast entries = lNumOf entries := by
   induction entries with
   | nil => rfl
@@ -366,7 +366,7 @@ private lemma lNumOfFast_eq {N : ℕ} {entries : List Entry} (hv : ValidEntries 
     simp only [lNumOfFast, lNumOf, UALBF.QPN.ReflectiveCertCore.lNumOf, nat_mul_eq,
       sigmaPPFast_eq_sigma hp, UALBF.Pure.ReflectivePrimitives.sigmaPP_eq_sigma hp, ih hv']
 
-private lemma uNumOfFast_eq {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
+lemma uNumOfFast_eq {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
     uNumOfFast entries = uNumOf entries := by
   induction entries with
   | nil => rfl
@@ -382,16 +382,16 @@ private lemma uNumOfFast_eq {N : ℕ} {entries : List Entry} (hv : ValidEntries 
     simp only [uNumOfFast, uNumOf, UALBF.QPN.ReflectiveCertCore.uNumOf, nat_mul_eq,
       sigmaPPFast_eq_sigma hp, UALBF.Pure.ReflectivePrimitives.sigmaPP_eq_sigma hp, ih hv']
 
-private lemma lNumOf_lDenOf_le {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
+lemma lNumOf_lDenOf_le {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
     lNumOf entries * prodPow N (entries.map (·.p)).toFinset ≤
       lDenOf entries * prodSigma N (entries.map (·.p)).toFinset :=
   (ReflectiveCertSoundness.validEntries_bounds hv.toShared).2.2.2.1
 
-private lemma uDenOf_pos {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
+lemma uDenOf_pos {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
     0 < uDenOf entries :=
   (ReflectiveCertSoundness.validEntries_bounds hv.toShared).2.1
 
-private lemma prodSigma_uDenOf_le {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
+lemma prodSigma_uDenOf_le {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
     prodSigma N (entries.map (·.p)).toFinset * uDenOf entries ≤
       prodPow N (entries.map (·.p)).toFinset * uNumOf entries :=
   (ReflectiveCertSoundness.validEntries_bounds hv.toShared).2.2.2.2
@@ -461,7 +461,7 @@ private lemma checkExpWitness_sound {N p e : ℕ} {has3 : Bool} {primesInS : Lis
       exact Nat.dvd_of_mod_eq_zero hw.2
     exact qpn_exp_ne_of_cattaneo h_qpn hp he hr_prime hr_odd hr_mod8 hdvd
 
-private lemma checkExpGap_sound {N p cur target : ℕ} {has3 : Bool} {primesInS : List ℕ}
+lemma checkExpGap_sound {N p cur target : ℕ} {has3 : Bool} {primesInS : List ℕ}
     {wits : List ExpWitness}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
@@ -488,7 +488,7 @@ private lemma checkExpGap_sound {N p cur target : ℕ} {has3 : Bool} {primesInS 
     have hnext_even : 2 ∣ cur + 2 := ⟨c + 1, by omega⟩
     exact ih hnext_even hnext_le hgap.2
 
-private lemma getEntry?_mem {idx : ℕ} {entries : List Entry} {ent : Entry}
+lemma getEntry?_mem {idx : ℕ} {entries : List Entry} {ent : Entry}
     (h : getEntry? idx entries = some ent) : ent ∈ entries := by
   induction entries generalizing idx with
   | nil => simp [getEntry?] at h
@@ -501,7 +501,7 @@ private lemma getEntry?_mem {idx : ℕ} {entries : List Entry} {ent : Entry}
     | succ i =>
       exact List.mem_cons_of_mem x (ih h)
 
-private lemma map_p_updateEntry {idx e' : ℕ} {f' : Bool} {entries : List Entry} :
+lemma map_p_updateEntry {idx e' : ℕ} {f' : Bool} {entries : List Entry} :
     (updateEntry idx e' f' entries).map (·.p) = entries.map (·.p) := by
   induction entries generalizing idx with
   | nil => simp [ReflectiveCertCore.updateEntry]
@@ -512,7 +512,7 @@ private lemma map_p_updateEntry {idx e' : ℕ} {f' : Bool} {entries : List Entry
       simp only [ReflectiveCertCore.updateEntry, List.map_cons]
       exact congrArg (x.p :: ·) ih
 
-private lemma validEntries_updateEntry {N idx e' : ℕ} {f' : Bool} {entries : List Entry}
+lemma validEntries_updateEntry {N idx e' : ℕ} {f' : Bool} {entries : List Entry}
     {ent : Entry}
     (hv : ValidEntries N entries)
     (hget : getEntry? idx entries = some ent)
@@ -569,7 +569,7 @@ private lemma validEntries_updateEntry {N idx e' : ℕ} {f' : Bool} {entries : L
       · exact hf' hfix
   }
 
-private lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List ℕ}
+lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List ℕ}
     {entries : List Entry} {t : StraddleTree}
     (h_qpn : IsQuasiperfect N)
     (h3 : has3 = true → 3 ∣ N)
@@ -662,7 +662,7 @@ private lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List
               rw [map_p_updateEntry]; exact hfull
             exact ih hv_hi hfull_hi hcheck.2
 
-private lemma buildInitEntries_sound {N : ℕ} {has3 v3Fixed4 v7Fixed2 : Bool}
+lemma buildInitEntries_sound {N : ℕ} {has3 v3Fixed4 v7Fixed2 : Bool}
     {primesInS ps : List ℕ} {initExps : List (ℕ × List ExpWitness)} {entries : List Entry}
     (h_qpn : IsQuasiperfect N)
     (h3 : has3 = true → 3 ∣ N)
@@ -876,7 +876,7 @@ private lemma euler_floor_contra {N uNum uDen : ℕ} {chosen rest : List ℕ}
   have _ := hdisj
   nlinarith
 
-private lemma euler_ceil_contra {N : ℕ} {chosen : List ℕ} {has3 : Bool}
+lemma euler_ceil_contra {N : ℕ} {chosen : List ℕ} {has3 : Bool}
     (h_qpn : IsQuasiperfect N)
     (hchosen_nd : chosen.Nodup)
     (hchosen_pf : ∀ p ∈ chosen, p ∈ N.primeFactors)
@@ -998,7 +998,7 @@ private structure ValidDFSState (N : ℕ)
   lDen_le : lDen ≤ prodPow N chosen.toFinset
   l_bound : lNum * prodPow N chosen.toFinset ≤ lDen * prodSigma N chosen.toFinset
 
-private lemma not_mem_of_lt_head {q p : ℕ} {ps : List ℕ}
+lemma not_mem_of_lt_head {q p : ℕ} {ps : List ℕ}
     (hpw : (p :: ps).Pairwise (· < ·)) (hlt : q < p) : q ∉ p :: ps := by
   intro hmem
   rcases List.mem_cons.mp hmem with rfl | hps
@@ -1647,7 +1647,7 @@ private lemma beqShardState_eq {a b : ShardState} (h : beqShardState a b = true)
   rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩
   rw [beqNatList_eq h1, beqNatList_eq h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15]
 
-private lemma memShardSpec_sound {st : ShardState} {specs : List SmoothnessShardSpec}
+lemma memShardSpec_sound {st : ShardState} {specs : List SmoothnessShardSpec}
     (h : memShardSpec st specs = true) :
     ∃ sp ∈ specs, st = sp.state := by
   induction specs with
