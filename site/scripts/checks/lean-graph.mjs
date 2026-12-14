@@ -172,9 +172,20 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, proofManifestPath
       specByModule.set(leanFileToModuleName(ffiFile), ffiSpec);
     }
   }
+  const shardsByParentId = new Map();
+  for (const [shardFile, parentFile] of leanGraph.GROUPED_SHARD_FILES.entries()) {
+    const parentSpec = specByModule.get(leanFileToModuleName(parentFile));
+    if (parentSpec) {
+      specByModule.set(leanFileToModuleName(shardFile), parentSpec);
+      const list = shardsByParentId.get(parentSpec.id) ?? [];
+      list.push(shardFile);
+      shardsByParentId.set(parentSpec.id, list);
+    }
+  }
 
   for (const spec of leanGraph.MODULE_SPECS) {
-    const sourceFiles = spec.id === 'FFI' ? [...leanGraph.EXTRA_FFI_FILES] : [spec.file];
+    const sourceFiles =
+      spec.id === 'FFI' ? [...leanGraph.EXTRA_FFI_FILES] : [spec.file, ...(shardsByParentId.get(spec.id) ?? [])];
     const actualImports = new Set();
     let missingSource = false;
     for (const srcFile of sourceFiles) {
