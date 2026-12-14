@@ -460,7 +460,7 @@ private lemma checkSecondLargestTree_sound {N P fuel : ℕ} {has3 : Bool} {chose
         | true => simp [hfix] at hcheck
         | false =>
           simp only [hfix, cond_false, Bool.and_eq_true, Nat.blt_eq, nat_add_eq] at hcheck
-          have hent_mem : ent ∈ entries := getEntry?_mem hget
+          have hent_mem : ent ∈ entries := getEntry_mem hget
           have hent_pf : ent.p ∈ N.primeFactors := hv.mem_pf ent hent_mem
           have hent_le : ent.e ≤ N.factorization ent.p := hv.exp_le ent hent_mem
           have hent_even : 2 ∣ ent.e := hv.exp_even ent hent_mem

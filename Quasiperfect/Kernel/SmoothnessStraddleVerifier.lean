@@ -488,7 +488,7 @@ lemma checkExpGap_sound {N p cur target : ℕ} {has3 : Bool} {primesInS : List �
     have hnext_even : 2 ∣ cur + 2 := ⟨c + 1, by omega⟩
     exact ih hnext_even hnext_le hgap.2
 
-lemma getEntry?_mem {idx : ℕ} {entries : List Entry} {ent : Entry}
+lemma getEntry_mem {idx : ℕ} {entries : List Entry} {ent : Entry}
     (h : getEntry? idx entries = some ent) : ent ∈ entries := by
   induction entries generalizing idx with
   | nil => simp [getEntry?] at h
@@ -548,7 +548,7 @@ lemma validEntries_updateEntry {N idx e' : ℕ} {f' : Bool} {entries : List Entr
             }) hget x hxa with h1 | h2
           · exact Or.inl (List.mem_cons_of_mem a h1)
           · exact Or.inr h2
-  have hent_mem : ent ∈ entries := getEntry?_mem hget
+  have hent_mem : ent ∈ entries := getEntry_mem hget
   refine {
     nodup := by rw [map_p_updateEntry]; exact hv.nodup
     mem_pf := fun x hx => by
@@ -639,7 +639,7 @@ lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List ℕ}
         | true => simp [hfix] at hcheck
         | false =>
           simp only [hfix, cond_false, Bool.and_eq_true, Nat.blt_eq, nat_add_eq] at hcheck
-          have hent_mem : ent ∈ entries := getEntry?_mem hget
+          have hent_mem : ent ∈ entries := getEntry_mem hget
           have hent_pf : ent.p ∈ N.primeFactors := hv.mem_pf ent hent_mem
           have hent_le : ent.e ≤ N.factorization ent.p := hv.exp_le ent hent_mem
           have hent_even : 2 ∣ ent.e := hv.exp_even ent hent_mem
