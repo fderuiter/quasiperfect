@@ -33,6 +33,8 @@ interface ParsedGraphNode extends LeanModuleNode {
   hasConjectural: boolean;
 }
 
+const CERT_SHARD_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Shard\d+\.lean$/;
+
 const PROOF_LAYERS_LIST: readonly ProofLayer[] = [
   'Layer 0: Basic',
   'Layer 1: Pure',
@@ -195,7 +197,14 @@ export default function ProofGraphIsland({
         }
         const byNode = new Map<string, TheoremSummary[]>();
         for (const t of allTheorems) {
-          const targetNodeId = ffiFileSet.has(t.file) ? 'FFI' : fileToNodeId.get(t.file);
+          let targetNodeId = ffiFileSet.has(t.file) ? 'FFI' : fileToNodeId.get(t.file);
+          if (!targetNodeId) {
+            const shardMatch = t.file.match(CERT_SHARD_RE);
+            if (shardMatch) {
+              const stem = shardMatch[1];
+              targetNodeId = fileToNodeId.get(`${stem}Assembly.lean`) ?? fileToNodeId.get(`${stem}.lean`);
+            }
+          }
           if (!targetNodeId) continue;
           const list = byNode.get(targetNodeId) ?? [];
           list.push(

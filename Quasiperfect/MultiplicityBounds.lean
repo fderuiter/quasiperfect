@@ -4,40 +4,77 @@ import Mathlib.NumberTheory.Divisors
 import Mathlib.Tactic
 import Quasiperfect.Basic
 import Search.SieveSoundness
+import NumberTheory.EulerProduct
 import NumberTheory.Zsigmondy
 import Quasiperfect.BasicProperties
 import Quasiperfect.Coprime3Omega9Cert
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Valuation
+import Quasiperfect.ValuationOrderCert
+import QuasiperfectCerts.Div3Omega8Cert
 /-!
 # QPN Prime-Multiplicity and Divisor-Count Lower Bounds
 
 Proves unconditionally (zero `sorry`, zero custom `axiom`, zero `native_decide`)
-machine-checked lower bounds on `ω(2N + 1)`, `Ω(2N + 1)`, `Ω(N)`, and `τ(N)`
+machine-checked lower bounds on `ω(N)`, `ω(2N + 1)`, `Ω(2N + 1)`, `Ω(N)`, and `τ(N)`
 for every quasiperfect number `N`:
 
+0. **`ω(N)` bound for `15 ∤ N`** (exported in `UALBF.QPN.PrasadSunitha`):
+   - `qpn_not_div_15_omega_ge_8`: `8 ≤ ω(N)` when `¬(15 ∣ N)`
 1. **Zsigmondy valuation-driven `ω(2N + 1)` bound**:
    - `qpn_two_mul_add_one_omega_ge_tau_val_sub_one`:
      For every `p ∈ N.primeFactors`, `τ(v_p(N) + 1) - 1 ≤ ω(2N + 1)`.
 2. **`Ω(2N + 1)` bounds** (via `ω(N) ≤ Ω(2N + 1)`):
    - `qpn_omega_le_two_mul_add_one_bigOmega`: `ω(N) ≤ Ω(2N + 1)`
    - `qpn_two_mul_add_one_bigOmega_ge_7`: `7 ≤ Ω(2N + 1)` (unconditional)
+   - `qpn_two_mul_add_one_bigOmega_ge_8_not_div_15`: `8 ≤ Ω(2N + 1)` when `¬(15 ∣ N)`
    - `qpn_two_mul_add_one_bigOmega_ge_9_coprime_3`: `9 ≤ Ω(2N + 1)` when `gcd(N, 3) = 1`
    - `qpn_two_mul_add_one_bigOmega_ge_8_coprime_3`: `8 ≤ Ω(2N + 1)` when `gcd(N, 3) = 1` (corollary)
-   - `qpn_two_mul_add_one_bigOmega_ge_15_coprime_15`: `15 ≤ Ω(2N + 1)` when `gcd(N, 15) = 1`
+   - `qpn_two_mul_add_one_bigOmega_ge_16_coprime_15`: `16 ≤ Ω(2N + 1)` when `gcd(N, 15) = 1`
+   - `qpn_two_mul_add_one_bigOmega_ge_15_coprime_15`: `15 ≤ Ω(2N + 1)` when `gcd(N, 15) = 1` (corollary)
 3. **`Ω(N)` bounds**:
+   - `qpn_bigOmega_ge_20_div_15`: `20 ≤ Ω(N)` when `15 ∣ N`
+   - `qpn_bigOmega_ge_22_div_3_not_div_5`: `22 ≤ Ω(N)` when `3 ∣ N` and `¬(5 ∣ N)`
    - `qpn_bigOmega_ge_16_div_3`: `16 ≤ Ω(N)` when `3 ∣ N`
    - `qpn_bigOmega_ge_22_div_5_coprime_3`: `22 ≤ Ω(N)` when `gcd(N, 3) = 1` and `5 ∣ N`
    - `qpn_bigOmega_ge_20_div_5_coprime_3`: `20 ≤ Ω(N)` when `gcd(N, 3) = 1` and `5 ∣ N` (corollary)
-   - `qpn_bigOmega_ge_30_coprime_15`: `30 ≤ Ω(N)` when `gcd(N, 15) = 1`
-   - `qpn_bigOmega_ge_16`: `16 ≤ Ω(N)` (unconditional)
+   - `qpn_bigOmega_ge_32_coprime_15`: `32 ≤ Ω(N)` when `gcd(N, 15) = 1`
+   - `qpn_bigOmega_ge_30_coprime_15`: `30 ≤ Ω(N)` when `gcd(N, 15) = 1` (corollary)
+   - `qpn_bigOmega_ge_20`: `20 ≤ Ω(N)` (unconditional)
+   - `qpn_bigOmega_ge_16`: `16 ≤ Ω(N)` (unconditional corollary)
 4. **`τ(N)` (`N.divisors.card`) bounds**:
+   - `qpn_tau_ge_8505_div_15`: `8505 ≤ τ(N)` when `15 ∣ N`
+   - `qpn_tau_ge_30375_div_3_not_div_5`: `30375 ≤ τ(N)` when `3 ∣ N` and `¬(5 ∣ N)`
    - `qpn_tau_ge_3645_div_3`: `3645 ≤ τ(N)` when `3 ∣ N`
    - `qpn_tau_ge_45927_div_5_coprime_3`: `45927 ≤ τ(N)` when `gcd(N, 3) = 1` and `5 ∣ N`
    - `qpn_tau_ge_15309_div_5_coprime_3`: `15309 ≤ τ(N)` when `gcd(N, 3) = 1` and `5 ∣ N` (corollary)
-   - `qpn_tau_ge_14348907_coprime_15`: `14348907 ≤ τ(N)` when `gcd(N, 15) = 1`
-   - `qpn_tau_ge_3645`: `3645 ≤ τ(N)` (unconditional)
+   - `qpn_tau_ge_43046721_coprime_15`: `43046721 ≤ τ(N)` when `gcd(N, 15) = 1`
+   - `qpn_tau_ge_14348907_coprime_15`: `14348907 ≤ τ(N)` when `gcd(N, 15) = 1` (corollary)
+   - `qpn_tau_ge_8505`: `8505 ≤ τ(N)` (unconditional)
+   - `qpn_tau_ge_3645`: `3645 ≤ τ(N)` (unconditional corollary)
 -/
+
+namespace UALBF.QPN.PrasadSunitha
+
+open UALBF
+
+/-- Unconditional 8-factor lower bound whenever `15 ∤ N`: combines the pure-kernel
+    `3 ∣ N ∧ ¬(5 ∣ N) → ω(N) ≥ 8` certificate (`qpn_div_3_not_div_5_omega_ge_8`) with
+    the coprime-to-3 9-factor bound (`qpn_coprime_3_omega_ge_9`). -/
+@[ualbf_core_theorem]
+theorem qpn_not_div_15_omega_ge_8 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : ¬(15 ∣ N)) :
+    8 ≤ N.primeFactors.card := by
+  by_cases h3 : 3 ∣ N
+  · have h5 : ¬(5 ∣ N) := by
+      intro h5
+      exact h15 ((by decide : Nat.Coprime 3 5).mul_dvd_of_dvd_of_dvd h3 h5)
+    exact UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5
+  · have h_cop3 : N.gcd 3 = 1 :=
+      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
+    have h9 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 h_qpn h_cop3
+    omega
+
+end UALBF.QPN.PrasadSunitha
 
 namespace UALBF.QPN.MultiplicityBounds
 
@@ -45,10 +82,13 @@ open Finset Nat
 open UALBF
 open UALBF.Engine.SieveSoundness
 open UALBF.Pure.Arithmetic
+open UALBF.Pure.EulerProduct
 open UALBF.Pure.Zsigmondy
 open UALBF.QPN.BasicProperties
+open UALBF.QPN.Div3Omega8.Div3Omega8Cert
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.Valuation
+open UALBF.QPN.ValuationOrderCert
 
 /-! ### Helper Lemmas -/
 
@@ -229,6 +269,13 @@ theorem qpn_two_mul_add_one_bigOmega_ge_7 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
   exact le_trans h7 (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
 
+/-- Non-15-divisible lower bound: `Ω(2N + 1) ≥ 8` when `¬(15 ∣ N)`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_8_not_div_15 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (h15 : ¬(15 ∣ N)) :
+    8 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (qpn_not_div_15_omega_ge_8 h_qpn h15) (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
+
 /-- Coprime-to-3 lower bound: `Ω(2N + 1) ≥ 9` when `gcd(N, 3) = 1`. -/
 @[ualbf_core_theorem]
 theorem qpn_two_mul_add_one_bigOmega_ge_9_coprime_3 {N : ℕ}
@@ -260,7 +307,357 @@ theorem qpn_two_mul_add_one_bigOmega_ge_15_coprime_15 {N : ℕ} (h_qpn : IsQuasi
     (h_coprime : N.gcd 15 = 1) : 15 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
   le_trans (by omega) (qpn_two_mul_add_one_bigOmega_ge_16_coprime_15 h_qpn h_coprime)
 
+/-! ### Tier-2 Euler-Product Valuation-Count Lemma (`3 ∣ N ∧ ¬(5 ∣ N)`) -/
+
+/-- The 7 smallest primes `p ≥ 7` with `p % 24 ∈ {17, 23}` and `p ∉ {23, 47}`,
+    which are the smallest primes admissible for `v_p(N) = 2` when `3 ∣ N ∧ ¬(5 ∣ N)`. -/
+private def tier2AdmissibleSet : Finset ℕ :=
+  {17, 41, 71, 89, 113, 137, 167}
+
+private lemma tier2AdmissibleSet_card : tier2AdmissibleSet.card = 7 := by decide
+
+private lemma tier2AdmissibleSet_bounds :
+    ∀ q ∈ tier2AdmissibleSet, 2 ≤ q ∧ q ≤ 167 := by decide
+
+private lemma tier2_admissible_small {p : ℕ} (hp_lt : p < 168) (hp_prime : p.Prime)
+    (hmod : p % 24 = 17 ∨ p % 24 = 23) (hne23 : p ≠ 23) (hne47 : p ≠ 47) :
+    p ∈ tier2AdmissibleSet := by
+  have hcases :
+      p = 17 ∨ p = 41 ∨ p = 65 ∨ p = 71 ∨ p = 89 ∨ p = 95 ∨
+      p = 113 ∨ p = 119 ∨ p = 137 ∨ p = 143 ∨ p = 161 ∨ p = 167 := by
+    omega
+  rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · decide
+  · decide
+  · exact absurd hp_prime (by norm_num)
+  · decide
+  · decide
+  · exact absurd hp_prime (by norm_num)
+  · decide
+  · exact absurd hp_prime (by norm_num)
+  · decide
+  · exact absurd hp_prime (by norm_num)
+  · exact absurd hp_prime (by norm_num)
+  · decide
+
+private lemma tier2_euler_prod_le {S : Finset ℕ} (hcard : S.card ≤ 7)
+    (hS : ∀ p ∈ S, p.Prime ∧ (p % 24 = 17 ∨ p % 24 = 23) ∧ p ≠ 23 ∧ p ≠ 47) :
+    ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) ≤
+      ∏ p ∈ tier2AdmissibleSet, ((p : ℚ) / ((p : ℚ) - 1)) := by
+  set T := tier2AdmissibleSet
+  set I := S ∩ T
+  set S_out := S \ I
+  set T_rem := T \ I
+  have hI_sub_S : I ⊆ S := Finset.inter_subset_left
+  have hI_sub_T : I ⊆ T := Finset.inter_subset_right
+  have h_prod_S :
+      (∏ p ∈ S_out, ((p : ℚ) / ((p : ℚ) - 1))) * (∏ p ∈ I, ((p : ℚ) / ((p : ℚ) - 1))) =
+        ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) :=
+    Finset.prod_sdiff hI_sub_S
+  have h_prod_T :
+      (∏ p ∈ T_rem, ((p : ℚ) / ((p : ℚ) - 1))) * (∏ p ∈ I, ((p : ℚ) / ((p : ℚ) - 1))) =
+        ∏ p ∈ T, ((p : ℚ) / ((p : ℚ) - 1)) :=
+    Finset.prod_sdiff hI_sub_T
+  have h_card_le : S_out.card ≤ T_rem.card := by
+    have h1 : S_out.card + I.card = S.card := Finset.card_sdiff_add_card_eq_card hI_sub_S
+    have h2 : T_rem.card + I.card = T.card := Finset.card_sdiff_add_card_eq_card hI_sub_T
+    have hT7 : T.card = 7 := tier2AdmissibleSet_card
+    omega
+  have h_pivot_ge_1 : (1 : ℚ) ≤ (167 : ℚ) / ((167 : ℚ) - 1) := by norm_num
+  have h_S_out_le :
+      ∏ p ∈ S_out, ((p : ℚ) / ((p : ℚ) - 1)) ≤
+        ((167 : ℚ) / ((167 : ℚ) - 1)) ^ S_out.card := by
+    calc ∏ p ∈ S_out, ((p : ℚ) / ((p : ℚ) - 1))
+        ≤ ∏ _p ∈ S_out, ((167 : ℚ) / ((167 : ℚ) - 1)) := by
+          apply Finset.prod_le_prod
+          · intro p hp
+            have hpS : p ∈ S := (Finset.mem_sdiff.mp hp).1
+            have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hS p hpS).1.two_le
+            exact div_nonneg (by linarith) (by linarith)
+          · intro p hp
+            have hpS : p ∈ S := (Finset.mem_sdiff.mp hp).1
+            have hp_notI : p ∉ I := (Finset.mem_sdiff.mp hp).2
+            have hp_notT : p ∉ T := fun hT => hp_notI (Finset.mem_inter.mpr ⟨hpS, hT⟩)
+            obtain ⟨hp_prime, hmod, hne23, hne47⟩ := hS p hpS
+            have hp_ge_168 : 168 ≤ p := by
+              by_contra hlt
+              have hp_lt : p < 168 := by omega
+              exact hp_notT (tier2_admissible_small hp_lt hp_prime hmod hne23 hne47)
+            exact euler_factor_le_of_le (b := 167) (by decide) (by omega)
+      _ = ((167 : ℚ) / ((167 : ℚ) - 1)) ^ S_out.card := by rw [Finset.prod_const]
+  have h_pow_le :
+      ((167 : ℚ) / ((167 : ℚ) - 1)) ^ S_out.card ≤
+        ((167 : ℚ) / ((167 : ℚ) - 1)) ^ T_rem.card :=
+    pow_le_pow_right₀ h_pivot_ge_1 h_card_le
+  have h_T_rem_ge :
+      ((167 : ℚ) / ((167 : ℚ) - 1)) ^ T_rem.card ≤
+        ∏ q ∈ T_rem, ((q : ℚ) / ((q : ℚ) - 1)) := by
+    calc ((167 : ℚ) / ((167 : ℚ) - 1)) ^ T_rem.card
+        = ∏ _q ∈ T_rem, ((167 : ℚ) / ((167 : ℚ) - 1)) := by rw [Finset.prod_const]
+      _ ≤ ∏ q ∈ T_rem, ((q : ℚ) / ((q : ℚ) - 1)) := by
+          apply Finset.prod_le_prod
+          · intro _ _; linarith
+          · intro q hq
+            have hqT : q ∈ T := (Finset.mem_sdiff.mp hq).1
+            obtain ⟨hq2, hq167⟩ := tier2AdmissibleSet_bounds q hqT
+            exact euler_factor_le_of_le hq2 hq167
+  have h_I_nonneg : (0 : ℚ) ≤ ∏ p ∈ I, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    apply Finset.prod_nonneg
+    intro p hp
+    have hpS : p ∈ S := hI_sub_S hp
+    have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hS p hpS).1.two_le
+    exact div_nonneg (by linarith) (by linarith)
+  rw [← h_prod_S, ← h_prod_T]
+  exact mul_le_mul_of_nonneg_right (le_trans (le_trans h_S_out_le h_pow_le) h_T_rem_ge) h_I_nonneg
+
+private lemma tier2_euler_bound_lt_two :
+    ((3 : ℚ) / ((3 : ℚ) - 1)) * ((7 : ℚ) / ((7 : ℚ) - 1)) *
+      ∏ p ∈ tier2AdmissibleSet, ((p : ℚ) / ((p : ℚ) - 1)) < 2 := by
+  unfold tier2AdmissibleSet
+  norm_num
+
+/-- Tier-2 Euler-product valuation-count lemma for `3 ∣ N ∧ ¬(5 ∣ N)`:
+    if `ω(N) ≤ 9`, then at least two prime factors `p ≥ 7` of `N` satisfy `v_p(N) ≥ 4`.
+    Otherwise the Euler product of `N` is bounded above by
+    `(3/2) * (7/6) * ∏_{p ∈ {17,41,71,89,113,137,167}} p/(p-1) = 669803933833/335072460800 < 2`,
+    contradicting `∏_{p ∣ N} p/(p-1) > 2`. -/
+private lemma qpn_div_3_not_div_5_two_high_exp_of_omega_le_9 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N))
+    (h_le9 : N.primeFactors.card ≤ 9) :
+    2 ≤ ((N.primeFactors.erase 3).filter (fun p => 4 ≤ N.factorization p)).card := by
+  by_contra hlt
+  set P := N.primeFactors
+  set E := P.erase 3
+  set H := E.filter (fun p => 4 ≤ N.factorization p)
+  set L := E.filter (fun p => ¬(4 ≤ N.factorization p))
+  have h3_mem : 3 ∈ P := Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
+  have hH_le1 : H.card ≤ 1 := by omega
+  have hE_card : E.card ≤ 8 := by
+    have : E.card = P.card - 1 := Finset.card_erase_of_mem h3_mem
+    omega
+  have hHL_card : H.card + L.card = E.card :=
+    Finset.card_filter_add_card_filter_not (s := E) (p := fun p => 4 ≤ N.factorization p)
+  have h_ge7 : ∀ p ∈ E, 7 ≤ p := by
+    intro p hp
+    have hp_ne3 : p ≠ 3 := (Finset.mem_erase.mp hp).1
+    have hp_mem : p ∈ P := (Finset.mem_erase.mp hp).2
+    have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp_mem
+    have hp_ge3 : 3 ≤ p := qpn_prime_ge_3 h_qpn hp_mem
+    have hp_ne5 : p ≠ 5 := by
+      rintro rfl
+      exact h5 (Nat.dvd_of_mem_primeFactors hp_mem)
+    have hp_odd : p % 2 = 1 := qpn_prime_odd h_qpn hp_mem
+    omega
+  have hL_adm : ∀ p ∈ L, p.Prime ∧ (p % 24 = 17 ∨ p % 24 = 23) ∧ p ≠ 23 ∧ p ≠ 47 := by
+    intro p hp
+    have hpE : p ∈ E := (Finset.mem_filter.mp hp).1
+    have hp_lt4 : ¬(4 ≤ N.factorization p) := (Finset.mem_filter.mp hp).2
+    have hp_mem : p ∈ P := (Finset.mem_erase.mp hpE).2
+    have hp_ne3 : p ≠ 3 := (Finset.mem_erase.mp hpE).1
+    have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp_mem
+    have hp_odd : p % 2 = 1 := qpn_prime_odd h_qpn hp_mem
+    have h_not_mod8_3 : p % 8 ≠ 3 := fun hm =>
+      hp_lt4 (qpn_exp_ge_four_of_mod h_qpn h3 hp_mem (Or.inl hm))
+    have h_not_mod8_5 : p % 8 ≠ 5 := fun hm =>
+      hp_lt4 (qpn_exp_ge_four_of_mod h_qpn h3 hp_mem (Or.inr (Or.inl hm)))
+    have h_not_mod3_1 : p % 3 ≠ 1 := fun hm =>
+      hp_lt4 (qpn_exp_ge_four_of_mod h_qpn h3 hp_mem (Or.inr (Or.inr hm)))
+    have h_not_mod3_0 : p % 3 ≠ 0 := by
+      intro h0
+      have h3dvd : 3 ∣ p := Nat.dvd_of_mod_eq_zero h0
+      have := (Nat.prime_dvd_prime_iff_eq (by decide : Nat.Prime 3) hp_prime).mp h3dvd
+      exact hp_ne3 this.symm
+    have hmod24 : p % 24 = 17 ∨ p % 24 = 23 := by omega
+    have hne23 : p ≠ 23 := by
+      rintro rfl
+      exact hp_lt4 (val_23_ge_4 h_qpn hp_mem)
+    have hne47 : p ≠ 47 := by
+      rintro rfl
+      have h6 := val_47_ge_6 h_qpn hp_mem
+      omega
+    exact ⟨hp_prime, hmod24, hne23, hne47⟩
+  have h_prod_split :
+      ∏ p ∈ P, ((p : ℚ) / ((p : ℚ) - 1)) =
+        ((3 : ℚ) / ((3 : ℚ) - 1)) *
+          ((∏ p ∈ H, ((p : ℚ) / ((p : ℚ) - 1))) *
+            (∏ p ∈ L, ((p : ℚ) / ((p : ℚ) - 1)))) := by
+    rw [← Finset.mul_prod_erase P (fun p => ((p : ℚ) / ((p : ℚ) - 1))) h3_mem]
+    congr 1
+    exact (Finset.prod_filter_mul_prod_filter_not E (fun p => 4 ≤ N.factorization p)
+      (fun p => ((p : ℚ) / ((p : ℚ) - 1)))).symm
+  have h_HL_le :
+      (∏ p ∈ H, ((p : ℚ) / ((p : ℚ) - 1))) * (∏ p ∈ L, ((p : ℚ) / ((p : ℚ) - 1))) ≤
+        ((7 : ℚ) / ((7 : ℚ) - 1)) * ∏ p ∈ tier2AdmissibleSet, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    have h_tier2_nonneg :
+        (0 : ℚ) ≤ ∏ p ∈ tier2AdmissibleSet, ((p : ℚ) / ((p : ℚ) - 1)) := by
+      apply Finset.prod_nonneg
+      intro q hq
+      have hq2 : (2 : ℚ) ≤ (q : ℚ) := by exact_mod_cast (tier2AdmissibleSet_bounds q hq).1
+      exact div_nonneg (by linarith) (by linarith)
+    have hL_nonneg : (0 : ℚ) ≤ ∏ p ∈ L, ((p : ℚ) / ((p : ℚ) - 1)) := by
+      apply Finset.prod_nonneg
+      intro p hp
+      have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hL_adm p hp).1.two_le
+      exact div_nonneg (by linarith) (by linarith)
+    rcases Nat.eq_zero_or_pos H.card with hH0 | hHpos
+    · have hH_empty : H = ∅ := Finset.card_eq_zero.mp hH0
+      rw [hH_empty, Finset.prod_empty, one_mul]
+      by_cases hL7 : L.card ≤ 7
+      · have h_L_le := tier2_euler_prod_le hL7 hL_adm
+        have h76 : (1 : ℚ) ≤ (7 : ℚ) / ((7 : ℚ) - 1) := by norm_num
+        calc ∏ p ∈ L, ((p : ℚ) / ((p : ℚ) - 1))
+            = 1 * ∏ p ∈ L, ((p : ℚ) / ((p : ℚ) - 1)) := (one_mul _).symm
+          _ ≤ ((7 : ℚ) / ((7 : ℚ) - 1)) *
+                ∏ p ∈ tier2AdmissibleSet, ((p : ℚ) / ((p : ℚ) - 1)) :=
+              mul_le_mul h76 h_L_le hL_nonneg (by norm_num)
+      · have hL_ne : L.Nonempty := Finset.card_pos.mp (by omega)
+        set q := L.min' hL_ne
+        have hqL : q ∈ L := Finset.min'_mem L hL_ne
+        have hqE : q ∈ E := (Finset.mem_filter.mp hqL).1
+        have hq_ge7 : 7 ≤ q := h_ge7 q hqE
+        have hq_le : ((q : ℚ) / ((q : ℚ) - 1)) ≤ ((7 : ℚ) / ((7 : ℚ) - 1)) :=
+          euler_factor_le_of_le (b := 7) (by decide) hq_ge7
+        have hLq_card : (L.erase q).card ≤ 7 := by
+          rw [Finset.card_erase_of_mem hqL]
+          omega
+        have hLq_adm : ∀ p ∈ L.erase q,
+            p.Prime ∧ (p % 24 = 17 ∨ p % 24 = 23) ∧ p ≠ 23 ∧ p ≠ 47 :=
+          fun p hp => hL_adm p (Finset.mem_of_mem_erase hp)
+        have hLq_le := tier2_euler_prod_le hLq_card hLq_adm
+        have hLq_nonneg : (0 : ℚ) ≤ ∏ p ∈ L.erase q, ((p : ℚ) / ((p : ℚ) - 1)) := by
+          apply Finset.prod_nonneg
+          intro p hp
+          have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hLq_adm p hp).1.two_le
+          exact div_nonneg (by linarith) (by linarith)
+        rw [← Finset.mul_prod_erase L (fun p => ((p : ℚ) / ((p : ℚ) - 1))) hqL]
+        exact mul_le_mul hq_le hLq_le hLq_nonneg (by norm_num)
+    · have hH1 : H.card = 1 := by omega
+      obtain ⟨q, hHq⟩ := Finset.card_eq_one.mp hH1
+      have hqH : q ∈ H := hHq ▸ Finset.mem_singleton_self q
+      have hqE : q ∈ E := (Finset.mem_filter.mp hqH).1
+      have hq_ge7 : 7 ≤ q := h_ge7 q hqE
+      have hq_le : ((q : ℚ) / ((q : ℚ) - 1)) ≤ ((7 : ℚ) / ((7 : ℚ) - 1)) :=
+        euler_factor_le_of_le (b := 7) (by decide) hq_ge7
+      have hL7 : L.card ≤ 7 := by omega
+      have hL_le := tier2_euler_prod_le hL7 hL_adm
+      rw [hHq, Finset.prod_singleton]
+      exact mul_le_mul hq_le hL_le hL_nonneg (by norm_num)
+  have h_prod_le :
+      ∏ p ∈ P, ((p : ℚ) / ((p : ℚ) - 1)) ≤
+        ((3 : ℚ) / ((3 : ℚ) - 1)) * ((7 : ℚ) / ((7 : ℚ) - 1)) *
+          ∏ p ∈ tier2AdmissibleSet, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    rw [h_prod_split, mul_assoc]
+    exact mul_le_mul_of_nonneg_left h_HL_le (by norm_num)
+  have h_gt2 := qpn_prod_ratio_gt_two h_qpn
+  linarith [tier2_euler_bound_lt_two]
+
 /-! ### Part 3: `Ω(N)` Bounds -/
+
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 20` (since `v_3(N) ≥ 4`, `v_5(N) ≥ 6`,
+    `v_p(N) ≥ 2` for all `p ∣ N`, and `ω(N) ≥ 7`, giving `4 + 6 + 5 * 2 = 20`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_20_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    20 ≤ N.factorization.sum (fun _ k => k) := by
+  have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
+  have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
+  have h3_mem : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
+  have h5_mem : 5 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h5, h_qpn.1.ne'⟩
+  have h5_mem_erase : 5 ∈ N.primeFactors.erase 3 :=
+    Finset.mem_erase.mpr ⟨by decide, h5_mem⟩
+  have hv3 : 4 ≤ N.factorization 3 := val_3_ge_4 h_qpn h3_mem
+  have hv5 : 6 ≤ N.factorization 5 := val_5_ge_6 h_qpn h5_mem
+  have h7 := qpn_hagis1982_omega_bound h_qpn
+  simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
+  set R := (N.primeFactors.erase 3).erase 5
+  have hR_card : 5 ≤ R.card := by
+    rw [Finset.card_erase_of_mem h5_mem_erase, Finset.card_erase_of_mem h3_mem]
+    omega
+  have h_sum_split :
+      N.factorization.sum (fun _ k => k) =
+        N.factorization 3 + N.factorization 5 + ∑ p ∈ R, N.factorization p := by
+    change ∑ p ∈ N.primeFactors, N.factorization p =
+      N.factorization 3 + N.factorization 5 + ∑ p ∈ R, N.factorization p
+    rw [← Finset.add_sum_erase N.primeFactors (fun p => N.factorization p) h3_mem,
+        ← Finset.add_sum_erase (N.primeFactors.erase 3) (fun p => N.factorization p) h5_mem_erase]
+    dsimp only [R]
+    omega
+  have h_rest : 2 * R.card ≤ ∑ p ∈ R, N.factorization p := by
+    calc 2 * R.card
+        = ∑ _p ∈ R, 2 := by simp [mul_comm]
+      _ ≤ ∑ p ∈ R, N.factorization p :=
+          Finset.sum_le_sum fun p hp =>
+            qpn_factorization_ge_two h_qpn
+              (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp))
+  omega
+
+/-- Branch `3 ∣ N` and `¬(5 ∣ N)`: `Ω(N) ≥ 22`.
+    Uses `qpn_div_3_not_div_5_omega_ge_8` (`ω(N) ≥ 8`): if `ω(N) ≥ 10`, then
+    `Ω(N) ≥ 4 + 9 * 2 = 22`; if `ω(N) ∈ {8, 9}`, the Tier-2 Euler-product lemma forces
+    at least two primes `p₁, p₂ ≥ 7` with `v_{p_i}(N) ≥ 4`, giving
+    `Ω(N) ≥ 4 + 4 + 4 + 5 * 2 = 22`. -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_22_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
+    22 ≤ N.factorization.sum (fun _ k => k) := by
+  have h3_mem : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
+  have hv3 : 4 ≤ N.factorization 3 := val_3_ge_4 h_qpn h3_mem
+  have h8 : 8 ≤ N.primeFactors.card := qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5
+  by_cases h_le9 : N.primeFactors.card ≤ 9
+  · have h_high2 := qpn_div_3_not_div_5_two_high_exp_of_omega_le_9 h_qpn h3 h5 h_le9
+    set H := (N.primeFactors.erase 3).filter (fun p => 4 ≤ N.factorization p)
+    obtain ⟨p1, hp1H, p2, hp2H, hp12⟩ := Finset.one_lt_card.mp (by omega : 1 < H.card)
+    have hp1E : p1 ∈ N.primeFactors.erase 3 := (Finset.mem_filter.mp hp1H).1
+    have hp1_val : 4 ≤ N.factorization p1 := (Finset.mem_filter.mp hp1H).2
+    have hp2E : p2 ∈ N.primeFactors.erase 3 := (Finset.mem_filter.mp hp2H).1
+    have hp2_val : 4 ≤ N.factorization p2 := (Finset.mem_filter.mp hp2H).2
+    have hp2_mem_erase : p2 ∈ (N.primeFactors.erase 3).erase p1 :=
+      Finset.mem_erase.mpr ⟨hp12.symm, hp2E⟩
+    set R := ((N.primeFactors.erase 3).erase p1).erase p2
+    have hR_card : 5 ≤ R.card := by
+      rw [Finset.card_erase_of_mem hp2_mem_erase,
+          Finset.card_erase_of_mem hp1E,
+          Finset.card_erase_of_mem h3_mem]
+      omega
+    have h_sum_split :
+        N.factorization.sum (fun _ k => k) =
+          N.factorization 3 + N.factorization p1 + N.factorization p2 +
+            ∑ p ∈ R, N.factorization p := by
+      change ∑ p ∈ N.primeFactors, N.factorization p =
+        N.factorization 3 + N.factorization p1 + N.factorization p2 +
+          ∑ p ∈ R, N.factorization p
+      rw [← Finset.add_sum_erase N.primeFactors (fun p => N.factorization p) h3_mem,
+          ← Finset.add_sum_erase (N.primeFactors.erase 3) (fun p => N.factorization p) hp1E,
+          ← Finset.add_sum_erase ((N.primeFactors.erase 3).erase p1)
+              (fun p => N.factorization p) hp2_mem_erase]
+      dsimp only [R]
+      omega
+    have h_rest : 2 * R.card ≤ ∑ p ∈ R, N.factorization p := by
+      calc 2 * R.card
+          = ∑ _p ∈ R, 2 := by simp [mul_comm]
+        _ ≤ ∑ p ∈ R, N.factorization p :=
+            Finset.sum_le_sum fun p hp =>
+              qpn_factorization_ge_two h_qpn
+                (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp)))
+    omega
+  · have h_erase_card : 9 ≤ (N.primeFactors.erase 3).card := by
+      rw [Finset.card_erase_of_mem h3_mem]
+      omega
+    have h_sum_split :
+        N.factorization.sum (fun _ k => k) =
+          N.factorization 3 + ∑ p ∈ N.primeFactors.erase 3, N.factorization p := by
+      unfold Finsupp.sum
+      exact (Finset.add_sum_erase N.primeFactors (fun p => N.factorization p) h3_mem).symm
+    have h_rest : 2 * (N.primeFactors.erase 3).card ≤
+        ∑ p ∈ N.primeFactors.erase 3, N.factorization p := by
+      calc 2 * (N.primeFactors.erase 3).card
+          = ∑ _p ∈ N.primeFactors.erase 3, 2 := by simp [mul_comm]
+        _ ≤ ∑ p ∈ N.primeFactors.erase 3, N.factorization p :=
+            Finset.sum_le_sum fun p hp =>
+              qpn_factorization_ge_two h_qpn (Finset.mem_of_mem_erase hp)
+    omega
 
 /-- Branch `3 ∣ N`: `Ω(N) ≥ 16` (since `v_3(N) ≥ 4`, `v_p(N) ≥ 2` for all `p ∣ N`,
     and `ω(N) ≥ 7`, giving `4 + 6 * 2 = 16`). -/
@@ -347,25 +744,150 @@ theorem qpn_bigOmega_ge_30_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     30 ≤ N.factorization.sum (fun _ k => k) :=
   le_trans (by omega) (qpn_bigOmega_ge_32_coprime_15 h_qpn h_coprime)
 
-/-- Unconditional lower bound: `Ω(N) ≥ 16` for every quasiperfect number `N`. -/
+/-- Unconditional lower bound: `Ω(N) ≥ 20` for every quasiperfect number `N`,
+    via the four-branch `(3 ∣ N, 5 ∣ N)` split:
+    - `15 ∣ N`: `Ω(N) ≥ 20` (`qpn_bigOmega_ge_20_div_15`)
+    - `3 ∣ N ∧ ¬(5 ∣ N)`: `Ω(N) ≥ 22` (`qpn_bigOmega_ge_22_div_3_not_div_5`)
+    - `¬(3 ∣ N) ∧ 5 ∣ N`: `Ω(N) ≥ 22` (`qpn_bigOmega_ge_22_div_5_coprime_3`)
+    - `gcd(N, 15) = 1`: `Ω(N) ≥ 32` (`qpn_bigOmega_ge_32_coprime_15`). -/
 @[ualbf_core_theorem]
-theorem qpn_bigOmega_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    16 ≤ N.factorization.sum (fun _ k => k) := by
+theorem qpn_bigOmega_ge_20 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    20 ≤ N.factorization.sum (fun _ k => k) := by
   by_cases h3 : 3 ∣ N
-  · exact qpn_bigOmega_ge_16_div_3 h_qpn h3
+  · by_cases h5 : 5 ∣ N
+    · have h15 : 15 ∣ N := (by decide : Nat.Coprime 3 5).mul_dvd_of_dvd_of_dvd h3 h5
+      exact qpn_bigOmega_ge_20_div_15 h_qpn h15
+    · exact le_trans (by omega) (qpn_bigOmega_ge_22_div_3_not_div_5 h_qpn h3 h5)
   · have h_cop3 : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
-    have h8 := qpn_coprime_3_omega_bound h_qpn h_cop3
-    simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h8
-    have h_sum : 2 * N.primeFactors.card ≤ N.factorization.sum (fun _ k => k) := by
-      unfold Finsupp.sum
-      calc 2 * N.primeFactors.card
-          = ∑ _p ∈ N.primeFactors, 2 := by simp [mul_comm]
-        _ ≤ ∑ p ∈ N.primeFactors, N.factorization p :=
-            Finset.sum_le_sum fun p hp => qpn_factorization_ge_two h_qpn hp
-    omega
+    by_cases h5 : 5 ∣ N
+    · exact le_trans (by omega) (qpn_bigOmega_ge_22_div_5_coprime_3 h_qpn h_cop3 h5)
+    · have h_cop5 : Nat.Coprime N 5 :=
+        ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h5).symm
+      have h_cop15 : N.gcd 15 = 1 := Nat.Coprime.mul_right h_cop3 h_cop5
+      exact le_trans (by omega) (qpn_bigOmega_ge_32_coprime_15 h_qpn h_cop15)
+
+/-- Unconditional lower bound: `Ω(N) ≥ 16` for every quasiperfect number `N`
+    (backward-compatible corollary of `qpn_bigOmega_ge_20`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    16 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_20 h_qpn)
 
 /-! ### Part 4: `τ(N)` (`N.divisors.card`) Bounds -/
+
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 8505 = 5 * 7 * 3^5`. -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_8505_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    8505 ≤ N.divisors.card := by
+  have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
+  have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
+  have h3_mem : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
+  have h5_mem : 5 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h5, h_qpn.1.ne'⟩
+  have h5_mem_erase : 5 ∈ N.primeFactors.erase 3 :=
+    Finset.mem_erase.mpr ⟨by decide, h5_mem⟩
+  have hv3 : 5 ≤ N.factorization 3 + 1 := by
+    have := val_3_ge_4 h_qpn h3_mem
+    omega
+  have hv5 : 7 ≤ N.factorization 5 + 1 := by
+    have := val_5_ge_6 h_qpn h5_mem
+    omega
+  have h7 := qpn_hagis1982_omega_bound h_qpn
+  simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
+  set R := (N.primeFactors.erase 3).erase 5
+  have hR_card : 5 ≤ R.card := by
+    rw [Finset.card_erase_of_mem h5_mem_erase, Finset.card_erase_of_mem h3_mem]
+    omega
+  rw [card_divisors_eq_prod_primeFactors h_qpn.1.ne',
+      ← Finset.mul_prod_erase N.primeFactors (fun p => N.factorization p + 1) h3_mem,
+      ← Finset.mul_prod_erase (N.primeFactors.erase 3)
+          (fun p => N.factorization p + 1) h5_mem_erase]
+  have h_rest : 3 ^ R.card ≤ ∏ p ∈ R, (N.factorization p + 1) := by
+    calc 3 ^ R.card
+        = ∏ _p ∈ R, 3 := by simp
+      _ ≤ ∏ p ∈ R, (N.factorization p + 1) :=
+          Finset.prod_le_prod' fun p hp => by
+            have := qpn_factorization_ge_two h_qpn
+              (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp))
+            omega
+  have h_pow : 3 ^ 5 ≤ 3 ^ R.card := Nat.pow_le_pow_right (by omega) hR_card
+  have h_mul := Nat.mul_le_mul hv3 (Nat.mul_le_mul hv5 (le_trans h_pow h_rest))
+  norm_num at h_mul
+  exact h_mul
+
+/-- Branch `3 ∣ N` and `¬(5 ∣ N)`: `τ(N) ≥ 30375 = 5 * 5 * 5 * 3^5`.
+    If `ω(N) ≥ 10`, `τ(N) ≥ 5 * 3^9 = 98415 ≥ 30375`; if `ω(N) ∈ {8, 9}`,
+    the Tier-2 Euler-product lemma forces two primes `p₁, p₂ ≥ 7` with `v_{p_i}(N) ≥ 4`,
+    giving `τ(N) ≥ 5 * 5 * 5 * 3^5 = 30375`. -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_30375_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
+    30375 ≤ N.divisors.card := by
+  have h3_mem : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
+  have hv3 : 5 ≤ N.factorization 3 + 1 := by
+    have := val_3_ge_4 h_qpn h3_mem
+    omega
+  have h8 : 8 ≤ N.primeFactors.card := qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5
+  by_cases h_le9 : N.primeFactors.card ≤ 9
+  · have h_high2 := qpn_div_3_not_div_5_two_high_exp_of_omega_le_9 h_qpn h3 h5 h_le9
+    set H := (N.primeFactors.erase 3).filter (fun p => 4 ≤ N.factorization p)
+    obtain ⟨p1, hp1H, p2, hp2H, hp12⟩ := Finset.one_lt_card.mp (by omega : 1 < H.card)
+    have hp1E : p1 ∈ N.primeFactors.erase 3 := (Finset.mem_filter.mp hp1H).1
+    have hp1_val : 5 ≤ N.factorization p1 + 1 := by
+      have := (Finset.mem_filter.mp hp1H).2
+      omega
+    have hp2E : p2 ∈ N.primeFactors.erase 3 := (Finset.mem_filter.mp hp2H).1
+    have hp2_val : 5 ≤ N.factorization p2 + 1 := by
+      have := (Finset.mem_filter.mp hp2H).2
+      omega
+    have hp2_mem_erase : p2 ∈ (N.primeFactors.erase 3).erase p1 :=
+      Finset.mem_erase.mpr ⟨hp12.symm, hp2E⟩
+    set R := ((N.primeFactors.erase 3).erase p1).erase p2
+    have hR_card : 5 ≤ R.card := by
+      rw [Finset.card_erase_of_mem hp2_mem_erase,
+          Finset.card_erase_of_mem hp1E,
+          Finset.card_erase_of_mem h3_mem]
+      omega
+    rw [card_divisors_eq_prod_primeFactors h_qpn.1.ne',
+        ← Finset.mul_prod_erase N.primeFactors (fun p => N.factorization p + 1) h3_mem,
+        ← Finset.mul_prod_erase (N.primeFactors.erase 3)
+            (fun p => N.factorization p + 1) hp1E,
+        ← Finset.mul_prod_erase ((N.primeFactors.erase 3).erase p1)
+            (fun p => N.factorization p + 1) hp2_mem_erase]
+    have h_rest : 3 ^ R.card ≤ ∏ p ∈ R, (N.factorization p + 1) := by
+      calc 3 ^ R.card
+          = ∏ _p ∈ R, 3 := by simp
+        _ ≤ ∏ p ∈ R, (N.factorization p + 1) :=
+            Finset.prod_le_prod' fun p hp => by
+              have := qpn_factorization_ge_two h_qpn
+                (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp)))
+              omega
+    have h_pow : 3 ^ 5 ≤ 3 ^ R.card := Nat.pow_le_pow_right (by omega) hR_card
+    have h_mul :=
+      Nat.mul_le_mul hv3 (Nat.mul_le_mul hp1_val (Nat.mul_le_mul hp2_val (le_trans h_pow h_rest)))
+    norm_num at h_mul
+    exact h_mul
+  · have h_erase_card : 9 ≤ (N.primeFactors.erase 3).card := by
+      rw [Finset.card_erase_of_mem h3_mem]
+      omega
+    rw [card_divisors_eq_prod_primeFactors h_qpn.1.ne',
+        ← Finset.mul_prod_erase N.primeFactors (fun p => N.factorization p + 1) h3_mem]
+    have h_rest : 3 ^ (N.primeFactors.erase 3).card ≤
+        ∏ p ∈ N.primeFactors.erase 3, (N.factorization p + 1) := by
+      calc 3 ^ (N.primeFactors.erase 3).card
+          = ∏ _p ∈ N.primeFactors.erase 3, 3 := by simp
+        _ ≤ ∏ p ∈ N.primeFactors.erase 3, (N.factorization p + 1) :=
+            Finset.prod_le_prod' fun p hp => by
+              have := qpn_factorization_ge_two h_qpn (Finset.mem_of_mem_erase hp)
+              omega
+    have h_pow : 3 ^ 9 ≤ 3 ^ (N.primeFactors.erase 3).card :=
+      Nat.pow_le_pow_right (by omega) h_erase_card
+    have h_mul := Nat.mul_le_mul hv3 (le_trans h_pow h_rest)
+    have h_le : 30375 ≤ 5 * 3 ^ 9 := by norm_num
+    exact le_trans h_le h_mul
 
 /-- Branch `3 ∣ N`: `τ(N) ≥ 3645 = 5 * 3^6`. -/
 @[ualbf_core_theorem]
@@ -467,28 +989,34 @@ theorem qpn_tau_ge_14348907_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     14348907 ≤ N.divisors.card :=
   le_trans (by omega) (qpn_tau_ge_43046721_coprime_15 h_qpn h_coprime)
 
-/-- Unconditional lower bound: `τ(N) ≥ 3645` for every quasiperfect number `N`. -/
+/-- Unconditional lower bound: `τ(N) ≥ 8505` for every quasiperfect number `N`,
+    via the four-branch `(3 ∣ N, 5 ∣ N)` split:
+    - `15 ∣ N`: `τ(N) ≥ 8505` (`qpn_tau_ge_8505_div_15`)
+    - `3 ∣ N ∧ ¬(5 ∣ N)`: `τ(N) ≥ 30375` (`qpn_tau_ge_30375_div_3_not_div_5`)
+    - `¬(3 ∣ N) ∧ 5 ∣ N`: `τ(N) ≥ 45927` (`qpn_tau_ge_45927_div_5_coprime_3`)
+    - `gcd(N, 15) = 1`: `τ(N) ≥ 43046721` (`qpn_tau_ge_43046721_coprime_15`). -/
 @[ualbf_core_theorem]
-theorem qpn_tau_ge_3645 {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    3645 ≤ N.divisors.card := by
+theorem qpn_tau_ge_8505 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    8505 ≤ N.divisors.card := by
   by_cases h3 : 3 ∣ N
-  · exact qpn_tau_ge_3645_div_3 h_qpn h3
+  · by_cases h5 : 5 ∣ N
+    · have h15 : 15 ∣ N := (by decide : Nat.Coprime 3 5).mul_dvd_of_dvd_of_dvd h3 h5
+      exact qpn_tau_ge_8505_div_15 h_qpn h15
+    · exact le_trans (by omega) (qpn_tau_ge_30375_div_3_not_div_5 h_qpn h3 h5)
   · have h_cop3 : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
-    have h8 := qpn_coprime_3_omega_bound h_qpn h_cop3
-    simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h8
-    rw [card_divisors_eq_prod_primeFactors h_qpn.1.ne']
-    have h_prod : 3 ^ N.primeFactors.card ≤
-        ∏ p ∈ N.primeFactors, (N.factorization p + 1) := by
-      calc 3 ^ N.primeFactors.card
-          = ∏ _p ∈ N.primeFactors, 3 := by simp
-        _ ≤ ∏ p ∈ N.primeFactors, (N.factorization p + 1) :=
-            Finset.prod_le_prod' fun p hp => by
-              have := qpn_factorization_ge_two h_qpn hp
-              omega
-    have h_pow : 3 ^ 9 ≤ 3 ^ N.primeFactors.card :=
-      Nat.pow_le_pow_right (by omega) h8
-    have h_le : 3645 ≤ 3 ^ 9 := by norm_num
-    exact le_trans (le_trans h_le h_pow) h_prod
+    by_cases h5 : 5 ∣ N
+    · exact le_trans (by omega) (qpn_tau_ge_45927_div_5_coprime_3 h_qpn h_cop3 h5)
+    · have h_cop5 : Nat.Coprime N 5 :=
+        ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h5).symm
+      have h_cop15 : N.gcd 15 = 1 := Nat.Coprime.mul_right h_cop3 h_cop5
+      exact le_trans (by omega) (qpn_tau_ge_43046721_coprime_15 h_qpn h_cop15)
+
+/-- Unconditional lower bound: `τ(N) ≥ 3645` for every quasiperfect number `N`
+    (backward-compatible corollary of `qpn_tau_ge_8505`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_3645 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    3645 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_8505 h_qpn)
 
 end UALBF.QPN.MultiplicityBounds

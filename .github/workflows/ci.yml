@@ -166,7 +166,7 @@ jobs:
   lean:
     name: Verify Lean 4 Proofs & Axioms
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     needs: [detect-changes]
     if: needs.detect-changes.outputs.core == 'true' || needs.detect-changes.outputs.paper == 'true' || needs.detect-changes.outputs.python == 'true' || needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true'
     steps:
