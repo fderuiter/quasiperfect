@@ -1,27 +1,11 @@
 {
-  "rust": {
-    "core_min_function_percent": 80.0,
-    "ratchet_tier_min_function_percent": 64.0,
-    "allowed_ignore_files": [
-      "ffi_generated.rs",
-      "schema_generated.rs"
-    ],
-    "ratchet_files": {
-      "rust-engine/src/distributed/controller.rs": 75.0,
-      "rust-engine/src/distributed/worker.rs": 75.0,
-      "rust-engine/src/main.rs": 62.0,
-      "verification-lib/src/bin/verification_cli.rs": 90.0
-    }
-  },
   "python": {
     "core_min_line_percent": 80.0,
     "ratchet_tier_min_line_percent": 65.0,
     "ratchet_prefixes": [
       "scripts/"
     ],
-    "ratchet_exact_files": [
-      "rust-engine/run_gui.py"
-    ],
+    "ratchet_exact_files": [],
     "allowed_omit_patterns": [
       "*/tests/*",
       "*/prototypes/*",
@@ -29,23 +13,16 @@
       "*/test_*.py"
     ],
     "ratchet_files": {
-      "rust-engine/run_gui.py": 95.0,
       "scripts/auto_merge_policy.py": 90.0,
       "scripts/check_action_pins.py": 88.0,
-      "scripts/check_cert_axioms.py": 80.0,
       "scripts/check_coverage_gates.py": 85.0,
       "scripts/check_literals.py": 84.0,
       "scripts/check_python_quality.py": 85.0,
       "scripts/check_readme_humanization.py": 85.0,
       "scripts/classify_ci_paths.py": 90.0,
-      "scripts/export_lean_specs.py": 65.0,
       "scripts/materialize_manifests.py": 80.0,
       "scripts/parse_latex_log.py": 43.0,
-      "scripts/refresh_tcb_hashes.py": 85.0,
-      "scripts/sync_active_file_indices.py": 85.0,
-      "scripts/validate_docs.py": 80.0,
       "scripts/validate_paper.py": 92.0,
-      "scripts/validate_tuning_guide.py": 80.0,
       "scripts/verify_paper_sync.py": 65.0
     }
   }

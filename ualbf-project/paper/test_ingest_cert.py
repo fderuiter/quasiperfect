@@ -64,13 +64,7 @@ def _minimal_cert(
             "fd91aafa6031fa4a084064097548449b4cca658d991183d2817115dc0c51233b"
         )
     if verified_logic_hash is None:
-        if cert_util._has_verification_lib and cert_util.hash_tcb:
-            try:
-                verified_logic_hash = cert_util.hash_tcb(ingest_cert.project_root)
-            except Exception:
-                verified_logic_hash = "1234567890abcdef1234567890abcdef"
-        else:
-            verified_logic_hash = "1234567890abcdef1234567890abcdef"
+        verified_logic_hash = "1234567890abcdef1234567890abcdef"
     if commit_hash is None:
         try:
             import subprocess
@@ -934,27 +928,6 @@ class TestCertPathFallback(unittest.TestCase):
                     os.environ.pop("UALBF_CERT_PATH", None)
 
 
-class TestMissingVerificationLib(unittest.TestCase):
-    def test_ingest_cert_aborts_without_verification_lib(self):
-        with (
-            mock.patch.object(cert_util, "_has_verification_lib", False),
-            self.assertRaises(ImportError) as cm,
-        ):
-            ingest_cert.check_manifest("dummy_path")
-        self.assertIn("make -C ualbf-project verification-lib", str(cm.exception))
-
-    def test_ingest_cert_main_exits_one_without_verification_lib(self):
-        captured_err = io.StringIO()
-        with (
-            mock.patch.object(cert_util, "_has_verification_lib", False),
-            mock.patch.object(sys, "stderr", captured_err),
-            self.assertRaises(SystemExit) as cm,
-        ):
-            ingest_cert.main(manifest_path="dummy_path")
-        self.assertEqual(cm.exception.code, 1)
-        self.assertIn("make -C ualbf-project verification-lib", captured_err.getvalue())
-
-
 class TestIngestCertCLI(unittest.TestCase):
     """CLI tests for argparse flags, help, unknown flags, and malformed inputs."""
 
@@ -1587,7 +1560,7 @@ class TestPublicationModeAndLayout(unittest.TestCase):
                 root_dir
             )
             cert, pub_hex = cert_util.create_signed_test_cert(
-                manifest_path=manifest_path, bounds_path=bounds_path
+                manifest_path=manifest_path
             )
             self.assertTrue(cert["is_synthetic"])
             cert_path = os.path.join(root_dir, "synthetic_cert.json")
@@ -1597,7 +1570,12 @@ class TestPublicationModeAndLayout(unittest.TestCase):
             script_path = os.path.join(paper_dir, "ingest_cert.py")
             env = os.environ.copy()
             env["UALBF_TRUSTED_PUBLIC_KEY"] = pub_hex
-            env["PYTHONPATH"] = f"{ingest_cert.project_root}:{paper_dir}"
+            existing_pythonpath = env.get("PYTHONPATH", "")
+            env["PYTHONPATH"] = (
+                f"{ingest_cert.project_root}:{paper_dir}:{existing_pythonpath}"
+                if existing_pythonpath
+                else f"{ingest_cert.project_root}:{paper_dir}"
+            )
             proc = subprocess.run(
                 [
                     sys.executable,
@@ -1628,7 +1606,7 @@ class TestPublicationModeAndLayout(unittest.TestCase):
                 root_dir
             )
             cert, pub_hex = cert_util.create_signed_test_cert(
-                manifest_path=manifest_path, bounds_path=bounds_path
+                manifest_path=manifest_path
             )
             del cert["is_synthetic"]
             cert_path = os.path.join(root_dir, "tampered_cert.json")

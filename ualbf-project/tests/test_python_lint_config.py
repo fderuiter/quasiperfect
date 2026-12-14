@@ -62,9 +62,6 @@ EXPECTED_RUFF_SRC = [
 
 EXPECTED_E402_PER_FILE_IGNORES = {
     "ualbf-project/paper/ingest_cert.py": ["E402"],
-    "ualbf-project/rust-engine/run_gui.py": ["E402"],
-    "ualbf-project/scripts/export_lean_specs.py": ["E402"],
-    "ualbf-project/scripts/validate_docs.py": ["E402"],
     "ualbf-project/scripts/validate_paper.py": ["E402"],
     "ualbf-project/scripts/verify_paper_sync.py": ["E402"],
 }
@@ -119,9 +116,6 @@ def test_mypy_strict_overrides_cover_all_core_modules_and_packages():
     expected_core_modules = set(setuptools_cfg["py-modules"])
     expected_core_packages = set(setuptools_cfg["packages"])
     expected_strict_scripts = {
-        "validate_docs",
-        "export_lean_specs",
-        "verify_metadata",
         "verify_paper_sync",
     }
 
@@ -196,13 +190,7 @@ def test_pre_commit_hooks_parity_with_pyproject_and_ci():
     for hook_id in (
         "python-lint",
         "python-mypy",
-        "verify-metadata",
-        "validate-docs",
-        "validate-tuning-guide",
-        "rust-clippy",
     ):
         assert hook_id in hooks, (
             f"Missing expected hook '{hook_id}' in .pre-commit-config.yaml"
         )
-
-    assert hooks["rust-clippy"]["stages"] == "[pre-push]"

@@ -1,13 +1,6 @@
 repos:
   - repo: local
     hooks:
-      - id: rust-fmt
-        name: Rust formatting (cargo fmt --check)
-        entry: cargo fmt --manifest-path ualbf-project/Cargo.toml --check
-        language: system
-        files: \.rs$
-        pass_filenames: false
-
       - id: lean-fmt
         name: Lean formatting (check_lean_fmt.sh)
         entry: ualbf-project/scripts/check_lean_fmt.sh
@@ -26,7 +19,7 @@ repos:
         name: Hardcoded literal check (check_literals.py)
         entry: python3 ualbf-project/scripts/check_literals.py
         language: system
-        files: (\.(rs|lean)$|bounds_manifest\.json$)
+        files: (\.lean$|bounds_manifest\.json$)
         pass_filenames: false
 
       - id: python-lint
@@ -45,35 +38,12 @@ repos:
         exclude: '(^|/)(experimental|\.lake|venv|\.venv|\.direnv|lean-built|result|test-env|test_env|env|\.env|target)(/|$)'
         pass_filenames: false
 
-      - id: verify-metadata
-        name: Metadata manifest verification (verify_metadata.py)
-        entry: python3 ualbf-project/verify_metadata.py
+      - id: validate-paper
+        name: Paper reference validation (validate_paper.py)
+        entry: python3 ualbf-project/scripts/validate_paper.py
         language: system
-        files: \.(py|md|json|lean|rs)$
+        files: \.(tex|bib|lean)$
         pass_filenames: false
-
-      - id: validate-docs
-        name: Documentation & spec validation (validate_docs.py --check-specs)
-        entry: python3 ualbf-project/scripts/validate_docs.py --check-specs
-        language: system
-        files: \.(md|tex|json|py|rs|astro|mdx)$
-        pass_filenames: false
-
-      - id: validate-tuning-guide
-        name: Tuning guide validation (validate_tuning_guide.py)
-        entry: python3 ualbf-project/scripts/validate_tuning_guide.py
-        language: system
-        files: (TUNING\.md$|bounds_manifest\.json$|profile\.json\.template$|validate_tuning_guide\.py$)
-        pass_filenames: false
-
-      - id: rust-clippy
-        name: Rust Clippy checks (cargo clippy -D warnings)
-        entry: >-
-          bash -c 'set -e; cd ualbf-project; cargo clippy --workspace --all-targets -- -D warnings; cargo clippy -p verification-lib --features cli,signing --all-targets -- -D warnings; cargo clippy -p verification-lib --features python,signing --all-targets -- -D warnings; cargo clippy -p ualbf_engine --no-default-features --all-targets -- -D warnings; cargo clippy -p ualbf_engine --features lattice --all-targets -- -D warnings'
-        language: system
-        files: (\.rs$|Cargo\.(toml|lock)$)
-        pass_filenames: false
-        stages: [pre-push]
 
       - id: check-action-pins
         name: GitHub Actions SHA pin check (check_action_pins.py)

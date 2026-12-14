@@ -1,12 +1,15 @@
 import Quasiperfect.Basic
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Data.Nat.Factorization.Basic
-import Search.FFI
 import Search.SieveSoundness
 namespace UALBF.Engine.Mod5Bridge
 
 open UALBF
 open UALBF.Engine.SieveSoundness
+
+def check_mod_5_impl (p : UInt64) (two_e : UInt32) : Bool :=
+  let e := two_e / 2
+  (p % 5 == 1) && (e % 5 == 2)
 
 theorem sigma_p_mod_5 (p e : ℕ) (hp : p.Prime) (hp1 : p % 5 = 1) :
   (sigma (p ^ (2 * e)) : ZMod 5) = (2 * e + 1 : ℕ) := by
@@ -51,11 +54,11 @@ theorem mod5_bridge (p e : ℕ) (hp : p.Prime)
 @[ualbf_core_theorem]
 theorem ualbf_check_mod_5_soundness_ffi (p : UInt64) (two_e : UInt32) (hp : p.toNat.Prime)
   (_h_even : two_e.toNat % 2 = 0)
-  (h_ffi : UALBF.FFI.ualbf_check_mod_5_impl p two_e = true)
+  (h_ffi : check_mod_5_impl p two_e = true)
   {N : ℕ} (h_qpn : IsQuasiperfect N) :
   ¬ ExactValuation p.toNat (two_e.toNat) N := by
   have h_bad : sigma (p.toNat ^ (two_e.toNat)) % 5 = 0 := by
-    unfold UALBF.FFI.ualbf_check_mod_5_impl at h_ffi
+    unfold check_mod_5_impl at h_ffi
     simp only [Bool.and_eq_true, beq_iff_eq] at h_ffi
     rcases h_ffi with ⟨h_p_mod, h_e_mod⟩
     have h_p : p.toNat % 5 = 1 := by

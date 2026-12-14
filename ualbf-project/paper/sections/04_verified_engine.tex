@@ -5,121 +5,81 @@
 \label{sec:computational_methodology}
 
 %% -------------------------------------------------------------------
-\subsection{Closing the Verification Gap via Lean FFI}
+\subsection{Closing the Verification Gap via Pure-Kernel Certificates}
 \label{subsec:lean_ffi}
 
 A fundamental challenge in computational number theory is the
 ``verification gap'': translating abstract formal proofs into
-executable, performant code without introducing unverified
+executable, performant search without introducing unverified
 implementation errors (e.g., floating-point inaccuracies or integer
-overflows).  To close this gap, the UALBF architecture relies on a
-compiled Lean Foreign Function Interface (FFI) bridge
-(\texttt{FFI.lean} and \texttt{lean\_\allowbreak{}ffi.rs}).
+overflows).  To close this gap completely, the UALBF architecture
+eliminates all runtime foreign-function bridges and places the
+mathematical verification authority strictly inside the Lean~4 kernel
+(\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Core.\allowbreak{}lean}
+and \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Soundness.\allowbreak{}lean}).
 
-Instead of re-implementing validated mathematical functions in Rust, we
-author executable definitions directly in Lean~4 (e.g.,
-\texttt{computeSigmaNat} and \texttt{modInverse}).
-These functions are tagged with \texttt{@[export]} and compiled into a
-static C-core library that the Rust orchestrator binds to via FFI\@.
+Instead of trusting an external search implementation or an unverified
+C/FFI marshaling layer, any search engine acts solely as an untrusted
+certificate generator emitting deterministic proof-tree shards checked
+directly by Lean~4's kernel \texttt{decide} tactic.  The executable
+checker \texttt{checkCert} is formally proved sound by
+\texttt{UALBF.\allowbreak{}Certificate.\allowbreak{}Soundness.\allowbreak{}checkCert\_\allowbreak{}sound}:
+if \texttt{checkCert tree B = true}, then
+$\forall N \le B,\; \neg\,\mathrm{IsQuasiperfect}(N)$, relying
+exclusively on Lean's three standard logical axioms with zero
+\texttt{sorry}, zero \texttt{native\_\allowbreak{}decide}, and zero
+custom axioms.
 
-\paragraph{Formal bridge theorems.}
-Because Lean erases \texttt{Prop} proofs at runtime, the executable
-definitions in \texttt{FFI.lean} are \emph{not} verified by
-construction alone---they are standalone computational algorithms.
-To close the epistemological gap, we provide formal bridge theorems
-that prove equivalence between the FFI executables and the mathematical
-definitions used in the proof library:
+\paragraph{Executable bridge lemmas.}
+To connect the abstract number-theoretic lemmas in \texttt{NumberTheory/}
+and \texttt{Quasiperfect/} to concrete decidable predicates over bounded
+integer arithmetic, the \texttt{Search/} library proves pure-Lean
+correctness theorems for the modular obstruction and sieve checks
+(including \texttt{Search/\allowbreak{}Mod3Bridge.\allowbreak{}lean},
+\texttt{Search/\allowbreak{}Mod5Bridge.\allowbreak{}lean},
+\texttt{Search/\allowbreak{}Mod1155Bridge.\allowbreak{}lean}, and
+\texttt{Search/\allowbreak{}TouchardBridge.\allowbreak{}lean}), as well
+as the pure-Init primality, compositeness, and sidecar resolution
+checkers in
+\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}WitnessCore.\allowbreak{}lean}
+and
+\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}WitnessSoundness.\allowbreak{}lean}.
+(See \cref{app:verification} for technical details on the Pocklington
+primality certification and witness-checking models.)
 
-\begin{itemize}
-  \item \textbf{\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma\_\allowbreak{}eq\_\allowbreak{}sigma}}: Proves that
-    \texttt{computeSigmaNat p pow} equals
-    $\sigma(p^{\text{pow}}) = \sum_{d \mid p^{\text{pow}}} d$ for prime~$p$, composing
-    Mathlib's \texttt{sum\_\allowbreak{}divisors\_\allowbreak{}prime\_\allowbreak{}pow} with the geometric sum
-    identity \texttt{geom\_\allowbreak{}sum\_\allowbreak{}div\_\allowbreak{}eq}.
-  \item \textbf{\texttt{extGcdAux\_\allowbreak{}bezout}}: Proves B\'ezout's identity
-    $a x + b y = g$ for the extended GCD, establishing the core invariant
-    underlying the modular inverse computation.
-  \item \textbf{\texttt{modInverse\_\allowbreak{}spec}}: Proves that when
-    \texttt{modInverse a m} returns \texttt{some~v}, we have
-    $(a \cdot v) \equiv 1 \pmod{m}$, closing the correctness gap between
-    the FFI's extended-GCD computation and genuine modular invertibility.
-    This theorem is fully proven---no \texttt{sorry}s remain.
-\end{itemize}
-
-\paragraph{512-bit FFI exports and overflow guards.}
-To prevent silent truncation when passing arbitrary-precision Lean
-\texttt{Nat} values across the C~FFI, the hot-path arithmetic exports
-return 512-bit \texttt{Option~U512} values (eight 64-bit limbs) rather
-than truncated word pairs:
-\begin{itemize}
-  \item \textbf{\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma}}: Evaluates
-    \texttt{computeSigmaNat~p~pow} and returns \texttt{some~(toU512~val)}
-    iff $\sigma(p^{\text{pow}}) < 2^{512}$; otherwise it returns
-    \texttt{none}, which the Rust engine treats as an out-of-range result
-    and skips.
-  \item \textbf{\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse}}: Accepts
-    512-bit \texttt{U512} inputs (with a sign flag for~$a$) and returns
-    \texttt{Option~U512}.  Because the result is reduced modulo
-    $m < 2^{512}$, any existing inverse fits within 512~bits without
-    truncation; \texttt{none} signals that $\gcd(a, m) \neq 1$.
-  \item \textbf{\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse\_\allowbreak{}ok\_\allowbreak{}limbs}}:
-    A limb-wise wrapper taking the eight 64-bit limbs of~$a$ and~$m$
-    directly, returning \texttt{true} iff
-    \texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse} produces
-    \texttt{some} (paired with
-    \texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse\_\allowbreak{}limb}
-    to read each limb without allocating Lean \texttt{U512} objects).
-\end{itemize}
-Because out-of-range $\sigma$ evaluations and non-invertible inputs
-yield \texttt{none}, no modulo-truncated garbage enters the search
-arithmetic, including if the search bounds are raised. (See \cref{app:verification} for an exhaustive technical appendix detailing the low-level execution invariants, specifically the Pocklington primality testing and CPU-only 512-bit \texttt{bnum::types::U512} arithmetic verification models used within the computational engine.)
-
-This architecture integrates the FFI bridge as an executable boundary atop our
-stratified four-layer Lean formalisation (\cref{sec:math_foundations}): the executable
-definitions in \texttt{FFI.lean} depend on the Engine and QPN tiers for their
-correctness guarantees, but are compiled into standalone C-callable
-binaries that the Rust engine invokes without any Lean runtime overhead.
+This architecture integrates executable kernel checkers atop our
+stratified Lean formalisation (\cref{sec:math_foundations}): the
+pure-Init kernel modules depend only on Lean's core library for
+fast kernel reduction, while their soundness theorems link them directly
+to the Mathlib-backed QPN definitions.
 
 
 %% -------------------------------------------------------------------
 \subsection{Phase~1: The Global Annihilation Sieve}
 \label{subsec:global_sieve}
 
-The UALBF computational engine dispatches top-level root components in
-parallel across Rust Rayon worker threads via
-\texttt{into\_\allowbreak{}par\_\allowbreak{}iter}
-(\texttt{dfs\_\allowbreak{}tree/eval/mod.rs}); each worker constructs an initial
-root prefix and enters the Lean-managed Depth-First Search (DFS) loop
-(\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop}, implemented by
-\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop\_\allowbreak{}impl})
-that fuses candidate prefix extension with immediate algebraic validation.
-Inside each worker's subtree, Lean drives deterministic state transitions
-via FFI callbacks (push, evaluate, pop) over a sequential push/pop stack
-model.
-Throughout the DFS, active branches are subjected to
-aggressive mathematical sieves, dynamically tracking accumulated metrics
-such as the running abundancy ratio
+In the UALBF search model, top-level root components are explored via
+Depth-First Search (DFS) that fuses candidate prefix extension with
+immediate algebraic validation.  Throughout the DFS, active branches are
+subjected to aggressive mathematical sieves, dynamically tracking
+accumulated metrics such as the running abundancy ratio
 $\prod \sigma(p_i^{2e_i})/p_i^{2e_i}$ and enforcing strict divisibility
 constraints to prune unviable subsets early.
 
-Before any DFS traversal begins, the engine precomputes the universe of
-valid prime power components via the \emph{Global Annihilation Sieve}
-(\texttt{phase1\_\allowbreak{}global\_\allowbreak{}annihilation\_\allowbreak{}sieve}).
+Before any DFS traversal begins, the search precomputes the universe of
+valid prime power components via the \emph{Global Annihilation Sieve}.
 The sieve bounds are governed by \texttt{bounds\_\allowbreak{}manifest.json},
 which configures \ManifestSieveLimitMode\ mode (\texttt{sieve\_\allowbreak{}limit = 0},
 \texttt{max\_\allowbreak{}exponent = 0}, and
 \texttt{prefix\_\allowbreak{}stop\_\allowbreak{}threshold} =
-\ManifestPrefixStopThreshold).  In \texttt{rust-engine/src/sieve.rs},
-\texttt{compute\_\allowbreak{}effective\_\allowbreak{}sieve\_\allowbreak{}limit}
-derives the effective prefix-table prime limit as
+\ManifestPrefixStopThreshold).  The effective prefix-table prime limit is
+derived as
 $\lfloor \sqrt{\min(\text{prefix\_stop\_threshold},\, 10^{\TelemetryMaxLog})} \rfloor = \ManifestEffectiveSieveLimit$,
-and \texttt{max\_\allowbreak{}exponent\_\allowbreak{}for\_\allowbreak{}prime}
-computes the largest per-prime half-exponent~$e$ such that
+and the largest per-prime half-exponent~$e$ is bounded by
 $p^{2e} \le 10^{\TelemetryMaxLog}$.  For each odd prime~$p$ up to
 \ManifestEffectiveSieveLimit\ and each admissible even exponent~$2e$,
-the engine computes $\sigma(p^{2e})$ using the formally verified Lean
-FFI (\texttt{compute\_\allowbreak{}sigma}) and factors it using
-cyclotomic polynomial decomposition.
+$\sigma(p^{2e})$ is computed and factored using cyclotomic polynomial
+decomposition.
 Prime powers outside this dynamic prefix table (primes
 $p > \ManifestEffectiveSieveLimit$) are not generated in Phase~1, so
 the prefix search does not enumerate prefixes containing such primes;
@@ -128,18 +88,13 @@ justifies.
 
 \paragraph{Cyclotomic decomposition for efficient factorisation.}
 Rather than factoring the full value $\sigma(p^{2e})$ directly---which
-can exceed $2^{128}$---the engine exploits the cyclotomic expansion of
-\cref{lem:cyclotomic-expansion}.  The routine
-\texttt{factor\_\allowbreak{}sigma\_\allowbreak{}cyclotomic} computes
-each cyclotomic factor $\Phi_d(p)$ for $d \mid (2e+1)$, $d > 1$, via
-the M\"obius inversion identity
+can exceed $2^{128}$---the sieve exploits the cyclotomic expansion of
+\cref{lem:cyclotomic-expansion}.  Each cyclotomic factor $\Phi_d(p)$ for
+$d \mid (2e+1)$, $d > 1$, is computed via the M\"obius inversion identity
 $\Phi_d(x) = \prod_{k \mid d} (x^k - 1)^{\mu(d/k)}$.  Each
 $\Phi_d(p)$ is typically much smaller than the full $\sigma$ value,
-enabling the Elliptic Curve Method (ECM) factoriser (via the
-\texttt{prime\_\allowbreak{}factorization} crate) to complete
-efficiently.  When a cyclotomic evaluation overflows $\mathtt{u128}$,
-the engine falls back to factoring the full $\sigma$ value computed via
-the Lean backend.
+enabling fast factorisation while exact arbitrary-precision arithmetic
+handles any large cyclotomic evaluations without overflow.
 
 \paragraph{Mod-8 annihilation.}
 Every prime factor~$q$ of $\sigma(p^{2e})$ is checked against the
@@ -156,57 +111,41 @@ productive factors first for the DFS.
 \subsection{Depth-First Search for Prefix Construction}
 \label{subsec:dfs_prefix}
 
-The engine constructs candidate prefixes via a Lean-managed DFS over the
-sieved components, mapping the formalized exact valuation
-constraints directly onto the computational state.
-
-\paragraph{Top-level parallelism and Lean DFS orchestration.}
-At the top level, Rust distributes the root prime-power components across
-worker threads using Rayon's \texttt{into\_\allowbreak{}par\_\allowbreak{}iter}
-work-stealing iterator (\texttt{dfs\_\allowbreak{}tree/eval/mod.rs}).  Each worker
-resolves lazy factors for its assigned root component, initializes a local
-\texttt{Prefix} state, and invokes the exported Lean DFS loop
-(\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop}, implemented by
-\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop\_\allowbreak{}impl}).
-Once inside \texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop}, Lean
-orchestrates the sequential traversal of that worker's subtree, executing
-deterministic state transitions via explicit FFI callbacks into Rust:
-\begin{itemize}
-  \item \textbf{Push:} Lean selects the next candidate component index and invokes \texttt{\_rust\_\allowbreak{}dfs\_\allowbreak{}try\_\allowbreak{}push} to extend the worker's local prefix stack.
-  \item \textbf{Evaluate:} At each node, Lean computes the dynamic minimum-factor floor and invokes \texttt{\_rust\_\allowbreak{}dfs\_\allowbreak{}check\_\allowbreak{}evaluate} so Rust evaluates the active pruning predicates.
-  \item \textbf{Backtrack (Pop):} When a branch is exhausted or pruned, Lean invokes \texttt{\_rust\_\allowbreak{}dfs\_\allowbreak{}pop} to restore the parent state, preserving exact push/pop pairing throughout the subtree traversal.
-\end{itemize}
+Candidate prefixes are constructed via a DFS over the sieved components,
+mapping the formalized exact valuation constraints directly onto the
+search state.  The pure-Python reference implementation
+(\texttt{reference\_\allowbreak{}search.\allowbreak{}py}) mirrors this
+exact branch-and-bound structure for small bounds and independent
+cross-validation, while certified lower bounds are emitted as sharded
+Lean~4 proof-tree modules under \texttt{QuasiperfectCerts/}.
 
 \paragraph{Running abundancy tracking.}
-Each \texttt{Prefix} struct tracks the exact accumulated numerator
+Each prefix state tracks the exact accumulated numerator
 $\sigma(N_L)$ and denominator $N_L$ (updated incrementally on push and
 restored on pop), driving several pruning mechanisms:
 
 \begin{itemize}
   \item \textbf{Overflow Kill:}
-    The engine checks the running abundancy $\sigma(N_L)/N_L$ against the
-    exact rational target $2/1$ exported by Lean via
-    \texttt{ualbf\_\allowbreak{}target\_\allowbreak{}abundance\_\allowbreak{}num}
-    ($= 2$) and
-    \texttt{ualbf\_\allowbreak{}target\_\allowbreak{}abundance\_\allowbreak{}den}
-    ($= 1$) in \texttt{FFI.lean}.  Checked in exact integer arithmetic
-    in \texttt{dfs\_\allowbreak{}tree/eval/stages.rs}, any prefix exceeding $2/1$ is
-    immediately discarded because any further prime-power factor strictly
-    increases the abundancy above the QPN target $2 + 1/N$.
+    The running abundancy $\sigma(N_L)/N_L$ is compared in exact integer
+    arithmetic against the rational target $2/1$.  Any prefix exceeding
+    $2/1$ is immediately discarded because any further prime-power factor
+    strictly increases the abundancy above the QPN target $2 + 1/N$.
 
   \item \textbf{Suffix Starvation Kill:}
-    Before each DFS extension, the engine checks whether
+    Before each DFS extension, the search checks whether
     $\texttt{current\_\allowbreak{}abundancy}
      \times \texttt{suffix\_\allowbreak{}abundance}[i]$
     can reach~2, where $\texttt{suffix\_\allowbreak{}abundance}[i]$ is
     a precomputed array storing the maximum achievable abundancy product
     from the remaining components.  If not, the branch is pruned
     (\cref{thm:starvation}).  The precomputed array only accounts for
-    components in the engine's finite list, so this pruning is sound
+    components in the finite list, so this pruning is sound
     only relative to that list, not for arbitrary~$N$.
 
   \item \textbf{Ray-Cast Space Exhaustion:}
-    When a prefix magnitude reaches the stopping threshold, the engine is designed to hand the remaining subspace to the exact ray-casting subroutine and stop extending that prefix.  While 17~theorems in \texttt{Engine/\allowbreak{}SieveSoundness.\allowbreak{}lean} formally verify the persistent prime-stride cursors, exact-valuation quotient recurrences, per-tile survivor-drain partitioning, and narrow-width rejection equivalence (including \texttt{prime\_\allowbreak{}cursor\_\allowbreak{}hit\_\allowbreak{}advance}, \texttt{valuation\_\allowbreak{}cursor\_\allowbreak{}hit\_\allowbreak{}advance}, \texttt{tile\_\allowbreak{}drain\_\allowbreak{}filter\_\allowbreak{}eq}, and \texttt{uint64\_\allowbreak{}direct\_\allowbreak{}reject\_\allowbreak{}equiv}), full end-to-end ray-cast search completeness is not formally verified and did not run in the search reported in \cref{sec:results}.
+    When a prefix magnitude reaches the stopping threshold, the remaining
+    subspace can be handed to an exact ray-casting subroutine rather than
+    extending the prefix further.  While 17~theorems in \texttt{Search/\allowbreak{}SieveSoundness.\allowbreak{}lean} formally verify the persistent prime-stride cursors, exact-valuation quotient recurrences, per-tile survivor-drain partitioning, and narrow-width rejection equivalence (including \texttt{prime\_\allowbreak{}cursor\_\allowbreak{}hit\_\allowbreak{}advance}, \texttt{valuation\_\allowbreak{}cursor\_\allowbreak{}hit\_\allowbreak{}advance}, \texttt{tile\_\allowbreak{}drain\_\allowbreak{}filter\_\allowbreak{}eq}, and \texttt{uint64\_\allowbreak{}direct\_\allowbreak{}reject\_\allowbreak{}equiv}), full end-to-end ray-cast search completeness is not formally verified and did not run in the search reported in \cref{sec:results}.
 \end{itemize}
 
 %% -------------------------------------------------------------------
@@ -216,67 +155,38 @@ restored on pop), driving several pruning mechanisms:
 \emph{(Note: the ray-casting stage described in this section did not
 run in the search reported in \cref{sec:results}.)}
 
-The ray-cast strategy serves as the core enumeration engine of the
+The ray-cast strategy serves as the core enumeration framework of the
 UALBF\@.  Given a prefix~$N_L$, the algorithm must find valid suffix
 candidates $N_R = z^2$.  From the AMBS target
 (\cref{eq:ambs-target}), we have
 $N_R \equiv -(2N_L)^{-1} \pmod{\sigma(N_L)}$.  Let $X_L$ be this
-target residue.  The targeting step, executed via a fast 128-bit
-modular inverse function
-(\texttt{mod\_\allowbreak{}inverse\_\allowbreak{}128}) validated through
-the Lean FFI, establishes that
+target residue; solving for the modular inverse establishes that
 $z^2 \equiv X_L \pmod{\sigma(N_L)}$.
 
-To enumerate candidate roots~$z$, the engine employs the
+To enumerate candidate roots~$z$, the algorithm employs the
 Tonelli--Shanks quadratic root extraction algorithm, generalised for
-composite moduli via the Chinese Remainder Theorem in the
-\texttt{composite\_\allowbreak{}tonelli\_\allowbreak{}shanks} routine.
-The algorithm factorises $\sigma(N_L)$ to extract a set of base roots
-$\{r_i\}$.  Each root generates an arithmetic progression
+composite moduli via the Chinese Remainder Theorem.
+Factorising $\sigma(N_L)$ yields a set of base roots $\{r_i\}$.
+Each root generates an arithmetic progression
 $z = r_i + c\,\sigma(N_L)$ for $c \ge 0$, bounded by the global
 search limits $z_{\min}$ and $z_{\max}$.
 
-\paragraph{Sigma cache.}
-To avoid recomputing $\sigma(p^{2e})$ inside the raycast inner loop,
-the engine precomputes a hash-map cache (\texttt{SigmaCache}) keyed by
-$(p, 2e)$ for all primes up to the manifest-derived effective limit
-\ManifestEffectiveSieveLimit\ and their dynamically bounded per-prime
-exponents.  Cache misses fall back to the verified Lean backend.
-
 \paragraph{Exact valuation sieving.}
-Before any expensive factorisation is attempted on candidates~$z$, the
-engine subjects them to rigorous exact sieving using precomputed
-illegal valuations
-(\texttt{generate\_\allowbreak{}illegal\_\allowbreak{}z\_\allowbreak{}valuations}).
-This sieve leverages the manifest-derived effective limit
-(\ManifestEffectiveSieveLimit\ in \ManifestSieveLimitMode\ mode) to
-precompute prime power pairs $(p^e, p^{e+1})$ for which
+Before any expensive factorisation is attempted on candidates~$z$, they
+are subjected to exact sieving using precomputed illegal valuations
+for primes up to the manifest-derived effective limit
+(\ManifestEffectiveSieveLimit\ in \ManifestSieveLimitMode\ mode),
+identifying prime power pairs $(p^e, p^{e+1})$ for which
 $\sigma(p^{2e})$ violates the mod-8 obstruction
 (\cref{thm:sieve-sound}).
 
-For each candidate~$z$, the engine executes a $\mathcal{O}(1)$ exact
-divisor state check: taking the remainder
-$R \equiv z \pmod{p^{e+1}}$, if $R \equiv 0 \pmod{p^e}$ but
+For each candidate~$z$, an $\mathcal{O}(1)$ exact divisor state check
+computes $R \equiv z \pmod{p^{e+1}}$: if $R \equiv 0 \pmod{p^e}$ but
 $R \neq 0$, then $\nu_p(z) = e$, implying $\nu_p(N_R) = 2e$ (since
 $N_R = z^2$) and hence $p^{2e} \parallel N$.  By
-\cref{lem:exact-val}, $\sigma(p^{2e})$ must divide $\sigma(N)$, but
-computing $\sigma(p^{2e}) \pmod{8}$ yields an immediate parity
-contradiction with \cref{thm:mod8}.  The candidate is proven
-structurally impossible and discarded. The low-level execution invariants and verification models for the underlying CPU-only 512-bit \texttt{bnum::types::U512} modular multiplication (\texttt{mul\_\allowbreak{}mod\_\allowbreak{}u512}) and GCD (\texttt{gcd\_\allowbreak{}u256}) operations powering these checks are documented in \cref{app:verification}.
-
-
-%% -------------------------------------------------------------------
-\subsection{Lock-Free Concurrency \& Telemetry}
-\label{subsec:concurrency_telemetry}
-
-The computational pipeline utilizes the Rust Rayon crate for dynamic,
-work-stealing concurrency.  To maximize parallel throughput and avoid
-the thundering-herd problem, thread synchronization is managed strictly
-via lock-free atomic states and read-write locks, minimizing blocking.
-This lock-free architecture not only ensures CPU cores remain fully
-saturated but also drives real-time telemetry, allowing external
-monitoring tools to track the active primes and search progress
-dynamically without introducing observational overhead.
+\cref{lem:exact-val}, $\sigma(p^{2e})$ must divide $\sigma(N)$, yielding
+an immediate parity contradiction with \cref{thm:mod8}.  The candidate is
+proven structurally impossible and discarded.
 
 %% -------------------------------------------------------------------
 \subsection{Dynamic Minimum Factors}
@@ -284,14 +194,13 @@ dynamically without introducing observational overhead.
 
 Leveraging our formalized Prasad--Sunitha bound
 (\cref{thm:prasad-sunitha}), the computational search floor dynamically
-shifts during deep exploration.  When the depth-first search branch
-definitively excludes 3 and~5 as prime factors of a candidate~$N$, Lean
-calculates the Prasad--Sunitha prime factors (mathematical bounds) natively
-within the proof environment. These verified bounds are passed via the FFI
-boundary to the Rust execution engine. The Rust engine then uses these bounds
-to safely drive its high-performance pruning engine, automatically elevating
-the minimum required distinct prime factors from the baseline of~\TelemetryHagisBaselineMinPrimeFactors\
-up to~\TelemetryPrasadSunithaBound. This lets the engine reject such branches earlier.
+shifts during deep exploration.  When a depth-first search branch
+definitively excludes 3 and~5 as prime factors of a candidate~$N$, the
+minimum required distinct prime factors elevates automatically from the
+baseline of~\TelemetryHagisBaselineMinPrimeFactors\
+up to~\TelemetryPrasadSunithaBound, allowing such branches to be refuted
+earlier in both uncertified exploration and pure-kernel proof-tree
+certificates.
 
-
-This component heavily relies on our core software dependencies, specifically Lean 4~\cite{moura2021}, Mathlib~\cite{mathlib2020}, Rayon~\cite{rayon2024}, bnum~\cite{bnum2024}, and ed25519-dalek~\cite{ed25519dalek2024}.
+This verification architecture relies strictly on Lean~4~\cite{moura2021}
+and Mathlib~\cite{mathlib2020} as its Trusted Computing Base.

@@ -219,11 +219,9 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
           <code>UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound</code>
         </a>{' '}
         and <code>checkSkeletonNode_sound</code>) live inside the Trusted Computing Base and depend only on standard
-        Lean axioms (<code>propext</code>, <code>Classical.choice</code>, <code>Quot.sound</code>). By contrast, the
-        sharded 7-prime certificate generator in{' '}
-        <code>ualbf-project/rust-engine/src/dfs_tree/omega_cert.rs</code> is an untrusted Rust producer that remains
-        explicitly <strong>outside the Trusted Computing Base</strong>: any emitted certificate shard is accepted only
-        after deterministic verification by the pure-kernel Lean 4 checker.
+        Lean axioms (<code>propext</code>, <code>Classical.choice</code>, <code>Quot.sound</code>). Any emitted
+        certificate shard is accepted only after deterministic verification by the pure-kernel Lean 4 checker, keeping
+        the Trusted Computing Base strictly limited to Lean 4 and Mathlib4.
       </p>
     </article>
   </section>

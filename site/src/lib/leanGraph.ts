@@ -125,12 +125,6 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
     summary:
       'Modular sigma(N) obstruction wrappers for primes up to 43 and prime powers (5^6, 11^4, 13^6, 3^4*7^4, 17..43).',
   },
-  'UALBF/FFI.lean': {
-    id: 'FFI',
-    label: 'FFI & Bridges',
-    row: 1,
-    summary: 'C-exported verified U512 arithmetic, modular inverse, and Mod3/Mod5/Mod1155/Touchard FFI bridges.',
-  },
   'UALBF/Certificate/Soundness.lean': {
     row: 3,
     summary:
@@ -176,25 +170,8 @@ function leanModuleToRelFile(modName: string): string {
   return `${modName.replace(/\./g, '/')}.lean`;
 }
 
-function discoverFfiFiles(leanProofsDir: string): Set<string> {
-  const ffiFiles = new Set<string>();
-  const searchDir = path.join(leanProofsDir, 'Search');
-  if (fs.existsSync(searchDir)) {
-    ffiFiles.add('Search/FFI.lean');
-    ffiFiles.add('Search/FFI_generated.lean');
-    for (const entry of fs.readdirSync(searchDir, { withFileTypes: true })) {
-      if (!entry.isFile() || !entry.name.endsWith('.lean')) continue;
-      const relFile = `Search/${entry.name}`;
-      const source = readLeanSource(leanProofsDir, relFile);
-      if (source && parseLeanUalbfImports(source).includes('Search.FFI')) {
-        ffiFiles.add(relFile);
-      }
-    }
-    return ffiFiles;
-  }
-  ffiFiles.add('UALBF/FFI.lean');
-  ffiFiles.add('UALBF/FFI_generated.lean');
-  return ffiFiles;
+function discoverFfiFiles(_leanProofsDir: string): Set<string> {
+  return new Set<string>();
 }
 
 export function inferLayerFromFile(file: string): ProofLayer {

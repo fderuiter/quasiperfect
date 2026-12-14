@@ -46,7 +46,7 @@
     .zone-label-ok { fill: var(--ok-text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 12px; }
     .zone-label-warn { fill: var(--warn-text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 12px; }
     .box-title { fill: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 700; font-size: 13.5px; }
-    .box-sub { fill: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+    .box-sub { fill: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; }
     .box-accent-title { fill: var(--accent-text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 700; font-size: 13.5px; }
     .arrow { stroke: var(--accent); stroke-width: 2; fill: none; }
     .arrow-head { fill: var(--accent); }
@@ -62,34 +62,34 @@
   <rect class="canvas" x="2" y="2" width="956" height="356" rx="14" />
   <text class="title" x="28" y="34">UALBF Verification Architecture and TCB Boundary</text>
 
-  <!-- Untrusted Producers Zone -->
+  <!-- Non-TCB Supporting Tooling Zone -->
   <rect class="zone-untrusted" x="24" y="54" width="380" height="252" rx="12" />
-  <text class="zone-label-warn" x="40" y="76">OUTSIDE TCB (UNTRUSTED PRODUCERS)</text>
+  <text class="zone-label-warn" x="40" y="76">OUTSIDE TCB (NON-TCB TOOLING)</text>
 
   <rect class="box" x="42" y="94" width="344" height="86" rx="8" />
-  <text class="box-title" x="58" y="118">Rust Search Engine (ualbf_engine)</text>
-  <text class="box-sub" x="58" y="138">Sieve + Prefix DFS + Raycast (U512 / Rayon)</text>
-  <text class="box-sub" x="58" y="158">Emits JSON proof-tree bundles &amp; Lean certs</text>
+  <text class="box-title" x="58" y="118">Python Reference Search</text>
+  <text class="box-sub" x="58" y="138">reference_search.py (exact integer/rational)</text>
+  <text class="box-sub" x="58" y="158">Local proof-tree JSON emitter for small bounds</text>
 
   <rect class="box" x="42" y="198" width="344" height="86" rx="8" />
-  <text class="box-title" x="58" y="222">Python Reference Search (reference_search.py)</text>
-  <text class="box-sub" x="58" y="242">Zero-compilation exact integer/rational search</text>
-  <text class="box-sub" x="58" y="262">Fail-closed certificate emitter for local audits</text>
+  <text class="box-title" x="58" y="222">Paper &amp; Astro Research Site</text>
+  <text class="box-sub" x="58" y="242">LaTeX manuscript &amp; static proof explorer</text>
+  <text class="box-sub" x="58" y="262">Synced from lake exe export-manifest JSON</text>
 
-  <!-- Certificate Artifact Bridge -->
+  <!-- Manifest & Certificate Artifact Bridge -->
   <rect class="box-accent" x="428" y="128" width="136" height="106" rx="10" />
-  <text class="box-accent-title" x="496" y="156" text-anchor="middle">Certificates</text>
-  <text class="box-sub" x="496" y="178" text-anchor="middle">SHA-256 Shards</text>
-  <text class="box-sub" x="496" y="196" text-anchor="middle">Proof-Tree JSON</text>
-  <text class="box-sub" x="496" y="214" text-anchor="middle">Lean 4 Modules</text>
+  <text class="box-accent-title" x="496" y="156" text-anchor="middle">Artifacts</text>
+  <text class="box-sub" x="496" y="178" text-anchor="middle">Lean 4 Shards</text>
+  <text class="box-sub" x="496" y="196" text-anchor="middle">Export Manifest</text>
+  <text class="box-sub" x="496" y="214" text-anchor="middle">Bounds JSON</text>
 
-  <!-- Arrows Producer -> Certificates -->
-  <path class="arrow" d="M 386 137 L 424 166" marker-end="url(#arrowhead)" />
-  <path class="arrow" d="M 386 241 L 424 196" marker-end="url(#arrowhead)" />
+  <!-- Arrows -->
+  <path class="arrow" d="M 424 166 L 386 137" marker-end="url(#arrowhead)" />
+  <path class="arrow" d="M 424 196 L 386 241" marker-end="url(#arrowhead)" />
 
   <!-- Trusted Computing Base Zone -->
   <rect class="zone-tcb" x="588" y="54" width="348" height="252" rx="12" />
-  <text class="zone-label-ok" x="604" y="76">INSIDE TCB (LEAN 4 KERNEL &amp; CHECKER)</text>
+  <text class="zone-label-ok" x="604" y="76">SOLE TCB (LEAN 4 KERNEL &amp; MATHLIB4)</text>
 
   <rect class="box" x="606" y="94" width="312" height="86" rx="8" />
   <text class="box-title" x="622" y="118">Pure-Kernel Lean 4 Checker</text>
@@ -98,12 +98,12 @@
 
   <rect class="box" x="606" y="198" width="312" height="86" rx="8" />
   <text class="box-title" x="622" y="222">Lean 4 Proof Library (UALBF)</text>
-  <text id="tcb-proof-counts" class="box-sub" x="622" y="242">255 proof files, 1812 proven, 40 conjectural</text>
+  <text id="tcb-proof-counts" class="box-sub" x="622" y="242">253 proof files, 1789 proven, 40 conjectural</text>
   <text id="tcb-euler-ceilings" class="box-sub" x="622" y="262">Euler ceilings: 2.0067 (coprime-3), 2.0092</text>
 
-  <!-- Arrows Certificates -> TCB -->
-  <path class="arrow" d="M 564 166 L 602 137" marker-end="url(#arrowhead)" />
-  <path class="arrow" d="M 564 196 L 602 241" marker-end="url(#arrowhead)" />
+  <!-- Arrows TCB -> Artifacts -->
+  <path class="arrow" d="M 602 137 L 564 166" marker-end="url(#arrowhead)" />
+  <path class="arrow" d="M 602 241 L 564 196" marker-end="url(#arrowhead)" />
 
   <!-- Footer legend -->
   <text class="caption" x="28" y="336">See ualbf-project/TCB.md for the full trusted computing base specification and verification boundaries.</text>

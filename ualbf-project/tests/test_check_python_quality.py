@@ -223,39 +223,24 @@ def test_pyproject_coverage_config_includes_production_and_omits_non_production(
     assert cov.config.source == [".", "paper"]
 
     production_modules = [
-        "auditor.py",
         "cert_util.py",
         "cli_util.py",
-        "dashboard/__init__.py",
-        "dashboard/config.py",
-        "dashboard/lean_status.py",
-        "dashboard/lifecycle.py",
-        "dashboard/telemetry.py",
-        "dashboard/trace_writer.py",
         "env_util.py",
         "hash_util.py",
-        "lean_util.py",
         "manifest_util.py",
-        "matrix_utils.py",
         "paper/ingest_cert.py",
+        "reference_search.py",
         "time_utils.py",
-        "verify_cert.py",
-        "verify_metadata.py",
     ]
-    assert len(production_modules) == 18
 
     active_ratchet_modules = [
-        "rust-engine/run_gui.py",
         "scripts/auto_merge_policy.py",
         "scripts/check_action_pins.py",
         "scripts/check_coverage_gates.py",
         "scripts/check_literals.py",
         "scripts/check_python_quality.py",
-        "scripts/export_lean_specs.py",
         "scripts/parse_latex_log.py",
-        "scripts/validate_docs.py",
         "scripts/validate_paper.py",
-        "scripts/validate_tuning_guide.py",
         "scripts/verify_paper_sync.py",
     ]
 
@@ -409,13 +394,7 @@ def test_main_skip_literals_skips_check_literals(monkeypatch, capsys, ci_value):
         assert exit_code == 0
         called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
         assert [sys.executable, "scripts/check_literals.py"] not in called_cmds
-        assert [sys.executable, "verify_metadata.py"] in called_cmds
-        assert [
-            sys.executable,
-            "scripts/validate_docs.py",
-            "--check-specs",
-        ] in called_cmds
-        assert [sys.executable, "scripts/validate_tuning_guide.py"] in called_cmds
+        assert called_cmds == []
         captured = capsys.readouterr()
         assert "[SKIPPED]" in captured.out
         assert "Check Literals" in captured.out
@@ -444,9 +423,9 @@ def test_main_skip_static_linters_skips_linters_and_doc_validators(
         )
         assert exit_code == 0
         called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
-        assert called_cmds == [[sys.executable, "verify_metadata.py"]]
+        assert called_cmds == []
         mock_linter.assert_not_called()
         mock_tests.assert_called_once()
         captured = capsys.readouterr()
         assert "[SKIPPED]" in captured.out
-        assert "Static Linters & Doc Validators" in captured.out
+        assert "Static Linters" in captured.out

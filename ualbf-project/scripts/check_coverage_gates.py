@@ -3,18 +3,15 @@
 UALBF Tiered Coverage Gate & Ratchet Baseline Enforcer
 ======================================================
 
-Enforces two-tier coverage gates for both Rust (cargo llvm-cov JSON summary)
-and Python (Cobertura XML from pytest-cov):
+Enforces two-tier Python line coverage gates from Cobertura XML (pytest-cov):
 
-- Core tier: Preserves the 80% minimum threshold on all core Rust crates
-  (function coverage) and core Python modules (line/statement coverage).
-  Newly added Rust binaries or non-script Python modules enter this tier
-  by default.
-- Ratchet tier: Protects previously excluded active modules (distributed.rs,
-  main.rs, verification_cli.rs, scripts/*.py, rust-engine/run_gui.py) with
-  both an active-tier aggregate floor and per-file ratchet baselines. Newly
-  added scripts under scripts/ are included in the active tier by default.
-  Missing expected ratchet files fail closed.
+- Core tier: Preserves the 80% minimum threshold on all core Python modules
+  (line/statement coverage). Newly added non-script Python modules enter this
+  tier by default.
+- Ratchet tier: Protects active utility scripts (scripts/*.py) with both an
+  active-tier aggregate floor and per-file ratchet baselines. Newly added
+  scripts under scripts/ are included in the active tier by default. Missing
+  expected ratchet files fail closed.
 """
 
 import argparse
@@ -178,47 +175,6 @@ def _evaluate_tiers(
     )
 
 
-def parse_rust_llvm_cov_summary(
-    payload: dict[str, Any], project_root: Path
-) -> list[FileCoverage]:
-    """Extract per-file function coverage from cargo llvm-cov --json --summary-only."""
-    data_list = payload.get("data")
-    if not isinstance(data_list, list) or not data_list:
-        raise ValueError("Invalid cargo llvm-cov JSON summary: missing 'data' entries.")
-
-    results: list[FileCoverage] = []
-    for data_block in data_list:
-        for file_obj in data_block.get("files", []):
-            raw_filename = file_obj.get("filename", "")
-            summary = file_obj.get("summary", {})
-            funcs = summary.get("functions", {})
-            total = int(funcs.get("count", 0))
-            covered = int(funcs.get("covered", 0))
-            rel_path = normalize_rel_path(raw_filename, project_root)
-            results.append(FileCoverage(path=rel_path, covered=covered, total=total))
-    return results
-
-
-def evaluate_rust_coverage_summary(
-    payload: dict[str, Any],
-    config: dict[str, Any] | None = None,
-    project_root: Path | None = None,
-) -> GateResult:
-    """Evaluate Rust tiered function coverage from cargo llvm-cov JSON summary."""
-    root = project_root or resolve_project_root()
-    cfg = config or load_ratchet_config(root / "coverage_ratchet.json")
-    rust_cfg = cfg["rust"]
-    files = parse_rust_llvm_cov_summary(payload, root)
-    ratchet_files = {k: float(v) for k, v in rust_cfg["ratchet_files"].items()}
-    return _evaluate_tiers(
-        files=files,
-        core_min=float(rust_cfg["core_min_function_percent"]),
-        ratchet_tier_min=float(rust_cfg["ratchet_tier_min_function_percent"]),
-        ratchet_files=ratchet_files,
-        metric_label="function coverage",
-    )
-
-
 def parse_python_cobertura_xml(
     xml_path: Path, project_root: Path
 ) -> list[FileCoverage]:
@@ -284,13 +240,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Enforce UALBF tiered coverage gates and ratchet baselines."
     )
-    group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument(
-        "--rust-summary",
-        help="Path to cargo llvm-cov JSON summary (or '-' for stdin).",
-    )
-    group.add_argument(
+    parser.add_argument(
         "--python-xml",
+        required=True,
         help="Path to Python Cobertura coverage.xml report.",
     )
     parser.add_argument(
@@ -306,28 +258,11 @@ def main(argv: list[str] | None = None) -> int:
     config_path = Path(args.config) if args.config else None
     config = load_ratchet_config(config_path)
 
-    if args.rust_summary is not None:
-        if args.rust_summary == "-":
-            raw_text = sys.stdin.read()
-        else:
-            raw_text = Path(args.rust_summary).read_text(encoding="utf-8")
-        if not raw_text.strip():
-            print(
-                "[ERROR] Rust coverage summary input is empty.",
-                file=sys.stderr,
-            )
-            return 1
-        payload = json.loads(raw_text)
-        result = evaluate_rust_coverage_summary(
-            payload, config=config, project_root=project_root
-        )
-        language = "Rust"
-    else:
-        xml_path = Path(args.python_xml)
-        result = evaluate_python_coverage_xml(
-            xml_path, config=config, project_root=project_root
-        )
-        language = "Python"
+    xml_path = Path(args.python_xml)
+    result = evaluate_python_coverage_xml(
+        xml_path, config=config, project_root=project_root
+    )
+    language = "Python"
 
     report = format_gate_report(language, result)
     stream = sys.stdout if result.passed else sys.stderr

@@ -6,24 +6,13 @@ Verifies:
 1. Schema validation of env_manifest.json against env_manifest.schema.json.
 2. Runtime typed environment variable accessors (get_env_var, require_env_var).
 3. Immediate execution halt when deprecated bypass flags are present in os.environ.
-4. Static AST scanning in validate_docs.py catching unregistered environment accesses.
-5. Documentation alignment checking for active environment variables in TCB.md / README.md.
 """
 
-import json
 import os
-import shutil
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
-import auditor
 import env_util
-import validate_docs
-
-project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-scripts_dir = os.path.join(project_root, "scripts")
 
 
 class TestEnvManifestAndUtil(unittest.TestCase):
@@ -59,7 +48,6 @@ class TestEnvManifestAndUtil(unittest.TestCase):
 
     def test_get_env_var_defaults_and_types(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            # Test default values
             self.assertEqual(env_util.get_env_var("UALBF_MAX_CERT_SIZE_MB"), 10.0)
             self.assertEqual(env_util.get_env_var("UALBF_SIEVE_LIMIT"), 0)
             self.assertEqual(env_util.get_env_var("UALBF_TARGET_MIN_LOG10"), 37)
@@ -119,136 +107,6 @@ class TestEnvManifestAndUtil(unittest.TestCase):
                 with self.assertRaises(SystemExit) as cm:
                     env_util.check_deprecated_env_vars()
                 self.assertEqual(cm.exception.code, 1)
-
-    def test_static_ast_scanner_and_doc_alignment(self):
-        repo_root_str = str(self.repo_root)
-        self.assertTrue(validate_docs.validate_env_manifest(repo_root_str))
-        self.assertTrue(validate_docs.validate_env_bounds_alignment(repo_root_str))
-        self.assertTrue(validate_docs.validate_env_vars(repo_root_str))
-        self.assertTrue(validate_docs.validate_env_docs_alignment(repo_root_str))
-
-    def test_rust_env_var_scanner_rejects_unregistered_variable(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_root = Path(tmpdir)
-            shutil.copy2(
-                os.path.join(self.repo_root, "env_manifest.json"),
-                tmp_root / "env_manifest.json",
-            )
-            rust_src = tmp_root / "ualbf-project" / "rust-engine" / "src"
-            rust_src.mkdir(parents=True, exist_ok=True)
-            (rust_src / "policy.rs").write_text(
-                'fn f() { let _ = std::env::var("UALBF_UNREGISTERED_RUST_TEST_VAR"); }\n',
-                encoding="utf-8",
-            )
-            self.assertFalse(validate_docs.validate_env_vars(str(tmp_root)))
-
-    def test_env_bounds_alignment_rejects_mismatched_default(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_root = Path(tmpdir)
-            with open(
-                os.path.join(self.repo_root, "env_manifest.json"),
-                encoding="utf-8",
-            ) as f:
-                manifest = json.load(f)
-            manifest["UALBF_TARGET_MIN_LOG10"]["default"] = 35
-            (tmp_root / "env_manifest.json").write_text(
-                json.dumps(manifest, indent=2), encoding="utf-8"
-            )
-            ualbf_dir = tmp_root / "ualbf-project"
-            ualbf_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(
-                os.path.join(self.repo_root, "ualbf-project", "bounds_manifest.json"),
-                ualbf_dir / "bounds_manifest.json",
-            )
-            self.assertFalse(validate_docs.validate_env_bounds_alignment(str(tmp_root)))
-
-    def test_env_docs_alignment_detects_table_drift_and_sync_fixes_it(self):
-        import export_lean_specs
-
-        readme_live = Path(self.repo_root) / "README.md"
-        tcb_live = Path(self.repo_root) / "ualbf-project" / "TCB.md"
-        self.assertNotIn("ENV_TABLE_README", readme_live.read_text(encoding="utf-8"))
-        self.assertNotIn("ENV_TABLE_TCB", tcb_live.read_text(encoding="utf-8"))
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_root = Path(tmpdir)
-            shutil.copy2(
-                os.path.join(self.repo_root, "env_manifest.json"),
-                tmp_root / "env_manifest.json",
-            )
-            shutil.copy2(readme_live, tmp_root / "README.md")
-            ualbf_dir = tmp_root / "ualbf-project"
-            ualbf_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(tcb_live, ualbf_dir / "TCB.md")
-
-            readme_before = (tmp_root / "README.md").read_text(encoding="utf-8")
-            tcb_before = (ualbf_dir / "TCB.md").read_text(encoding="utf-8")
-
-            # Missing ENV_REFERENCE.md fails alignment
-            self.assertFalse(validate_docs.validate_env_docs_alignment(str(tmp_root)))
-
-            # Syncing generates ENV_REFERENCE.md without touching README.md or TCB.md
-            export_lean_specs.sync_env_docs(str(ualbf_dir))
-            env_ref_path = ualbf_dir / "ENV_REFERENCE.md"
-            self.assertTrue(env_ref_path.exists())
-            self.assertTrue(validate_docs.validate_env_docs_alignment(str(tmp_root)))
-            self.assertEqual(
-                (tmp_root / "README.md").read_text(encoding="utf-8"), readme_before
-            )
-            self.assertEqual(
-                (ualbf_dir / "TCB.md").read_text(encoding="utf-8"), tcb_before
-            )
-
-            # Corrupt a default value inside ENV_REFERENCE.md
-            corrupted = env_ref_path.read_text(encoding="utf-8").replace(
-                "| `UALBF_TARGET_MIN_LOG10` | integer | `37` |",
-                "| `UALBF_TARGET_MIN_LOG10` | integer | `35` |",
-            )
-            env_ref_path.write_text(corrupted, encoding="utf-8")
-            self.assertFalse(validate_docs.validate_env_docs_alignment(str(tmp_root)))
-
-            # Remove an active variable row from ENV_REFERENCE.md
-            missing_var = "\n".join(
-                line
-                for line in env_ref_path.read_text(encoding="utf-8").splitlines()
-                if "UALBF_TARGET_MIN_LOG10" not in line
-            )
-            env_ref_path.write_text(missing_var + "\n", encoding="utf-8")
-            self.assertFalse(validate_docs.validate_env_docs_alignment(str(tmp_root)))
-
-            # Re-syncing restores alignment
-            export_lean_specs.sync_env_docs(str(ualbf_dir))
-            self.assertTrue(validate_docs.validate_env_docs_alignment(str(tmp_root)))
-
-    def test_staging_workspace_copies_top_level_manifests(self):
-        temp_dir = tempfile.mkdtemp(prefix="test_staging_")
-        try:
-            auditor._setup_staging_workspace(self.repo_root, temp_dir)
-            for manifest_name in (
-                "env_manifest.json",
-                "env_manifest.schema.json",
-                "docs_manifest.json",
-                "README.md",
-            ):
-                target = os.path.join(temp_dir, manifest_name)
-                self.assertTrue(
-                    os.path.exists(target),
-                    f"{manifest_name} should exist in staging workspace",
-                )
-                self.assertFalse(
-                    os.path.islink(target) and not os.path.exists(target),
-                    f"{manifest_name} should not be a broken symlink",
-                )
-
-            with mock.patch.dict(os.environ, {"UALBF_IN_STAGING_WORKSPACE": "1"}):
-                manifest, schema = env_util.load_manifest_and_schema(
-                    manifest_path=os.path.join(temp_dir, "env_manifest.json"),
-                    schema_path=os.path.join(temp_dir, "env_manifest.schema.json"),
-                )
-                self.assertIsInstance(manifest, dict)
-                self.assertTrue(validate_docs.validate_env_manifest(temp_dir))
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

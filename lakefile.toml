@@ -28,20 +28,3 @@ roots = ["Search.ExportManifest"]
 name = "export-manifest"
 root = "Search.ExportManifest"
 supportInterpreter = true
-
-[[lean_lib]]
-name = "Validator"
-srcDir = "ualbf-project/lean4-proofs"
-
-[[lean_exe]]
-name = "validator"
-srcDir = "ualbf-project/lean4-proofs"
-root = "Validator"
-supportInterpreter = true
-moreLinkArgs = [
-  ".lake/build/c/ffi.o",
-  "-Lualbf-project/target/release",
-  "-Lualbf-project/target/debug",
-  "-Lualbf-project/verification-lib/target/release",
-  "-lverification_lib",
-]

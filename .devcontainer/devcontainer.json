@@ -1,21 +1,16 @@
 {
-  "name": "UALBF (Lean 4 + Rust + Python)",
+  "name": "UALBF (Lean 4 + Python)",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   "userEnvProbe": "loginInteractiveShell",
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   "customizations": {
     "vscode": {
       "extensions": [
-        "leanprover.lean4",
-        "rust-lang.rust-analyzer"
+        "leanprover.lean4"
       ],
       "settings": {
-        "rust-analyzer.linkedProjects": [
-          "ualbf-project/Cargo.toml"
-        ],
         "files.watcherExclude": {
-          "**/.lake/**": true,
-          "**/target/**": true
+          "**/.lake/**": true
         },
         "[lean4]": {
           "editor.insertSpaces": true,

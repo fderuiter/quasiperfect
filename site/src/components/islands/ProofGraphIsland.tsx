@@ -164,7 +164,7 @@ export default function ProofGraphIsland({
 }: ProofGraphProps) {
   const nodes = useMemo(() => parseCompactNodes(compactNodes), [compactNodes]);
   const ffiFileSet = useMemo(
-    () => new Set(compactFfiFiles ? compactFfiFiles.split('\n').filter(Boolean) : ['UALBF/FFI.lean']),
+    () => new Set(compactFfiFiles ? compactFfiFiles.split('\n').filter(Boolean) : []),
     [compactFfiFiles],
   );
   const resolvedManifestsUrl = manifestsUrl || VERIFIED_MANIFESTS_URL;
@@ -403,8 +403,8 @@ export default function ProofGraphIsland({
                 stroke-width="2"
               />
               <text x="18" y="24" font-size="10" font-weight="700" fill="#14532d">
-                ✓ PROOF-TREE MODE: Residual TCB = Lean 4 Kernel/Compiler + ValidatorLib (checkCert_sound ·
-                checkShardedCert_sound · WitnessSoundness)
+                ✓ PROOF-TREE MODE: Sole TCB = Lean 4 Kernel + Mathlib4 (checkCert_sound · checkShardedCert_sound ·
+                WitnessSoundness)
               </text>
               <rect
                 x="6"

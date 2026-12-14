@@ -96,13 +96,9 @@ reflecting the logical dependency structure of the proofs:
     (\texttt{Certificate/\allowbreak{}WitnessCore.\allowbreak{}lean} and
     \texttt{Certificate/\allowbreak{}WitnessSoundness.\allowbreak{}lean}).
 \end{enumerate}
-Finally, root-level \texttt{FFI.lean} and \texttt{FFI\_\allowbreak{}generated.lean}
-modules expose the executable definitions
-directly through Lean's C-level FFI---such as
-\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma} and
-\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse}---that are
-called by the Rust search engine, ensuring the hot-path arithmetic is
-formally verified native code. Across all \ManifestModuleCount\ manifested
+Finally, \texttt{Search/\allowbreak{}Export\allowbreak{}Manifest.lean} traverses the
+compiled \texttt{Lean.\allowbreak{}Environment} via \texttt{Lean.\allowbreak{}collectAxioms} to emit
+the build-time verification manifest. Across all \ManifestModuleCount\ manifested
 Lean~4 theorem modules in \texttt{proof\_\allowbreak{}manifest.json}, the
 library records \ManifestProvenTheoremCount\ unconditionally proven
 theorems and \ManifestConjecturalTheoremCount\ explicitly conjectural
@@ -667,11 +663,10 @@ In both cases,
 $N/\varphi(N) < (2 + 1/10^6)(100334/100000) < \ManifestEulerCeilingNum/\ManifestEulerCeilingDen = \ManifestEulerCeilingRatio$.
 \end{proof}
 
-This bound constrains the Euler product of any QPN candidate; in the
-current Rust engine (\texttt{dfs\_\allowbreak{}tree/eval/stages.rs}), branches whose
-accumulated $\prod p/(p-1)$ exceeds the partition ceiling
-($\ManifestEulerCeilingRatio$ for $3 \nmid N$) are logged as diagnostic
-telemetry events rather than pruned.
+This bound constrains the Euler product of any QPN candidate and is
+enforced directly inside the pure-kernel Lean~4 certificate checkers
+whenever accumulated $\prod p/(p-1)$ exceeds the partition ceiling
+($\ManifestEulerCeilingRatio$ for $3 \nmid N$).
 The head--tail split proof path is formalised in \texttt{QPN/AbundancyBound.lean}
 as \texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound} ($\gcd(N,15)=1$),
 \texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}5\_\allowbreak{}coprime\_\allowbreak{}3}

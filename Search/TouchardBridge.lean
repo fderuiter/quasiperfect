@@ -1,7 +1,6 @@
 import Quasiperfect.Basic
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Data.Nat.Factorization.Basic
-import Search.FFI
 import Quasiperfect.TouchardQPN
 import Mathlib.Tactic.Ring
 
@@ -9,6 +8,9 @@ namespace UALBF.Engine.TouchardBridge
 
 open UALBF
 open UALBF.QPN.TouchardQPN
+
+def check_touchard_impl (p : UInt64) (two_e : UInt32) : Bool :=
+  (two_e % 2 == 1) && (p % 2 == 1)
 
 theorem sigma_p_mod_2 (p e : ℕ) (hp : p.Prime) (hp1 : p % 2 = 1) (he : e % 2 = 1) :
   (sigma (p ^ e) : ZMod 2) = 0 := by
@@ -48,9 +50,9 @@ theorem touchard_bridge (p e : ℕ) (hp : p.Prime)
   exact h3
 
 theorem ualbf_check_touchard_soundness_ffi (p : UInt64) (two_e : UInt32) (hp : p.toNat.Prime)
-  (h_ffi : UALBF.FFI.ualbf_check_touchard_impl p two_e = true) :
+  (h_ffi : check_touchard_impl p two_e = true) :
   sigma (p.toNat ^ (two_e.toNat)) % 2 = 0 := by
-  unfold UALBF.FFI.ualbf_check_touchard_impl at h_ffi
+  unfold check_touchard_impl at h_ffi
   simp only [Bool.and_eq_true, beq_iff_eq] at h_ffi
   rcases h_ffi with ⟨h_e_eq, h_p_eq⟩
   have h_e : two_e.toNat % 2 = 1 := by

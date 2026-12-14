@@ -5,22 +5,18 @@ UALBF Centralized Python Quality Verification Wrapper
 
 Orchestrates Python code quality, style, typing, and verification passes:
 1. Mandatory code literal checks (scripts/check_literals.py)
-2. Mandatory metadata verification (verify_metadata.py)
-3. Linter passes (ruff format --check, ruff check, mypy) resolved via importlib.util.find_spec
+2. Linter passes (ruff format --check, ruff check, mypy) resolved via importlib.util.find_spec
    with fallback to standalone binaries on PATH via shutil.which.
-4. Mandatory documentation specification checks (scripts/validate_docs.py --check-specs)
-5. Mandatory tuning guide validation (scripts/validate_tuning_guide.py)
-6. Mandatory unit test execution with coverage enforcement (pytest tests paper)
+3. Mandatory unit test execution with coverage enforcement (pytest tests paper)
 
 By default, missing linters (ruff, mypy) or missing pytest_cov fail
 closed with exit code 1 and remediation instructions on stderr. Outside CI,
 passing --allow-missing-tools skips missing linters or coverage enforcement
-with warnings while still executing the unit test suite (including the 12
-test_verify_cert_*.py modules). Passing --skip-literals skips
+with warnings while still executing the unit test suite. Passing --skip-literals skips
 scripts/check_literals.py when it has already been verified in an earlier CI
 stage (e.g., the `lint` job). Passing --skip-static-linters skips
-ruff, mypy, scripts/validate_docs.py, and scripts/validate_tuning_guide.py when
-they have already been verified in an earlier CI stage (e.g., the `lint` job).
+ruff and mypy when they have already been verified in an earlier CI stage
+(e.g., the `lint` job).
 """
 
 import argparse
@@ -67,8 +63,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         default=False,
         help=(
-            "Skip ruff, mypy, scripts/validate_docs.py, and "
-            "scripts/validate_tuning_guide.py when they have already been "
+            "Skip ruff and mypy when they have already been "
             "verified in an earlier CI stage (e.g., the lint job)."
         ),
     )
@@ -267,20 +262,14 @@ def main(argv: list[str] | None = None) -> int:
     ):
         failures += 1
 
-    # 2. Mandatory: Verify metadata
-    if not run_mandatory_script(
-        [sys.executable, "verify_metadata.py"], "Verify Metadata", project_root
-    ):
-        failures += 1
-
-    # 3-5. Static linters & doc validators (opt-in skip when already verified in CI Stage 1)
+    # 2. Static linters (opt-in skip when already verified in CI Stage 1)
     if args.skip_static_linters:
         print(
-            "==> [SKIPPED] Static Linters & Doc Validators "
+            "==> [SKIPPED] Static Linters "
             "(--skip-static-linters specified; already verified in earlier CI stage)"
         )
     else:
-        # 3. Linters: ruff (format + check), mypy
+        # Linters: ruff (format + check), mypy
         linters = [
             ("ruff", ["format", "--check", "."]),
             ("ruff", ["check", "."]),
@@ -296,23 +285,7 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 failures += 1
 
-        # 4. Mandatory: Validate docs & specs
-        if not run_mandatory_script(
-            [sys.executable, "scripts/validate_docs.py", "--check-specs"],
-            "Validate Docs Specs",
-            project_root,
-        ):
-            failures += 1
-
-        # 5. Mandatory: Validate tuning guide
-        if not run_mandatory_script(
-            [sys.executable, "scripts/validate_tuning_guide.py"],
-            "Validate Tuning Guide",
-            project_root,
-        ):
-            failures += 1
-
-    # 6. Mandatory: Run unit tests
+    # 3. Mandatory: Run unit tests
     if not run_unit_tests(project_root, allow_missing_tools=args.allow_missing_tools):
         failures += 1
 

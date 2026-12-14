@@ -2,14 +2,13 @@
 
 ## Scope
 
-UALBF includes a Trusted Computing Base (TCB) for formal proof checking, Ed25519 certificate signing and verification, and C-FFI bindings between Lean 4 and Rust. Security and soundness reports are especially relevant for:
+UALBF's mathematical Trusted Computing Base (TCB) consists strictly of Lean 4 and Mathlib4. Security and soundness reports are especially relevant for:
 
-- Soundness bugs or unintended axioms in `ualbf-project/lean4-proofs/`
-- Forgery, bypass, or signature validation flaws in `ualbf-project/verify_cert.py` or `ualbf-project/verification-lib/`
-- Memory safety or undefined behavior across the Lean-to-Rust C-FFI boundary
+- Soundness bugs or unintended axioms in `NumberTheory/`, `Quasiperfect/`, `QuasiperfectCerts/`, or `Search/`
+- Manifest export or proof-checking bypasses in `Search/ExportManifest.lean`
 - Supply-chain or workflow permission issues in `.github/workflows/` or `.github/actions/`
 
-See [ualbf-project/TCB.md](ualbf-project/TCB.md) for the exact boundaries between trusted verifiers and untrusted search producers.
+See [ualbf-project/TCB.md](ualbf-project/TCB.md) for the exact boundaries between the Lean 4 kernel TCB and non-TCB supporting tooling.
 
 ## Supported Versions
 

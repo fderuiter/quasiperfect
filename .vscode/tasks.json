@@ -2,16 +2,6 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Build verification-lib",
-      "type": "shell",
-      "command": "make verification-lib",
-      "options": {
-        "cwd": "${workspaceFolder}/ualbf-project"
-      },
-      "group": "build",
-      "problemMatcher": []
-    },
-    {
       "label": "Fetch Mathlib4 cache",
       "type": "shell",
       "command": "make lean-cache",
@@ -37,7 +27,6 @@
     {
       "label": "Prepare Lean 4 editor environment",
       "dependsOn": [
-        "Build verification-lib",
         "Fetch Mathlib4 cache"
       ],
       "dependsOrder": "sequence",

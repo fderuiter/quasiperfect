@@ -1,5 +1,4 @@
 import json
-import sys
 from pathlib import Path
 
 import pytest
@@ -230,9 +229,6 @@ def test_auto_merge_workflow_uses_paginated_fetch_and_trusted_policy():
     assert "ref: ${{ github.event.pull_request.base.ref }}" in content
     assert "git fetch" not in content
     assert "ualbf-project/scripts/auto_merge_policy.py" in content
-    assert (
-        "ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt" in content
-    )
     assert "is_core_file()" not in content
 
 
@@ -267,12 +263,7 @@ def test_prefix_rule_allows_new_skill_and_exact_authoritative_overrides(tmp_path
     assert decision_override.blocked_files == (".jules/skills/locked/SKILL.md",)
 
 
-def test_auto_merge_policy_and_validate_docs_classify_only_agree(tmp_path):
-    import subprocess
-
-    repo_root = _repo_root()
-    validate_script = repo_root / "ualbf-project" / "scripts" / "validate_docs.py"
-
+def test_auto_merge_policy_classifies_informal_and_authoritative_paths():
     # (path, expected_auto_merge_allowed)
     cases = [
         (".jules/skills/new-guide/SKILL.md", True),
@@ -287,21 +278,6 @@ def test_auto_merge_policy_and_validate_docs_classify_only_agree(tmp_path):
         policy_decision = auto_merge_policy.evaluate_pr_files_from_manifest([test_path])
         assert policy_decision.allowed is expected_allowed, (
             f"Policy mismatch for {test_path}: {policy_decision}"
-        )
-
-        pr_file = tmp_path / "pr_files.txt"
-        pr_file.write_text(f"{test_path}\n", encoding="utf-8")
-        res = subprocess.run(
-            [sys.executable, str(validate_script), "--classify-only", str(pr_file)],
-            cwd=str(repo_root),
-            capture_output=True,
-            text=True,
-        )
-        validate_allows_auto_merge = (
-            res.returncode == 0 and "AUTHORITATIVE_TOUCHED=1" not in res.stdout
-        )
-        assert validate_allows_auto_merge is expected_allowed, (
-            f"validate_docs --classify-only disagreed on {test_path}: rc={res.returncode}, out={res.stdout!r}, err={res.stderr!r}"
         )
 
 

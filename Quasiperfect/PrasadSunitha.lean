@@ -7,7 +7,6 @@ import NumberTheory.Cyclotomic
 import NumberTheory.EulerProduct
 import Search.SieveSoundness
 import Mathlib.Data.Nat.Factorization.Basic
-import Search.FFI
 import NumberTheory.Constants
 import Quasiperfect.HagisCohenCert
 import Quasiperfect.Coprime3Omega8Cert

@@ -1,5 +1,5 @@
-# Keep the GitHub Actions and Cargo dependencies used by CI on supported versions.
-# Updates arrive as PRs; auto-merge.yml never auto-merges .github/ or Cargo changes,
+# Keep the GitHub Actions dependencies used by CI on supported versions.
+# Updates arrive as PRs; auto-merge.yml never auto-merges .github/ changes,
 # so each one waits for CI and a manual merge.
 version: 2
 updates:
@@ -10,8 +10,3 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-
-  - package-ecosystem: "cargo"
-    directory: "/ualbf-project"
-    schedule:
-      interval: "monthly"
