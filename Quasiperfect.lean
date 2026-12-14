@@ -28,6 +28,8 @@ import Quasiperfect.Kernel.HagisCohenVerifier
 import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.ReflectiveCertSoundness
 import Quasiperfect.Kernel.Schema
+import Quasiperfect.Kernel.SecondLargestCore
+import Quasiperfect.Kernel.SecondLargestVerifier
 import Quasiperfect.Kernel.SigmaSmoothness139Core
 import Quasiperfect.Kernel.SigmaSmoothness139Verifier
 import Quasiperfect.Kernel.SmoothnessStraddleCore

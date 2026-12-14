@@ -9,8 +9,10 @@ import NumberTheory.RationalBounds
 import NumberTheory.Zsigmondy
 import Quasiperfect.AbundancyBound
 import Quasiperfect.BasicProperties
+import QuasiperfectCerts.SecondLargest53CertAssembly
 import QuasiperfectCerts.Smoothness97CertAssembly
 import Quasiperfect.SmoothnessBound
+import Quasiperfect.Kernel.SecondLargestVerifier
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier
 import Quasiperfect.HagisCohen
 import Quasiperfect.HagisCohenCert
@@ -87,6 +89,52 @@ theorem exists_mem_primeFactors_eq_largestPrimeFactor {n : ℕ} (hpos : 1 ≤ la
     omega
   obtain ⟨q, hq_mem, hq_eq⟩ := Finset.exists_mem_eq_sup n.primeFactors hne id
   exact ⟨q, hq_mem, hq_eq.symm⟩
+
+/-- The second-largest prime factor `P_2^+(n)` of a natural number `n`, defined as the
+    supremum of `n.primeFactors.erase (largestPrimeFactor n)` (returning `0` if `ω(n) ≤ 1`). -/
+def secondLargestPrimeFactor (n : ℕ) : ℕ :=
+  (n.primeFactors.erase (largestPrimeFactor n)).sup id
+
+/-- Any prime factor `q ∈ n.primeFactors.erase (largestPrimeFactor n)` is at most
+    `secondLargestPrimeFactor n`. -/
+theorem secondLargestPrimeFactor_ge_of_mem {n q : ℕ}
+    (hq : q ∈ n.primeFactors.erase (largestPrimeFactor n)) :
+    q ≤ secondLargestPrimeFactor n :=
+  Finset.le_sup (f := id) hq
+
+/-- Whenever `1 ≤ secondLargestPrimeFactor n`, the supremum is attained by a prime factor
+    in `n.primeFactors.erase (largestPrimeFactor n)`. -/
+theorem exists_mem_primeFactors_eq_secondLargestPrimeFactor {n : ℕ}
+    (hpos : 1 ≤ secondLargestPrimeFactor n) :
+    ∃ q ∈ n.primeFactors.erase (largestPrimeFactor n), q = secondLargestPrimeFactor n := by
+  have hne : (n.primeFactors.erase (largestPrimeFactor n)).Nonempty := by
+    by_contra h_empty
+    rw [Finset.not_nonempty_iff_eq_empty] at h_empty
+    have h0 : secondLargestPrimeFactor n = 0 := by simp [secondLargestPrimeFactor, h_empty]
+    omega
+  obtain ⟨q, hq_mem, hq_eq⟩ := Finset.exists_mem_eq_sup _ hne id
+  exact ⟨q, hq_mem, hq_eq.symm⟩
+
+/-- Whenever `1 ≤ secondLargestPrimeFactor n`, strictly
+    `secondLargestPrimeFactor n < largestPrimeFactor n`. -/
+theorem secondLargestPrimeFactor_lt_largestPrimeFactor {n : ℕ}
+    (hpos : 1 ≤ secondLargestPrimeFactor n) :
+    secondLargestPrimeFactor n < largestPrimeFactor n := by
+  obtain ⟨q, hq_mem, hq_eq⟩ := exists_mem_primeFactors_eq_secondLargestPrimeFactor hpos
+  have hq_ne : q ≠ largestPrimeFactor n := (Finset.mem_erase.mp hq_mem).1
+  have hq_le : q ≤ largestPrimeFactor n :=
+    largestPrimeFactor_ge_of_mem (Finset.mem_of_mem_erase hq_mem)
+  omega
+
+/-- Cofactor decomposition of `n` stripping its largest prime factor `P = largestPrimeFactor n`:
+    `n = prodPow n (n.primeFactors.erase P) * P ^ (n.factorization P)`. -/
+theorem cofactor_decomp_largestPrimeFactor {n : ℕ} (hn : n ≠ 0)
+    (hpos : 1 ≤ largestPrimeFactor n) :
+    n = prodPow n (n.primeFactors.erase (largestPrimeFactor n)) *
+        (largestPrimeFactor n) ^ (n.factorization (largestPrimeFactor n)) := by
+  obtain ⟨P, hP_mem, hP_eq⟩ := exists_mem_primeFactors_eq_largestPrimeFactor hpos
+  rw [← hP_eq]
+  exact UALBF.QPN.SecondLargest.prodPow_split_erase hn hP_mem
 
 /-! ### Part 2: Valuation-Driven Zsigmondy Lower Bound on `P^+(2N + 1)` -/
 
@@ -1454,5 +1502,59 @@ theorem exists_prime_dvd_sigma_ge_139 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   obtain ⟨q, hq_mem, hq_ge⟩ :=
     UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139 h_qpn
   exact ⟨q, Nat.prime_of_mem_primeFactors hq_mem, Nat.dvd_of_mem_primeFactors hq_mem, hq_ge⟩
+
+/-! ### Part 7: Unconditional `P_2^+(N) ≥ 53` and `P^+(N) * P_2^+(N) ≥ 5,141` -/
+
+/-- Unconditional lower bound `53 ≤ P_2^+(N)` for every quasiperfect number `N`,
+    proved purely by Lean 4 kernel reduction (`rfl`) over 13 prefix-sharded
+    certificates with exact `(192/97, 2)` abundancy trapping and finite `P`-interval
+    closure (zero custom axioms, zero `sorry`, zero `native_decide`). -/
+@[ualbf_core_theorem]
+theorem secondLargestPrimeFactor_ge_53 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    53 ≤ secondLargestPrimeFactor N := by
+  have h97 : 97 ≤ largestPrimeFactor N := largestPrimeFactor_ge_97 h_qpn
+  obtain ⟨P, hP_mem, hP_eq⟩ :=
+    exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 97) h97)
+  have hP_ge : 97 ≤ P := hP_eq.symm ▸ h97
+  obtain ⟨p, hp_mem, hp_ge⟩ :=
+    UALBF.QPN.SecondLargest.verifySecondLargestBoundSharded_sound 53
+      UALBF.QPN.SecondLargest.SecondLargest53Cert.secondLargest53Primes 14 4
+      UALBF.QPN.SecondLargest.SecondLargest53Cert.secondLargest53Specs
+      UALBF.QPN.SecondLargest.SecondLargest53Cert.secondLargest53ShardCerts
+      UALBF.QPN.SecondLargest.SecondLargest53Cert.secondLargest53Pool_ok
+      UALBF.QPN.SecondLargest.SecondLargest53Cert.secondLargest53Skel_ok
+      UALBF.QPN.SecondLargest.SecondLargest53Cert.secondLargest53Shards_ok
+      N P h_qpn hP_mem hP_ge
+  rw [hP_eq] at hp_mem
+  exact le_trans hp_ge (secondLargestPrimeFactor_ge_of_mem hp_mem)
+
+/-- Unconditional existential witness of two distinct prime factors `p < q` dividing `N`
+    with `53 ≤ p` and `97 ≤ q`. -/
+@[ualbf_core_theorem]
+theorem exists_two_primes_dvd_ge_53_97 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ p q : ℕ, p.Prime ∧ q.Prime ∧ p < q ∧ p ∣ N ∧ q ∣ N ∧ 53 ≤ p ∧ 97 ≤ q := by
+  have h97 : 97 ≤ largestPrimeFactor N := largestPrimeFactor_ge_97 h_qpn
+  have h53 : 53 ≤ secondLargestPrimeFactor N := secondLargestPrimeFactor_ge_53 h_qpn
+  obtain ⟨q, hq_mem, hq_eq⟩ :=
+    exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 97) h97)
+  obtain ⟨p, hp_erase, hp_eq⟩ :=
+    exists_mem_primeFactors_eq_secondLargestPrimeFactor (le_trans (by decide : 1 ≤ 53) h53)
+  have hp_mem : p ∈ N.primeFactors := Finset.mem_of_mem_erase hp_erase
+  have hlt : p < q := by
+    rw [hp_eq, hq_eq]
+    exact secondLargestPrimeFactor_lt_largestPrimeFactor (le_trans (by decide : 1 ≤ 53) h53)
+  exact ⟨p, q, Nat.prime_of_mem_primeFactors hp_mem, Nat.prime_of_mem_primeFactors hq_mem,
+    hlt, Nat.dvd_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hq_mem,
+    hp_eq.symm ▸ h53, hq_eq.symm ▸ h97⟩
+
+/-- Unconditional product lower bound `5141 ≤ P^+(N) * P_2^+(N)` for every quasiperfect
+    number `N` (`97 * 53 = 5141`). -/
+@[ualbf_core_theorem]
+theorem largestPrimeFactor_mul_secondLargestPrimeFactor_ge_5141 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) :
+    5141 ≤ largestPrimeFactor N * secondLargestPrimeFactor N := by
+  have h97 : 97 ≤ largestPrimeFactor N := largestPrimeFactor_ge_97 h_qpn
+  have h53 : 53 ≤ secondLargestPrimeFactor N := secondLargestPrimeFactor_ge_53 h_qpn
+  exact le_trans (by decide : 5141 ≤ 97 * 53) (Nat.mul_le_mul h97 h53)
 
 end UALBF.QPN.LargestPrimeFactor

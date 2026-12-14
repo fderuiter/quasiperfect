@@ -3,5 +3,6 @@
 import QuasiperfectCerts.Bound10Cert
 import QuasiperfectCerts.Div3Omega8Cert
 import QuasiperfectCerts.Div3Omega8CertAssembly
+import QuasiperfectCerts.SecondLargest53CertAssembly
 import QuasiperfectCerts.SigmaSmoothness139CertAssembly
 import QuasiperfectCerts.Smoothness97CertAssembly

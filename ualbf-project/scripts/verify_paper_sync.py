@@ -416,6 +416,7 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
         "Quasiperfect/Kernel/ReflectiveCertCore.lean",
         "Quasiperfect/Kernel/ReflectiveCertSoundness.lean",
         "Quasiperfect/Kernel/Schema.lean",
+        "Quasiperfect/Kernel/SecondLargestCore.lean",
         "Quasiperfect/Kernel/SmoothnessStraddleCore.lean",
         "Quasiperfect/Kernel/SoundnessTests.lean",
         "Quasiperfect/Kernel/ValuationOrderCore.lean",

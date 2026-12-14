@@ -312,6 +312,7 @@ private def optionalCertModules : Array Name :=
   #[
     `QuasiperfectCerts,
     `QuasiperfectCerts.Bound10Cert,
+    `QuasiperfectCerts.SecondLargest53CertAssembly,
     `QuasiperfectCerts.Smoothness97CertAssembly,
     `QuasiperfectCerts.SigmaSmoothness139CertAssembly
   ]
