@@ -24,7 +24,7 @@ jobs:
   build:
     name: Build Static Site & Paper Bundle
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main')
     permissions:
       actions: read
@@ -94,7 +94,9 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
-          lake build NumberTheory Quasiperfect Search QuasiperfectCerts export-manifest
+          lake build NumberTheory Quasiperfect Search
+          lake build QuasiperfectCerts.Bound10Cert
+          lake build export-manifest
           lake exe export-manifest --output manifest.json
           python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
 

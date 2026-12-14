@@ -30,8 +30,8 @@ runs:
           exit 1
         fi
 
-        chmod -R +w "${PROOFS_DIR}"
         if [ -e "${PROOFS_DIR}/.lake" ] || [ -L "${PROOFS_DIR}/.lake" ]; then
+          chmod -R +w "${PROOFS_DIR}/.lake" || true
           rm -rf "${PROOFS_DIR}/.lake"
         fi
 
@@ -63,13 +63,43 @@ runs:
             ".rsp",
             ".c",
         )
-        for root, _, files in os.walk(proofs):
-            is_build_dir = "build" in root.split(os.sep)
-            for filename in files:
-                path = os.path.join(root, filename)
-                is_build_artifact = (
-                    is_build_dir or filename.endswith(build_exts)
-                ) and not filename.endswith(".lean")
-                ts = (1767225600, 1767225600) if is_build_artifact else (1577836800, 1577836800)
-                os.utime(path, ts)
+        lean_dirs = (
+            ".lake",
+            "NumberTheory",
+            "Quasiperfect",
+            "QuasiperfectCerts",
+            "Search",
+            "Validator",
+            "UALBF",
+            os.path.join("ualbf-project", "lean4-proofs"),
+        )
+        root_lean_files = {
+            "lakefile.toml",
+            "lakefile.lean",
+            "lake-manifest.json",
+            "lean-toolchain",
+        }
+
+        def touch_path(path: str, is_build_dir: bool) -> None:
+            if os.path.islink(path) or not os.path.isfile(path):
+                return
+            filename = os.path.basename(path)
+            is_build_artifact = (
+                is_build_dir or filename.endswith(build_exts)
+            ) and not filename.endswith(".lean")
+            ts = (1767225600, 1767225600) if is_build_artifact else (1577836800, 1577836800)
+            os.utime(path, ts)
+
+        for entry in os.listdir(proofs):
+            if entry in root_lean_files or entry.endswith(".lean"):
+                touch_path(os.path.join(proofs, entry), is_build_dir=False)
+
+        for rel_dir in lean_dirs:
+            target_dir = os.path.join(proofs, rel_dir)
+            if not os.path.isdir(target_dir):
+                continue
+            for root, _, files in os.walk(target_dir):
+                is_build_dir = "build" in root.split(os.sep)
+                for filename in files:
+                    touch_path(os.path.join(root, filename), is_build_dir=is_build_dir)
         PY

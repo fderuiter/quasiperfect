@@ -443,6 +443,7 @@ jobs:
           path: |
             site-audit/reports/
             .lighthouseci/
+          retention-days: 7
           if-no-files-found: ignore
 
   # Stage 2: Parallel Quality & Release Verification (Rust, Python, Paper)
@@ -535,6 +536,7 @@ jobs:
         with:
           name: rust-failure-log
           path: make_check.log
+          retention-days: 7
           if-no-files-found: ignore
 
       - name: Verify Workspace Cleanliness & Spec Sync
@@ -542,11 +544,11 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          make verify-sync SKIP_VERIFICATION_LIB=1 2>&1 | tee /tmp/verify_sync.log
+          make verify-sync SKIP_VERIFICATION_LIB=1 2>&1 | tee "${RUNNER_TEMP}/verify_sync.log"
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
-            echo "::error title=make verify-sync failed::$(tail -n 15 /tmp/verify_sync.log | tr '\n' ' ' | tail -c 1200)"
+            echo "::error title=make verify-sync failed::$(tail -n 15 "${RUNNER_TEMP}/verify_sync.log" | tr '\n' ' ' | tail -c 1200)"
             exit "$rc"
           fi
 
@@ -556,6 +558,7 @@ jobs:
         with:
           name: rust-coverage-xml
           path: ualbf-project/coverage.xml
+          retention-days: 7
           if-no-files-found: ignore
 
       - name: Run Cargo Release Tests
@@ -614,6 +617,7 @@ jobs:
         with:
           name: python-coverage-xml
           path: ualbf-project/coverage.xml
+          retention-days: 7
           if-no-files-found: ignore
 
   paper:
@@ -680,6 +684,7 @@ jobs:
           path: |
             main.pdf
             main.pdf.sha256
+          retention-days: 7
           if-no-files-found: error
 
   # Stage 3: Unconditional Summary Gate & Paper Provenance Attestation
