@@ -108,7 +108,7 @@ function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: strin
   if (actualRatio !== expectedRatio) {
     throw new Error(
       `Stale docs/assets/social-preview.svg detected: expected theorem ratio '${expectedRatio}' ` +
-        `from proof_manifest.json, found '${actualRatio}'. Run 'python3 ualbf-project/scripts/export_lean_specs.py' first.`,
+        `from proof_manifest.json, found '${actualRatio}'. Update docs/assets/social-preview.svg to match proof_manifest.json.`,
     );
   }
 
@@ -117,7 +117,7 @@ function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: strin
   if (actualFiles !== expectedFiles) {
     throw new Error(
       `Stale docs/assets/social-preview.svg detected: expected proof file label '${expectedFiles}' ` +
-        `from proof_manifest.json, found '${actualFiles}'. Run 'python3 ualbf-project/scripts/export_lean_specs.py' first.`,
+        `from proof_manifest.json, found '${actualFiles}'. Update docs/assets/social-preview.svg to match proof_manifest.json.`,
     );
   }
 

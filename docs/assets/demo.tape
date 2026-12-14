@@ -21,7 +21,3 @@ Sleep 500ms
 Type "python3 reference_search.py --bound 1000 --mode search"
 Enter
 Sleep 2s
-
-Type "python3 rust-engine/run_gui.py --version"
-Enter
-Sleep 2s
