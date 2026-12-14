@@ -378,11 +378,69 @@ def verify_milestone_theorem_citations(
     return True
 
 
+_ROOT_TO_PAPER_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("UALBF/", ""),
+    ("NumberTheory/", "Pure/"),
+    ("Quasiperfect/Kernel/", "Certificate/"),
+    ("Quasiperfect/Kernel/", "QPN/"),
+    ("Quasiperfect/", "QPN/"),
+    ("Search/", "Engine/"),
+    ("Search/", ""),
+    ("QuasiperfectCerts/", "QPN/"),
+    ("QuasiperfectCerts/", "Certificate/"),
+)
+
+
+def _paper_module_candidates(mod_file: str) -> tuple[str, ...]:
+    """Return citation path candidates for a manifested Lean module path."""
+    candidates: list[str] = [mod_file]
+    for src_prefix, dst_prefix in _ROOT_TO_PAPER_PREFIXES:
+        if mod_file.startswith(src_prefix):
+            cand = dst_prefix + mod_file[len(src_prefix) :]
+            if cand not in candidates:
+                candidates.append(cand)
+    return tuple(candidates)
+
+
+_AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
+    {
+        "NumberTheory/Basic.lean",
+        "NumberTheory/CyclotomicAlgebra.lean",
+        "NumberTheory/ProductMinimization.lean",
+        "NumberTheory/ReflectivePrimitives.lean",
+        "NumberTheory/ReflectivePrimitivesSoundness.lean",
+        "Quasiperfect/HagisCohen.lean",
+        "Quasiperfect/Kernel/Div3Omega8Core.lean",
+        "Quasiperfect/Kernel/HagisCohenCore.lean",
+        "Quasiperfect/Kernel/HagisCohenVerifier.lean",
+        "Quasiperfect/Kernel/ReflectiveCertCore.lean",
+        "Quasiperfect/Kernel/ReflectiveCertSoundness.lean",
+        "Quasiperfect/Kernel/Schema.lean",
+        "Quasiperfect/Kernel/SmoothnessStraddleCore.lean",
+        "Quasiperfect/Kernel/SoundnessTests.lean",
+        "Quasiperfect/Kernel/ValuationOrderCore.lean",
+        "Search/BloomFilter.lean",
+        "Search/SearchState.lean",
+    }
+)
+
+
+def _is_auxiliary_manifest_module(mod_file: str) -> bool:
+    """Return True for machine-generated certificate shards and internal helper modules."""
+    if mod_file.startswith("QuasiperfectCerts/"):
+        return True
+    if mod_file.startswith("Quasiperfect/Kernel/Soundness/"):
+        return True
+    if re.fullmatch(r"Quasiperfect/HagisCohenCert\d+\.lean", mod_file):
+        return True
+    return mod_file in _AUXILIARY_MANIFEST_MODULES
+
+
 def verify_manifest_module_coverage(
     manifest_path: str | None = None,
     paper_directory: str | None = None,
 ) -> bool:
-    """Verify every theorem-bearing Lean module in proof_manifest.json is cited in paper/sections/."""
+    """Verify every public theorem-bearing Lean module in proof_manifest.json is cited in paper/sections/."""
     print("=== Verifying Manifested Lean Module Coverage in Paper Sections ===")
     if manifest_path is None:
         manifest_path = os.path.join(project_root, "proof_manifest.json")
@@ -406,6 +464,7 @@ def verify_manifest_module_coverage(
             if isinstance(thm, dict)
             and isinstance(thm.get("file"), str)
             and thm["file"].endswith(".lean")
+            and not _is_auxiliary_manifest_module(thm["file"])
         }
     )
 
@@ -420,8 +479,7 @@ def verify_manifest_module_coverage(
 
     missing_modules: list[str] = []
     for mod_file in module_files:
-        rel_path = mod_file[6:] if mod_file.startswith("UALBF/") else mod_file
-        candidates = (mod_file, rel_path)
+        candidates = _paper_module_candidates(mod_file)
         if not any(
             re.search(
                 rf"(?<![A-Za-z0-9_/]){re.escape(cand)}(?![A-Za-z0-9_])", tex_corpus

@@ -112,6 +112,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 ".github/workflows/ci.yml",
                 "ualbf-project/Makefile",
                 "ualbf-project/scripts/classify_ci_paths.py",
+                "ualbf-project/scripts/materialize_manifests.py",
                 "ualbf-project/manifest_util.py",
             }
         ),
@@ -131,11 +132,24 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         flags=CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS,
         exact=frozenset(
             {
+                "lakefile.toml",
+                "lake-manifest.json",
+                "lean-toolchain",
+                "NumberTheory.lean",
+                "Quasiperfect.lean",
+                "QuasiperfectCerts.lean",
+                "Search.lean",
                 "ualbf-project/proof_manifest.json",
                 "ualbf-project/bounds_manifest.json",
             }
         ),
-        prefixes=("ualbf-project/lean4-proofs/",),
+        prefixes=(
+            "NumberTheory/",
+            "Quasiperfect/",
+            "QuasiperfectCerts/",
+            "Search/",
+            "ualbf-project/lean4-proofs/",
+        ),
     ),
     PathRule(
         name="rust_and_lean_core",

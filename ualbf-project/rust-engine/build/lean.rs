@@ -7,19 +7,57 @@ use super::link::link_stdcxx;
 
 pub const LEAN_FINGERPRINT_STAMP_FILE: &str = "lean_input_fingerprint.sha256";
 
-/// Static library `lake build UALBF:static` writes. Lake prefixes the package
-/// name, so the archive is `libualbf_UALBF.a`, not `libUALBF.a`.
+/// Static library `lake build UALBF:static` writes in legacy layout.
 pub const PREBUILT_LEAN_LIB_NAME: &str = "ualbf_UALBF";
 pub const PREBUILT_LEAN_LIB_FILE: &str = ".lake/build/lib/libualbf_UALBF.a";
+
+/// Static libraries for the root Lake workspace (`lakefile.toml`, package `quasiperfect`).
+/// Ordered from highest-level consumer to lowest-level dependency for static linking.
+pub const ROOT_PREBUILT_LEAN_LIB_NAMES: &[&str] = &[
+    "quasiperfect_Search",
+    "quasiperfect_Quasiperfect",
+    "quasiperfect_NumberTheory",
+];
+pub const ROOT_PREBUILT_LEAN_LIB_FILES: &[&str] = &[
+    ".lake/build/lib/libquasiperfect_Search.a",
+    ".lake/build/lib/libquasiperfect_Quasiperfect.a",
+    ".lake/build/lib/libquasiperfect_NumberTheory.a",
+];
 
 const LEAN_ROOT_INPUT_FILES: &[&str] = &[
     "UALBF.lean",
     "lakefile.lean",
+    "lakefile.toml",
     "lake-manifest.json",
     "lean-toolchain",
+    "NumberTheory.lean",
+    "Quasiperfect.lean",
+    "Search.lean",
     "ffi.c",
     "include/verification_lib.h",
+    "ualbf-project/lean4-proofs/ffi.c",
+    "ualbf-project/lean4-proofs/include/verification_lib.h",
 ];
+
+pub fn is_root_lake_workspace(lean_project: &Path) -> bool {
+    lean_project.join("lakefile.toml").is_file()
+}
+
+pub fn prebuilt_lean_lib_files(lean_project: &Path) -> &'static [&'static str] {
+    if is_root_lake_workspace(lean_project) {
+        ROOT_PREBUILT_LEAN_LIB_FILES
+    } else {
+        &[PREBUILT_LEAN_LIB_FILE]
+    }
+}
+
+pub fn prebuilt_lean_lib_names(lean_project: &Path) -> &'static [&'static str] {
+    if is_root_lake_workspace(lean_project) {
+        ROOT_PREBUILT_LEAN_LIB_NAMES
+    } else {
+        &[PREBUILT_LEAN_LIB_NAME]
+    }
+}
 
 pub enum LeanBuildOutcome {
     UnverifiedStubFallback,
@@ -89,7 +127,9 @@ pub fn collect_lean_input_files(lean_project: &Path) -> Result<Vec<(String, Path
             files.push(((*rel).to_string(), abs));
         }
     }
-    collect_lean_files_recursive(lean_project, &lean_project.join("UALBF"), &mut files)?;
+    for subdir in ["UALBF", "NumberTheory", "Quasiperfect", "Search"] {
+        collect_lean_files_recursive(lean_project, &lean_project.join(subdir), &mut files)?;
+    }
     files.sort_by(|a, b| a.0.cmp(&b.0));
     files.dedup_by(|a, b| a.0 == b.0);
     Ok(files)
@@ -154,12 +194,18 @@ pub fn can_reuse_prebuilt_lean_artifacts(
     if is_mock {
         return false;
     }
-    let ualbf_ir_dir = lean_project.join(".lake/build/ir/UALBF");
-    let has_ir = ualbf_ir_dir.exists()
-        && ualbf_ir_dir
+    let ir_check_dir = if is_root_lake_workspace(lean_project) {
+        lean_project.join(".lake/build/ir/Search")
+    } else {
+        lean_project.join(".lake/build/ir/UALBF")
+    };
+    let has_ir = ir_check_dir.exists()
+        && ir_check_dir
             .read_dir()
             .is_ok_and(|mut entries| entries.next().is_some());
-    let has_archive = lean_project.join(PREBUILT_LEAN_LIB_FILE).exists();
+    let has_archive = prebuilt_lean_lib_files(lean_project)
+        .iter()
+        .all(|rel| lean_project.join(rel).exists());
     if !has_ir || !has_archive {
         return false;
     }
@@ -267,7 +313,12 @@ pub fn prepare_lean_toolchain(
     }
 
     let lean_include = PathBuf::from(&lean_sysroot).join("include");
-    let ir_dir = lean_project.join(".lake/build/ir/UALBF");
+    let root_workspace = is_root_lake_workspace(lean_project);
+    let ir_dir = if root_workspace {
+        lean_project.join(".lake/build/ir")
+    } else {
+        lean_project.join(".lake/build/ir/UALBF")
+    };
     let is_gha = env::var("GITHUB_ACTIONS").unwrap_or_default() == "true";
     let is_nix_sandbox = env::var_os("NIX_BUILD_TOP").is_some();
     let lean_version = resolve_lean_version(lean_project, &lean_sysroot);
@@ -294,11 +345,27 @@ pub fn prepare_lean_toolchain(
         true
     } else {
         ensure_lake_build_writable(&lean_project.join(".lake/build"));
+        let build_args: &[&str] = if root_workspace {
+            &[
+                "build",
+                "NumberTheory",
+                "Quasiperfect",
+                "Search",
+                "NumberTheory:static",
+                "Quasiperfect:static",
+                "Search:static",
+            ]
+        } else {
+            &["build", "UALBF", "UALBF:static"]
+        };
         if build_diagnostics {
-            println!("cargo:warning=Lean input fingerprint changed or prebuilt archive is missing. Running incremental lake build UALBF UALBF:static...");
+            println!(
+                "cargo:warning=Lean input fingerprint changed or prebuilt archive is missing. Running incremental lake {}...",
+                build_args.join(" ")
+            );
         }
         let status = Command::new("lake")
-            .args(["build", "UALBF", "UALBF:static"])
+            .args(build_args)
             .current_dir(lean_project)
             .status();
 
@@ -329,7 +396,11 @@ pub fn prepare_lean_toolchain(
         eprintln!("    {}", build_dir.display());
         eprintln!();
         eprintln!("To troubleshoot and rerun the verification manually, execute:");
-        eprintln!("    cd lean4-proofs && lake build UALBF UALBF:static");
+        if root_workspace {
+            eprintln!("    lake build NumberTheory Quasiperfect Search NumberTheory:static Quasiperfect:static Search:static");
+        } else {
+            eprintln!("    cd lean4-proofs && lake build UALBF UALBF:static");
+        }
         eprintln!(
             "================================================================================"
         );

@@ -9,6 +9,35 @@ import hash_util
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.env import get_repo_root
 
+_ROOT_LEAN_PACKAGES = ("NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search")
+
+
+def _resolve_lean_dirs(repo_root: str) -> list[str]:
+    """Return existing Lean source directories under repo_root or its parent git root."""
+    dirs: list[str] = []
+    seen: set[str] = set()
+    candidates = [os.path.join(repo_root, "lean4-proofs")]
+    abs_root = os.path.abspath(repo_root)
+    for base in (abs_root, os.path.dirname(abs_root)):
+        for pkg in _ROOT_LEAN_PACKAGES:
+            candidates.append(os.path.join(base, pkg))
+    for cand in candidates:
+        real = os.path.realpath(cand)
+        if os.path.isdir(cand) and real not in seen:
+            seen.add(real)
+            dirs.append(cand)
+    return dirs
+
+
+def _resolve_lean_file(repo_root: str, rel_file: str) -> str | None:
+    """Resolve a Lean file path relative to repo_root or its parent git root."""
+    abs_root = os.path.abspath(repo_root)
+    for base in (abs_root, os.path.dirname(abs_root)):
+        cand = os.path.join(base, rel_file)
+        if os.path.exists(cand):
+            return cand
+    return None
+
 
 def verify_cross_language_bindings(
     bindings: list[dict[str, Any]],
@@ -25,8 +54,7 @@ def verify_cross_language_bindings(
         lean_known_symbols.add(name)
         lean_known_symbols.add(name.split(".")[-1])
 
-    lean_dir = os.path.join(repo_root, "lean4-proofs")
-    if os.path.exists(lean_dir):
+    for lean_dir in _resolve_lean_dirs(repo_root):
         for root, _, files in os.walk(lean_dir):
             if ".lake" in root:
                 continue
@@ -160,8 +188,8 @@ def parse_semantic_verification_report(
             else:
                 found_hash = None
                 for l_file in lean_files:
-                    full_p = os.path.join(repo_root, l_file)
-                    if os.path.exists(full_p):
+                    full_p = _resolve_lean_file(repo_root, l_file)
+                    if full_p is not None:
                         found_hash = hash_util.hash_file_bounded(full_p)
                         break
                 if found_hash:
@@ -169,8 +197,8 @@ def parse_semantic_verification_report(
 
         file_checksums = {}
         for f_path in sorted(set(lean_files)):
-            full_p = os.path.join(repo_root, f_path)
-            if os.path.exists(full_p):
+            full_p = _resolve_lean_file(repo_root, f_path)
+            if full_p is not None:
                 file_checksums[f_path] = hash_util.hash_file_bounded(full_p)
 
         binding_tuple = {

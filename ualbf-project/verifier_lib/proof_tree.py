@@ -38,6 +38,8 @@ def find_lean_validator(base_dir: str | None = None) -> str | None:
     if base_dir is None:
         base_dir = _PROJECT_ROOT
     candidates = [
+        os.path.join(os.path.dirname(base_dir), ".lake", "build", "bin", "validator"),
+        os.path.join(base_dir, ".lake", "build", "bin", "validator"),
         os.path.join(base_dir, "lean4-proofs", ".lake", "build", "bin", "validator"),
         os.path.join(
             os.path.dirname(base_dir),

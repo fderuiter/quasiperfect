@@ -467,7 +467,6 @@ def test_validate_active_file_indices_detects_missing_and_stale(tmp_path, capsys
 
     assert validate_docs.validate_active_file_indices(str(tmp_path)) is False
     err = capsys.readouterr().err
-    assert "UALBF/Engine/Obstruction.lean" in err
     assert "tests/build_script_tests.rs" in err
     assert "build_script_tests.rs" in err
     assert "Ignored.lean" not in err

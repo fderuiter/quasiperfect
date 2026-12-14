@@ -1,8 +1,8 @@
 import Lean
 import Std.Data.HashSet
 import Std.Data.HashMap
-import UALBF.Certificate.Schema
-import UALBF.Certificate.Checker
+import Quasiperfect.Kernel.Schema
+import Quasiperfect.Kernel.Checker
 import Validator.Sha256
 import Validator.JsonDecode
 import Validator.StreamVerify

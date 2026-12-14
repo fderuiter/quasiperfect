@@ -391,7 +391,7 @@ def test_runtime_panics_on_legacy_axiom(isolated_workspace):
     )
 
     res = subprocess.run(
-        [str(engine_bin)],
+        [str(engine_bin), "--allow-ephemeral-signing-key"],
         cwd=str(ws_project),
         env=env,
         capture_output=True,
@@ -543,7 +543,9 @@ def test_verify_certificate_rejects_undefined_status(isolated_workspace):
     manifest["theorems"][0]["status"] = "corrupted_status"
     thm = manifest["theorems"][0]
     # Calculate physical file content hash under the new design
-    file_path = ws_project / "lean4-proofs" / thm["file"]
+    file_path = isolated_workspace.root / thm["file"]
+    if not file_path.is_file():
+        file_path = ws_project / "lean4-proofs" / thm["file"]
     with open(file_path, "rb") as f:
         thm["checksum"] = hashlib.sha256(f.read()).hexdigest()
 

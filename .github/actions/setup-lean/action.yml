@@ -3,9 +3,9 @@ description: Install Lean 4 via leanprover/lean-action reading lean-toolchain, m
 
 inputs:
   lake-package-directory:
-    description: Path to the Lake package directory containing lean-toolchain and lakefile.lean
+    description: Path to the Lake package directory containing lean-toolchain and lakefile.toml
     required: false
-    default: ualbf-project/lean4-proofs
+    default: .
   build:
     description: Whether lean-action should run lake build automatically ("true", "false", or "default")
     required: false

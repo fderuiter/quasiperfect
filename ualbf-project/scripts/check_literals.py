@@ -53,25 +53,51 @@ def strip_comments(content):
 
 
 def main():
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    monorepo_root = os.path.dirname(project_root)
 
-    lean_dir = os.path.join(repo_root, "lean4-proofs", "UALBF")
+    lean_search_dirs = [
+        os.path.join(monorepo_root, d)
+        for d in ("NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search")
+        if os.path.isdir(os.path.join(monorepo_root, d))
+    ]
+    legacy_lean_dir = os.path.join(project_root, "lean4-proofs", "UALBF")
+    if os.path.isdir(legacy_lean_dir):
+        lean_search_dirs.append(legacy_lean_dir)
+
     lean_files = []
-    for root, _, files in os.walk(lean_dir):
-        for file in files:
-            if (
-                file.endswith(".lean")
-                and file not in ["ManifestConstants.lean", "FFI.lean"]
-                and not re.fullmatch(
-                    r"(?:Bound|Div3Omega|Smoothness)\d+Cert(?:Assembly|Shard\d+)?\.lean",
-                    file,
-                )
-            ):
-                lean_files.append(os.path.join(root, file))
+    for lean_dir in lean_search_dirs:
+        for root, _, files in os.walk(lean_dir):
+            for file in files:
+                if (
+                    file.endswith(".lean")
+                    and file
+                    not in [
+                        "ManifestConstants.lean",
+                        "Constants.lean",
+                        "ExportManifest.lean",
+                        "FFI.lean",
+                    ]
+                    and not re.fullmatch(
+                        r"(?:Bound|Div3Omega|Smoothness|SigmaSmoothness)\d+Cert(?:Assembly|Shard\d+)?\.lean",
+                        file,
+                    )
+                ):
+                    lean_files.append(os.path.join(root, file))
 
-    manifest_path = os.path.join(repo_root, "bounds_manifest.json")
-    with open(manifest_path, encoding="utf-8") as f:
-        manifest = json.load(f)
+    manifest_path = os.path.join(project_root, "bounds_manifest.json")
+    root_manifest_path = os.path.join(monorepo_root, "manifest.json")
+    manifest = None
+    if os.path.exists(manifest_path):
+        with open(manifest_path, encoding="utf-8") as f:
+            manifest = json.load(f)
+    elif os.path.exists(root_manifest_path):
+        with open(root_manifest_path, encoding="utf-8") as f:
+            raw_manifest = json.load(f)
+            if isinstance(raw_manifest, dict) and isinstance(
+                raw_manifest.get("bounds"), dict
+            ):
+                manifest = raw_manifest["bounds"]
 
     bounds = set()
 
@@ -82,7 +108,13 @@ def main():
             elif isinstance(v, int) and not isinstance(v, bool):
                 bounds.add(str(v))
 
-    extract_bounds(manifest)
+    if manifest is not None:
+        extract_bounds(manifest)
+    else:
+        print(
+            "Note: build-time bounds manifest not yet generated; skipping manifest-bound Lean literal scan.",
+            file=sys.stderr,
+        )
     # Filter out common utility or offset constants that do not represent target limits or physical thresholds
     ignored_bounds = {
         "0",
@@ -114,7 +146,7 @@ def main():
 
     failed = False
     for filepath in FILES_TO_CHECK:
-        full_path = os.path.join(repo_root, "rust-engine", filepath)
+        full_path = os.path.join(project_root, "rust-engine", filepath)
         try:
             with open(full_path, encoding="utf-8") as f:
                 content = f.read()

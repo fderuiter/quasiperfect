@@ -238,3 +238,125 @@ def test_main_lean_literal_fail(tmp_path, monkeypatch):
     assert (
         "ERROR: Found forbidden literal '9999' from manifest" in captured_err.getvalue()
     )
+
+
+def test_main_root_manifest_and_root_lean_dirs(tmp_path, monkeypatch):
+    monorepo_root = tmp_path
+    project_root = monorepo_root / "ualbf-project"
+    scripts_dir = project_root / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    rust_dir = project_root / "rust-engine" / "src"
+    rust_dir.mkdir(parents=True, exist_ok=True)
+    root_lean_dir = monorepo_root / "Quasiperfect"
+    root_lean_dir.mkdir(parents=True, exist_ok=True)
+
+    (rust_dir / "clean.rs").write_text("fn foo() {}", encoding="utf-8")
+    (root_lean_dir / "Theorem.lean").write_text(
+        "def bad_bound : Nat := 7777\n", encoding="utf-8"
+    )
+
+    # Provide only the monorepo root manifest.json (no ualbf-project/bounds_manifest.json)
+    root_manifest = {"bounds": {"custom_root_bound": 7777}}
+    (monorepo_root / "manifest.json").write_text(
+        json.dumps(root_manifest), encoding="utf-8"
+    )
+
+    monkeypatch.setattr(
+        check_literals, "__file__", str(scripts_dir / "check_literals.py")
+    )
+    monkeypatch.setattr(check_literals, "FILES_TO_CHECK", ["src/clean.rs"])
+
+    captured_err = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", captured_err)
+
+    with pytest.raises(SystemExit) as exc_info:
+        check_literals.main()
+
+    assert exc_info.value.code == 1
+    assert (
+        "ERROR: Found forbidden literal '7777' from manifest" in captured_err.getvalue()
+    )
+
+
+def test_main_missing_manifest_skips_lean_bounds_scan(tmp_path, monkeypatch):
+    monorepo_root = tmp_path
+    project_root = monorepo_root / "ualbf-project"
+    scripts_dir = project_root / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    rust_dir = project_root / "rust-engine" / "src"
+    rust_dir.mkdir(parents=True, exist_ok=True)
+
+    (rust_dir / "clean.rs").write_text("fn ok() {}", encoding="utf-8")
+
+    monkeypatch.setattr(
+        check_literals, "__file__", str(scripts_dir / "check_literals.py")
+    )
+    monkeypatch.setattr(check_literals, "FILES_TO_CHECK", ["src/clean.rs"])
+
+    captured_err = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", captured_err)
+
+    with pytest.raises(SystemExit) as exc_info:
+        check_literals.main()
+
+    assert exc_info.value.code == 0
+    assert "build-time bounds manifest not yet generated" in captured_err.getvalue()
+
+
+def test_main_allows_contextual_lean_literals(tmp_path, monkeypatch):
+    monorepo_root = tmp_path
+    project_root = monorepo_root / "ualbf-project"
+    scripts_dir = project_root / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    rust_dir = project_root / "rust-engine" / "src"
+    rust_dir.mkdir(parents=True, exist_ok=True)
+    root_lean_dir = monorepo_root / "NumberTheory"
+    root_lean_dir.mkdir(parents=True, exist_ok=True)
+
+    (rust_dir / "clean.rs").write_text("fn ok() {}", encoding="utf-8")
+    (root_lean_dir / "Allowed.lean").write_text(
+        "\n".join(
+            [
+                "theorem h15 : Nat.Coprime 15 n := by trivial",
+                "theorem h43 : largestPrimeFactor n = 43 := by trivial",
+                "def ratio : Rat := 1 / 10000",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (monorepo_root / "manifest.json").write_text(
+        json.dumps({"bounds": {"a": 15, "b": 43, "c": 10000}}),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        check_literals, "__file__", str(scripts_dir / "check_literals.py")
+    )
+    monkeypatch.setattr(check_literals, "FILES_TO_CHECK", ["src/clean.rs"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        check_literals.main()
+
+    assert exc_info.value.code == 0
+
+
+def test_main_handles_missing_rust_file_error(tmp_path, monkeypatch):
+    monorepo_root = tmp_path
+    project_root = monorepo_root / "ualbf-project"
+    scripts_dir = project_root / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    (project_root / "bounds_manifest.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(
+        check_literals, "__file__", str(scripts_dir / "check_literals.py")
+    )
+    monkeypatch.setattr(check_literals, "FILES_TO_CHECK", ["src/does_not_exist.rs"])
+
+    captured_err = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", captured_err)
+
+    with pytest.raises(SystemExit) as exc_info:
+        check_literals.main()
+
+    assert exc_info.value.code == 1
+    assert "Failed to read src/does_not_exist.rs" in captured_err.getvalue()

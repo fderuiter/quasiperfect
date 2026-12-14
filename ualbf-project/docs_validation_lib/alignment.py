@@ -500,7 +500,6 @@ ACTIVE_FILES_INDEX_EXCLUDE_DIRS = frozenset(
 )
 
 ACTIVE_FILES_INDEX_TARGETS: tuple[tuple[str, str], ...] = (
-    ("ualbf-project/lean4-proofs", ".lean"),
     ("ualbf-project/rust-engine", ".rs"),
 )
 

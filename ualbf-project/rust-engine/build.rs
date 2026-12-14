@@ -50,7 +50,12 @@ fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR must be set by Cargo"));
     let repo_root = manifest_dir.join("..");
-    let lean_project = manifest_dir.join("../lean4-proofs");
+    let git_root = manifest_dir.join("../..");
+    let lean_project = if git_root.join("lakefile.toml").is_file() {
+        git_root
+    } else {
+        manifest_dir.join("../lean4-proofs")
+    };
 
     println!("cargo:rerun-if-env-changed=UALBF_RUN_BUILD_LITERALS_CHECK");
     println!("cargo:rerun-if-env-changed=UALBF_BUILD_DIAGNOSTICS");

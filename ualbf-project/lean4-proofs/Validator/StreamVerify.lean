@@ -1,7 +1,7 @@
 import Lean
 import Std.Data.HashSet
-import UALBF.Certificate.Schema
-import UALBF.Certificate.StreamChecker
+import Quasiperfect.Kernel.Schema
+import Quasiperfect.Kernel.StreamChecker
 import Validator.Sha256
 import Validator.JsonDecode
 

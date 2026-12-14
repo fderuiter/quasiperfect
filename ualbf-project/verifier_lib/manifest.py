@@ -129,17 +129,37 @@ def _verify_proof_files(
 
     has_physical_files = True
     proof_dir = None
+    candidate_dirs: list[str] = []
     if manifest_path:
         manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
-        if os.path.exists(os.path.join(manifest_dir, "lean4-proofs")):
-            proof_dir = os.path.join(manifest_dir, "lean4-proofs")
-        elif any(
-            os.path.exists(os.path.join(manifest_dir, pf.get("file", "")))
-            for pf in proof_files
+        candidate_dirs.extend(
+            [
+                manifest_dir,
+                os.path.dirname(manifest_dir),
+                os.path.join(manifest_dir, "lean4-proofs"),
+            ]
+        )
+    candidate_dirs.extend(
+        [
+            os.path.dirname(_PROJECT_ROOT),
+            os.path.join(_PROJECT_ROOT, "lean4-proofs"),
+        ]
+    )
+    for cand in candidate_dirs:
+        if os.path.isdir(cand) and any(
+            os.path.exists(os.path.join(cand, pf.get("file", ""))) for pf in proof_files
         ):
-            proof_dir = manifest_dir
+            proof_dir = cand
+            break
     if not proof_dir or not os.path.exists(proof_dir):
-        proof_dir = os.path.join(_PROJECT_ROOT, "lean4-proofs")
+        if manifest_path:
+            manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
+            if os.path.isdir(os.path.join(manifest_dir, "lean4-proofs")):
+                proof_dir = os.path.join(manifest_dir, "lean4-proofs")
+            else:
+                proof_dir = manifest_dir
+        else:
+            proof_dir = os.path.join(_PROJECT_ROOT, "lean4-proofs")
 
     missing_proof_files = []
     for pf in proof_files:

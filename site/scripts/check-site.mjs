@@ -13,8 +13,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SITE_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(SITE_DIR, 'dist');
+const REPO_ROOT = path.resolve(SITE_DIR, '..');
 const UALBF_DIR = path.resolve(SITE_DIR, '../ualbf-project');
-const LEAN_PROOFS_DIR = process.env.UALBF_LEAN_PROOFS_DIR || path.join(UALBF_DIR, 'lean4-proofs');
+const LEAN_PROOFS_DIR = process.env.UALBF_LEAN_PROOFS_DIR || REPO_ROOT;
 const BASE_PATH = (process.env.ASTRO_BASE || '/quasiperfect').replace(/\/$/, '');
 
 const MAX_ISLAND_GZIP_BYTES = 30 * 1024;

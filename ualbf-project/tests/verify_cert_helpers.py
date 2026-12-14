@@ -30,8 +30,10 @@ def make_manifest(theorems=None):
             proof_files = real_m.get("proof_files", [])
 
     if not proof_files:
-        arith_file = "UALBF/Pure/Arithmetic.lean"
-        arith_path = os.path.join(base_dir, "lean4-proofs", arith_file)
+        arith_file = "NumberTheory/Arithmetic.lean"
+        arith_path = os.path.join(os.path.dirname(base_dir), arith_file)
+        if not os.path.exists(arith_path):
+            arith_path = os.path.join(base_dir, "lean4-proofs", arith_file)
         try:
             with open(arith_path, "rb") as f:
                 chk = hashlib.sha256(f.read()).hexdigest()
@@ -41,9 +43,11 @@ def make_manifest(theorems=None):
 
     if theorems is None:
         name = "UALBF.Pure.Arithmetic.foo"
-        file = "UALBF/Pure/Arithmetic.lean"
+        file = "NumberTheory/Arithmetic.lean"
         status = "proven"
-        file_path = os.path.join(base_dir, "lean4-proofs", file)
+        file_path = os.path.join(os.path.dirname(base_dir), file)
+        if not os.path.exists(file_path):
+            file_path = os.path.join(base_dir, "lean4-proofs", file)
         try:
             with open(file_path, "rb") as f:
                 content = f.read()
@@ -53,6 +57,8 @@ def make_manifest(theorems=None):
         theorems = [
             {"name": name, "file": file, "status": status, "checksum": checksum},
         ]
+        if not any(pf["file"] == file for pf in proof_files):
+            proof_files.append({"file": file, "checksum": checksum})
     else:
         for t in theorems:
             tf = t["file"]

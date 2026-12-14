@@ -4,8 +4,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PYTHONUNBUFFERED: "1"
@@ -39,13 +39,29 @@ jobs:
   capture-readme-assets:
     name: Capture Living README Visual Assets
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Setup Lean 4
+        uses: ./.github/actions/setup-lean
+        with:
+          lake-package-directory: .
+          build: "false"
+          use-mathlib-cache: "true"
+
+      - name: Export Build-Time Manifest
+        run: |
+          set -euo pipefail
+          lake build NumberTheory Quasiperfect Search
+          lake build QuasiperfectCerts.Bound10Cert
+          lake build export-manifest
+          lake exe export-manifest --output manifest.json
+          python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-node
@@ -59,9 +75,10 @@ jobs:
         working-directory: site
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
+          UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
           UALBF_PROOF_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/proof_manifest.json
           UALBF_BOUNDS_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/bounds_manifest.json
-          UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}/ualbf-project/lean4-proofs
+          UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}
         run: |
           set -euo pipefail
           npm ci

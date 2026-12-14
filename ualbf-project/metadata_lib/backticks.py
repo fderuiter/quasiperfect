@@ -150,8 +150,14 @@ def verify_module_readme_references(
             continue
 
         if "/" in cleaned:
-            candidate = os.path.normpath(os.path.join(module_dir, cleaned))
-            if not os.path.exists(candidate):
+            candidates = [
+                os.path.normpath(os.path.join(module_dir, cleaned)),
+                os.path.normpath(os.path.join(os.path.dirname(module_dir), cleaned)),
+                os.path.normpath(
+                    os.path.join(os.path.dirname(os.path.dirname(module_dir)), cleaned)
+                ),
+            ]
+            if not any(os.path.exists(c) for c in candidates):
                 broken_errors.append(
                     f"Error in {rel_readme}:{line_no}: Referenced source file '{cleaned}' does not exist."
                 )
@@ -166,26 +172,43 @@ def verify_module_readme_references(
     return broken_errors
 
 
+_ROOT_LEAN_PACKAGES: tuple[str, ...] = (
+    "NumberTheory",
+    "Quasiperfect",
+    "QuasiperfectCerts",
+    "Search",
+)
+
+
 def extract_code_constructs(base_dir: str) -> set[str]:
-    """Scan Lean and Rust source directories under base_dir for declared identifiers."""
+    """Scan Lean and Rust source directories under base_dir (and root Lake packages) for declared identifiers."""
     constructs: set[str] = set()
-    lean_dir = os.path.join(base_dir, "lean4-proofs")
-    for root, _dirs, files in os.walk(lean_dir):
-        if ".lake" in root or "build" in root:
+    lean_dirs: list[str] = [os.path.join(base_dir, "lean4-proofs")]
+    repo_root = os.path.dirname(os.path.abspath(base_dir))
+    for pkg in _ROOT_LEAN_PACKAGES:
+        pkg_dir = os.path.join(repo_root, pkg)
+        if os.path.isdir(pkg_dir):
+            lean_dirs.append(pkg_dir)
+
+    for lean_dir in lean_dirs:
+        if not os.path.isdir(lean_dir):
             continue
-        for file in files:
-            if file.endswith(".lean"):
-                path = os.path.join(root, file)
-                try:
-                    with open(path, encoding="utf-8") as f:
-                        content = f.read()
-                    stripped = strip_comments(content, file)
-                    fqns = extract_fqns_from_lean_content(stripped)
-                    for fqn in fqns:
-                        constructs.add(fqn)
-                        constructs.add(fqn.split(".")[-1])
-                except Exception:
-                    pass
+        for root, _dirs, files in os.walk(lean_dir):
+            if ".lake" in root or "build" in root:
+                continue
+            for file in files:
+                if file.endswith(".lean"):
+                    path = os.path.join(root, file)
+                    try:
+                        with open(path, encoding="utf-8") as f:
+                            content = f.read()
+                        stripped = strip_comments(content, file)
+                        fqns = extract_fqns_from_lean_content(stripped)
+                        for fqn in fqns:
+                            constructs.add(fqn)
+                            constructs.add(fqn.split(".")[-1])
+                    except Exception:
+                        pass
 
     rust_dir = os.path.join(base_dir, "rust-engine")
     for root, _dirs, files in os.walk(rust_dir):

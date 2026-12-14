@@ -39,6 +39,7 @@
       "scripts/check_readme_humanization.py": 85.0,
       "scripts/classify_ci_paths.py": 90.0,
       "scripts/export_lean_specs.py": 65.0,
+      "scripts/materialize_manifests.py": 80.0,
       "scripts/parse_latex_log.py": 43.0,
       "scripts/refresh_tcb_hashes.py": 85.0,
       "scripts/sync_active_file_indices.py": 85.0,

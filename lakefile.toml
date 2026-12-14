@@ -1,0 +1,47 @@
+name = "quasiperfect"
+version = "0.1.0"
+defaultTargets = ["NumberTheory", "Quasiperfect", "Search"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4.git"
+rev = "v4.30.0"
+
+[[lean_lib]]
+name = "NumberTheory"
+
+[[lean_lib]]
+name = "Quasiperfect"
+
+[[lean_lib]]
+name = "QuasiperfectCerts"
+
+[[lean_lib]]
+name = "Search"
+
+[[lean_lib]]
+name = "ExportManifest"
+roots = ["Search.ExportManifest"]
+
+[[lean_exe]]
+name = "export-manifest"
+root = "Search.ExportManifest"
+supportInterpreter = true
+
+[[lean_lib]]
+name = "Validator"
+srcDir = "ualbf-project/lean4-proofs"
+
+[[lean_exe]]
+name = "validator"
+srcDir = "ualbf-project/lean4-proofs"
+root = "Validator"
+supportInterpreter = true
+moreLinkArgs = [
+  ".lake/build/c/ffi.o",
+  "-Lualbf-project/target/release",
+  "-Lualbf-project/target/debug",
+  "-Lualbf-project/verification-lib/target/release",
+  "-lverification_lib",
+]

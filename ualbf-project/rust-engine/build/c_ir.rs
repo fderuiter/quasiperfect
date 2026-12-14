@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::lean::PREBUILT_LEAN_LIB_FILE;
+use super::lean::{is_root_lake_workspace, prebuilt_lean_lib_files};
 
 pub const REQUIRED_LEAN_SYMBOLS: &[&str] = &[
     "ualbf_compute_sigma",
@@ -218,7 +218,20 @@ pub fn compile_and_audit_c_ir(
         );
     }
     if ir_dir.exists() {
-        discover_c_ir_files(ir_dir, &mut c_files).unwrap();
+        if is_root_lake_workspace(lean_project) {
+            for pkg in ["NumberTheory", "Quasiperfect", "Search"] {
+                let pkg_dir = ir_dir.join(pkg);
+                if pkg_dir.exists() {
+                    discover_c_ir_files(&pkg_dir, &mut c_files).unwrap();
+                }
+                let root_c = ir_dir.join(format!("{}.c", pkg));
+                if root_c.is_file() {
+                    c_files.push(root_c);
+                }
+            }
+        } else {
+            discover_c_ir_files(ir_dir, &mut c_files).unwrap();
+        }
         if build_diagnostics {
             println!(
                 "cargo:warning=Diagnostic: Found {} C-IR files in {}",
@@ -245,8 +258,11 @@ pub fn compile_and_audit_c_ir(
         );
     }
 
-    let prebuilt_lib_path = lean_project.join(PREBUILT_LEAN_LIB_FILE);
-    let has_static_lean_lib = !is_mock && prebuilt_lib_path.exists();
+    let prebuilt_lib_paths: Vec<PathBuf> = prebuilt_lean_lib_files(lean_project)
+        .iter()
+        .map(|rel| lean_project.join(rel))
+        .collect();
+    let has_static_lean_lib = !is_mock && prebuilt_lib_paths.iter().all(|p| p.exists());
 
     let mut builder = cc::Build::new();
     builder.include(lean_include).warnings(false).opt_level(2);
@@ -266,7 +282,7 @@ pub fn compile_and_audit_c_ir(
     if !is_mock {
         let mut audit_archives = vec![out_dir.join("libualbf_shims.a")];
         if has_static_lean_lib {
-            audit_archives.push(prebuilt_lib_path);
+            audit_archives.extend(prebuilt_lib_paths);
         }
         verify_compiled_lean_symbols(&audit_archives);
     }

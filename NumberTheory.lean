@@ -1,0 +1,19 @@
+-- Root aggregator module for `NumberTheory`
+
+import NumberTheory.ABCConjecture
+import NumberTheory.Arithmetic
+import NumberTheory.Attributes
+import NumberTheory.Basic
+import NumberTheory.Constants
+import NumberTheory.Cyclotomic
+import NumberTheory.CyclotomicAlgebra
+import NumberTheory.DiophantinePower
+import NumberTheory.EulerProduct
+import NumberTheory.Fixed64
+import NumberTheory.MultiplicativeOrder
+import NumberTheory.ProductMinimization
+import NumberTheory.QuadraticObstruction
+import NumberTheory.RationalBounds
+import NumberTheory.ReflectivePrimitives
+import NumberTheory.ReflectivePrimitivesSoundness
+import NumberTheory.Zsigmondy
