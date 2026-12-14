@@ -19,7 +19,7 @@ def test_ffi_automation_dynamic_generation(isolated_workspace):
     ffi_generated_rs = project_dir / "rust-engine/src/ffi_generated.rs"
     schema_generated_rs = project_dir / "rust-engine/src/schema_generated.rs"
     schema_generated_h = project_dir / "lean4-proofs/schema_generated.h"
-    ffi_generated_lean = project_dir / "lean4-proofs/UALBF/FFI_generated.lean"
+    ffi_generated_lean = isolated_workspace.root / "Search/FFI_generated.lean"
 
     # 1. Modify schema_manifest to specify a 256-bit boundary type (4 limbs)
     schema_data = json.loads(schema_path.read_text(encoding="utf-8"))
@@ -140,7 +140,7 @@ def test_ffi_naming_validation(isolated_workspace):
     causes export_lean_specs.py to fail with explicit errors.
     """
     project_dir = isolated_workspace.project_dir
-    ffi_lean_path = project_dir / "lean4-proofs/UALBF/FFI.lean"
+    ffi_lean_path = isolated_workspace.root / "Search/FFI.lean"
     ffi_original = ffi_lean_path.read_text(encoding="utf-8")
 
     # Case 1: Corrupted/Missing Export Name
@@ -329,7 +329,7 @@ def test_c_header_generation(isolated_workspace):
     project_dir = isolated_workspace.project_dir
     header_path = project_dir / "lean4-proofs/include/verification_lib.h"
     ffi_c_path = project_dir / "lean4-proofs/ffi.c"
-    lakefile_path = project_dir / "lean4-proofs/lakefile.lean"
+    lakefile_path = isolated_workspace.root / "lakefile.toml"
 
     res = subprocess.run(
         [
@@ -367,8 +367,7 @@ def test_c_header_generation(isolated_workspace):
     assert "extern void* verify_certificate" not in ffi_c_content
     assert "extern char* rust_sha256_file" not in ffi_c_content
 
-    # Check lakefile.lean
+    # Check root lakefile.toml links ffi.o and verification_lib for validator
     lakefile_content = lakefile_path.read_text(encoding="utf-8")
-    assert "input_file verification_lib.h" in lakefile_content
-    assert '"-I", "include"' in lakefile_content
-    assert "headerJob" in lakefile_content
+    assert "ffi.o" in lakefile_content
+    assert "-lverification_lib" in lakefile_content

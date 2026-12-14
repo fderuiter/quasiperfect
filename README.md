@@ -136,7 +136,7 @@ Interactive Lean 4 and Rust editing is preconfigured in `ualbf.code-workspace`, 
 
 1. Open this repository in VS Code and run **Dev Containers: Reopen in Container** (or open it in GitHub Codespaces).
 2. `.devcontainer/post-create.sh` installs the native Ubuntu system libraries, Rust, Lean 4 (`elan`), and Python dependencies, builds **make verification-lib**, and fetches the Mathlib4 cache (**make lean-cache**).
-3. Reload the window or open `ualbf.code-workspace`, then open a proof file such as `ualbf-project/lean4-proofs/UALBF/Basic.lean` to inspect live Lean 4 InfoView goals.
+3. Reload the window or open `ualbf.code-workspace`, then open a proof file such as `Quasiperfect/Basic.lean` to inspect live Lean 4 InfoView goals.
 
 ### Option B: Local Desktop VS Code
 
@@ -152,7 +152,7 @@ make site-dev
 make site-check
 ```
 
-**Local Prerequisites:** Lean 4 (<!-- TOOLCHAIN_VERSION_START -->v4.30.0<!-- TOOLCHAIN_VERSION_END -->, see `ualbf-project/lean4-proofs/lean-toolchain`), Rust 1.96.0 (2021 edition), native Z3/GMP/libuv/libclang headers (`libz3-dev`, `libgmp-dev`, `libuv1-dev`, `libclang-dev`), Python 3.11+, Node.js 22 for `site/`, and optional TeX Live for `ualbf-project/paper/`.
+**Local Prerequisites:** Lean 4 (<!-- TOOLCHAIN_VERSION_START -->v4.30.0<!-- TOOLCHAIN_VERSION_END -->, see `lean-toolchain`), Rust 1.96.0 (2021 edition), native Z3/GMP/libuv/libclang headers (`libz3-dev`, `libgmp-dev`, `libuv1-dev`, `libclang-dev`), Python 3.11+, Node.js 22 for `site/`, and optional TeX Live for `ualbf-project/paper/`.
 
 </details>
 
@@ -303,12 +303,12 @@ All numerical bounds below are synchronized with `ualbf-project/bounds_manifest.
 
 | Result | Verified Value / Scope | Source / Status |
 | --- | --- | --- |
-| Odd perfect square | Every QPN is an odd square ($N = m^2$, $2 \nmid N$) | Proven in Lean 4 (`UALBF/QPN/BasicProperties.lean`) |
-| Modulo-8 obstruction | Odd primes $q \mid \sigma(N)$ satisfy $q \equiv 1, 3 \pmod 8$ | Proven in Lean 4 (`UALBF/QPN/Obstruction.lean`) |
+| Odd perfect square | Every QPN is an odd square ($N = m^2$, $2 \nmid N$) | Proven in Lean 4 (`Quasiperfect/BasicProperties.lean`) |
+| Modulo-8 obstruction | Odd primes $q \mid \sigma(N)$ satisfy $q \equiv 1, 3 \pmod 8$ | Proven in Lean 4 (`Quasiperfect/Obstruction.lean`) |
 | Coprime-3 Euler ceiling | $N / \varphi(N) < 2.0067$ (20067/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
 | 3-divisible Euler ceiling | $N / \varphi(N) < 2.0092$ (20092/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
-| Sub-partition Euler ceilings | $33 \mid N: < 2.00171$; $\gcd(N, 105) = 1: < 2.00074$; $3 \nmid N, 19 \mid N: < 2.00088$ | Proven in Lean 4 (`UALBF/QPN/AbundancyBound.lean`), synced in `bounds_manifest.json` |
-| Coprime-15 factor bound | $\omega(N) \ge 16$ when $\gcd(N, 15) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction (`UALBF/QPN/Coprime15Omega16Cert.lean`, `UALBF/QPN/PrasadSunitha.lean`) |
+| Sub-partition Euler ceilings | $33 \mid N: < 2.00171$; $\gcd(N, 105) = 1: < 2.00074$; $3 \nmid N, 19 \mid N: < 2.00088$ | Proven in Lean 4 (`Quasiperfect/AbundancyBound.lean`), synced in `bounds_manifest.json` |
+| Coprime-15 factor bound | $\omega(N) \ge 16$ when $\gcd(N, 15) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction (`Quasiperfect/Coprime15Omega16Cert.lean`, `Quasiperfect/PrasadSunitha.lean`) |
 | Coprime-3 factor bound | $\omega(N) \ge 8$ when $\gcd(N, 3) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction |
 | Hagis-Cohen factor bound | $\omega(N) \ge 7$ unconditionally for all QPNs | Proven in Lean 4 (`qpn_hagis1982_omega_bound`) |
 | Overflow safety threshold | 2000001 / 1000000 | Synced in `bounds_manifest.json` |

@@ -90,11 +90,23 @@ def _strip_lean_comments(content: str) -> str:
     return "".join(out)
 
 
+ROOT_LAKE_PROOF_DIRS: tuple[str, ...] = (
+    "NumberTheory",
+    "Quasiperfect",
+    "QuasiperfectCerts",
+    "Search",
+)
+
+
 def iter_lean_proof_files(proof_dir: str | Path) -> Iterator[tuple[str, str]]:
     """
     Walk `.lean` proof source files under `proof_dir`, skipping `.lake`,
     the top-level `Validator/` tooling directory, and excluded infrastructure
     files (`lakefile.lean`, `find_axioms.lean`, `Validator.lean`).
+
+    When `proof_dir` is a root Lake workspace containing `lakefile.toml`, walks
+    only the canonical proof library directories (`NumberTheory`, `Quasiperfect`,
+    `QuasiperfectCerts`, `Search`).
 
     Yields `(full_path, rel_path)` pairs in deterministic sorted order.
     """
@@ -102,21 +114,34 @@ def iter_lean_proof_files(proof_dir: str | Path) -> Iterator[tuple[str, str]]:
     if not os.path.exists(proof_dir_str):
         return
 
+    walk_roots: list[str]
+    if os.path.isfile(os.path.join(proof_dir_str, "lakefile.toml")):
+        walk_roots = [
+            os.path.join(proof_dir_str, d)
+            for d in ROOT_LAKE_PROOF_DIRS
+            if os.path.isdir(os.path.join(proof_dir_str, d))
+        ]
+    else:
+        walk_roots = [proof_dir_str]
+
     collected: list[tuple[str, str]] = []
-    for root, dirs, files in os.walk(proof_dir_str):
-        is_top_level = os.path.abspath(root) == os.path.abspath(proof_dir_str)
-        dirs[:] = sorted(
-            d
-            for d in dirs
-            if d != ".lake" and not (is_top_level and d in EXCLUDED_LEAN_DIRS)
-        )
-        if ".lake" in root:
-            continue
-        for file in sorted(files):
-            if file.endswith(".lean") and file not in EXCLUDED_LEAN_FILES:
-                full_path = os.path.join(root, file)
-                rel_path = os.path.relpath(full_path, proof_dir_str)
-                collected.append((full_path, rel_path))
+    for walk_root in walk_roots:
+        for root, dirs, files in os.walk(walk_root):
+            is_top_level = os.path.abspath(root) == os.path.abspath(proof_dir_str)
+            dirs[:] = sorted(
+                d
+                for d in dirs
+                if d != ".lake" and not (is_top_level and d in EXCLUDED_LEAN_DIRS)
+            )
+            if ".lake" in root:
+                continue
+            for file in sorted(files):
+                if file.endswith(".lean") and file not in EXCLUDED_LEAN_FILES:
+                    full_path = os.path.join(root, file)
+                    rel_path = os.path.relpath(full_path, proof_dir_str).replace(
+                        os.sep, "/"
+                    )
+                    collected.append((full_path, rel_path))
 
     collected.sort(key=lambda item: item[1])
     yield from collected

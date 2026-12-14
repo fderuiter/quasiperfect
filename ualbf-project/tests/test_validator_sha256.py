@@ -257,7 +257,9 @@ def test_pure_specification_matches_proof_manifest():
     for thm in theorems:
         rel_file = thm["file"]
         if rel_file not in computed_by_file:
-            proof_file = base_dir / "lean4-proofs" / rel_file
+            proof_file = base_dir.parent / rel_file
+            if not proof_file.exists():
+                proof_file = base_dir / "lean4-proofs" / rel_file
             assert proof_file.exists(), f"Proof file missing: {proof_file}"
             computed_by_file[rel_file] = pure_lean_sha256_emulated(
                 proof_file.read_bytes()

@@ -189,7 +189,7 @@ jobs:
       - name: Build Lean 4 Proof Libraries (Warnings as Errors)
         run: |
           set -euo pipefail
-          lake build NumberTheory Quasiperfect Search
+          lake build NumberTheory Quasiperfect Search NumberTheory:static Quasiperfect:static Search:static
           lake build QuasiperfectCerts.Bound10Cert
           lake build export-manifest
 
@@ -571,7 +571,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --release --bin ualbf_engine
-          (cd lean4-proofs && lake build validator)
+          (cd .. && mkdir -p .lake/build/c && cc -c -fPIC -I"$(lean --print-prefix)/include" -Iualbf-project/lean4-proofs/include ualbf-project/lean4-proofs/ffi.c -o .lake/build/c/ffi.o && lake build validator)
           TMP_BUNDLE="$(mktemp -d)"
           trap 'rm -rf "${TMP_BUNDLE}"' EXIT
           ./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 "${TMP_BUNDLE}/bundle" --shard-depth 2 --threads 2

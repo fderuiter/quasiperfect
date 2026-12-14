@@ -1,6 +1,6 @@
 import Lean
-import UALBF.Certificate.Schema
-import UALBF.Certificate.WitnessCore
+import Quasiperfect.Kernel.Schema
+import Quasiperfect.Kernel.WitnessCore
 import Validator.ManifestTheorems
 
 open Lean

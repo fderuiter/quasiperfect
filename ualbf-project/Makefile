@@ -282,7 +282,9 @@ site-check: site-build ## Validate static site (Biome, Astro/TS typecheck, links
 .PHONY: verify-sync
 verify-sync: $(VERIFICATION_LIB_DEPS) ## Verify generated specifications alignment and workspace cleanliness
 	./scripts/export_lean_specs.py
-	python3 auditor.py
+	(cd .. && lake exe export-manifest --output manifest.json)
+	python3 scripts/materialize_manifests.py --input ../manifest.json --out-dir "$(CURDIR)"
+	python3 -c "import json, sys, auditor; m = json.load(open('proof_manifest.json', encoding='utf-8')); sys.exit(0 if auditor.check_documentation(m) else 1)"
 	@if [ -n "$$(git status --porcelain --untracked-files=no)" ]; then \
 		echo "Error: Workspace is dirty after regenerating specifications!"; \
 		echo "Out of sync files:"; \

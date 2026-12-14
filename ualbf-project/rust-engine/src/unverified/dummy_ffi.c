@@ -140,7 +140,7 @@ void* rs_lean_box_unit() {
     return (void*)1;
 }
 
-void* initialize_ualbf_UALBF(uint8_t builtin) { (void)builtin; return 0; }
+void* initialize_quasiperfect_Search(uint8_t builtin) { (void)builtin; return 0; }
 
 uint8_t ualbf_check_mod_8(uint64_t q) { uint64_t r = q % 8; return (r == 1 || r == 3) ? 1 : 0; }
 

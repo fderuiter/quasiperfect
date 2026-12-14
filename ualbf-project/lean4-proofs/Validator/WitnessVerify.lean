@@ -1,6 +1,6 @@
 import Lean
 import Std.Data.HashSet
-import UALBF.Certificate.WitnessCore
+import Quasiperfect.Kernel.WitnessCore
 import Validator.Sha256
 import Validator.JsonDecode
 import Validator.WitnessDecode

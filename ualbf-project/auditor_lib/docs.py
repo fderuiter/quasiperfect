@@ -149,7 +149,10 @@ def _collect_manifest_and_repo_symbols(
 
     strict_manifest_symbols: set[str] = set()
     for thm_name in list(core_theorems) + list(conjectural_theorems):
-        strict_manifest_symbols.update((thm_name, thm_name.split(".")[-1]))
+        strict_manifest_symbols.add(thm_name)
+        short_name = thm_name.split(".")[-1]
+        if "_" in short_name or any(c.isupper() for c in short_name):
+            strict_manifest_symbols.add(short_name)
 
     valid_symbols = set(manifest_symbols) | set(strict_manifest_symbols)
     for root, dirs, files in os.walk(manifest_dir):

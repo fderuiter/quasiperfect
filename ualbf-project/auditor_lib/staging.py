@@ -95,6 +95,12 @@ def _setup_staging_workspace(
         ".github",
         "site",
         "site-audit",
+        "NumberTheory",
+        "Quasiperfect",
+        "QuasiperfectCerts",
+        "Search",
+        "lakefile.toml",
+        "lean-toolchain",
     ):
         parent_path = find_root_fn(host_dir, parent_item)
         staging_target = os.path.join(staging_dir, parent_item)

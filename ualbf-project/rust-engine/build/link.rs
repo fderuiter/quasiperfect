@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::lean::{collect_lean_input_files, PREBUILT_LEAN_LIB_NAME};
+use super::lean::{collect_lean_input_files, is_root_lake_workspace, prebuilt_lean_lib_names};
 
 /// Links libstdc++ and records its directory as a runtime search path.
 /// Under `nix develop` the compiler's libstdc++ lives in the Nix store,
@@ -72,9 +72,11 @@ pub fn link_lean_runtime_and_emit_metadata(
         let _ = fs::remove_file(out_dir.join(stale));
     }
 
-    // Link Lake's static archive whenever libualbf_UALBF.a is present.
+    // Link Lake's static archive(s) whenever prebuilt archives are present.
     if has_static_lean_lib {
-        println!("cargo:rustc-link-lib=static={}", PREBUILT_LEAN_LIB_NAME);
+        for lib_name in prebuilt_lean_lib_names(lean_project) {
+            println!("cargo:rustc-link-lib=static={}", lib_name);
+        }
     }
     println!("cargo:rustc-link-lib=static=Init");
     println!("cargo:rustc-link-lib=static=leanrt");
@@ -115,21 +117,45 @@ pub fn link_lean_runtime_and_emit_metadata(
         println!("cargo:rustc-env=GIT_HASH={}", hash);
     }
 
-    println!("cargo:rerun-if-changed=../lean4-proofs/UALBF.lean");
-    println!("cargo:rerun-if-changed=../lean4-proofs/lakefile.lean");
-    println!("cargo:rerun-if-changed=../lean4-proofs/lake-manifest.json");
-    println!("cargo:rerun-if-changed=../lean4-proofs/lean-toolchain");
-    println!("cargo:rerun-if-changed=../lean4-proofs/ffi.c");
-    println!("cargo:rerun-if-changed=../lean4-proofs/include/verification_lib.h");
-    println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/FFI.lean");
-    println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/Basic.lean");
-    println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/Pure");
-    println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/QPN");
-    println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/Engine");
-    if let Ok(lean_inputs) = collect_lean_input_files(lean_project) {
-        for (rel_path, _) in lean_inputs {
-            if rel_path.starts_with("UALBF/") {
-                println!("cargo:rerun-if-changed=../lean4-proofs/{}", rel_path);
+    if is_root_lake_workspace(lean_project) {
+        println!("cargo:rerun-if-changed=../../lakefile.toml");
+        println!("cargo:rerun-if-changed=../../lake-manifest.json");
+        println!("cargo:rerun-if-changed=../../lean-toolchain");
+        println!("cargo:rerun-if-changed=../../NumberTheory.lean");
+        println!("cargo:rerun-if-changed=../../Quasiperfect.lean");
+        println!("cargo:rerun-if-changed=../../Search.lean");
+        println!("cargo:rerun-if-changed=../../NumberTheory");
+        println!("cargo:rerun-if-changed=../../Quasiperfect");
+        println!("cargo:rerun-if-changed=../../Search");
+        println!("cargo:rerun-if-changed=../lean4-proofs/ffi.c");
+        println!("cargo:rerun-if-changed=../lean4-proofs/include/verification_lib.h");
+        if let Ok(lean_inputs) = collect_lean_input_files(lean_project) {
+            for (rel_path, _) in lean_inputs {
+                if rel_path.starts_with("NumberTheory/")
+                    || rel_path.starts_with("Quasiperfect/")
+                    || rel_path.starts_with("Search/")
+                {
+                    println!("cargo:rerun-if-changed=../../{}", rel_path);
+                }
+            }
+        }
+    } else {
+        println!("cargo:rerun-if-changed=../lean4-proofs/UALBF.lean");
+        println!("cargo:rerun-if-changed=../lean4-proofs/lakefile.lean");
+        println!("cargo:rerun-if-changed=../lean4-proofs/lake-manifest.json");
+        println!("cargo:rerun-if-changed=../lean4-proofs/lean-toolchain");
+        println!("cargo:rerun-if-changed=../lean4-proofs/ffi.c");
+        println!("cargo:rerun-if-changed=../lean4-proofs/include/verification_lib.h");
+        println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/FFI.lean");
+        println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/Basic.lean");
+        println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/Pure");
+        println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/QPN");
+        println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/Engine");
+        if let Ok(lean_inputs) = collect_lean_input_files(lean_project) {
+            for (rel_path, _) in lean_inputs {
+                if rel_path.starts_with("UALBF/") {
+                    println!("cargo:rerun-if-changed=../lean4-proofs/{}", rel_path);
+                }
             }
         }
     }

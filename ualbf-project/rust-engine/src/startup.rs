@@ -239,19 +239,22 @@ impl std::fmt::Display for StartupError {
 impl std::error::Error for StartupError {}
 
 fn find_lean_file(thm_file: &str, manifest_path: &str) -> Option<PathBuf> {
+    let manifest_parent = Path::new(manifest_path).parent();
+    let manifest_grandparent = manifest_parent.and_then(|p| p.parent());
     let candidates = [
         Path::new("lean4-proofs").join(thm_file),
         PathBuf::from(thm_file),
-        if let Some(parent) = Path::new(manifest_path).parent() {
-            parent.join("lean4-proofs").join(thm_file)
-        } else {
-            PathBuf::new()
-        },
-        if let Some(parent) = Path::new(manifest_path).parent() {
-            parent.join(thm_file)
-        } else {
-            PathBuf::new()
-        },
+        Path::new("..").join(thm_file),
+        Path::new("../..").join(thm_file),
+        manifest_parent
+            .map(|parent| parent.join("lean4-proofs").join(thm_file))
+            .unwrap_or_default(),
+        manifest_parent
+            .map(|parent| parent.join(thm_file))
+            .unwrap_or_default(),
+        manifest_grandparent
+            .map(|gp| gp.join(thm_file))
+            .unwrap_or_default(),
         Path::new("../lean4-proofs").join(thm_file),
     ];
 

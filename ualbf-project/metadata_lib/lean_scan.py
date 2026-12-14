@@ -156,8 +156,15 @@ def validate_axiomatic_bounds_manifest(
     Any bound backed by a discovered Lean axiom must have 'is_axiomatic': true.
     """
     errors = 0
-    lean_dir = os.path.join(base_dir, "lean4-proofs")
-    discovered_axioms = extract_axioms_from_lean_source(lean_dir)
+    lean_dirs: list[str] = [os.path.join(base_dir, "lean4-proofs")]
+    repo_root = os.path.dirname(os.path.abspath(base_dir))
+    for pkg in ("NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"):
+        pkg_dir = os.path.join(repo_root, pkg)
+        if os.path.isdir(pkg_dir):
+            lean_dirs.append(pkg_dir)
+    discovered_axioms = []
+    for lean_dir in lean_dirs:
+        discovered_axioms.extend(extract_axioms_from_lean_source(lean_dir))
 
     known_mappings = {
         "div_5_coprime_3": ["div_5_coprime_3"],

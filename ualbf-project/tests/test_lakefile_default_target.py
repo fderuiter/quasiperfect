@@ -1,13 +1,14 @@
-"""Regression tests ensuring lean_lib UALBF is the default Lake build target."""
+"""Regression tests ensuring root lakefile.toml defaultTargets build core libraries and not validator."""
 
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MONOREPO_ROOT = PROJECT_ROOT.parent
-LAKEFILE_PATH = PROJECT_ROOT / "lean4-proofs" / "lakefile.lean"
+LAKEFILE_PATH = MONOREPO_ROOT / "lakefile.toml"
 CI_WORKFLOW_PATH = MONOREPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 
@@ -24,21 +25,22 @@ def _has_default_target_attribute(
 
 
 def test_ualbf_library_has_default_target_attribute() -> None:
-    """Bare `lake build` must compile lean_lib UALBF by default."""
-    content = LAKEFILE_PATH.read_text(encoding="utf-8")
-    assert _has_default_target_attribute(content, "lean_lib", "UALBF"), (
-        "ualbf-project/lean4-proofs/lakefile.lean must annotate "
-        "`lean_lib UALBF` with `@[default_target]` so bare `lake build` "
-        "compiles the proof library instead of exiting as a no-op."
-    )
+    """Bare `lake build` must compile core proof libraries by default."""
+    config = tomllib.loads(LAKEFILE_PATH.read_text(encoding="utf-8"))
+    default_targets = config.get("defaultTargets", [])
+    for lib in ("NumberTheory", "Quasiperfect", "Search"):
+        assert lib in default_targets, (
+            f"lakefile.toml defaultTargets must include `{lib}` so bare `lake build` "
+            "compiles the core proof libraries instead of exiting as a no-op."
+        )
 
 
 def test_validator_exe_is_not_default_target() -> None:
-    """`lean_exe validator` must remain explicit so bare `lake build` does not need -lverification_lib."""
-    content = LAKEFILE_PATH.read_text(encoding="utf-8")
-    assert not _has_default_target_attribute(content, "lean_exe", "validator"), (
-        "ualbf-project/lean4-proofs/lakefile.lean must not annotate "
-        "`lean_exe validator` with `@[default_target]`."
+    """`validator` must remain explicit so bare `lake build` does not need -lverification_lib."""
+    config = tomllib.loads(LAKEFILE_PATH.read_text(encoding="utf-8"))
+    default_targets = config.get("defaultTargets", [])
+    assert "validator" not in default_targets, (
+        "lakefile.toml defaultTargets must not include `validator`."
     )
 
 
@@ -66,12 +68,12 @@ lean_exe validator where
 
 
 def test_ci_lean_job_has_no_redundant_bare_lake_build() -> None:
-    """ci.yml should invoke `lake build -Kwarnings_as_errors UALBF UALBF:static` without a trailing bare build."""
+    """ci.yml should invoke explicit root lake build targets without a trailing bare build."""
     content = CI_WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "lake build -Kwarnings_as_errors UALBF UALBF:static" in content
     assert (
-        re.search(r"^\s*lake build -Kwarnings_as_errors\s*$", content, re.MULTILINE)
-        is None
-    ), (
-        "ci.yml should not contain a redundant bare `lake build -Kwarnings_as_errors` line."
+        "lake build NumberTheory Quasiperfect Search "
+        "NumberTheory:static Quasiperfect:static Search:static" in content
+    )
+    assert re.search(r"^\s*lake build\s*$", content, re.MULTILINE) is None, (
+        "ci.yml should not contain a redundant bare `lake build` line."
     )

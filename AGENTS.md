@@ -8,7 +8,7 @@ Install the native toolchains matching `.github/actions/`:
 
 - **Python (>=3.11) & `uv`**: install project and dev dependencies (`cryptography`, `ruff`, `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, `pygments`, `yamllint`) via `uv pip install`.
 - **Rust (`1.96.0`)**: install via `rustup` with components `clippy`, `rustfmt`, and `llvm-tools-preview`, plus `cargo-llvm-cov` for coverage gating and native system libraries (`libz3-dev`, `libgmp-dev`, `libuv1-dev`, `libclang-dev`, `m4`, `pkg-config`).
-- **Lean 4**: install via `elan`; `ualbf-project/lean4-proofs/lean-toolchain` pins the active Lean 4 release (leanprover/lean4:v4.30.0).
+- **Lean 4**: install via `elan`; `lean-toolchain` pins the active Lean 4 release (leanprover/lean4:v4.30.0).
 - **Frontend (Node.js 22 + Biome)**: install Node.js 22 LTS and `biome` for `site/` and `site-audit/`.
 - **Optional linters & LaTeX**: `shellcheck`, `actionlint`, `pre-commit`, and TeX Live (`pdflatex`, `bibtex`, `pygments`) for `ualbf-project/paper/`.
 

@@ -72,7 +72,7 @@ extern "C" {
     pub fn rs_lean_dec(obj: *mut lean_object);
     pub fn rs_lean_is_scalar(obj: *mut lean_object) -> bool;
     pub fn rs_lean_ctor_get(obj: *mut lean_object, idx: u32) -> *mut lean_object;
-    pub fn initialize_ualbf_UALBF(builtin: u8) -> *mut lean_object;
+    pub fn initialize_quasiperfect_Search(builtin: u8) -> *mut lean_object;
     pub fn lean_string_cstr(str: *mut lean_object) -> *const std::ffi::c_char;
 
     pub fn rs_lean_io_result_mk_ok(a: *mut lean_object) -> *mut lean_object;
@@ -450,7 +450,7 @@ pub fn initialize_lean_runtime() {
             lean_initialize_thread();
             IS_LEAN_THREAD_INIT.with(|init| init.set(true));
             init_u512_class();
-            let res = initialize_ualbf_UALBF(1);
+            let res = initialize_quasiperfect_Search(1);
             rs_lean_dec(res);
             LEAN_INIT_STATE.store(2, std::sync::atomic::Ordering::Release);
         },

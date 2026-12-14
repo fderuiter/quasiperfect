@@ -14,7 +14,7 @@ def test_lean_exports_conjectural_ffi():
     """
     Verify that Lean's FFI exports define conjectural parameters and set the 31st verified-bit.
     """
-    ffi_path = os.path.join(_PROJECT_DIR, "lean4-proofs", "UALBF", "FFI.lean")
+    ffi_path = os.path.join(os.path.dirname(_PROJECT_DIR), "Search", "FFI.lean")
     assert os.path.exists(ffi_path), f"FFI.lean not found at {ffi_path}"
 
     with open(ffi_path, encoding="utf-8") as f:

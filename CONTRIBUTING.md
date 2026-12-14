@@ -8,7 +8,7 @@ Install the native toolchains matching `.github/actions/`:
 
 - **Python (>=3.11) and `uv`**: install project and dev dependencies (`cryptography`, `ruff`, `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, `pygments`, `yamllint`).
 - **Rust (`1.96.0`)**: install via `rustup` with `clippy`, `rustfmt`, and `llvm-tools-preview`, plus native system libraries (`libz3-dev`, `libgmp-dev`, `libuv1-dev`, `libclang-dev`, `m4`, `pkg-config`).
-- **Lean 4**: install via `elan` (version pinned in `ualbf-project/lean4-proofs/lean-toolchain`).
+- **Lean 4**: install via `elan` (version pinned in `lean-toolchain`).
 - **Node.js 22 and Biome**: for Astro site changes in `site/` and `site-audit/`.
 
 See [AGENTS.md](AGENTS.md) for the complete local CI-parity guide and per-pipeline commands.
