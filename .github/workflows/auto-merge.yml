@@ -64,7 +64,7 @@ jobs:
             echo "PR file list is empty. Blocking auto-merge."
           else
             set +e
-            python3 ualbf-project/scripts/auto_merge_policy.py pr_files.txt > policy_eval.log 2>&1
+            python3 -I ualbf-project/scripts/auto_merge_policy.py pr_files.txt > policy_eval.log 2>&1
             POLICY_RC=$?
             set -e
             cat policy_eval.log
@@ -119,7 +119,8 @@ jobs:
         run: |
           set -euo pipefail
           ALREADY_APPROVED="$(gh api --paginate --slurp "repos/${REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" \
-            --jq "[(add // [])[] | select(.user.login == \"${BOT_LOGIN}\" and .state == \"APPROVED\" and .commit_id == \"${HEAD_SHA}\")] | length")"
+            | jq --arg bot_login "${BOT_LOGIN}" --arg head_sha "${HEAD_SHA}" \
+              '[(add // [])[] | select(.user.login == $bot_login and .state == "APPROVED" and .commit_id == $head_sha)] | length')"
           if [ "${ALREADY_APPROVED}" -eq 0 ]; then
             gh pr review "${PR_NUMBER}" --repo "${REPO}" --approve -b "Automated approval for non-core changes."
           else

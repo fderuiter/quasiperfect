@@ -88,7 +88,7 @@ jobs:
 
           CLASSIFIER_OUT="$(mktemp)"
           trap 'rm -f "$CLASSIFIER_OUT"' EXIT
-          if ! printf '%s\n' "$PR_FILES" | python3 ualbf-project/scripts/classify_ci_paths.py --github-output "$CLASSIFIER_OUT"; then
+          if ! printf '%s\n' "$PR_FILES" | python3 -I ualbf-project/scripts/classify_ci_paths.py --github-output "$CLASSIFIER_OUT"; then
             echo "::warning::Path classifier exited with an error; failing closed."
             enable_full_verification "Path classifier error; enabling full verification."
           fi
@@ -152,6 +152,8 @@ jobs:
           ualbf-project/scripts/check-code-quality.sh
 
       - name: Run Markdownlint on Root Docs
+        env:
+          npm_config_ignore_scripts: "true"
         run: |
           set -euo pipefail
           TMP_DIR="$(mktemp -d)"

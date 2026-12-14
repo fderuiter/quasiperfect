@@ -208,7 +208,20 @@ jobs:
             echo "No changes in docs/assets/; skipping PR creation."
             exit 0
           fi
-          REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          REMOTE="https://github.com/${GITHUB_REPOSITORY}.git"
+          ASKPASS_SCRIPT="$(mktemp "${RUNNER_TEMP}/git-askpass.XXXXXX")"
+          trap 'rm -f "$ASKPASS_SCRIPT"' EXIT
+          chmod 700 "$ASKPASS_SCRIPT"
+          cat <<'EOF' > "$ASKPASS_SCRIPT"
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) printf '%s\n' "x-access-token" ;;
+            *Password*) printf '%s\n' "${GH_TOKEN}" ;;
+            *) printf '\n' ;;
+          esac
+          EOF
+          export GIT_ASKPASS="$ASKPASS_SCRIPT"
+          export GIT_TERMINAL_PROMPT=0
           BOT_LOGIN="${APP_SLUG}[bot]"
           BOT_ID="$(gh api "users/${BOT_LOGIN}" --jq .id)"
           git config user.name "${BOT_LOGIN}"

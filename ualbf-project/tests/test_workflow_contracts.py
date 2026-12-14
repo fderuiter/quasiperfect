@@ -92,10 +92,13 @@ def test_auto_merge_workflow_split_and_core_file_rules() -> None:
     assert "actions/checkout" not in merge_block
     assert "github-actions[bot]" not in merge_block
     assert "BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]" in merge_block
-    assert 'select(.user.login == \\"${BOT_LOGIN}\\"' in merge_block
+    assert (
+        'jq --arg bot_login "${BOT_LOGIN}" --arg head_sha "${HEAD_SHA}"' in merge_block
+    )
+    assert "select(.user.login == $bot_login" in merge_block
     assert "gh api --paginate --slurp" in merge_block
     assert "/reviews?per_page=100" in merge_block
-    assert re.search(r"--jq[^\n]*\badd\b", merge_block) is not None
+    assert "(add // [])[]" in merge_block
     assert "gh pr review" in merge_block
     assert "--approve" in merge_block
     assert "gh pr merge" in merge_block
@@ -165,10 +168,14 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     build_block = content[build_idx:deploy_idx]
     deploy_block = content[deploy_idx:]
 
-    # build job must gate workflow_run on successful non-PR main runs
+    # build job must gate workflow_run on successful non-PR main runs from this repo
     assert "github.event.workflow_run.conclusion == 'success'" in build_block
     assert "github.event.workflow_run.event != 'pull_request'" in build_block
     assert "github.event.workflow_run.head_branch == 'main'" in build_block
+    assert (
+        "github.event.workflow_run.head_repository.full_name == github.repository"
+        in build_block
+    )
 
     # build job must declare least-privilege job-scoped permissions for attestation and artifact download
     build_perm_match = re.search(
@@ -247,6 +254,10 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     # deploy job preserves existing behavior with least-privilege permissions
     assert "needs: build" in deploy_block
     assert "github.event.workflow_run.conclusion == 'success'" in deploy_block
+    assert (
+        "github.event.workflow_run.head_repository.full_name == github.repository"
+        in deploy_block
+    )
     assert "pages: write" in deploy_block
     assert "id-token: write" in deploy_block
     assert "contents: write" not in deploy_block
@@ -304,6 +315,8 @@ def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
     assert "BRANCH: chore/refresh-readme-assets\n" in publish_block
     assert "GITHUB_RUN_ID" not in publish_block
     assert "github-actions[bot]" not in publish_block
+    assert "x-access-token:${GH_TOKEN}@" not in publish_block
+    assert 'export GIT_ASKPASS="$ASKPASS_SCRIPT"' in publish_block
     assert (
         'gh pr list --repo "${GITHUB_REPOSITORY}" --head "$BRANCH" --base main --state open'
         in publish_block
