@@ -68,10 +68,55 @@ def _escape_latex(text: str) -> str:
     return "".join(replacements.get(ch, ch) for ch in text)
 
 
+_LATEX_UNBREAKABLE_SEGMENT_LIMIT = 28
+_CAMEL_CASE_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def _break_long_latex_segment(
+    segment: str, limit: int = _LATEX_UNBREAKABLE_SEGMENT_LIMIT
+) -> str:
+    """Insert LaTeX \\allowbreak{} points into a single long identifier segment."""
+    if len(segment) <= limit:
+        return segment
+    camel_parts = _CAMEL_CASE_BOUNDARY_RE.split(segment)
+    chunked_parts: list[str] = []
+    for part in camel_parts:
+        if len(part) <= limit:
+            chunked_parts.append(part)
+        else:
+            for idx in range(0, len(part), limit):
+                chunked_parts.append(part[idx : idx + limit])
+    return "\\allowbreak{}".join(chunked_parts)
+
+
 def _format_theorem_name_latex(name: str) -> str:
-    """Escape theorem name for LaTeX and allow clean line breaks after '.' and '_'."""
-    escaped = name.replace("_", "\\_\\allowbreak{}")
-    return escaped.replace(".", ".\\allowbreak{}")
+    """Escape theorem name for LaTeX and allow clean line breaks after '.', '_', and long segments."""
+    tokens = re.split(r"([._])", name)
+    parts: list[str] = []
+    for token in tokens:
+        if token == "_":
+            parts.append("\\_\\allowbreak{}")
+        elif token == ".":
+            parts.append(".\\allowbreak{}")
+        elif token:
+            parts.append(_break_long_latex_segment(token))
+    return "".join(parts)
+
+
+def _format_module_path_latex(mod_file: str, wrap_threshold: int = 40) -> str:
+    """Escape Lean module path for LaTeX, adding break points when paths are long."""
+    if len(mod_file) <= wrap_threshold:
+        return mod_file.replace("_", "\\_")
+    tokens = re.split(r"([/_])", mod_file)
+    parts: list[str] = []
+    for token in tokens:
+        if token == "_":
+            parts.append("\\_\\allowbreak{}")
+        elif token == "/":
+            parts.append("/\\allowbreak{}")
+        elif token:
+            parts.append(_break_long_latex_segment(token))
+    return "".join(parts)
 
 
 def _format_sha256_wrapped(checksum: str) -> str:
@@ -762,8 +807,8 @@ def write_telemetry_tex(
         if module_counts:
             verif_lines.extend(
                 [
-                    "{\\small\n",
-                    "\\begin{longtable}{|l|r|r|}\n",
+                    "{\\footnotesize\n",
+                    "\\begin{longtable}{|>{\\raggedright\\arraybackslash}p{\\dimexpr0.66\\textwidth-2\\tabcolsep-1.5\\arrayrulewidth\\relax}|>{\\raggedleft\\arraybackslash}p{\\dimexpr0.14\\textwidth-2\\tabcolsep-1.25\\arrayrulewidth\\relax}|>{\\raggedleft\\arraybackslash}p{\\dimexpr0.20\\textwidth-2\\tabcolsep-1.25\\arrayrulewidth\\relax}|}\n",
                     "\\caption{Module-level Lean~4 theorem coverage synchronized with \\texttt{proof\\_manifest.json}.}\\label{tab:module_manifest} \\\\\n",
                     "\\hline\n",
                     "\\textbf{Lean~4 Module} & \\textbf{Proven} & \\textbf{Conjectural} \\\\\n",
@@ -783,7 +828,7 @@ def write_telemetry_tex(
                 ]
             )
             for mod_file in sorted(module_counts):
-                mod_escaped = mod_file.replace("_", "\\_")
+                mod_escaped = _format_module_path_latex(mod_file)
                 counts = module_counts[mod_file]
                 verif_lines.append(
                     f"\\texttt{{{mod_escaped}}} & {counts['proven']} & {counts['conjectural']} \\\\\n"

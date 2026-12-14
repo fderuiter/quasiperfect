@@ -1289,7 +1289,10 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
                 os.path.join(out_dir, "verification_manifest.tex"), encoding="utf-8"
             ) as f:
                 verif_tex = f.read()
-            self.assertIn("\\begin{longtable}{|l|r|r|}", verif_tex)
+            self.assertIn(
+                "\\begin{longtable}{|>{\\raggedright\\arraybackslash}p{\\dimexpr0.66\\textwidth-2\\tabcolsep-1.5\\arrayrulewidth\\relax}|>{\\raggedleft\\arraybackslash}p{\\dimexpr0.14\\textwidth-2\\tabcolsep-1.25\\arrayrulewidth\\relax}|>{\\raggedleft\\arraybackslash}p{\\dimexpr0.20\\textwidth-2\\tabcolsep-1.25\\arrayrulewidth\\relax}|}",
+                verif_tex,
+            )
             self.assertIn("\\label{tab:module_manifest}", verif_tex)
             self.assertNotIn("\\begin{table}[htbp]", verif_tex)
             self.assertIn("\\texttt{UALBF/QPN/Valuation.lean} & 1 & 0", verif_tex)
@@ -1298,6 +1301,29 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
             self.assertIn(
                 "\\textbf{Total (3 modules)} & \\textbf{2} & \\textbf{1}", verif_tex
             )
+
+    def test_long_theorem_and_module_names_insert_allowbreak(self):
+        long_thm = (
+            "UALBF.Pure.RationalBounds."
+            "instVerifyHeadProductOfFactLtRatProdNatFilterPrimeIccOfNatHDivHPowCastHSubEULER_CEILING_DEN"
+        )
+        formatted_thm = ingest_cert._format_theorem_name_latex(long_thm)
+        self.assertIn("inst\\allowbreak{}Verify\\allowbreak{}Head", formatted_thm)
+        self.assertIn("\\_\\allowbreak{}CEILING\\_\\allowbreak{}DEN", formatted_thm)
+        for seg in formatted_thm.replace("\\_", "_").split("\\allowbreak{}"):
+            self.assertLessEqual(len(seg), ingest_cert._LATEX_UNBREAKABLE_SEGMENT_LIMIT)
+
+        long_all_lower = "a" * 60
+        formatted_lower = ingest_cert._format_theorem_name_latex(long_all_lower)
+        self.assertIn("\\allowbreak{}", formatted_lower)
+        for seg in formatted_lower.split("\\allowbreak{}"):
+            self.assertLessEqual(len(seg), ingest_cert._LATEX_UNBREAKABLE_SEGMENT_LIMIT)
+
+        long_mod = "QuasiperfectCerts/SigmaSmoothness139CertAssembly.lean"
+        formatted_mod = ingest_cert._format_module_path_latex(long_mod)
+        self.assertIn("QuasiperfectCerts/\\allowbreak{}", formatted_mod)
+        for seg in formatted_mod.split("\\allowbreak{}"):
+            self.assertLessEqual(len(seg), ingest_cert._LATEX_UNBREAKABLE_SEGMENT_LIMIT)
 
     def test_removed_architecture_terms_rejected(self):
         for bad_line in [
