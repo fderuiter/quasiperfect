@@ -28,7 +28,7 @@ def test_ualbf_library_has_default_target_attribute() -> None:
     """Bare `lake build` must compile core proof libraries by default."""
     config = tomllib.loads(LAKEFILE_PATH.read_text(encoding="utf-8"))
     default_targets = config.get("defaultTargets", [])
-    for lib in ("NumberTheory", "Quasiperfect", "Search"):
+    for lib in ("NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"):
         assert lib in default_targets, (
             f"lakefile.toml defaultTargets must include `{lib}` so bare `lake build` "
             "compiles the core proof libraries instead of exiting as a no-op."
@@ -70,8 +70,7 @@ lean_exe validator where
 def test_ci_lean_job_has_no_redundant_bare_lake_build() -> None:
     """ci.yml should invoke explicit root lake build targets without a trailing bare build."""
     content = CI_WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "lake build NumberTheory Quasiperfect Search" in content
-    assert "lake build QuasiperfectCerts.Bound10Cert" in content
+    assert "lake build NumberTheory Quasiperfect QuasiperfectCerts Search" in content
     assert "lake build export-manifest" in content
     assert re.search(r"^\s*lake build\s*$", content, re.MULTILINE) is None, (
         "ci.yml should not contain a redundant bare `lake build` line."

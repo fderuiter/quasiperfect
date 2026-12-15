@@ -1,6 +1,6 @@
 name = "quasiperfect"
 version = "0.1.0"
-defaultTargets = ["NumberTheory", "Quasiperfect", "Search"]
+defaultTargets = ["NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"]
 moreLeanArgs = ["-DwarningAsError=true"]
 
 [[require]]
@@ -16,6 +16,7 @@ name = "Quasiperfect"
 
 [[lean_lib]]
 name = "QuasiperfectCerts"
+globs = ["QuasiperfectCerts", "QuasiperfectCerts.+"]
 
 [[lean_lib]]
 name = "Search"

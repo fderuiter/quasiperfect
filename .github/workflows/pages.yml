@@ -94,8 +94,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
-          lake build NumberTheory Quasiperfect Search
-          lake build QuasiperfectCerts.Bound10Cert
+          lake build NumberTheory Quasiperfect QuasiperfectCerts Search
           lake build export-manifest
           lake exe export-manifest --output manifest.json
           python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
