@@ -54,5 +54,6 @@ import Quasiperfect.SmallestPrimeBound
 import Quasiperfect.SmoothnessBound
 import Quasiperfect.TouchardQPN
 import Quasiperfect.Valuation
+import Quasiperfect.ValuationConservation
 import Quasiperfect.ValuationObstruction
 import Quasiperfect.ValuationOrderCert
