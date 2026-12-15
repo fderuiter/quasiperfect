@@ -701,6 +701,131 @@ lemma geom_sum_prime_valuation_one (q : ℕ) (x : ℤ) (hq : q.Prime) (hq_odd : 
       nlinarith
     exact absurd (Int.le_of_dvd hq_pos hq_dvd_q) (not_le.mpr hq_sq_gt)
 
+private lemma nat_geom_sum_sub_one {a n : ℕ} (ha : 1 ≤ a) :
+    (a - 1) * (∑ i ∈ Finset.range n, a ^ i) = a ^ n - 1 := by
+  have h := nat_geom_sum a n ha
+  omega
+
+private lemma geom_sum_modEq_length {q a n : ℕ} (ha : 1 ≤ a) (hdvd : q ∣ a - 1) :
+    (∑ i ∈ Finset.range n, a ^ i) ≡ n [MOD q] := by
+  have ha_mod : a ≡ 1 [MOD q] := by
+    obtain ⟨t, ht⟩ := hdvd
+    have ha_eq : a = 1 + q * t := by omega
+    rw [ha_eq]
+    simp [Nat.ModEq, Nat.add_mul_mod_self_left]
+  induction n with
+  | zero => simp [Nat.ModEq]
+  | succ k ih =>
+    rw [Finset.sum_range_succ]
+    have hpow : a ^ k ≡ 1 [MOD q] := by
+      simpa using ha_mod.pow k
+    exact ih.add hpow
+
+private lemma geom_sum_factorization_eq_zero_of_not_dvd {q a n : ℕ}
+    (ha : 1 ≤ a) (hdvd : q ∣ a - 1) (hndvd : ¬ (q ∣ n)) :
+    (∑ i ∈ Finset.range n, a ^ i).factorization q = 0 := by
+  apply Nat.factorization_eq_zero_of_not_dvd
+  intro hq_sum
+  have hmod := geom_sum_modEq_length ha hdvd (n := n)
+  have hsum_mod : (∑ i ∈ Finset.range n, a ^ i) % q = 0 := Nat.mod_eq_zero_of_dvd hq_sum
+  have hn_mod : n % q = 0 := by
+    rw [Nat.ModEq] at hmod
+    omega
+  exact hndvd (Nat.dvd_of_mod_eq_zero hn_mod)
+
+private lemma geom_sum_prime_factorization_eq_one {q x : ℕ}
+    (hq : q.Prime) (hq_odd : q ≠ 2) (hx : 1 ≤ x) (hdvd : q ∣ x - 1) :
+    (∑ i ∈ Finset.range q, x ^ i).factorization q = 1 := by
+  have hqx_int : (q : ℤ) ∣ ((x : ℤ) - 1) := by
+    obtain ⟨t, ht⟩ := hdvd
+    refine ⟨(t : ℤ), ?_⟩
+    have hx_eq : x = 1 + q * t := by omega
+    omega
+  obtain ⟨h1_int, h2_int⟩ := geom_sum_prime_valuation_one q (x : ℤ) hq hq_odd hqx_int
+  have hcast : ((∑ i ∈ Finset.range q, x ^ i : ℕ) : ℤ) =
+      ∑ i ∈ Finset.range q, (x : ℤ) ^ i := by
+    push_cast
+    rfl
+  have h1 : q ∣ ∑ i ∈ Finset.range q, x ^ i := by
+    rw [← Int.natCast_dvd_natCast, hcast]
+    exact h1_int
+  have h2 : ¬ (q ^ 2 ∣ ∑ i ∈ Finset.range q, x ^ i) := by
+    intro hsq
+    apply h2_int
+    rw [← hcast]
+    exact_mod_cast hsq
+  have hS_pos : 0 < ∑ i ∈ Finset.range q, x ^ i := by
+    have h0 : 0 ∈ Finset.range q := Finset.mem_range.mpr hq.pos
+    have hle : x ^ 0 ≤ ∑ i ∈ Finset.range q, x ^ i :=
+      Finset.single_le_sum (f := fun i => x ^ i) (fun _ _ => Nat.zero_le _) h0
+    simpa using hle
+  have hge1 : 1 ≤ (∑ i ∈ Finset.range q, x ^ i).factorization q := by
+    exact (hq.pow_dvd_iff_le_factorization hS_pos.ne').mp (by simpa using h1)
+  have hlt2 : ¬ (2 ≤ (∑ i ∈ Finset.range q, x ^ i).factorization q) := by
+    intro hge2
+    exact h2 ((hq.pow_dvd_iff_le_factorization hS_pos.ne').mpr hge2)
+  omega
+
+/--
+  **Lifting the Exponent Lemma (odd prime `q`)**:
+  For an odd prime `q`, integers `a > 1` and `n > 0` with `q ∣ (a - 1)`:
+    `v_q(a^n - 1) = v_q(a - 1) + v_q(n)`.
+-/
+@[ualbf_core_theorem]
+theorem lte_pow_sub_one {q a n : ℕ}
+    (hq : q.Prime) (hq_odd : q ≠ 2) (ha : 1 < a) (hn : 0 < n) (hdvd : q ∣ a - 1) :
+    (a ^ n - 1).factorization q = (a - 1).factorization q + n.factorization q := by
+  generalize hv : n.factorization q = v
+  induction v generalizing n with
+  | zero =>
+    have hndvd : ¬ (q ∣ n) := by
+      intro hqn
+      have hge1 : 1 ≤ n.factorization q :=
+        (hq.pow_dvd_iff_le_factorization hn.ne').mp (by simpa using hqn)
+      omega
+    have hmul : a ^ n - 1 = (a - 1) * ∑ i ∈ Finset.range n, a ^ i :=
+      (nat_geom_sum_sub_one (by omega)).symm
+    have h1_ne : a - 1 ≠ 0 := by omega
+    have h2_pos : 0 < ∑ i ∈ Finset.range n, a ^ i := by
+      have h0 : 0 ∈ Finset.range n := Finset.mem_range.mpr hn
+      have hle : a ^ 0 ≤ ∑ i ∈ Finset.range n, a ^ i :=
+        Finset.single_le_sum (f := fun i => a ^ i) (fun _ _ => Nat.zero_le _) h0
+      simpa using hle
+    rw [hmul, Nat.factorization_mul h1_ne h2_pos.ne', Finsupp.add_apply,
+      geom_sum_factorization_eq_zero_of_not_dvd (by omega) hdvd hndvd]
+  | succ v ih =>
+    have hqn : q ∣ n := by
+      have hge1 : 1 ≤ n.factorization q := by omega
+      simpa using (hq.pow_dvd_iff_le_factorization hn.ne').mpr hge1
+    obtain ⟨m, hm⟩ := hqn
+    have hm_pos : 0 < m := by
+      rcases Nat.eq_zero_or_pos m with rfl | hpos
+      · simp at hm; omega
+      · exact hpos
+    have hm_val : m.factorization q = v := by
+      have hfac : (q * m).factorization q = q.factorization q + m.factorization q := by
+        rw [Nat.factorization_mul hq.ne_zero hm_pos.ne', Finsupp.add_apply]
+      rw [← hm, hv, hq.factorization_self] at hfac
+      omega
+    have ham_gt1 : 1 < a ^ m := one_lt_pow₀ ha hm_pos.ne'
+    have hqm : q ∣ a ^ m - 1 := by
+      have hdiv : a - 1 ∣ a ^ m - 1 :=
+        ⟨∑ i ∈ Finset.range m, a ^ i, (nat_geom_sum_sub_one (by omega)).symm⟩
+      exact dvd_trans hdvd hdiv
+    have hsplit : a ^ n - 1 = (a ^ m - 1) * ∑ i ∈ Finset.range q, (a ^ m) ^ i := by
+      rw [hm, mul_comm, pow_mul]
+      exact (nat_geom_sum_sub_one (by omega)).symm
+    have h1_ne : a ^ m - 1 ≠ 0 := by omega
+    have h2_pos : 0 < ∑ i ∈ Finset.range q, (a ^ m) ^ i := by
+      have h0 : 0 ∈ Finset.range q := Finset.mem_range.mpr hq.pos
+      have hle : (a ^ m) ^ 0 ≤ ∑ i ∈ Finset.range q, (a ^ m) ^ i :=
+        Finset.single_le_sum (f := fun i => (a ^ m) ^ i) (fun _ _ => Nat.zero_le _) h0
+      simpa using hle
+    rw [hsplit, Nat.factorization_mul h1_ne h2_pos.ne', Finsupp.add_apply,
+      geom_sum_prime_factorization_eq_one hq hq_odd (by omega) hqm,
+      ih hm_pos hm_val]
+    omega
+
 /--
   Product-ratio identity for cyclotomic evaluations.
 
