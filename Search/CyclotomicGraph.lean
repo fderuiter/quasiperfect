@@ -2,6 +2,8 @@ import Mathlib.Data.Nat.Basic
 import Quasiperfect.Basic
 import NumberTheory.Zsigmondy
 import NumberTheory.Cyclotomic
+import NumberTheory.Ljunggren
+import NumberTheory.BHV
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
 import Search.SieveSoundness
@@ -23,6 +25,8 @@ open Polynomial
 open UALBF
 open UALBF.Pure.Zsigmondy
 open UALBF.Pure.Cyclotomic
+open UALBF.Pure.Ljunggren
+open UALBF.Pure.BHV
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 
@@ -281,5 +285,101 @@ instance CyclotomicCollisionRelationalObstruction : RelationalObstruction where
     ⟨hfac.1, dvd_trans hfac.2.2 (cyclotomic_eval_dvd_sigma_pp p e d hp hd hd1)⟩
   obstruction _ _ _ _ _ h_qpn hq_dvd_N hp h_exact _ hq_prime hq_dvd_sigma_p :=
     qpn_exact_val_sigma_not_dvd h_qpn hp hq_prime h_exact hq_dvd_sigma_p hq_dvd_N
+
+/-! ### Ljunggren Odd-Valuation & BHV Fixed-Support Exponent-Tail Exclusions -/
+
+/--
+  Ljunggren odd-valuation forced exclusion:
+  for every exact prime-power component `p^(2e) ‖ N` (`e ≥ 1`) of a quasiperfect number `N`
+  with `(p, e) ≠ (3, 2)`, `σ(p^(2e))` is not a perfect square and therefore emits a prime
+  `q ∣ σ(p^(2e))` of odd `q`-adic valuation (`rad_2(σ(p^(2e))) > 1`) that divides `σ(N)`,
+  is excluded from dividing `N`, and satisfies `q ≡ 1` or `3 (mod 8)`.
+-/
+@[ualbf_core_theorem]
+theorem ljunggren_qpn_odd_val_exclusion {N p e : ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hp_prime : p.Prime)
+    (he : 1 ≤ e)
+    (h_exact : ExactValuation p (2 * e) N)
+    (hne : ¬ (p = 3 ∧ e = 2)) :
+    ∃ q : ℕ, q.Prime ∧ q ∣ sigma (p ^ (2 * e)) ∧
+      (sigma (p ^ (2 * e))).factorization q % 2 = 1 ∧
+      q ∣ sigma N ∧ ¬ (q ∣ N) ∧ (q % 8 = 1 ∨ q % 8 = 3) := by
+  obtain ⟨q, hq_prime, hq_dvd_p, hq_odd_val⟩ :=
+    ljunggren_sigma_prime_pow_exists_odd_val_prime hp_prime he hne
+  have h_sigma_dvd : sigma (p ^ (2 * e)) ∣ sigma N :=
+    SieveSoundness.exact_val_sigma_dvd hp_prime h_exact
+  have hq_dvd_N_sigma : q ∣ sigma N := dvd_trans hq_dvd_p h_sigma_dvd
+  have hq_not_dvd_N : ¬ (q ∣ N) :=
+    qpn_exact_val_sigma_not_dvd h_qpn hp_prime hq_prime h_exact hq_dvd_p
+  have hq_ne_two : q ≠ 2 := qpn_sigma_dvd_ne_two h_qpn hq_dvd_N_sigma
+  have h_mod8 : q % 8 = 1 ∨ q % 8 = 3 :=
+    legendre_cattaneo_obstruction h_qpn hq_prime hq_ne_two hq_dvd_N_sigma
+  exact ⟨q, hq_prime, hq_dvd_p, hq_odd_val, hq_dvd_N_sigma, hq_not_dvd_N, h_mod8⟩
+
+/--
+  BHV fixed-support exponent-tail bound for QPN components:
+  if `p^(2e) ‖ N` (`3 ≤ p`, `1 ≤ e`) in a quasiperfect number `N` and every prime factor of
+  `σ(p^(2e))` lies in a finite set `S`, then `S` contains a primitive prime divisor
+  `q ≡ 1 (mod 2e + 1)` with `2e + 1 < q`, `q ∣ σ(N)`, `q ∤ N`, and `q ≡ 1` or `3 (mod 8)`.
+-/
+@[ualbf_core_theorem]
+theorem bhv_fixed_support_exponent_tail_bound {N p e : ℕ} {S : Finset ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hp_prime : p.Prime)
+    (hp_ge_3 : 3 ≤ p)
+    (he : 1 ≤ e)
+    (h_exact : ExactValuation p (2 * e) N)
+    (hsupp : ∀ q : ℕ, q.Prime → q ∣ sigma (p ^ (2 * e)) → q ∈ S) :
+    ∃ q ∈ S, q.Prime ∧ q % (2 * e + 1) = 1 ∧ 2 * e + 1 < q ∧
+      q ∣ sigma N ∧ ¬ (q ∣ N) ∧ (q % 8 = 1 ∨ q % 8 = 3) := by
+  have hU_eq : (sigma (p ^ (2 * e)) : ℤ) = lucasU ((p : ℤ) + 1) (p : ℤ) (2 * e + 1) :=
+    sigma_prime_pow_eq_lucasU (e := e) hp_prime
+  have hsupp_U : ∀ q : ℕ, q.Prime → (q : ℤ) ∣ lucasU ((p : ℤ) + 1) ((p : ℤ) * 1) (2 * e + 1) → q ∈ S := by
+    intro q hq hqd
+    norm_num at hqd
+    rw [← hU_eq] at hqd
+    exact hsupp q hq (Int.ofNat_dvd.mp hqd)
+  obtain ⟨q, hq_mem, hprim, hmod, hlt⟩ :=
+    bhv_split_real_fixed_support_bound (a := p) (b := 1) (n := 2 * e + 1)
+      (le_refl 1) (by omega) (Nat.coprime_one_right p) (by omega) ⟨e, rfl⟩ hsupp_U
+  have hq_dvd_p : q ∣ sigma (p ^ (2 * e)) := by
+    have h1 := hprim.2.1
+    norm_num at h1
+    rw [← hU_eq] at h1
+    exact Int.ofNat_dvd.mp h1
+  have h_sigma_dvd : sigma (p ^ (2 * e)) ∣ sigma N :=
+    SieveSoundness.exact_val_sigma_dvd hp_prime h_exact
+  have hq_dvd_N_sigma : q ∣ sigma N := dvd_trans hq_dvd_p h_sigma_dvd
+  have hq_not_dvd_N : ¬ (q ∣ N) :=
+    qpn_exact_val_sigma_not_dvd h_qpn hp_prime hprim.1 h_exact hq_dvd_p
+  have hq_ne_two : q ≠ 2 := qpn_sigma_dvd_ne_two h_qpn hq_dvd_N_sigma
+  have h_mod8 : q % 8 = 1 ∨ q % 8 = 3 :=
+    legendre_cattaneo_obstruction h_qpn hprim.1 hq_ne_two hq_dvd_N_sigma
+  exact ⟨q, hq_mem, hprim.1, hmod, hlt, hq_dvd_N_sigma, hq_not_dvd_N, h_mod8⟩
+
+/--
+  BHV bounded-prime-support tail exclusion:
+  for an odd prime `p ≥ 3` with `p^(2e) ‖ N` (`e ≥ 1`) in a quasiperfect number `N`,
+  if every prime factor of `σ(p^(2e))` is `≤ B`, then `2e + 1 < B`.
+  Eliminates infinite exponent tails `e → ∞` over any fixed smoothness bound `B`.
+-/
+@[ualbf_core_theorem]
+theorem bhv_bounded_prime_support_tail_exclusion {N p e B : ℕ}
+    (_h_qpn : IsQuasiperfect N)
+    (hp_prime : p.Prime)
+    (hp_ge_3 : 3 ≤ p)
+    (he : 1 ≤ e)
+    (_h_exact : ExactValuation p (2 * e) N)
+    (hbound : ∀ q : ℕ, q.Prime → q ∣ sigma (p ^ (2 * e)) → q ≤ B) :
+    2 * e + 1 < B := by
+  have hU_eq : (sigma (p ^ (2 * e)) : ℤ) = lucasU ((p : ℤ) + 1) (p : ℤ) (2 * e + 1) :=
+    sigma_prime_pow_eq_lucasU (e := e) hp_prime
+  refine bhv_split_real_bounded_primes_tail_bound (a := p) (b := 1) (n := 2 * e + 1)
+    (le_refl 1) (by omega) (Nat.coprime_one_right p) (by omega) ⟨e, rfl⟩ ?_
+  intro q hq hqd
+  norm_num at hqd
+  rw [← hU_eq] at hqd
+  exact hbound q hq (Int.ofNat_dvd.mp hqd)
 
 end UALBF.Engine.CyclotomicGraph
