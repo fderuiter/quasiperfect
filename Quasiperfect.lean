@@ -6,6 +6,7 @@ import Quasiperfect.AnalyticalLowerBound
 import Quasiperfect.BaselineLowerBound
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
+import Quasiperfect.CofactorIdentity
 import Quasiperfect.Coprime15Omega16Cert
 import Quasiperfect.Coprime3Omega8Cert
 import Quasiperfect.Coprime3Omega9Cert
@@ -54,6 +55,7 @@ import Quasiperfect.SigmaDiophantine
 import Quasiperfect.SmallestPrimeBound
 import Quasiperfect.SmoothnessBound
 import Quasiperfect.TouchardQPN
+import Quasiperfect.UpperBoundByOmega
 import Quasiperfect.Valuation
 import Quasiperfect.ValuationConservation
 import Quasiperfect.ValuationObstruction
