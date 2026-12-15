@@ -33,8 +33,10 @@ reflecting the logical dependency structure of the proofs:
     multiplicative-order and quadratic-residue obstructions
     (\texttt{Pure/\allowbreak{}MultiplicativeOrder.\allowbreak{}lean} and
     \texttt{Pure/\allowbreak{}QuadraticObstruction.\allowbreak{}lean}),
-    Diophantine power and Euler-product bounds
-    (\texttt{Pure/\allowbreak{}DiophantinePower.\allowbreak{}lean} and
+    Diophantine power, $\mathbb{Z}[\sqrt{-2}]$ norm-split congruence pinning,
+    and Euler-product bounds
+    (\texttt{Pure/\allowbreak{}DiophantinePower.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}QuadFormNeg2.\allowbreak{}lean}, and
     \texttt{Pure/\allowbreak{}EulerProduct.\allowbreak{}lean}),
     fixed-point arithmetic (\texttt{Pure/\allowbreak{}Fixed64.\allowbreak{}lean}),
     pure-$\mathbb{Q}$ tail bounds
@@ -71,8 +73,10 @@ reflecting the logical dependency structure of the proofs:
     \texttt{QPN/\allowbreak{}Second\allowbreak{}Largest\allowbreak{}Verifier.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Smallest\allowbreak{}PrimeBound.\allowbreak{}lean}, and
     \texttt{QPN/\allowbreak{}LargestPrimeFactor.\allowbreak{}lean}),
-    Diophantine non-power and analytical lower bounds
+    Diophantine non-power, $\mathbb{Z}[\sqrt{-2}]$ norm-split multiplicative
+    lower-bound bridge, and analytical lower bounds
     (\texttt{QPN/\allowbreak{}SigmaDiophantine.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}QuadFormNeg2Bridge.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}AnalyticalLowerBound.\allowbreak{}lean}, and
     \texttt{QPN/\allowbreak{}BaselineLowerBound.\allowbreak{}lean}),
     abundancy and Euler-ceiling
@@ -96,8 +100,10 @@ reflecting the logical dependency structure of the proofs:
     \texttt{Engine/\allowbreak{}Obstruction.\allowbreak{}lean}, \texttt{Engine/\allowbreak{}CyclotomicGraph.\allowbreak{}lean},
     \texttt{Engine/\allowbreak{}SearchMonad.\allowbreak{}lean}, and the modular congruence bridges
     (\texttt{Engine/\allowbreak{}Mod3Bridge.\allowbreak{}lean}, \texttt{Engine/\allowbreak{}Mod5Bridge.\allowbreak{}lean},
-    \texttt{Engine/\allowbreak{}Mod1155Bridge.\allowbreak{}lean}, and
-    \texttt{Engine/\allowbreak{}TouchardBridge.\allowbreak{}lean})---together with the compositional
+    \texttt{Engine/\allowbreak{}Mod1155Bridge.\allowbreak{}lean},
+    \texttt{Engine/\allowbreak{}TouchardBridge.\allowbreak{}lean}, and the
+    $\mathbb{Z}[\sqrt{-2}]$ LLL small-roots hunter
+    \texttt{Search/\allowbreak{}ZSqrt2Hunter.\allowbreak{}lean})---together with the compositional
     sharded and streaming proof-tree certificate checkers
     (\texttt{Certificate/\allowbreak{}Soundness.\allowbreak{}lean} and
     \texttt{Certificate/\allowbreak{}StreamChecker.\allowbreak{}lean}) and the pure-Init

@@ -14,6 +14,7 @@ import NumberTheory.Fixed64
 import NumberTheory.Ljunggren
 import NumberTheory.MultiplicativeOrder
 import NumberTheory.ProductMinimization
+import NumberTheory.QuadFormNeg2
 import NumberTheory.QuadraticObstruction
 import NumberTheory.RationalBounds
 import NumberTheory.ReflectivePrimitives

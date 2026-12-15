@@ -11,3 +11,4 @@ import Search.SearchMonad
 import Search.SearchState
 import Search.SieveSoundness
 import Search.TouchardBridge
+import Search.ZSqrt2Hunter

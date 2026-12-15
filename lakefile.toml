@@ -28,3 +28,7 @@ roots = ["Search.ExportManifest"]
 name = "export-manifest"
 root = "Search.ExportManifest"
 supportInterpreter = true
+
+[[lean_exe]]
+name = "zsqrt2-hunter"
+root = "Search.ZSqrt2Hunter"
