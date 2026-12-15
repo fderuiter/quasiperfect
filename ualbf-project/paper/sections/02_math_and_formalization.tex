@@ -49,7 +49,11 @@ reflecting the logical dependency structure of the proofs:
   \item \textbf{QPN layer:}
     Domain-specific theorems that depend on the QPN equation
     $\sigma(N) = 2N+1$, including parity and basic properties
-    (\texttt{QPN/\allowbreak{}BasicProperties.\allowbreak{}lean}), explicitly conditional
+    (\texttt{QPN/\allowbreak{}BasicProperties.\allowbreak{}lean}), the universal
+    $p_i$-adic cofactor identity and unconditional Sylvester--cofactor upper
+    bounds $N < F(\omega(N))$
+    (\texttt{QPN/\allowbreak{}CofactorIdentity.\allowbreak{}lean} and
+    \texttt{QPN/\allowbreak{}UpperBoundByOmega.\allowbreak{}lean}), explicitly conditional
     ABC-to-QPN bridge theorems (\texttt{QPN/\allowbreak{}ABCBridge.\allowbreak{}lean}, parameterized
     by \texttt{ABCConjectureStatement} and never treated as unconditional
     proofs), exact prime-power valuations
