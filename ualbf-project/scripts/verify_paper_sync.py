@@ -410,6 +410,7 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
         "NumberTheory/ReflectivePrimitives.lean",
         "NumberTheory/ReflectivePrimitivesSoundness.lean",
         "Quasiperfect/HagisCohen.lean",
+        "Quasiperfect/Kernel/CompressionCore.lean",
         "Quasiperfect/Kernel/Div3Omega8Core.lean",
         "Quasiperfect/Kernel/HagisCohenCore.lean",
         "Quasiperfect/Kernel/HagisCohenVerifier.lean",

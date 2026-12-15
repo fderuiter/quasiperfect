@@ -1,0 +1,208 @@
+import Lean.Data.Json
+import Quasiperfect.Kernel.CompressionCore
+
+/-!
+# `cert-emitter`: Native Farkas-Dual LP & Verified LRAT Witness Emitter
+
+Standalone Lean 4 executable (`lake exe cert-emitter`) outside the Trusted
+Computing Base (TCB), sharing the exact `Quasiperfect/Kernel/` inductive types
+(`FarkasCert`, `LinearConstraint`, `QNum`, `Lit`, `Clause`, `CNF`, `LRATStep`,
+`LRATProof`, `QPNAtom`) to emit and self-verify:
+
+1. **Farkas-dual LP discharging witnesses** combining rational cubic upper bounds
+   on `log(p/(p-1))`, cardinality bounds `ω(N) ≤ k`, residue exclusions, and
+   cyclotomic graph exclusion rows (`x_a + x_b ≤ 1`).
+2. **Coupled modular + LTE + mod-8 SAT/LRAT refutation witnesses** verified
+   against `UALBF.Certificate.LRATBridge.checkLRAT`.
+
+Demonstrates dramatic proof compression on `ω(N) ≥ 8` and `ω(N) ≥ 9` regimes
+(single O(10)-row certificates vs. dozens of sharded DFS files).
+-/
+
+namespace Search.CertEmitter
+
+open Lean
+open UALBF.Certificate.FarkasLP
+open UALBF.Certificate.LRATBridge
+
+/-! ### Part 1: JSON Serialization for Kernel Certificate Types -/
+
+def qnumToJson (q : QNum) : Json :=
+  Json.mkObj [("num", Json.num q.num), ("den", Json.num q.den)]
+
+def constraintToJson (c : LinearConstraint) : Json :=
+  Json.mkObj [
+    ("coeffs", Json.arr (c.coeffs.toArray.map qnumToJson)),
+    ("rhs", qnumToJson c.rhs)
+  ]
+
+def farkasCertToJson (label : String) (cert : FarkasCert) : Json :=
+  Json.mkObj [
+    ("label", Json.str label),
+    ("num_vars", Json.num cert.numVars),
+    ("num_constraints", Json.num cert.constraints.length),
+    ("verified_by_kernel_checker", Json.bool (checkFarkasCert cert)),
+    ("dual_rhs", qnumToJson (dualRhs cert.constraints cert.multipliers)),
+    ("multipliers", Json.arr (cert.multipliers.toArray.map qnumToJson)),
+    ("constraints", Json.arr (cert.constraints.toArray.map constraintToJson))
+  ]
+
+def litToJson (l : Lit) : Json :=
+  Json.mkObj [("var", Json.num l.var), ("pos", Json.bool l.pos)]
+
+def clauseToJson (c : Clause) : Json :=
+  Json.arr (c.toArray.map litToJson)
+
+def lratStepToJson : LRATStep → Json
+  | .addRUP id clause hints =>
+    Json.mkObj [
+      ("kind", Json.str "add_rup"),
+      ("id", Json.num id),
+      ("clause", clauseToJson clause),
+      ("hints", Json.arr (hints.toArray.map toJson))
+    ]
+  | .delClauses ids =>
+    Json.mkObj [
+      ("kind", Json.str "del_clauses"),
+      ("ids", Json.arr (ids.toArray.map toJson))
+    ]
+
+def lratCertToJson (label : String) (db : CNF) (proof : LRATProof) : Json :=
+  Json.mkObj [
+    ("label", Json.str label),
+    ("num_clauses", Json.num db.length),
+    ("num_steps", Json.num proof.length),
+    ("verified_by_kernel_checker", Json.bool (checkLRAT db proof)),
+    ("proof", Json.arr (proof.toArray.map lratStepToJson))
+  ]
+
+/-! ### Part 2: Farkas-Dual LP Witness Emitters (with Cyclotomic Exclusion Rows) -/
+
+/-- Build a unit-pair cyclotomic exclusion row `x_a + x_b ≤ 1` over `numVars` variables. -/
+def buildPairExclusionRow (numVars a b : Nat) : LinearConstraint :=
+  let coeffs := (List.range numVars).map fun j =>
+    if j == a || j == b then QNum.one else QNum.zero
+  ⟨coeffs, QNum.one⟩
+
+/-- Emit a Farkas-dual LP certificate combining abundancy (`log(p/(p-1))`),
+    cardinality `ω(N) ≤ k`, and a pairwise cyclotomic exclusion edge `(a, b)`
+    (`x_a + x_b ≤ 1`, where `basis[a] < basis[b]` so `w_a ≥ w_b > w_tail`).
+    The dual puts weight `w_b - w_tail` on `x_a + x_b ≤ 1` and `w_a - w_b` on `x_a ≤ 1`,
+    reducing the dual RHS by `w_b - w_tail` relative to the unconstrained LP. -/
+def emitFarkasWithPairExclusion (basis : List Nat) (tailPrime k a b : Nat) : FarkasCert :=
+  let base := buildOmegaFarkasCert basis tailPrime k
+  let numVars := basis.length + 1
+  let wTail := QNum.logEulerUpper tailPrime
+  let pa := basis.getD a 2
+  let pb := basis.getD b 2
+  let wa := QNum.logEulerUpper pa
+  let wb := QNum.logEulerUpper pb
+  let pairRow := buildPairExclusionRow numVars a b
+  let yPair :=
+    let d := QNum.sub wb wTail
+    cond d.isNonneg d QNum.zero
+  let adjUnitMults := (List.range basis.length).map fun j =>
+    if j == a then
+      let d := QNum.sub wa wb
+      cond d.isNonneg d QNum.zero
+    else if j == b then
+      QNum.zero
+    else
+      let d := QNum.sub (QNum.logEulerUpper (basis.getD j 2)) wTail
+      cond d.isNonneg d QNum.zero
+  { numVars := numVars
+    constraints := base.constraints ++ [pairRow]
+    multipliers := QNum.one :: wTail :: (adjUnitMults ++ [yPair]) }
+
+/-- Coprime-to-3 `ω(N) ≥ 9` Farkas certificate with cyclotomic exclusion `x_5 + x_7 ≤ 1`:
+    even without fixing `5 ∤ N` or `7 ∤ N` separately, a single 11-row Farkas LP
+    witness refutes `ω(N) ≤ 8` whenever `{5, 7}` cannot both divide `N`. -/
+def coprime3PairExclOmega9Cert : FarkasCert :=
+  emitFarkasWithPairExclusion [5, 7, 11, 13, 17, 19, 23, 29] 31 8 0 1
+
+/-- Coprime-to-15 `ω(N) ≥ 15` Farkas certificate (16 rows vs. sharded DFS trees),
+    self-verified at runtime by `checkFarkasCert` in `lake exe cert-emitter`. -/
+def coprime15Omega15Cert : FarkasCert :=
+  buildOmegaFarkasCert [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59] 61 14
+
+/-! ### Part 3: Coupled Modular + LTE + Mod-8 SAT/LRAT Witness Emitter -/
+
+/-- Extended coupled modular + LTE + mod-8 + cyclotomic CNF instance (8 clauses, 7 vars):
+    combines `3 ∣ N`, `11 ∣ N`, `13 ∣ N`, cyclotomic exclusions `11 ∣ σ(3^4)` and
+    `13 ∣ σ(3^2)`, mod-8 exclusions `5^2 ‖ N` and `13^2 ‖ N`, and mod-3 LTE rule `7^2 ‖ N`. -/
+def extendedCoupledCNF : CNF :=
+  [ (1, [⟨0, true⟩]),
+    (2, [⟨1, true⟩]),
+    (3, [⟨2, true⟩]),
+    (4, [⟨3, true⟩, ⟨4, true⟩, ⟨5, true⟩, ⟨6, true⟩]),
+    (5, [⟨3, false⟩, ⟨1, false⟩]),
+    (6, [⟨4, false⟩]),
+    (7, [⟨0, false⟩, ⟨5, false⟩]),
+    (8, [⟨6, false⟩]) ]
+
+/-- 3-step LRAT refutation proof for `extendedCoupledCNF`. -/
+def extendedCoupledProof : LRATProof :=
+  [ .addRUP 9 [⟨3, false⟩] [2, 5],
+    .addRUP 10 [⟨5, false⟩] [1, 7],
+    .addRUP 11 [] [9, 6, 10, 8, 4] ]
+
+/-! ### Part 4: Pure-Kernel Sanity Theorems for Emitted Witnesses -/
+
+theorem coprime3PairExclOmega9Cert_valid :
+    checkFarkasCert coprime3PairExclOmega9Cert = true := by
+  decide
+
+theorem extendedCoupledProof_valid :
+    checkLRAT extendedCoupledCNF extendedCoupledProof = true := by
+  decide
+
+/-! ### Part 5: CLI Entry Point (`lake exe cert-emitter`) -/
+
+def buildSummaryJson : Json :=
+  Json.mkObj [
+    ("tool", Json.str "cert-emitter"),
+    ("farkas_witnesses", Json.arr #[
+      farkasCertToJson "div3_tail_omega_ge_8" div3Omega8Cert,
+      farkasCertToJson "coprime15_omega_ge_9" coprime15Omega9Cert,
+      farkasCertToJson "coprime3_not7_omega_ge_9" coprime21Omega9Cert,
+      farkasCertToJson "coprime3_pair_excl_omega_ge_9" coprime3PairExclOmega9Cert,
+      farkasCertToJson "coprime15_omega_ge_15" coprime15Omega15Cert
+    ]),
+    ("lrat_witnesses", Json.arr #[
+      lratCertToJson "coupled_modular_lte_mod8_demo" coupledDemoCNF coupledDemoProof,
+      lratCertToJson "extended_coupled_modular_lte_mod8" extendedCoupledCNF extendedCoupledProof
+    ]),
+    ("all_verified", Json.bool (
+      checkFarkasCert div3Omega8Cert &&
+      checkFarkasCert coprime15Omega9Cert &&
+      checkFarkasCert coprime21Omega9Cert &&
+      checkFarkasCert coprime3PairExclOmega9Cert &&
+      checkFarkasCert coprime15Omega15Cert &&
+      checkLRAT coupledDemoCNF coupledDemoProof &&
+      checkLRAT extendedCoupledCNF extendedCoupledProof
+    ))
+  ]
+
+def run (args : List String) : IO UInt32 := do
+  let mode := args.headD "summary"
+  let out : Lean.Json :=
+    match mode with
+    | "farkas-omega8" =>
+      farkasCertToJson "div3_tail_omega_ge_8"
+        UALBF.Certificate.FarkasLP.div3Omega8Cert
+    | "farkas-omega9" =>
+      farkasCertToJson "coprime3_pair_excl_omega_ge_9"
+        coprime3PairExclOmega9Cert
+    | "farkas-coprime15" =>
+      farkasCertToJson "coprime15_omega_ge_15"
+        coprime15Omega15Cert
+    | "lrat-demo" =>
+      lratCertToJson "coupled_modular_lte_mod8_demo"
+        UALBF.Certificate.LRATBridge.coupledDemoCNF
+        UALBF.Certificate.LRATBridge.coupledDemoProof
+    | _ =>
+      buildSummaryJson
+  IO.println out.pretty
+  return 0
+
+end Search.CertEmitter

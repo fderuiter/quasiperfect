@@ -110,10 +110,16 @@ reflecting the logical dependency structure of the proofs:
     \texttt{Search/\allowbreak{}ZSqrt2Hunter.\allowbreak{}lean})---together with the compositional
     sharded and streaming proof-tree certificate checkers
     (\texttt{Certificate/\allowbreak{}Soundness.\allowbreak{}lean} and
-    \texttt{Certificate/\allowbreak{}StreamChecker.\allowbreak{}lean}) and the pure-Init
+    \texttt{Certificate/\allowbreak{}StreamChecker.\allowbreak{}lean}), the pure-Init
     primality, compositeness, and sidecar resolution witness checkers
     (\texttt{Certificate/\allowbreak{}WitnessCore.\allowbreak{}lean} and
-    \texttt{Certificate/\allowbreak{}WitnessSoundness.\allowbreak{}lean}).
+    \texttt{Certificate/\allowbreak{}WitnessSoundness.\allowbreak{}lean}), the
+    pure-kernel Farkas-dual LP discharging verifier
+    (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}FarkasLP.\allowbreak{}lean}), the
+    pure-kernel verified RUP/LRAT refutation bridge
+    (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge.\allowbreak{}lean}), and
+    the native witness emitter
+    (\texttt{Search/\allowbreak{}CertEmitter.\allowbreak{}lean}).
 \end{enumerate}
 Finally, \texttt{Search/\allowbreak{}Export\allowbreak{}Manifest.lean} traverses the
 compiled \texttt{Lean.\allowbreak{}Environment} via \texttt{Lean.\allowbreak{}collectAxioms} to emit
