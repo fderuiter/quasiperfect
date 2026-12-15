@@ -49,6 +49,7 @@ import Quasiperfect.LargestPrimeFactor
 import Quasiperfect.MultiplicityBounds
 import Quasiperfect.Obstruction
 import Quasiperfect.PrasadSunitha
+import Quasiperfect.QuadFormNeg2Bridge
 import Quasiperfect.SigmaDiophantine
 import Quasiperfect.SmallestPrimeBound
 import Quasiperfect.SmoothnessBound
