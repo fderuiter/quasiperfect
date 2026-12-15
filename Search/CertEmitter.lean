@@ -183,26 +183,26 @@ def buildSummaryJson : Json :=
     ))
   ]
 
-end Search.CertEmitter
-
-def main (args : List String) : IO UInt32 := do
+def run (args : List String) : IO UInt32 := do
   let mode := args.headD "summary"
   let out : Lean.Json :=
     match mode with
     | "farkas-omega8" =>
-      Search.CertEmitter.farkasCertToJson "div3_tail_omega_ge_8"
+      farkasCertToJson "div3_tail_omega_ge_8"
         UALBF.Certificate.FarkasLP.div3Omega8Cert
     | "farkas-omega9" =>
-      Search.CertEmitter.farkasCertToJson "coprime3_pair_excl_omega_ge_9"
-        Search.CertEmitter.coprime3PairExclOmega9Cert
+      farkasCertToJson "coprime3_pair_excl_omega_ge_9"
+        coprime3PairExclOmega9Cert
     | "farkas-coprime15" =>
-      Search.CertEmitter.farkasCertToJson "coprime15_omega_ge_15"
-        Search.CertEmitter.coprime15Omega15Cert
+      farkasCertToJson "coprime15_omega_ge_15"
+        coprime15Omega15Cert
     | "lrat-demo" =>
-      Search.CertEmitter.lratCertToJson "coupled_modular_lte_mod8_demo"
+      lratCertToJson "coupled_modular_lte_mod8_demo"
         UALBF.Certificate.LRATBridge.coupledDemoCNF
         UALBF.Certificate.LRATBridge.coupledDemoProof
     | _ =>
-      Search.CertEmitter.buildSummaryJson
+      buildSummaryJson
   IO.println out.pretty
   return 0
+
+end Search.CertEmitter

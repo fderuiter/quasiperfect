@@ -35,4 +35,4 @@ root = "Search.ZSqrt2Hunter"
 
 [[lean_exe]]
 name = "cert-emitter"
-root = "Search.CertEmitter"
+root = "Search.CertEmitterMain"
