@@ -2,6 +2,7 @@
 
 import Search.Bipartition
 import Search.BloomFilter
+import Search.CertEmitter
 import Search.CyclotomicGraph
 import Search.Mod1155Bridge
 import Search.Mod3Bridge
