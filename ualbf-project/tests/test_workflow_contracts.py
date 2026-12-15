@@ -445,8 +445,8 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "needs.detect-changes.outputs.paper == 'true'"
     ) in lean_block
     assert "uses: ./.github/actions/setup-lean" in lean_block
-    assert "lake build NumberTheory Quasiperfect Search" in lean_block
-    assert "QuasiperfectCerts.Bound10Cert" in lean_block
+    assert "lake build NumberTheory Quasiperfect QuasiperfectCerts Search" in lean_block
+    assert "lake build export-manifest" in lean_block
     assert "lake exe export-manifest" in lean_block
 
     # frontend-static runs Biome, typecheck, Astro build, static checks, and uploads static-site on non-PR

@@ -46,7 +46,7 @@ ifneq ($(SKIP_LEAN_CACHE),1)
 		(cd .. && lake exe cache get) || echo "Warning: lake exe cache get failed; falling back to building Mathlib from source."; \
 	fi
 endif
-	cd .. && lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest
+	cd .. && lake build NumberTheory Quasiperfect QuasiperfectCerts Search export-manifest
 	cd .. && lake exe export-manifest --output manifest.json
 	python3 scripts/materialize_manifests.py --input ../manifest.json --out-dir "$(CURDIR)"
 

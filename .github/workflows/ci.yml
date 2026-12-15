@@ -184,8 +184,7 @@ jobs:
       - name: Build Lean 4 Proof Libraries (Warnings as Errors)
         run: |
           set -euo pipefail
-          lake build NumberTheory Quasiperfect Search
-          lake build QuasiperfectCerts.Bound10Cert
+          lake build NumberTheory Quasiperfect QuasiperfectCerts Search
           lake build export-manifest
 
       - name: Export Build-Time Manifest & Enforce Pure-Kernel Axiom Gate

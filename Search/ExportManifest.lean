@@ -7,10 +7,11 @@ import NumberTheory.Constants
 
 Inspects the compiled `Lean.Environment` across all library targets
 (`NumberTheory`, `Quasiperfect`, `QuasiperfectCerts`, `Search`), collects
-axioms for every theorem via `Lean.CollectAxioms`, separates pure-kernel
-proofs (`propext`, `Classical.choice`, `Quot.sound`) from any
-`Lean.ofReduceBool` / `sorryAx` / custom axioms, enforces the strict axiom
-gate on `NumberTheory` and `Quasiperfect`, and emits a single JSON manifest.
+axioms for every `thmInfo`, `defnInfo`, `opaqueInfo`, and `axiomInfo`
+declaration via `Lean.CollectAxioms`, checks `Lean.Environment` metadata for
+TCB escapes (`@[extern]`, `@[implemented_by]`, `@[csimp]`, `unsafe`,
+`partial`), enforces the strict pure-kernel and TCB gate across all four
+libraries, and emits a single JSON manifest.
 -/
 
 namespace Search.ExportManifest
@@ -21,7 +22,7 @@ private def libraryTargets : Array String :=
   #["NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"]
 
 private def gatedTargets : Array String :=
-  #["NumberTheory", "Quasiperfect"]
+  #["NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"]
 
 private def standardAxioms : Array Name :=
   #[``propext, ``Classical.choice, ``Quot.sound]
@@ -86,61 +87,104 @@ private def TheoremRecord.toJson (r : TheoremRecord) : Json :=
     ("custom_axioms", Json.arr (r.customAxioms.map Json.str))
   ]
 
+private structure TcbViolation where
+  name : String
+  module : String
+  target : String
+  file : String
+  declKind : String
+  category : String
+  details : String
+  deriving Inhabited
+
+private def TcbViolation.toJson (v : TcbViolation) : Json :=
+  Json.mkObj [
+    ("name", Json.str v.name),
+    ("module", Json.str v.module),
+    ("target", Json.str v.target),
+    ("file", Json.str v.file),
+    ("decl_kind", Json.str v.declKind),
+    ("category", Json.str v.category),
+    ("details", Json.str v.details)
+  ]
+
+private structure AxiomViolation where
+  name : String
+  module : String
+  target : String
+  file : String
+  declKind : String
+  axioms : Array String
+  usesSorry : Bool
+  usesOfReduceBool : Bool
+  customAxioms : Array String
+  deriving Inhabited
+
 private def mergeAxiomArrays (a b : Array Name) : Array Name :=
   b.foldl (init := a) fun acc x => if acc.contains x then acc else acc.push x
 
-private partial def collectAxiomsMemo (env : Environment)
-    (cache : Std.HashMap Name (Array Name)) (c : Name) :
+private def collectAxiomsMemo (env : Environment)
+    (fuel : Nat) (cache : Std.HashMap Name (Array Name)) (c : Name) :
     Array Name × Std.HashMap Name (Array Name) :=
-  match cache.get? c with
-  | some axs => (axs, cache)
-  | none =>
-    -- Insert empty sentinel first to prevent cycles
-    let cache := cache.insert c #[]
-    match env.find? c with
-    | none => (#[], cache)
-    | some (.axiomInfo _) =>
-      let res := #[c]
-      (res, cache.insert c res)
-    | some (.defnInfo v) =>
-      let used := v.type.getUsedConstants ++ v.value.getUsedConstants
-      let (res, cache) := used.foldl (init := (#[], cache)) fun (acc, m) dep =>
-        let (dAxs, m') := collectAxiomsMemo env m dep
-        (mergeAxiomArrays acc dAxs, m')
-      (res, cache.insert c res)
-    | some (.thmInfo v) =>
-      let used := v.type.getUsedConstants ++ v.value.getUsedConstants
-      let (res, cache) := used.foldl (init := (#[], cache)) fun (acc, m) dep =>
-        let (dAxs, m') := collectAxiomsMemo env m dep
-        (mergeAxiomArrays acc dAxs, m')
-      (res, cache.insert c res)
-    | some (.opaqueInfo v) =>
-      let used := v.type.getUsedConstants ++ v.value.getUsedConstants
-      let (res, cache) := used.foldl (init := (#[], cache)) fun (acc, m) dep =>
-        let (dAxs, m') := collectAxiomsMemo env m dep
-        (mergeAxiomArrays acc dAxs, m')
-      (res, cache.insert c res)
-    | some (.ctorInfo v) =>
-      let (res, cache) := v.type.getUsedConstants.foldl (init := (#[], cache)) fun (acc, m) dep =>
-        let (dAxs, m') := collectAxiomsMemo env m dep
-        (mergeAxiomArrays acc dAxs, m')
-      (res, cache.insert c res)
-    | some (.recInfo v) =>
-      let (res, cache) := v.type.getUsedConstants.foldl (init := (#[], cache)) fun (acc, m) dep =>
-        let (dAxs, m') := collectAxiomsMemo env m dep
-        (mergeAxiomArrays acc dAxs, m')
-      (res, cache.insert c res)
-    | some (.inductInfo v) =>
-      let (res, cache) := v.type.getUsedConstants.foldl (init := (#[], cache)) fun (acc, m) dep =>
-        let (dAxs, m') := collectAxiomsMemo env m dep
-        (mergeAxiomArrays acc dAxs, m')
-      (res, cache.insert c res)
-    | some (.quotInfo _) => (#[], cache)
+  match fuel with
+  | 0 => (#[`Search.ExportManifest.FuelExhausted], cache)
+  | fuel' + 1 =>
+    match cache.get? c with
+    | some axs => (axs, cache)
+    | none =>
+      -- Insert empty sentinel first to prevent cycles
+      let cache := cache.insert c #[]
+      match env.find? c with
+      | none => (#[], cache)
+      | some (.axiomInfo _) =>
+        let res := #[c]
+        (res, cache.insert c res)
+      | some (.defnInfo v) =>
+        let used := v.type.getUsedConstants ++ v.value.getUsedConstants
+        let (res, cache) := used.foldl (init := (#[], cache)) fun (acc, m) dep =>
+          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
+          (mergeAxiomArrays acc dAxs, m')
+        (res, cache.insert c res)
+      | some (.thmInfo v) =>
+        let used := v.type.getUsedConstants ++ v.value.getUsedConstants
+        let (res, cache) := used.foldl (init := (#[], cache)) fun (acc, m) dep =>
+          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
+          (mergeAxiomArrays acc dAxs, m')
+        (res, cache.insert c res)
+      | some (.opaqueInfo v) =>
+        let used := v.type.getUsedConstants ++ v.value.getUsedConstants
+        let (res, cache) := used.foldl (init := (#[], cache)) fun (acc, m) dep =>
+          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
+          (mergeAxiomArrays acc dAxs, m')
+        (res, cache.insert c res)
+      | some (.ctorInfo v) =>
+        let (res, cache) := v.type.getUsedConstants.foldl (init := (#[], cache)) fun (acc, m) dep =>
+          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
+          (mergeAxiomArrays acc dAxs, m')
+        (res, cache.insert c res)
+      | some (.recInfo v) =>
+        let (res, cache) := v.type.getUsedConstants.foldl (init := (#[], cache)) fun (acc, m) dep =>
+          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
+          (mergeAxiomArrays acc dAxs, m')
+        (res, cache.insert c res)
+      | some (.inductInfo v) =>
+        let (res, cache) := v.type.getUsedConstants.foldl (init := (#[], cache)) fun (acc, m) dep =>
+          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
+          (mergeAxiomArrays acc dAxs, m')
+        (res, cache.insert c res)
+      | some (.quotInfo _) => (#[], cache)
 
-private def classifyTheorem (env : Environment)
-    (cache : Std.HashMap Name (Array Name)) (declName modName : Name)
-    (target : String) : IO (TheoremRecord × Std.HashMap Name (Array Name)) := do
-  let (rawAxioms, cache') := collectAxiomsMemo env cache declName
+private def declKindOf? : ConstantInfo → Option String
+  | .thmInfo _ => some "theorem"
+  | .defnInfo _ => some "definition"
+  | .opaqueInfo _ => some "opaque"
+  | .axiomInfo _ => some "axiom"
+  | _ => none
+
+private def classifyDeclAxioms (env : Environment) (maxFuel : Nat)
+    (cache : Std.HashMap Name (Array Name)) (declName : Name) :
+    IO (Array Name × Bool × Bool × Array Name × Std.HashMap Name (Array Name)) := do
+  let (rawAxioms, cache') := collectAxiomsMemo env maxFuel cache declName
   -- Cross-verify with Lean.collectAxioms whenever a non-standard axiom is detected
   let hasNonStd := rawAxioms.any fun ax => !isStandardAxiom ax
   let verifiedAxioms ← if hasNonStd then do
@@ -155,22 +199,118 @@ private def classifyTheorem (env : Environment)
   let usesReduceBool := axNames.any isOfReduceBoolAxiom
   let custom := axNames.filter fun ax =>
     !isStandardAxiom ax && !isSorryAxiom ax && !isOfReduceBoolAxiom ax
-  let pureKernel := !usesSorry && !usesReduceBool && custom.isEmpty
+  return (axNames, usesSorry, usesReduceBool, custom, cache')
+
+private def isDerivedReprOrBEqHelper (env : Environment) (declName : Name) : Bool :=
+  match declName with
+  | .str (.str ns instName) field =>
+    let isRepr :=
+      field == "repr" && instName.startsWith "instRepr" &&
+      match env.find? (.str ns (instName.drop 8).toString) with
+      | some (.inductInfo _) => true
+      | _ => false
+    let isBEq :=
+      field == "beq" && instName.startsWith "instBEq" &&
+      match env.find? (.str ns (instName.drop 7).toString) with
+      | some (.inductInfo _) => true
+      | _ => false
+    isRepr || isBEq
+  | _ => false
+
+private def checkTcbEscapes (env : Environment) (csimpState : Compiler.CSimp.State)
+    (declName modName : Name) (target declKind : String) (ci : ConstantInfo) :
+    Array TcbViolation :=
   let modStr := modName.toString
-  let isConjectural :=
-    modStr == "NumberTheory.ABCConjecture" || modStr == "Quasiperfect.ABCBridge"
-  return ({
+  let file := moduleToFile modName
+  let mk (cat det : String) : TcbViolation := {
     name := declName.toString
     module := modStr
     target := target
-    file := moduleToFile modName
-    status := if isConjectural then "conjectural" else "proven"
-    axioms := axNames.map Name.toString
-    pureKernel := pureKernel
-    usesSorry := usesSorry
-    usesOfReduceBool := usesReduceBool
-    customAxioms := custom.map Name.toString
-  }, cache')
+    file := file
+    declKind := declKind
+    category := cat
+    details := det
+  }
+  let acc : Array TcbViolation := #[]
+  let acc :=
+    if isExtern env declName then
+      acc.push (mk "extern" "declaration carries @[extern] FFI binding")
+    else acc
+  let acc :=
+    match Compiler.getImplementedBy? env declName with
+    | some impl => acc.push (mk "implemented_by" s!"declaration carries @[implemented_by {impl}]")
+    | none => acc
+  let acc :=
+    if csimpState.map.contains declName || csimpState.thmNames.contains declName then
+      acc.push (mk "csimp" "declaration carries @[csimp] compiler rewrite")
+    else acc
+  let acc :=
+    if ci.isUnsafe then
+      acc.push (mk "unsafe" "declaration is marked unsafe")
+    else acc
+  let acc :=
+    let isPartialDecl : Bool :=
+      !isDerivedReprOrBEqHelper env declName &&
+      match ci with
+      | .opaqueInfo _ => env.contains (declName ++ `_unsafe_rec)
+      | .defnInfo v => v.safety == .partial && !declName.toString.endsWith "._unsafe_rec"
+      | _ => false
+    if isPartialDecl then
+      acc.push (mk "partial" "declaration uses partial recursion")
+    else acc
+  acc
+
+private def auditSingleModule (env : Environment) (modName : Name) (target : String)
+    (constNames : Array Name) (csimpState : Compiler.CSimp.State) (maxFuel : Nat)
+    (collectTheorems : Bool) (cache : Std.HashMap Name (Array Name)) :
+    IO (Array TheoremRecord × Array AxiomViolation × Array TcbViolation × Nat × Std.HashMap Name (Array Name)) := do
+  let mut records : Array TheoremRecord := #[]
+  let mut axiomViolations : Array AxiomViolation := #[]
+  let mut tcbViolations : Array TcbViolation := #[]
+  let mut auditedCount : Nat := 0
+  let mut axiomCache := cache
+  let modStr := modName.toString
+  let file := moduleToFile modName
+  let isConjectural :=
+    modStr == "NumberTheory.ABCConjecture" || modStr == "Quasiperfect.ABCBridge"
+  for declName in constNames do
+    if let some ci := env.find? declName then
+      if let some declKind := declKindOf? ci then
+        auditedCount := auditedCount + 1
+        let escapes := checkTcbEscapes env csimpState declName modName target declKind ci
+        if !escapes.isEmpty then
+          tcbViolations := tcbViolations ++ escapes
+        let (axNames, usesSorry, usesReduceBool, custom, nextCache) ←
+          classifyDeclAxioms env maxFuel axiomCache declName
+        axiomCache := nextCache
+        let pureKernel := !usesSorry && !usesReduceBool && custom.isEmpty
+        if !pureKernel && gatedTargets.contains target then
+          axiomViolations := axiomViolations.push {
+            name := declName.toString
+            module := modStr
+            target := target
+            file := file
+            declKind := declKind
+            axioms := axNames.map Name.toString
+            usesSorry := usesSorry
+            usesOfReduceBool := usesReduceBool
+            customAxioms := custom.map Name.toString
+          }
+        if collectTheorems && !isInternalDecl declName then
+          if let .thmInfo _ := ci then
+            records := records.push {
+              name := declName.toString
+              module := modStr
+              target := target
+              file := file
+              status := if isConjectural then "conjectural" else "proven"
+              axioms := axNames.map Name.toString
+              pureKernel := pureKernel
+              usesSorry := usesSorry
+              usesOfReduceBool := usesReduceBool
+              customAxioms := custom.map Name.toString
+            }
+  return (records, axiomViolations, tcbViolations, auditedCount, axiomCache)
 
 private def natArrayJson (xs : Array Nat) : Json :=
   Json.arr (xs.map toJson)
@@ -306,16 +446,32 @@ private def boundsJson : Json :=
   ]
 
 private def coreTargets : Array String :=
-  #["NumberTheory", "Quasiperfect", "Search"]
+  #["NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"]
 
-private def optionalCertModules : Array Name :=
-  #[
-    `QuasiperfectCerts,
-    `QuasiperfectCerts.Bound10Cert,
-    `QuasiperfectCerts.SecondLargest53CertAssembly,
-    `QuasiperfectCerts.Smoothness97CertAssembly,
-    `QuasiperfectCerts.SigmaSmoothness139CertAssembly
-  ]
+private def standaloneSearchExecutables : Array Name :=
+  #[`Search.ExportManifest, `Search.CertEmitterMain]
+
+private def discoverLeanModulesAux (dir : System.FilePath) (modPrefix : Name) :
+    Nat → IO (Array Name)
+  | 0 => return #[]
+  | fuel + 1 => do
+    if !(← dir.isDir) then
+      return #[]
+    let entries ← dir.readDir
+    let mut found : Array Name := #[]
+    for entry in entries do
+      let path := entry.path
+      if ← path.isDir then
+        let sub ← discoverLeanModulesAux path (modPrefix.str entry.fileName) fuel
+        found := found ++ sub
+      else if entry.fileName.endsWith ".lean" then
+        if let some stem := path.fileStem then
+          found := found.push (modPrefix.str stem)
+    return found
+
+private def discoverCertModules : IO (Array Name) := do
+  let mods ← discoverLeanModulesAux ("QuasiperfectCerts" : System.FilePath) `QuasiperfectCerts 64
+  return mods.qsort (fun a b => a.toString < b.toString)
 
 private def moduleOleanExists (modName : Name) : IO Bool := do
   try
@@ -339,54 +495,108 @@ def run (args : List String) : IO UInt32 := do
       return 2
 
   initSearchPath (← findSysroot)
-  let mut imports : Array Import := coreTargets.map fun t => { module := Name.mkSimple t }
-  if ← moduleOleanExists `QuasiperfectCerts then
-    imports := imports.push { module := `QuasiperfectCerts }
-  else
-    for certMod in optionalCertModules do
-      if certMod != `QuasiperfectCerts then
-        if ← moduleOleanExists certMod then
-          imports := imports.push { module := certMod }
+
+  let certModules ← discoverCertModules
+  if certModules.isEmpty then
+    IO.eprintln "ERROR: No Lean certificate modules discovered under QuasiperfectCerts/."
+    return 1
+
+  let mut requiredModules : Array Name := coreTargets.map Name.mkSimple
+  for certMod in certModules do
+    if !requiredModules.contains certMod then
+      requiredModules := requiredModules.push certMod
+
+  let mut missingOleans : Array Name := #[]
+  for modName in requiredModules do
+    if !(← moduleOleanExists modName) then
+      missingOleans := missingOleans.push modName
+
+  if !missingOleans.isEmpty then
+    IO.eprintln s!"ERROR: Missing {missingOleans.size} compiled .olean module(s); run `lake build NumberTheory Quasiperfect QuasiperfectCerts Search`:"
+    for m in missingOleans do
+      IO.eprintln s!"  - {m}"
+    return 1
+
+  let imports : Array Import := requiredModules.map fun m => { module := m }
   let env ← importModules imports {}
+  let csimpState := Compiler.CSimp.ext.getState env
+  let maxFuel := env.constants.map₁.size + 65536
 
   let modNames := env.header.moduleNames
   let mut targetModules : Std.HashMap String (Array String) := {}
+  let mut targetAuditedCounts : Std.HashMap String Nat := {}
   for t in libraryTargets do
     targetModules := targetModules.insert t #[]
+    targetAuditedCounts := targetAuditedCounts.insert t 0
   for modName in modNames do
     if let some t := moduleRootTarget modName then
       let prev := targetModules.getD t #[]
       targetModules := targetModules.insert t (prev.push modName.toString)
 
   let mut records : Array TheoremRecord := #[]
+  let mut axiomViolations : Array AxiomViolation := #[]
+  let mut tcbViolations : Array TcbViolation := #[]
+  let mut totalAuditedDecls : Nat := 0
   let mut axiomCache : Std.HashMap Name (Array Name) := {}
   let modData := env.header.moduleData
   for idx in [:modNames.size] do
     let modName := modNames[idx]!
     if let some target := moduleRootTarget modName then
       if h : idx < modData.size then
-        for declName in modData[idx].constNames do
-          if !isInternalDecl declName then
-            if let some (ConstantInfo.thmInfo _) := env.find? declName then
-              let (rec, nextCache) ← classifyTheorem env axiomCache declName modName target
-              records := records.push rec
-              axiomCache := nextCache
+        let (modRecs, modAxViols, modTcbViols, modAudited, nextCache) ←
+          auditSingleModule env modName target modData[idx].constNames csimpState maxFuel true axiomCache
+        records := records ++ modRecs
+        axiomViolations := axiomViolations ++ modAxViols
+        tcbViolations := tcbViolations ++ modTcbViols
+        totalAuditedDecls := totalAuditedDecls + modAudited
+        targetAuditedCounts := targetAuditedCounts.insert target
+          (targetAuditedCounts.getD target 0 + modAudited)
+        axiomCache := nextCache
+
+  -- Audit standalone Search executable entrypoints in isolated environments to avoid `_root_.main` collisions.
+  for execMod in standaloneSearchExecutables do
+    if ← moduleOleanExists execMod then
+      let execEnv ← importModules #[{ module := execMod }] {}
+      let execCsimp := Compiler.CSimp.ext.getState execEnv
+      let execFuel := execEnv.constants.map₁.size + 65536
+      let execModNames := execEnv.header.moduleNames
+      let execModData := execEnv.header.moduleData
+      for idx in [:execModNames.size] do
+        if execModNames[idx]! == execMod then
+          if h : idx < execModData.size then
+            let (_, modAxViols, modTcbViols, modAudited, _) ←
+              auditSingleModule execEnv execMod "Search" execModData[idx].constNames execCsimp execFuel false {}
+            axiomViolations := axiomViolations ++ modAxViols
+            tcbViolations := tcbViolations ++ modTcbViols
+            totalAuditedDecls := totalAuditedDecls + modAudited
+            targetAuditedCounts := targetAuditedCounts.insert "Search"
+              (targetAuditedCounts.getD "Search" 0 + modAudited)
 
   records := records.qsort (fun a b => a.name < b.name)
+  tcbViolations := tcbViolations.qsort (fun a b =>
+    if a.name != b.name then a.name < b.name else a.category < b.category)
 
   let pureRecs := records.filter (·.pureKernel)
   let nonPureRecs := records.filter (!·.pureKernel)
-  let sorryCount := (records.filter (·.usesSorry)).size
-  let reduceBoolCount := (records.filter (·.usesOfReduceBool)).size
-  let customCount := (records.filter (!·.customAxioms.isEmpty)).size
+  let sorryCount := (axiomViolations.filter (·.usesSorry)).size
+  let reduceBoolCount := (axiomViolations.filter (·.usesOfReduceBool)).size
+  let customCount := (axiomViolations.filter (!·.customAxioms.isEmpty)).size
 
-  let gateViolations := records.filter fun r =>
-    gatedTargets.contains r.target && !r.pureKernel
+  let externCount := (tcbViolations.filter (·.category == "extern")).size
+  let implementedByCount := (tcbViolations.filter (·.category == "implemented_by")).size
+  let csimpCount := (tcbViolations.filter (·.category == "csimp")).size
+  let unsafeCount := (tcbViolations.filter (·.category == "unsafe")).size
+  let partialCount := (tcbViolations.filter (·.category == "partial")).size
 
-  if !gateViolations.isEmpty then
-    IO.eprintln s!"ERROR: Axiom gate failed with {gateViolations.size} violation(s) in NumberTheory/Quasiperfect:"
-    for v in gateViolations do
-      IO.eprintln s!"  - {v.name} ({v.module}): axioms={v.axioms.toList}"
+  if !axiomViolations.isEmpty || !tcbViolations.isEmpty then
+    if !axiomViolations.isEmpty then
+      IO.eprintln s!"ERROR: Axiom gate failed with {axiomViolations.size} violation(s) across gated libraries:"
+      for v in axiomViolations do
+        IO.eprintln s!"  - {v.name} [{v.declKind}] ({v.module}): axioms={v.axioms.toList}"
+    if !tcbViolations.isEmpty then
+      IO.eprintln s!"ERROR: MetaM TCB gate failed with {tcbViolations.size} escape(s) across gated libraries:"
+      for v in tcbViolations do
+        IO.eprintln s!"  - {v.name} [{v.declKind}] ({v.module}): [{v.category}] {v.details}"
     return 1
 
   let mut targetEntries : List (String × Json) := []
@@ -394,11 +604,14 @@ def run (args : List String) : IO UInt32 := do
     let mods := (targetModules.getD t #[]).qsort (· < ·)
     let tRecs := records.filter (·.target == t)
     let tPure := tRecs.filter (·.pureKernel)
+    let tTcb := tcbViolations.filter (·.target == t)
     targetEntries := targetEntries ++ [(t, Json.mkObj [
       ("modules", Json.arr (mods.map Json.str)),
       ("module_count", Json.num mods.size),
       ("theorem_count", Json.num tRecs.size),
-      ("pure_kernel_count", Json.num tPure.size)
+      ("pure_kernel_count", Json.num tPure.size),
+      ("audited_declaration_count", Json.num (targetAuditedCounts.getD t 0)),
+      ("tcb_escape_count", Json.num tTcb.size)
     ])]
 
   let toolchain ← do
@@ -408,6 +621,7 @@ def run (args : List String) : IO UInt32 := do
     catch _ =>
       pure "leanprover/lean4:v4.30.0"
 
+  let tcbViolationsJson := Json.arr (tcbViolations.map TcbViolation.toJson)
   let manifest := Json.mkObj [
     ("schema_version", Json.str "2.0"),
     ("toolchain", Json.str toolchain),
@@ -419,8 +633,18 @@ def run (args : List String) : IO UInt32 := do
       ("sorry_count", Json.num sorryCount),
       ("of_reduce_bool_count", Json.num reduceBoolCount),
       ("custom_axiom_count", Json.num customCount),
-      ("axiom_gate_passed", Json.bool true)
+      ("axiom_gate_passed", Json.bool true),
+      ("audited_declarations", Json.num totalAuditedDecls),
+      ("extern_count", Json.num externCount),
+      ("implemented_by_count", Json.num implementedByCount),
+      ("csimp_count", Json.num csimpCount),
+      ("unsafe_count", Json.num unsafeCount),
+      ("partial_count", Json.num partialCount),
+      ("tcb_escape_count", Json.num tcbViolations.size),
+      ("tcb_violations", tcbViolationsJson),
+      ("tcb_gate_passed", Json.bool true)
     ]),
+    ("tcb_violations", tcbViolationsJson),
     ("pure_kernel_theorems", Json.arr (pureRecs.map TheoremRecord.toJson)),
     ("non_pure_theorems", Json.arr (nonPureRecs.map TheoremRecord.toJson)),
     ("theorems", Json.arr (records.map TheoremRecord.toJson)),
@@ -431,7 +655,7 @@ def run (args : List String) : IO UInt32 := do
   match outPath with
   | some p =>
     IO.FS.writeFile p (rendered ++ "\n")
-    IO.eprintln s!"Wrote manifest ({records.size} theorems, {pureRecs.size} pure-kernel) to {p}"
+    IO.eprintln s!"Wrote manifest ({records.size} theorems, {pureRecs.size} pure-kernel, {totalAuditedDecls} audited declarations, 0 TCB escapes) to {p}"
   | none =>
     IO.println rendered
   return 0

@@ -83,12 +83,17 @@ def modPow (base exp m : Nat) : Nat :=
     decreasing_by exact Nat.div_lt_self (Nat.pos_of_ne_zero h) (by decide)
     go (base % m) exp 1
 
-partial def extGcd (a b : Int) : Int × Int × Int :=
-  if b == 0 then
+def extGcd (a b : Int) : Int × Int × Int :=
+  if h : b = 0 then
     if a ≥ 0 then (a, 1, 0) else (-a, -1, 0)
   else
     let (g, x, y) := extGcd b (a % b)
     (g, y, x - (a / b) * y)
+termination_by b.natAbs
+decreasing_by
+  have h1 := Int.emod_nonneg a h
+  have h2 := Int.emod_lt a h
+  omega
 
 def modInv (a m : Nat) : Option Nat :=
   if m ≤ 1 then none
@@ -152,41 +157,51 @@ def isProbablePrime (n : Nat) : Bool :=
               else checkSq x' r
           checkSq x0 (s - 1)
 
-partial def pollardRho (n : Nat) : Nat :=
+def pollardRho (n : Nat) : Nat :=
   if n % 2 == 0 then 2
   else
-    let rec tryC (c : Nat) : Nat :=
-      let f (x : Nat) : Nat := (x * x + c) % n
-      let rec loop (x y d : Nat) (steps : Nat) : Nat :=
+    let rec loop (c x y d : Nat) : Nat → Nat
+      | 0 => if d != 1 && d != n then d else 0
+      | steps + 1 =>
         if d != 1 && d != n then d
-        else if steps == 0 || d == n then 0
+        else if d == n then 0
         else
+          let f (v : Nat) : Nat := (v * v + c) % n
           let x' := f x
           let y' := f (f y)
           let diff := if x' ≥ y' then x' - y' else y' - x'
           let d' := Nat.gcd diff n
-          loop x' y' d' (steps - 1)
-      let res := loop 2 2 1 100000
-      if res > 1 && res < n then res
-      else if c > 20 then n
-      else tryC (c + 1)
-    tryC 1
+          loop c x' y' d' steps
+    let rec tryC (c : Nat) : Nat → Nat
+      | 0 => n
+      | rem + 1 =>
+        let res := loop c 2 2 1 100000
+        if res > 1 && res < n then res
+        else tryC (c + 1) rem
+    tryC 1 21
 
-partial def factorPrimes (n : Nat) : List Nat :=
+def factorPrimes (n : Nat) : List Nat :=
   if n ≤ 1 then []
   else
-    let rec trialSmall (m d : Nat) (acc : List Nat) : Nat × List Nat :=
-      if d * d > m || d > 1000 then (m, acc)
-      else if m % d == 0 then trialSmall (m / d) d (d :: acc)
-      else trialSmall m (if d == 2 then 3 else d + 2) acc
-    let (rem, small) := trialSmall n 2 []
+    let rec trialSmall (m d : Nat) (acc : List Nat) : Nat → Nat × List Nat
+      | 0 => (m, acc)
+      | fuel + 1 =>
+        if d * d > m || d > 1000 then (m, acc)
+        else if m % d == 0 then trialSmall (m / d) d (d :: acc) fuel
+        else trialSmall m (if d == 2 then 3 else d + 2) acc fuel
+    let (rem, small) := trialSmall n 2 [] (n.log2 + 1005)
     let rec factorBig (m : Nat) : List Nat :=
       if m ≤ 1 then []
       else if isProbablePrime m then [m]
       else
         let d := pollardRho m
-        if d ≤ 1 || d == m then [m]
-        else factorBig d ++ factorBig (m / d)
+        if 1 < d ∧ d < m then
+          factorBig d ++ factorBig (m / d)
+        else [m]
+    termination_by m
+    decreasing_by
+      · omega
+      · exact Nat.div_lt_self (by omega) (by omega)
     (small ++ factorBig rem).mergeSort (· ≤ ·)
 
 def groupPrimePowers (ps : List Nat) : List (Nat × Nat) :=
@@ -214,7 +229,7 @@ def sigmaSq (m0 : Nat) : Nat :=
   fac.foldl (init := 1) fun acc (p, e) => acc * sigmaPrimePow p (2 * e)
 
 /-- Tonelli–Shanks square root of `a (mod p)` for odd prime `p`. -/
-partial def tonelliShanks (a p : Nat) : Option Nat :=
+def tonelliShanks (a p : Nat) : Option Nat :=
   let a := a % p
   if a == 0 then some 0
   else if p == 2 then some a
@@ -222,21 +237,30 @@ partial def tonelliShanks (a p : Nat) : Option Nat :=
   else if p % 4 == 3 then some (modPow a ((p + 1) / 4) p)
   else
     let rec splitQ (q s : Nat) : Nat × Nat :=
-      if q % 2 == 0 then splitQ (q / 2) (s + 1) else (q, s)
+      if h : q % 2 = 0 ∧ 0 < q then splitQ (q / 2) (s + 1) else (q, s)
+    termination_by q
+    decreasing_by exact Nat.div_lt_self h.2 (by decide)
     let (q, s) := splitQ (p - 1) 0
-    let rec findZ (z : Nat) : Nat :=
-      if modPow z ((p - 1) / 2) p == p - 1 then z else findZ (z + 1)
-    let z := findZ 2
+    let rec findZ (z : Nat) : Nat → Nat
+      | 0 => z
+      | fuel + 1 =>
+        if modPow z ((p - 1) / 2) p == p - 1 then z else findZ (z + 1) fuel
+    let z := findZ 2 p
+    let rec findI (m i tPow : Nat) : Nat → Nat
+      | 0 => i
+      | fuel + 1 =>
+        if tPow == 1 || i ≥ m then i
+        else findI m (i + 1) ((tPow * tPow) % p) fuel
     let rec loop (m c t r : Nat) : Nat :=
       if t == 1 then r
       else
-        let rec findI (i tPow : Nat) : Nat :=
-          if tPow == 1 || i ≥ m then i
-          else findI (i + 1) ((tPow * tPow) % p)
-        let i := findI 1 ((t * t) % p)
-        let b := modPow c (1 <<< (m - i - 1)) p
-        let b2 := (b * b) % p
-        loop i b2 ((t * b2) % p) ((r * b) % p)
+        let i := findI m 1 ((t * t) % p) m
+        if i < m then
+          let b := modPow c (1 <<< (m - i - 1)) p
+          let b2 := (b * b) % p
+          loop i b2 ((t * b2) % p) ((r * b) % p)
+        else r
+    termination_by m
     some (loop s (modPow z q p) (modPow a q p) (modPow a ((q + 1) / 2) p))
 
 /-- Hensel lift a root `s` of `s² + 2 ≡ 0 (mod q)` to `mod q^e`. -/
