@@ -162,11 +162,7 @@ function resolveRepoRoot(): string {
   if (process.env.UALBF_LEAN_PROOFS_DIR) {
     return path.resolve(process.env.UALBF_LEAN_PROOFS_DIR);
   }
-  const candidates = [
-    path.resolve(__dirname, '../../..'),
-    path.resolve(process.cwd(), '..'),
-    process.cwd(),
-  ];
+  const candidates = [path.resolve(__dirname, '../../..'), path.resolve(process.cwd(), '..'), process.cwd()];
   for (const candidate of candidates) {
     if (fs.existsSync(path.join(candidate, 'lean-toolchain'))) {
       return candidate;
@@ -269,7 +265,8 @@ export function loadTcbManifest(): TcbManifest {
   const manifestPath = resolveManifestPath();
   if (cachedTcbManifest && cachedManifestPath === manifestPath) return cachedTcbManifest;
   const repoRoot = resolveRepoRoot();
-  const tcbManifestPath = process.env.UALBF_TCB_MANIFEST_PATH || path.join(repoRoot, 'ualbf-project', 'tcb_manifest.json');
+  const tcbManifestPath =
+    process.env.UALBF_TCB_MANIFEST_PATH || path.join(repoRoot, 'ualbf-project', 'tcb_manifest.json');
   let data: TcbManifest;
   if (fs.existsSync(tcbManifestPath)) {
     data = JSON.parse(fs.readFileSync(tcbManifestPath, 'utf-8')) as TcbManifest;
