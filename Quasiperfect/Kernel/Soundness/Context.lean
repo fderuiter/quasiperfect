@@ -2,6 +2,7 @@ import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Sqrt
 import Quasiperfect.Basic
+import NumberTheory.PrimalityCertSoundness
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.BasicProperties
 import Quasiperfect.Kernel.Schema
@@ -53,81 +54,9 @@ theorem isPrimeBool_sound {n : Nat} (h : isPrimeBool n = true) : n.Prime :=
 theorem isPrimeBool_complete {p : Nat} (hp : p.Prime) : isPrimeBool p = true :=
   UALBF.Pure.ReflectivePrimitives.isPrimeBool_complete hp
 
-private lemma sqrtUpperAux_spec (n fuel hi steps : Nat)
-    (hhi : hi ≤ 2 ^ steps) :
-    let res := sqrtUpperAux n fuel hi steps
-    n < res.1 * res.1 ∧ res.1 ≤ 2 ^ res.2 := by
-  induction fuel generalizing hi steps with
-  | zero =>
-    unfold sqrtUpperAux
-    dsimp only
-    rw [nat_add_eq]
-    constructor
-    · nlinarith
-    · have hpow : n < 2 ^ n := Nat.lt_two_pow_self
-      omega
-  | succ fuel' ih =>
-    unfold sqrtUpperAux
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
-    split
-    · rename_i hlt
-      simp only [decide_eq_true_eq] at hlt
-      exact ⟨hlt, hhi⟩
-    · rw [nat_mul_eq, nat_add_eq]
-      apply ih (hi * 2) (steps + 1)
-      have hpow : 2 ^ (steps + 1) = 2 ^ steps * 2 := by ring
-      omega
-
-private lemma natSqrtStep_spec (n lo hi fuel : Nat)
-    (hlo : lo * lo ≤ n) (hhi : n < hi * hi) (hlen : hi - lo ≤ 2 ^ fuel) :
-    let r := natSqrtStep n lo hi fuel
-    r * r ≤ n ∧ n < (r + 1) * (r + 1) := by
-  induction fuel generalizing lo hi with
-  | zero =>
-    unfold natSqrtStep
-    dsimp only
-    have hhi_le : hi ≤ lo + 1 := by simp at hlen; omega
-    refine ⟨hlo, ?_⟩
-    have : hi * hi ≤ (lo + 1) * (lo + 1) := Nat.mul_le_mul hhi_le hhi_le
-    omega
-  | succ fuel' ih =>
-    unfold natSqrtStep
-    rw [cond_eq_ite, nat_ble_eq_decide, nat_add_eq]
-    split
-    · rename_i hle
-      simp only [decide_eq_true_eq] at hle
-      refine ⟨hlo, ?_⟩
-      have : hi * hi ≤ (lo + 1) * (lo + 1) := Nat.mul_le_mul hle hle
-      omega
-    · rename_i hgt
-      simp only [decide_eq_true_eq, not_le] at hgt
-      dsimp only
-      rw [cond_eq_ite, nat_ble_eq_decide, nat_mul_eq, nat_div_eq, nat_add_eq]
-      have hpow : 2 ^ (fuel' + 1) = 2 * 2 ^ fuel' := by ring
-      split
-      · rename_i hmid_le
-        simp only [decide_eq_true_eq] at hmid_le
-        exact ih ((lo + hi) / 2) hi hmid_le hhi (by omega)
-      · rename_i hmid_gt
-        simp only [decide_eq_true_eq, not_le] at hmid_gt
-        exact ih lo ((lo + hi) / 2) hlo hmid_gt (by omega)
-
 /-- Exactness of pure-Init `natSqrt`: `natSqrt n = Nat.sqrt n` for all `n`. -/
-theorem natSqrt_eq_sqrt (n : Nat) : natSqrt n = Nat.sqrt n := by
-  unfold natSqrt
-  rw [cond_eq_ite, nat_ble_eq_decide]
-  split
-  · rename_i hle
-    simp only [decide_eq_true_eq] at hle
-    have h01 : n = 0 ∨ n = 1 := by omega
-    rcases h01 with rfl | rfl <;> decide
-  · rename_i hgt
-    simp only [decide_eq_true_eq, not_le] at hgt
-    have hup := sqrtUpperAux_spec n 256 2 1 (by decide)
-    have hspec := natSqrtStep_spec n 1 (sqrtUpperAux n 256 2 1).1 (sqrtUpperAux n 256 2 1).2
-      (by omega) hup.1 (by have := hup.2; omega)
-    dsimp only
-    exact Nat.eq_sqrt.mpr ⟨hspec.1, by omega⟩
+theorem natSqrt_eq_sqrt (n : Nat) : natSqrt n = Nat.sqrt n :=
+  UALBF.Pure.PrimalityCert.natSqrt_eq_sqrt n
 
 /-- Exactness of `sigmaPrimePow`: `sigmaPrimePow p k = sigma (p ^ k)` for prime `p`. -/
 theorem sigmaPrimePow_eq_sigma {p : Nat} (hp : p.Prime) (k : Nat) :

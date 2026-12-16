@@ -15,68 +15,12 @@ namespace UALBF.Certificate
 
 /-! ### Part 1: Pure-Init Compositeness & Sidecar Helpers -/
 
-/-- Factor out powers of 2 from `d`: returns `(s, d')` preserving `2^s * d = 2^s' * d'`. -/
-def stripTwosAux : Nat → Nat → Nat → Nat × Nat
-  | 0, s, d => (s, d)
-  | fuel + 1, s, d =>
-    cond (Nat.beq (Nat.mod d 2) 0)
-      (stripTwosAux fuel (Nat.add s 1) (Nat.div d 2))
-      (s, d)
-
-/-- Strip factors of 2 from `n`: returns `(s, d)` with `2^s * d = n`. -/
-def stripTwos (n : Nat) : Nat × Nat :=
-  cond (Nat.beq n 0) (0, 0)
-    (stripTwosAux (Nat.add (Nat.log2 n) 1) 0 n)
-
-/-! ### Part 3: Arbitrary-Precision Compositeness Witness Schema & Checker -/
-
-/-- Kind of compositeness witness refuting primality of `candidate`. -/
-inductive CompositenessKind where
-  | divisor
-  | millerRabin
-  deriving Repr, BEq, Inhabited
-
-/-- Arbitrary-precision compositeness witness (`candidate` is composite, witnessed by `witness`). -/
-structure CompositenessWitness where
-  candidate : Nat
-  kind : CompositenessKind
-  witness : Nat
-  deriving Repr, BEq, Inhabited
-
-/-- Check that `x, x^2, ..., x^(2^(steps-1))` modulo `n` never equals `n - 1`. -/
-def mrNoNeg1 (n : Nat) : Nat → Nat → Bool
-  | 0, _ => true
-  | steps + 1, x =>
-    cond (Nat.beq x (Nat.sub n 1)) false
-      (mrNoNeg1 n steps (Nat.mod (Nat.mul x x) n))
-
-/-- Verify an arbitrary-precision compositeness witness. -/
-def checkCompositenessWitness (w : CompositenessWitness) : Bool :=
-  match w.kind with
-  | .divisor =>
-    cond (Nat.blt 1 w.witness)
-      (cond (Nat.blt w.witness w.candidate)
-        (Nat.beq (Nat.mod w.candidate w.witness) 0)
-        false)
-      false
-  | .millerRabin =>
-    cond (Nat.blt 2 w.candidate)
-      (cond (Nat.beq (Nat.mod w.candidate 2) 1)
-        (cond (Nat.blt 1 w.witness)
-          (cond (Nat.blt w.witness w.candidate)
-            (let sd := stripTwos (Nat.sub w.candidate 1)
-             let s := sd.1
-             let d := sd.2
-             let x0 := modPow w.witness d w.candidate
-             cond (Nat.ble 1 s)
-               (cond (!(Nat.beq x0 1))
-                 (mrNoNeg1 w.candidate s x0)
-                 false)
-               false)
-            false)
-          false)
-        false)
-      false
+abbrev stripTwosAux := UALBF.Pure.PrimalityCert.stripTwosAux
+abbrev stripTwos := UALBF.Pure.PrimalityCert.stripTwos
+abbrev CompositenessKind := UALBF.Pure.PrimalityCert.CompositenessKind
+abbrev CompositenessWitness := UALBF.Pure.PrimalityCert.CompositenessWitness
+abbrev mrNoNeg1 := UALBF.Pure.PrimalityCert.mrNoNeg1
+abbrev checkCompositenessWitness := UALBF.Pure.PrimalityCert.checkCompositenessWitness
 
 /-! ### Part 4: Sidecar Resolution Witness Schema & Checker -/
 

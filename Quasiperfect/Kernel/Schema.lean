@@ -1,3 +1,4 @@
+import NumberTheory.PrimalityCert
 /-!
 # UALBF Proof-Tree Certificate Schema
 
@@ -16,21 +17,7 @@ the checker unconditionally rejects).
 
 namespace UALBF.Certificate
 
-/-- Machine-checkable primality certificate tree:
-    - `smallPrime n`: directly checked by deterministic trial division below `1026^2`.
-    - `pocklington n a f r factors subCerts`: Pocklington `F^2 > n - 1` certificate.
-    - `bls n a f r blsS blsR factors subCerts`: Brillhart–Lehmer–Selfridge `F^3 > n - 1` certificate. -/
-inductive PrimalityCert where
-  | smallPrime (n : Nat)
-  | pocklington (n a f r : Nat) (factors : List (Nat × Nat)) (subCerts : List PrimalityCert)
-  | bls (n a f r blsS blsR : Nat) (factors : List (Nat × Nat)) (subCerts : List PrimalityCert)
-  deriving Repr, BEq, Inhabited
-
-/-- Target integer `n` whose primality is certified by `cert`. -/
-def PrimalityCert.target : PrimalityCert → Nat
-  | .smallPrime n => n
-  | .pocklington n _ _ _ _ _ => n
-  | .bls n _ _ _ _ _ _ _ => n
+abbrev PrimalityCert := UALBF.Pure.PrimalityCert.PrimalityCert
 
 /-- Machine-checkable prime-power factorization witness for a suffix root `z`,
     enabling multiplicative `σ(z^2) = ∏ σ(p^(2e))` evaluation without `O(z^2)` trial division. -/

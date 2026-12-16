@@ -505,6 +505,48 @@ theorem negative_forged_pocklington_witness_rejected :
         [.smallPrime 2, .smallPrime 131, .smallPrime 364289])) = false := by
   decide
 
+/-- Valid multi-witness Pocklington certificate for `193` using distinct bases (`a_2 = 5`, `a_3 = 2`;
+    note `a = 2` fails for `q = 2` because `2^96 ≡ 1 (mod 193)`). -/
+private def sampleMultiWitnessPocklington193 : PrimalityCert :=
+  .pocklingtonMulti 193 192 1 [(2, 6, 5), (3, 1, 2)] [.smallPrime 2, .smallPrime 3]
+
+/-- Positive kernel test: multi-witness Pocklington certificate passes `decide`. -/
+theorem positive_multi_witness_pocklington_193 :
+    checkPrimalityCert sampleMultiWitnessPocklington193 = true := by
+  decide
+
+/-- Positive kernel theorem: `193` is prime via Layer 1 `checkPrimalityCert_sound`. -/
+theorem prime_193_via_multi_pocklington : Nat.Prime 193 :=
+  UALBF.Pure.PrimalityCert.checkPrimalityCert_sound sampleMultiWitnessPocklington193
+    positive_multi_witness_pocklington_193
+
+/-- Valid multi-witness BLS (`F^3 > n - 1`, `r > f`) certificate for `211` using distinct bases
+    (`a_2 = 2`, `a_5 = 3`). -/
+private def sampleMultiWitnessBls211 : PrimalityCert :=
+  .blsMulti 211 10 21 1 1 [(2, 1, 2), (5, 1, 3)] [.smallPrime 2, .smallPrime 5]
+
+/-- Positive kernel test: multi-witness BLS certificate passes `decide`. -/
+theorem positive_multi_witness_bls_211 :
+    checkPrimalityCert sampleMultiWitnessBls211 = true := by
+  decide
+
+/-- Positive kernel theorem: `211` is prime via Layer 1 `checkPrimalityCert_sound`. -/
+theorem prime_211_via_multi_bls : Nat.Prime 211 :=
+  UALBF.Pure.PrimalityCert.checkPrimalityCert_sound sampleMultiWitnessBls211
+    positive_multi_witness_bls_211
+
+/-- Negative kernel test: forged multi-witness Pocklington certificate for composite `195` is rejected. -/
+theorem negative_forged_multi_pocklington_rejected :
+    checkPrimalityCert
+      (.pocklingtonMulti 195 192 1 [(2, 6, 5), (3, 1, 2)] [.smallPrime 2, .smallPrime 3]) = false := by
+  decide
+
+/-- Negative kernel test: forged multi-witness BLS certificate for composite `213` is rejected. -/
+theorem negative_forged_multi_bls_rejected :
+    checkPrimalityCert
+      (.blsMulti 213 10 21 1 1 [(2, 1, 2), (5, 1, 3)] [.smallPrime 2, .smallPrime 5]) = false := by
+  decide
+
 /-- Valid factorization witness for composite suffix root `z = 1155 = 3 * 5 * 7 * 11 > 1026`. -/
 private def sampleFactorizationWitness1155 : FactorizationWitness :=
   { z := 1155

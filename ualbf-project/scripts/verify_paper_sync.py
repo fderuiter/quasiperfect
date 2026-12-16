@@ -412,6 +412,8 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
     {
         "NumberTheory/Basic.lean",
         "NumberTheory/CyclotomicAlgebra.lean",
+        "NumberTheory/PrimalityCert.lean",
+        "NumberTheory/PrimalityCertSoundness.lean",
         "NumberTheory/ProductMinimization.lean",
         "NumberTheory/ReflectivePrimitives.lean",
         "NumberTheory/ReflectivePrimitivesSoundness.lean",

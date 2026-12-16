@@ -1,4 +1,5 @@
 import NumberTheory.ReflectivePrimitives
+import NumberTheory.PrimalityCert
 /-!
 # Pure-Kernel Multiplicative-Order Valuation Floor Verifier Core
 
@@ -26,55 +27,9 @@ abbrev modPowAux := UALBF.Pure.ReflectivePrimitives.modPowAux
 abbrev modPow := UALBF.Pure.ReflectivePrimitives.modPow
 abbrev prodPrimePows := UALBF.Pure.ReflectivePrimitives.prodPrimePows
 
-/-- Machine-checkable primality certificate:
-    - `smallPrime n`: checked by deterministic binary-tree trial division (`n < 1026^2`).
-    - `pocklington n a f r factors subCerts`: Pocklington `F^2 > n - 1` certificate. -/
-inductive PrimalityCert where
-  | smallPrime (n : Nat)
-  | pocklington (n a f r : Nat) (factors : List (Nat × Nat)) (subCerts : List PrimalityCert)
-  deriving Repr, BEq
-
-/-- Target integer `n` whose primality is certified by `cert`. -/
-def PrimalityCert.target : PrimalityCert → Nat
-  | .smallPrime n => n
-  | .pocklington n _ _ _ _ _ => n
-
-mutual
-  /-- Verify a `PrimalityCert` recursively using pure `Init` arithmetic. -/
-  def checkPrimalityCert : PrimalityCert → Bool
-    | .smallPrime n => isPrimeSmall n
-    | .pocklington n a f r factors subCerts =>
-      cond (Nat.blt 1 n)
-        (cond (Nat.beq (Nat.mul f r) (Nat.sub n 1))
-          (cond (Nat.blt r f)
-            (cond (Nat.beq (prodPrimePows factors) f)
-              (cond (Nat.beq (modPow a (Nat.sub n 1) n) 1)
-                (checkPocklingtonFactors n a factors subCerts)
-                false)
-              false)
-            false)
-          false)
-        false
-
-  /-- Verify every prime factor `(q, e)` of `F` has `e ≥ 1`, a valid recursive `PrimalityCert`
-      targeting `q`, and satisfies `a^((n-1)/q) % n ≠ 1` and `gcd(a^((n-1)/q) % n - 1, n) = 1`. -/
-  def checkPocklingtonFactors (n a : Nat) : List (Nat × Nat) → List PrimalityCert → Bool
-    | [], [] => true
-    | (q, e) :: fs, c :: cs =>
-      cond (Nat.ble 1 e)
-        (cond (Nat.beq c.target q)
-          (cond (checkPrimalityCert c)
-            (let x := modPow a (Nat.div (Nat.sub n 1) q) n
-             cond (!(Nat.beq x 1))
-               (cond (Nat.beq (Nat.gcd (Nat.sub x 1) n) 1)
-                 (checkPocklingtonFactors n a fs cs)
-                 false)
-               false)
-            false)
-          false)
-        false
-    | _, _ => false
-end
+abbrev PrimalityCert := UALBF.Pure.PrimalityCert.PrimalityCert
+abbrev checkPrimalityCert := UALBF.Pure.PrimalityCert.checkPrimalityCert
+abbrev checkPocklingtonFactors := UALBF.Pure.PrimalityCert.checkPocklingtonFactors
 
 /-! ### Part 2: Multiplicative-Order Valuation Floor Witness Checker -/
 

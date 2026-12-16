@@ -13,6 +13,8 @@ import NumberTheory.EulerProduct
 import NumberTheory.Fixed64
 import NumberTheory.Ljunggren
 import NumberTheory.MultiplicativeOrder
+import NumberTheory.PrimalityCert
+import NumberTheory.PrimalityCertSoundness
 import NumberTheory.ProductMinimization
 import NumberTheory.QuadFormNeg2
 import NumberTheory.QuadraticObstruction

@@ -86,6 +86,7 @@ import QuasiperfectCerts.Div3Omega8CertShard78
 namespace UALBF.QPN.Div3Omega8.Div3Omega8Cert
 
 open UALBF.QPN.Div3Omega8
+open UALBF.Pure.ReflectivePrimitives (btreeToList BTreeAll btreeAll_toList)
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 4000000
@@ -124,29 +125,6 @@ private def shardKeyU8 : List UInt8 → Nat
 
 private def shardKey (s : String) : Nat :=
   shardKeyU8 s.toUTF8.data.toList
-
-private def btreeToList {α : Type} : BTree α → List α
-  | .empty => []
-  | .node _ v l r => btreeToList l ++ [v] ++ btreeToList r
-
-private def lookupBTree {α : Type} (k : Nat) : BTree α → Option α
-  | .empty => none
-  | .node k0 v l r =>
-    if Nat.beq k k0 then some v
-    else if Nat.blt k k0 then lookupBTree k l
-    else lookupBTree k r
-
-private inductive BTreeAll {α : Type} (P : α → Prop) : BTree α → Prop where
-  | empty : BTreeAll P .empty
-  | node {k : Nat} {v : α} {l r : BTree α} : P v → BTreeAll P l → BTreeAll P r → BTreeAll P (.node k v l r)
-
-private theorem btreeAll_toList {α : Type} {f : α → Bool} {t : BTree α}
-    (h : BTreeAll (fun x => f x = true) t) : (btreeToList t).all f = true := by
-  induction h with
-  | empty => rfl
-  | node hv _ _ ihl ihr =>
-    simp only [btreeToList, List.all_append, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-    exact ⟨⟨ihl, hv⟩, ihr⟩
 
 private def isValidSpecBSTAux (lo hi : Option Nat) : BTree ShardSpec → Bool
   | .empty => true
@@ -242,12 +220,12 @@ private theorem findShardSpec_toList_of_lookup_aux (lo hi : Option Nat) (t : BTr
     (hid : (spec.shardId == id) = true) :
     findShardSpec (btreeToList t) id = some spec := by
   induction t generalizing lo hi with
-  | empty => simp [lookupBTree] at hlook
+  | empty => simp [lookupBTree, UALBF.Pure.ReflectivePrimitives.lookupBTree] at hlook
   | node k s l r ihl ihr =>
     simp only [isValidSpecBSTAux, Bool.and_eq_true] at hvalid
     rcases hvalid with ⟨⟨⟨⟨hkey, hlo⟩, hhi⟩, hl⟩, hr⟩
     have hkey_eq : shardKey s.shardId = k := Nat.eq_of_beq_eq_true hkey
-    simp only [lookupBTree] at hlook
+    simp only [lookupBTree, UALBF.Pure.ReflectivePrimitives.lookupBTree, Bool.cond_eq_ite] at hlook
     split at hlook
     · rename_i heq_k
       injection hlook with hs

@@ -3,6 +3,7 @@ import Mathlib.Tactic
 import Quasiperfect.Basic
 import NumberTheory.Arithmetic
 import NumberTheory.MultiplicativeOrder
+import NumberTheory.PrimalityCertSoundness
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
@@ -30,86 +31,6 @@ open UALBF.QPN.Obstruction
 open UALBF.QPN.Valuation
 open UALBF.QPN.ValuationOrder
 
-/-! ### Part 1: Soundness of `checkPrimalityCert` -/
-
-mutual
-  /-- Soundness of the pure-Init Pocklington / trial-division primality certificate checker. -/
-  @[ualbf_core_theorem]
-  theorem checkPrimalityCert_sound :
-      ∀ cert : PrimalityCert, checkPrimalityCert cert = true → cert.target.Prime
-    | .smallPrime n, h => isPrimeSmall_sound n h
-    | .pocklington n a f r factors subCerts, h => by
-      unfold checkPrimalityCert at h
-      simp only [cond_eq_ite, nat_blt_eq_decide, nat_beq_eq_beq, nat_mul_eq, nat_sub_eq,
-        decide_eq_true_eq, beq_iff_eq] at h
-      split at h
-      · rename_i hn
-        split at h
-        · rename_i hfr
-          split at h
-          · rename_i hrf
-            split at h
-            · rename_i hprod
-              split at h
-              · rename_i hpow
-                have hfacs := checkPocklingtonFactors_sound n a factors subCerts hn h
-                have hpow' : a ^ (n - 1) % n = 1 := by
-                  rw [← modPow_sound a (n - 1) n hn]; exact hpow
-                refine lemma_pocklington_certificate n a f r hn hfr.symm hrf hpow' ?_
-                intro q ⟨hq_prime, hq_dvd⟩
-                rw [← hprod] at hq_dvd
-                obtain ⟨pe, hmem, hpeq⟩ :=
-                  prodPrimePows_mem_dvd factors q hq_prime hq_dvd (fun x hx => (hfacs x hx).1)
-                have hspec := hfacs pe hmem
-                rw [hpeq] at hspec
-                exact hspec.2
-              · simp at h
-            · simp at h
-          · simp at h
-        · simp at h
-      · simp at h
-
-  private theorem checkPocklingtonFactors_sound (n a : Nat) :
-      ∀ (factors : List (Nat × Nat)) (subCerts : List PrimalityCert),
-        1 < n →
-        checkPocklingtonFactors n a factors subCerts = true →
-        ∀ pe ∈ factors, pe.1.Prime ∧
-          (a ^ ((n - 1) / pe.1) % n ≠ 1 ∧ Nat.gcd (a ^ ((n - 1) / pe.1) % n - 1) n = 1)
-    | [], [], _, _, _, hmem => by simp at hmem
-    | (q, e) :: fs, c :: cs, hn, h, pe, hmem => by
-      unfold checkPocklingtonFactors at h
-      simp only [cond_eq_ite, nat_ble_eq_decide, nat_beq_eq_beq, nat_div_eq, nat_sub_eq,
-        decide_eq_true_eq, beq_iff_eq] at h
-      split at h
-      · rename_i _he1
-        split at h
-        · rename_i htarget
-          split at h
-          · rename_i hc
-            have hq_prime : q.Prime := by
-              rw [← htarget]; exact checkPrimalityCert_sound c hc
-            split at h
-            · rename_i hne1
-              split at h
-              · rename_i hgcd
-                simp only [List.mem_cons] at hmem
-                rcases hmem with rfl | htail
-                · refine ⟨hq_prime, ?_, ?_⟩
-                  · rw [← modPow_sound a ((n - 1) / q) n hn]
-                    simp only [Bool.not_eq_true', beq_eq_false_iff_ne] at hne1
-                    exact hne1
-                  · rw [← modPow_sound a ((n - 1) / q) n hn]
-                    exact hgcd
-                · exact checkPocklingtonFactors_sound n a fs cs hn h pe htail
-              · simp at h
-            · simp at h
-          · simp at h
-        · simp at h
-      · simp at h
-    | [], _ :: _, _, h, _, _ => by simp [checkPocklingtonFactors] at h
-    | _ :: _, [], _, h, _, _ => by simp [checkPocklingtonFactors] at h
-end
-
 /-! ### Part 3: Soundness of `checkExpWitness`, `checkPrimeFloor`, and `checkFloorTable` -/
 
 private lemma checkExpWitness_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
@@ -123,7 +44,7 @@ private lemma checkExpWitness_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
     split at h
     · rename_i hcert
       have hq_prime : w.q.Prime := by
-        rw [← htarget]; exact checkPrimalityCert_sound w.qCert hcert
+        rw [← htarget]; exact UALBF.Pure.PrimalityCert.checkPrimalityCert_sound w.qCert hcert
       split at h
       · rename_i hq_bad
         have hp_prime := Nat.prime_of_mem_primeFactors hp

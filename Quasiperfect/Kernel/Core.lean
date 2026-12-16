@@ -1,6 +1,7 @@
 import NumberTheory.Constants
 import Quasiperfect.Kernel.Schema
 import NumberTheory.ReflectivePrimitives
+import NumberTheory.PrimalityCert
 /-!
 # UALBF Pure-Kernel Proof-Tree Certificate Core
 
@@ -38,29 +39,9 @@ def sigmaNatAux (n : Nat) : Nat → Nat → Nat
 def sigmaNat (n : Nat) : Nat :=
   sigmaNatAux n n 0
 
-/-- Doubling upper bound for `⌊√n⌋`: finds `(hi, steps)` with `n < hi * hi`
-    and `hi ≤ 1 + 2^steps`. -/
-def sqrtUpperAux (n : Nat) : Nat → Nat → Nat → Nat × Nat
-  | 0, _, _ => (Nat.add n 1, n)
-  | fuel + 1, hi, steps =>
-    cond (Nat.blt n (Nat.mul hi hi)) (hi, steps)
-      (sqrtUpperAux n fuel (Nat.mul hi 2) (Nat.add steps 1))
-
-/-- Binary-search step for computing `⌊√n⌋` on `[lo, hi)`. -/
-def natSqrtStep (n lo hi : Nat) : Nat → Nat
-  | 0 => lo
-  | fuel + 1 =>
-    cond (Nat.ble hi (Nat.add lo 1)) lo
-      (let mid := Nat.div (Nat.add lo hi) 2
-       cond (Nat.ble (Nat.mul mid mid) n)
-         (natSqrtStep n mid hi fuel)
-         (natSqrtStep n lo mid fuel))
-
-/-- Pure `Init` integer square root `⌊√n⌋` with `O(log n)` kernel reduction. -/
-def natSqrt (n : Nat) : Nat :=
-  cond (Nat.ble n 1) n
-    (let p := sqrtUpperAux n 256 2 1
-     natSqrtStep n 1 p.1 p.2)
+abbrev sqrtUpperAux := UALBF.Pure.PrimalityCert.sqrtUpperAux
+abbrev natSqrtStep := UALBF.Pure.PrimalityCert.natSqrtStep
+abbrev natSqrt := UALBF.Pure.PrimalityCert.natSqrt
 
 /-- Smallest odd integer `≥ n`. -/
 def nextOdd (n : Nat) : Nat :=
@@ -99,86 +80,11 @@ def sigmaSquareFromFactors : List (Nat × Nat) → Nat
   | (p, e) :: rest =>
     Nat.mul (sigmaPrimePow p (Nat.mul 2 e)) (sigmaSquareFromFactors rest)
 
-/-- Check the BLS non-square condition for `s = r / (2*f)` and `rem = r % (2*f)`. -/
-def checkBlsNoSquare (f blsS blsR : Nat) : Bool :=
-  cond (Nat.beq blsS 0) true
-    (cond (Nat.blt f blsR) true
-      (cond (Nat.blt (Nat.mul blsR blsR) (Nat.mul 8 blsS)) true
-        (let diff := Nat.sub (Nat.mul blsR blsR) (Nat.mul 8 blsS)
-         let t := natSqrt diff
-         !(Nat.beq (Nat.mul t t) diff))))
-
-mutual
-  /-- Verify a `PrimalityCert` recursively using pure `Init` arithmetic. -/
-  def checkPrimalityCert : PrimalityCert → Bool
-    | .smallPrime n => isPrimeBool n
-    | .pocklington n a f r factors subCerts =>
-      cond (Nat.blt 1 n)
-        (cond (Nat.beq (Nat.mul f r) (Nat.sub n 1))
-          (cond (Nat.blt r f)
-            (cond (Nat.beq (prodPrimePows factors) f)
-              (cond (Nat.beq (modPow a (Nat.sub n 1) n) 1)
-                (checkPocklingtonFactors n a factors subCerts)
-                false)
-              false)
-            false)
-          false)
-        false
-    | .bls n a f r blsS blsR factors subCerts =>
-      let twoF := Nat.mul 2 f
-      let fCube := Nat.mul (Nat.mul f f) f
-      cond (Nat.blt 1 n)
-        (cond (Nat.beq (Nat.mul f r) (Nat.sub n 1))
-          (cond (Nat.beq (Nat.mod f 2) 0)
-            (cond (Nat.beq (Nat.mod r 2) 1)
-              (cond (Nat.blt (Nat.sub n 1) fCube)
-                (cond (Nat.beq blsS (Nat.div r twoF))
-                  (cond (Nat.beq blsR (Nat.mod r twoF))
-                    (cond (checkBlsNoSquare f blsS blsR)
-                      (cond (Nat.beq (prodPrimePows factors) f)
-                        (cond (Nat.beq (modPow a (Nat.sub n 1) n) 1)
-                          (checkPocklingtonFactors n a factors subCerts)
-                          false)
-                        false)
-                      false)
-                    false)
-                  false)
-                false)
-              false)
-            false)
-          false)
-        false
-
-  /-- Verify every prime factor `(q, e)` of `F` has `e ≥ 1`, a valid recursive `PrimalityCert`
-      targeting `q`, and satisfies `a^((n-1)/q) % n ≠ 1` and `gcd(a^((n-1)/q) % n - 1, n) = 1`. -/
-  def checkPocklingtonFactors (n a : Nat) : List (Nat × Nat) → List PrimalityCert → Bool
-    | [], [] => true
-    | (q, e) :: fs, c :: cs =>
-      cond (Nat.ble 1 e)
-        (cond (Nat.beq c.target q)
-          (cond (checkPrimalityCert c)
-            (let x := modPow a (Nat.div (Nat.sub n 1) q) n
-             cond (!(Nat.beq x 1))
-               (cond (Nat.beq (Nat.gcd (Nat.sub x 1) n) 1)
-                 (checkPocklingtonFactors n a fs cs)
-                 false)
-               false)
-            false)
-          false)
-        false
-    | _, _ => false
-end
-
-/-- Verify that each `(p, _)` in `factors` matches its paired `PrimalityCert` in `certs`. -/
-def checkPrimeFactorCerts : List (Nat × Nat) → List PrimalityCert → Bool
-  | [], [] => true
-  | (p, _) :: fs, c :: cs =>
-    cond (Nat.beq c.target p)
-      (cond (checkPrimalityCert c)
-        (checkPrimeFactorCerts fs cs)
-        false)
-      false
-  | _, _ => false
+abbrev checkBlsNoSquare := UALBF.Pure.PrimalityCert.checkBlsNoSquare
+abbrev checkPrimalityCert := UALBF.Pure.PrimalityCert.checkPrimalityCert
+abbrev checkPocklingtonFactors := UALBF.Pure.PrimalityCert.checkPocklingtonFactors
+abbrev checkPocklingtonFactorsMulti := UALBF.Pure.PrimalityCert.checkPocklingtonFactorsMulti
+abbrev checkPrimeFactorCerts := UALBF.Pure.PrimalityCert.checkPrimeFactorCerts
 
 abbrev isPrimeSmall := UALBF.Pure.ReflectivePrimitives.isPrimeSmall
 
