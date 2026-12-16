@@ -292,7 +292,6 @@ MILESTONE_THEOREMS: tuple[str, ...] = (
     "UALBF.Certificate.Soundness.checkShardedCert_sound",
     "UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound",
     "UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound",
-    "UALBF.Certificate.WitnessSoundness.checkSidecarResolutionBundle_sound",
 )
 
 
@@ -429,8 +428,6 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
         "Quasiperfect/Kernel/SmoothnessStraddleCore.lean",
         "Quasiperfect/Kernel/SoundnessTests.lean",
         "Quasiperfect/Kernel/ValuationOrderCore.lean",
-        "Search/BloomFilter.lean",
-        "Search/SearchState.lean",
     }
 )
 

@@ -13,9 +13,8 @@ const bipartThm = getTheoremByName('UALBF.Engine.Bipartition.no_solution_no_qpn'
 const pocklingtonThm = getTheoremByName('UALBF.Pure.Arithmetic.lemma_pocklington_certificate');
 const primalityCertThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound');
 const compositenessWitnessThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound');
-const sidecarBundleThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkSidecarResolutionBundle_sound');
 
-if (!mod8Thm || !bipartThm || !pocklingtonThm || !primalityCertThm || !compositenessWitnessThm || !sidecarBundleThm) {
+if (!mod8Thm || !bipartThm || !pocklingtonThm || !primalityCertThm || !compositenessWitnessThm) {
   throw new Error('Required theorems missing from proof_manifest.json');
 }
 
@@ -112,11 +111,11 @@ const hagisBound = bounds.omega_bounds.hagis1982.proof_bound;
       label="Bipartition congruence: N_R times 2 N_L is congruent to -1 modulo sigma(N_L)"
     />
     <p>
-      When verifying prime candidates, composites, and sidecar records in Phase 4, the pipeline rejects probabilistic
+      When verifying prime candidates and composites in Phase 4, the pipeline rejects probabilistic
       20-base Miller-Rabin sufficiency as an axiom (<code>miller_rabin_20_base_sufficiency.is_axiomatic = {String(bounds.miller_rabin_20_base_sufficiency.is_axiomatic)}</code>)
       and delegates recursive Pocklington and Brillhart–Lehmer–Selfridge (BLS <MathFormula tex={String.raw`F^3 > n - 1`} />)
-      primality certificates, arbitrary-precision compositeness witnesses at all bit widths, and sidecar resolution
-      bundles to the compiled Lean 4 <code>validator</code> CLI backed by <code>WitnessSoundness</code>.
+      primality certificates and arbitrary-precision compositeness witnesses at all bit widths
+      to pure-kernel Lean 4 checkers backed by <code>WitnessSoundness</code>.
     </p>
 
     <RaycastPocklingtonIsland
@@ -133,9 +132,6 @@ const hagisBound = bounds.omega_bounds.hagis1982.proof_bound;
       compositenessWitnessTheorem={compositenessWitnessThm.name}
       compositenessWitnessChecksum={compositenessWitnessThm.checksum}
       compositenessWitnessUrl={theoremSourceUrl(compositenessWitnessThm.file)}
-      sidecarBundleTheorem={sidecarBundleThm.name}
-      sidecarBundleChecksum={sidecarBundleThm.checksum}
-      sidecarBundleUrl={theoremSourceUrl(sidecarBundleThm.file)}
       mr20IsAxiomatic={bounds.miller_rabin_20_base_sufficiency.is_axiomatic}
       prefixStopThreshold={bounds.search_bounds.prefix_stop_threshold.value}
       factorizationUrl={factorizationUrl}

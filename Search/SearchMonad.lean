@@ -1,66 +1,10 @@
 import Mathlib.Data.Nat.Basic
 import Mathlib.Data.Nat.Factorization.Basic
 import Quasiperfect.Basic
-import Search.SearchState
 import Search.CyclotomicGraph
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Coprime3Omega9Cert
 namespace UALBF.Engine
-
-abbrev SearchM := StateRefT SearchState IO
-
--- Suffix bound checks (Rule A)
-def ruleA_pruning (target_bound : Nat) : SearchM Bool := do
-  let s ← get
-  return s.n_l > target_bound
-
--- Deep Divisibility chain checks (Rule B)
-def ruleB_pruning : SearchM Bool := do
-  let s ← get
-  return s.sigma_factors.any (fun sf => s.factors.any (fun f => f.toNat == sf))
-
-/--
-  Rule A soundness for a bounded search.
-  If the partial product `s.n_l` already exceeds `target_bound`, every positive
-  extension `N` of it (every `N` with `s.n_l ∣ N`) also exceeds `target_bound`, so
-  pruning the branch loses no candidate `N ≤ target_bound`. This says nothing about
-  quasiperfect numbers above `target_bound`.
--/
-@[ualbf_core_theorem]
-theorem ruleA_safe (s : SearchState) (target_bound : Nat) (N : Nat)
-    (h_prune : s.n_l > target_bound)
-    (h_ext : s.n_l ∣ N)
-    (h_pos : 0 < N) :
-    target_bound < N :=
-  Nat.lt_of_lt_of_le h_prune (Nat.le_of_dvd h_pos h_ext)
-
-/--
-  Rule B exclusion soundness for the search engine.
-  If every prime in `s.factors` divides `N`, every prime in `s.sigma_factors` divides
-  `σ(p^(2e))` for some exact-valued component `p^(2e) ‖ N`, and `ruleB_pruning` detects
-  a collision between `s.sigma_factors` and `s.factors`, then `N` cannot be quasiperfect.
--/
-@[ualbf_core_theorem]
-theorem ruleB_exclusion_safe (s : SearchState) (N : ℕ)
-    (h_qpn : IsQuasiperfect N)
-    (h_factors : ∀ f ∈ s.factors.toList, f.toNat ∣ N)
-    (h_sigma_factors : ∀ sf ∈ s.sigma_factors.toList,
-      sf.Prime ∧ ∃ p e, p.Prime ∧ ExactValuation p (2 * e) N ∧ sf ∣ sigma (p ^ (2 * e)))
-    (h_collision : s.sigma_factors.any (fun sf => s.factors.any (fun f => f.toNat == sf)) = true) :
-    False := by
-  rw [Array.any_eq_true] at h_collision
-  obtain ⟨i, hi, h_inner⟩ := h_collision
-  rw [Array.any_eq_true] at h_inner
-  obtain ⟨j, hj, h_eq⟩ := h_inner
-  have h_eq' : (s.factors[j]).toNat = s.sigma_factors[i] := beq_iff_eq.mp h_eq
-  have hf_mem : s.factors[j] ∈ s.factors.toList := Array.getElem_mem_toList hj
-  have hsf_mem : s.sigma_factors[i] ∈ s.sigma_factors.toList := Array.getElem_mem_toList hi
-  have hsf_dvd_N : s.sigma_factors[i] ∣ N := by
-    rw [← h_eq']
-    exact h_factors _ hf_mem
-  obtain ⟨hsf_prime, p, e, hp_prime, h_exact, hsf_dvd_sigma⟩ := h_sigma_factors _ hsf_mem
-  exact UALBF.QPN.BasicProperties.qpn_exact_val_sigma_not_dvd
-    h_qpn hp_prime hsf_prime h_exact hsf_dvd_sigma hsf_dvd_N
 
 /--
   Prasad-Sunitha Search Tree Component Bounding Theorem.

@@ -14,8 +14,6 @@ import Quasiperfect.Kernel.WitnessCore
 Proves soundness of the pure-Init executable witness checkers in `UALBF.Certificate.WitnessCore`:
 - `checkPrimalityCert_sound`: `checkPrimalityCert cert = true → cert.target.Prime`
 - `checkCompositenessWitness_sound`: `checkCompositenessWitness w = true → ¬ w.candidate.Prime`
-- `checkSidecarResolution_sound`: `checkSidecarResolution entry = true → SidecarResolutionValid entry`
-- `checkSidecarResolutionBundle_sound`: lifts entry soundness to bundles.
 
 Zero `sorry`, zero `admit`, zero custom axioms, and zero `native_decide`.
 -/
@@ -39,15 +37,7 @@ theorem checkCompositenessWitness_sound (w : CompositenessWitness)
     (h : checkCompositenessWitness w = true) : ¬ w.candidate.Prime :=
   UALBF.Pure.PrimalityCert.checkCompositenessWitness_sound w h
 
-/-! ## Soundness of `checkSidecarResolution` -/
-
-/-- Mathematical validity predicate for a sidecar resolution witness entry against `targetBound`. -/
-def SidecarResolutionValid (targetBound : Nat) : SidecarResolutionEntry → Prop
-  | .unresolved w => w.z > 0 ∧ sigma (w.z ^ 2) ≠ w.requiredSR
-  | .overflow w =>
-    1 < w.p ∧ 1 ≤ w.pow ∧ w.pPow = w.p ^ w.pow ∧ w.sigmaPPow = sigmaPrimePow w.p w.pow ∧
-    targetBound ≤ w.thresholdBound ∧
-    (2 ^ 511 ≤ w.pPow ∨ 2 ^ 511 ≤ w.sigmaPPow ∨ targetBound < w.pPow)
+/-! ## Factorization & Divisor-Sum Soundness Helpers -/
 
 private lemma sigmaPrimePow_eq_sigma_prime_pow (p k : Nat) (hp : p.Prime) :
     sigmaPrimePow p k = sigma (p ^ k) := by
@@ -132,88 +122,6 @@ private lemma sigmaSquareFromFactors_eq_sigma (prev : Nat) (fs : List (Nat × Na
         exact (Nat.Coprime.sum_divisors_mul hcop).symm
       · simp at hinc
     · simp at hinc
-
-private lemma shiftLeft_one_eq_pow (k : Nat) : Nat.shiftLeft 1 k = 2 ^ k := by
-  change 1 <<< k = 2 ^ k
-  rw [Nat.shiftLeft_eq, one_mul]
-
-/-- Global soundness theorem for a single sidecar resolution witness entry against `targetBound`. -/
-@[ualbf_core_theorem]
-theorem checkSidecarResolution_sound (targetBound : Nat) (entry : SidecarResolutionEntry)
-    (h : checkSidecarResolution targetBound entry = true) :
-    SidecarResolutionValid targetBound entry := by
-  cases entry with
-  | unresolved w =>
-    unfold checkSidecarResolution checkUnresolvedResolution at h
-    simp only [cond_eq_ite, nat_blt_eq_decide, nat_beq_eq_beq, decide_eq_true_eq, beq_iff_eq] at h
-    split at h
-    · rename_i hz_pos
-      split at h
-      · rename_i hinc
-        split at h
-        · rename_i hprod
-          split at h
-          · rename_i hcerts
-            split at h
-            · rename_i hsig
-              simp only [Bool.not_eq_true', beq_eq_false_iff_ne] at h
-              have hprimes := checkPrimeFactorCerts_sound w.factors w.primeCerts hcerts
-              have hsig_eq : sigmaSquareFromFactors w.factors = sigma (w.z ^ 2) := by
-                rw [← hprod]
-                exact sigmaSquareFromFactors_eq_sigma 0 w.factors hinc hprimes
-              refine ⟨hz_pos, ?_⟩
-              rw [← hsig_eq, hsig]
-              exact h
-            · simp at h
-          · simp at h
-        · simp at h
-      · simp at h
-    · simp at h
-  | overflow w =>
-    unfold checkSidecarResolution checkOverflowWitness at h
-    simp only [cond_eq_ite, nat_blt_eq_decide, nat_ble_eq_decide, nat_beq_eq_beq, nat_pow_eq,
-      decide_eq_true_eq, beq_iff_eq] at h
-    have hthresh : overflowBitThreshold = 2 ^ 511 := shiftLeft_one_eq_pow 511
-    split at h
-    · rename_i hp1
-      split at h
-      · rename_i hpow1
-        split at h
-        · rename_i hppow
-          split at h
-          · rename_i hsig
-            split at h
-            · rename_i hbound_le
-              refine ⟨hp1, hpow1, hppow, hsig, hbound_le, ?_⟩
-              split at h
-              · rename_i h1; rw [hthresh] at h1; exact Or.inl h1
-              · split at h
-                · rename_i h2; rw [hthresh] at h2; exact Or.inr (Or.inl h2)
-                · exact Or.inr (Or.inr (of_decide_eq_true h))
-            · simp at h
-          · simp at h
-        · simp at h
-      · simp at h
-    · simp at h
-
-/-- Soundness theorem for a complete sidecar resolution witness bundle against `targetBound`. -/
-@[ualbf_core_theorem]
-theorem checkSidecarResolutionBundle_sound (targetBound : Nat)
-    (entries : List SidecarResolutionEntry)
-    (h : checkSidecarResolutionBundle targetBound entries = true) :
-    ∀ e ∈ entries, SidecarResolutionValid targetBound e := by
-  induction entries with
-  | nil => intro _ hm; simp at hm
-  | cons e rest ih =>
-    unfold checkSidecarResolutionBundle at h
-    rw [cond_eq_ite] at h
-    split at h
-    · rename_i he
-      intro x hx
-      rcases List.mem_cons.mp hx with rfl | hrest
-      · exact checkSidecarResolution_sound targetBound x he
-      · exact ih h x hrest
-    · simp at h
 
 /-! ## Witness-Checked Primality & Suffix Divisor-Sum Soundness -/
 
@@ -300,30 +208,5 @@ private def sampleCompositenessWitness91 : CompositenessWitness :=
 
 theorem sample_mr_91_composite : ¬ Nat.Prime 91 :=
   checkCompositenessWitness_sound sampleCompositenessWitness91 (by decide)
-
-private def forgedOverflowWitnessZeroThreshold : OverflowWitness :=
-  { p := 3, pow := 2, pPow := 9, sigmaPPow := 13, thresholdBound := 0 }
-
-private def forgedOverflowWitnessLowThreshold : OverflowWitness :=
-  { p := 3, pow := 5, pPow := 243, sigmaPPow := 364, thresholdBound := 50 }
-
-private def validOverflowWitnessAboveTarget : OverflowWitness :=
-  { p := 3, pow := 5, pPow := 243, sigmaPPow := 364, thresholdBound := 100 }
-
-theorem sample_forged_overflow_zero_threshold_rejected :
-    checkOverflowWitness 100 forgedOverflowWitnessZeroThreshold = false := by
-  decide
-
-theorem sample_forged_overflow_low_threshold_rejected :
-    checkOverflowWitness 100 forgedOverflowWitnessLowThreshold = false := by
-  decide
-
-theorem sample_valid_overflow_above_target_accepted :
-    checkOverflowWitness 100 validOverflowWitnessAboveTarget = true := by
-  decide
-
-theorem sample_valid_overflow_above_target_sound :
-    SidecarResolutionValid 100 (.overflow validOverflowWitnessAboveTarget) :=
-  checkSidecarResolution_sound 100 (.overflow validOverflowWitnessAboveTarget) (by decide)
 
 end UALBF.Certificate.WitnessSoundness

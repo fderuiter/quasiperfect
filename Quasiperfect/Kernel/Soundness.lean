@@ -44,20 +44,4 @@ theorem checkShardedCert_sound (root : CertTree) (bound : Nat)
     ∀ N ≤ bound, ¬ IsQuasiperfect N :=
   Tree.checkShardedCert_sound root bound specs shards h
 
-/--
-  Global Compositional Soundness Theorem for Streaming Sharded Proof-Tree Bundles.
-  If the skeleton passes `checkSkeletonNode` and every shard's event stream passes
-  `UALBF.Certificate.StreamChecker.runStreamCheck`, then no quasiperfect number
-  `N ≤ bound` exists.
--/
-@[ualbf_core_theorem]
-theorem checkShardedStreamCert_sound (root : CertTree) (bound : Nat)
-    (specs : List ShardSpec) (shardEvents : String → Option (List StreamChecker.ShardEvent))
-    (hskel : checkSkeletonNode root BranchCtx.root bound specs = true)
-    (hstreams : ∀ spec ∈ specs,
-      ∃ evs, shardEvents spec.shardId = some evs ∧
-        StreamChecker.runStreamCheck spec.expectedCtx bound (sortShardSpecs specs) spec.level evs = .ok ()) :
-    ∀ N ≤ bound, ¬ IsQuasiperfect N :=
-  Tree.checkShardedStreamCert_sound root bound specs shardEvents hskel hstreams
-
 end UALBF.Certificate.Soundness

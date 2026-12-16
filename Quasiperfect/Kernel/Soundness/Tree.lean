@@ -1,4 +1,3 @@
-import Quasiperfect.Kernel.StreamChecker
 import Quasiperfect.Kernel.WitnessSoundness
 import Quasiperfect.Kernel.Soundness.Leaves
 /-!
@@ -8,9 +7,8 @@ Unifies the structural tree-induction soundness proofs for `checkNode`,
 `checkSkeletonNodeSorted`, `checkSkeletonNode`, and `checkShardTreeWithSpecs`
 behind a single parameterized checker `checkTreeWith` and one induction theorem
 `checkTreeWith_sound_of`, deriving `checkSkeletonNode_sound_of`,
-`checkNode_sound`, `checkSkeletonNode_sound`, `Tree.checkCert_sound`,
-`Tree.checkShardedCert_sound`, and `Tree.checkShardedStreamCert_sound` as
-short corollaries.
+`checkNode_sound`, `checkSkeletonNode_sound`, `Tree.checkCert_sound`, and
+`Tree.checkShardedCert_sound` as short corollaries.
 -/
 
 namespace UALBF.Certificate.Soundness
@@ -1075,28 +1073,6 @@ theorem checkShardedCert_sound (root : CertTree) (bound : Nat)
       split at hsp
       · exact ⟨st, rfl, checkShardTree_imp_withSpecs st spec.expectedCtx bound (sortShardSpecs specs) spec.level hsp⟩
       · exact ⟨st, rfl, hsp⟩
-  intro N hN_le h_qpn
-  exact checkSkeletonNode_sound root BranchCtx.root bound N specs shards hskel hshards
-    (ctxHolds_root (qpn_is_odd_square h_qpn).1) hN_le h_qpn
-
-/-- Global compositional soundness corollary for streaming sharded `runStreamCheck`. -/
-theorem checkShardedStreamCert_sound (root : CertTree) (bound : Nat)
-    (specs : List ShardSpec) (shardEvents : String → Option (List StreamChecker.ShardEvent))
-    (hskel : checkSkeletonNode root BranchCtx.root bound specs = true)
-    (hstreams : ∀ spec ∈ specs,
-      ∃ evs, shardEvents spec.shardId = some evs ∧
-        StreamChecker.runStreamCheck spec.expectedCtx bound (sortShardSpecs specs) spec.level evs = .ok ()) :
-    ∀ N ≤ bound, ¬ IsQuasiperfect N := by
-  let shards : String → Option CertTree := fun id =>
-    (shardEvents id).bind StreamChecker.parseTreeEvents
-  have hshards : ∀ spec ∈ specs, ∃ shardTree, shards spec.shardId = some shardTree ∧
-      checkShardTreeWithSpecs shardTree spec.expectedCtx bound (sortShardSpecs specs) spec.level = true := by
-    intro spec hmem
-    rcases hstreams spec hmem with ⟨evs, hevs, hok⟩
-    rcases StreamChecker.runStream_sound spec.expectedCtx bound (sortShardSpecs specs) spec.level evs hok with
-      ⟨tree, hparse, hcheck⟩
-    refine ⟨tree, ?_, hcheck⟩
-    simp [shards, hevs, hparse]
   intro N hN_le h_qpn
   exact checkSkeletonNode_sound root BranchCtx.root bound N specs shards hskel hshards
     (ctxHolds_root (qpn_is_odd_square h_qpn).1) hN_le h_qpn
