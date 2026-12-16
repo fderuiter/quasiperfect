@@ -139,4 +139,25 @@ def lookupBTree {α : Type} (x : Nat) : BTree α → Option α
     cond (Nat.beq x k) (some v)
       (cond (Nat.blt x k) (lookupBTree x l) (lookupBTree x r))
 
+/-- In-order flattening of a `BTree` into a `List` of stored values. -/
+def btreeToList {α : Type} : BTree α → List α
+  | .empty => []
+  | .node _ v l r => btreeToList l ++ [v] ++ btreeToList r
+
+/-- Universal predicate lifting `P : α → Prop` to every value stored in a `BTree`. -/
+inductive BTreeAll {α : Type} (P : α → Prop) : BTree α → Prop where
+  | empty : BTreeAll P .empty
+  | node {k : Nat} {v : α} {l r : BTree α} :
+      P v → BTreeAll P l → BTreeAll P r → BTreeAll P (.node k v l r)
+
+/-- If every value in `t` satisfies `f x = true`, then `(btreeToList t).all f = true`. -/
+theorem btreeAll_toList {α : Type} {f : α → Bool} {t : BTree α}
+    (h : BTreeAll (fun x => f x = true) t) : (btreeToList t).all f = true := by
+  induction h with
+  | empty => rfl
+  | node hv _ _ ihl ihr =>
+    simp only [btreeToList, List.all_append, List.all_cons, List.all_nil, Bool.and_true,
+      Bool.and_eq_true]
+    exact ⟨⟨ihl, hv⟩, ihr⟩
+
 end UALBF.Pure.ReflectivePrimitives

@@ -431,4 +431,49 @@ lemma sigmaPP_eq_sigma {p e : ℕ} (hp : p.Prime) : sigmaPP p e = sigma (p ^ e) 
   simp only [nat_div_eq, nat_sub_eq, nat_pow_eq, nat_add_eq]
   rw [← hmul, Nat.mul_div_cancel _ hp_sub]
 
+/-! ### Part 4: Binary Search Tree (`BTree`) Membership and Soundness Lemmas -/
+
+/-- Every value returned by `lookupBTree` belongs to `btreeToList t`. -/
+theorem lookupBTree_mem_toList {α : Type} {x : Nat} {t : BTree α} {v : α}
+    (h : lookupBTree x t = some v) : v ∈ btreeToList t := by
+  induction t with
+  | empty => simp [lookupBTree] at h
+  | node k w l r ihl ihr =>
+    unfold lookupBTree at h
+    simp only [cond_eq_ite] at h
+    split at h
+    · cases h
+      simp [btreeToList]
+    · split at h
+      · simp [btreeToList, ihl h]
+      · simp [btreeToList, ihr h]
+
+/-- Equivalence between structural `BTreeAll P t` and membership in `btreeToList t`. -/
+theorem btreeAll_iff_mem_toList {α : Type} {P : α → Prop} {t : BTree α} :
+    BTreeAll P t ↔ ∀ v ∈ btreeToList t, P v := by
+  constructor
+  · intro hall
+    induction hall with
+    | empty => intro _ hmem; simp [btreeToList] at hmem
+    | node hv _ _ ihl ihr =>
+      intro u hmem
+      simp only [btreeToList, List.mem_append, List.mem_singleton] at hmem
+      rcases hmem with (hl | rfl) | hr
+      · exact ihl u hl
+      · exact hv
+      · exact ihr u hr
+  · intro hmem
+    induction t with
+    | empty => exact .empty
+    | node k w l r ihl ihr =>
+      refine .node ?_ ?_ ?_
+      · exact hmem w (by simp [btreeToList])
+      · exact ihl (fun u hu => hmem u (by simp [btreeToList, hu]))
+      · exact ihr (fun u hu => hmem u (by simp [btreeToList, hu]))
+
+/-- Soundness of `lookupBTree`: if `BTreeAll P t` and `lookupBTree x t = some v`, then `P v`. -/
+theorem lookupBTree_sound {α : Type} {P : α → Prop} {x : Nat} {t : BTree α} {v : α}
+    (hall : BTreeAll P t) (h : lookupBTree x t = some v) : P v :=
+  (btreeAll_iff_mem_toList.mp hall) v (lookupBTree_mem_toList h)
+
 end UALBF.Pure.ReflectivePrimitives
