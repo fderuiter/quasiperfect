@@ -32,7 +32,7 @@ supportInterpreter = true
 
 [[lean_exe]]
 name = "zsqrt2-hunter"
-root = "Search.ZSqrt2Hunter"
+root = "Search.ZSqrt2HunterMain"
 
 [[lean_exe]]
 name = "cert-emitter"

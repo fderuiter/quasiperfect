@@ -665,7 +665,7 @@ private def coreTargets : Array String :=
   #["NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"]
 
 private def standaloneSearchExecutables : Array Name :=
-  #[`Search.ExportManifest, `Search.CertEmitterMain]
+  #[`Search.ExportManifest, `Search.CertEmitterMain, `Search.ZSqrt2HunterMain]
 
 private def discoverLeanModulesAux (dir : System.FilePath) (modPrefix : Name) :
     Nat → IO (Array Name)

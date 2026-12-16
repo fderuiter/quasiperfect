@@ -582,6 +582,3 @@ def run (args : List String) : IO UInt32 := do
   return 0
 
 end Search.ZSqrt2Hunter
-
-def main (args : List String) : IO UInt32 :=
-  Search.ZSqrt2Hunter.run args
