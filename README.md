@@ -97,12 +97,16 @@ A **quasiperfect number** (QPN) is a positive integer $N$ satisfying $\sigma(N) 
 Build the Lean 4 proof library and export the theorem manifest from the repository root, or run the zero-compilation Python reference search immediately:
 
 ```bash
-# 1. Fetch Mathlib4 cache, build all Lean 4 libraries, and export the manifest
+# 1. Fetch Mathlib4 cache, build all Lean 4 libraries and executables, and export the manifest
 lake exe cache get
-lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest
+lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest zsqrt2-hunter cert-emitter
 lake exe export-manifest --output manifest.json
 
-# 2. Emit and locally verify a proof tree using the pure-Python reference search
+# 2. Run the standalone Search CLI executables (outside the TCB)
+lake exe zsqrt2-hunter --prefix 7 --json
+lake exe cert-emitter
+
+# 3. Emit and locally verify a proof tree using the pure-Python reference search
 cd ualbf-project
 make reference-proof-tree
 ```
@@ -165,7 +169,7 @@ make site-check
 
 ```bash
 make                      # Fetch Mathlib4 cache and build all Lean 4 proof targets
-make lean                 # Build Lean 4 libraries and export-manifest executable
+make lean                 # Build Lean 4 libraries and executables (export-manifest, zsqrt2-hunter, cert-emitter)
 make export-manifest      # Run lake exe export-manifest to emit manifest.json
 make reference-proof-tree # Run pure-Python reference search proof-tree check
 make check                # Run check-core, check-python, check-paper, and site-check
@@ -175,8 +179,12 @@ make help                 # List all Makefile targets
 **Lean 4 pure-kernel verification and paper build (CI parity):**
 
 ```bash
-lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest
+lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest zsqrt2-hunter cert-emitter
 lake exe export-manifest --output manifest.json
+lake exe zsqrt2-hunter --help
+lake exe zsqrt2-hunter --prefix 7 --json
+lake exe cert-emitter --help
+lake exe cert-emitter
 (cd ualbf-project/paper && make all)
 ```
 

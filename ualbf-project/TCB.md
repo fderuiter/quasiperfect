@@ -15,6 +15,8 @@ Every theorem and certified lower bound in this repository is checked directly b
   - Zero-Mathlib shard modules (`QuasiperfectCerts/Bound10CertShard0.lean`..`QuasiperfectCerts/Bound10CertShard2.lean`, importing only `Quasiperfect/Kernel/Core.lean`) and the skeleton in `QuasiperfectCerts/Bound10Cert.lean` are verified directly by kernel `decide` (no `native_decide`, no `Lean.ofReduceBool`, no compiled C runtime, no JSON decoder, and no FFI bridge).
   - `UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10` (`∀ N < 10^10, ¬ IsQuasiperfect N`) is verified purely in the Lean 4 kernel, and `lake exe export-manifest` audits axioms directly from the compiled Lean environment.
   - Pure-kernel omega-bound certificates use `Quasiperfect/Kernel/HagisCohenCore.lean` and `Quasiperfect/Kernel/HagisCohenVerifier.lean`.
+  - Pure-kernel Farkas-dual LP discharging and RUP/LRAT proof-compression certificates use the zero-Mathlib `Quasiperfect/Kernel/CompressionCore.lean` checkers paired with `Quasiperfect/Kernel/FarkasLP.lean` (`checkFarkasCert_sound`, `qpn_farkas_discharging_sound`) and `Quasiperfect/Kernel/LRATBridge.lean` (`checkLRAT_sound`, `lrat_qpn_refutation_sound`).
+  - Pure-kernel sharded second-largest prime factor lower-bound certificates use the zero-Mathlib `Quasiperfect/Kernel/SecondLargestCore.lean` checkers paired with `Quasiperfect/Kernel/SecondLargestVerifier.lean` (`verifySecondLargestBoundSharded_sound`).
 
 ## 2. Pure-Init Primality, Compositeness, and Sidecar Resolution Checkers
 
@@ -39,6 +41,8 @@ In `manifest.json` (`bounds.omega_bounds`), `omega_bounds.hagis1982` records `pr
 
 The following components are outside the mathematical TCB and do not affect the validity of any Lean 4 theorem:
 
+- `lake exe zsqrt2-hunter` (`Search/ZSqrt2Hunter.lean`, `Search/ZSqrt2HunterMain.lean`): Standalone $\mathbb{Z}[\sqrt{-2}]$ Coppersmith-LLL small-roots hunter outside the mathematical TCB; emits diagnostic text/JSON reports without affecting any kernel-checked theorem.
+- `lake exe cert-emitter` (`Search/CertEmitter.lean`, `Search/CertEmitterMain.lean`): Standalone Farkas-dual LP and LRAT witness emitter outside the mathematical TCB; shares `Quasiperfect/Kernel/CompressionCore.lean` types to emit and self-check witnesses while formal soundness rests exclusively on the Lean 4 kernel checkers.
 - `ualbf-project/reference_search.py`: Pure-Python educational/reference implementation of the branch-and-bound search over small bounds.
 - `ualbf-project/paper/` and `site/`: LaTeX manuscript sources, paper validation scripts, and the Astro static proof explorer (all consuming the unified `manifest.json` directly from `lake exe export-manifest`).
 

@@ -16,7 +16,7 @@ PYTHON_QUALITY_ARGS := $(strip $(if $(filter 1,$(SKIP_LITERALS_CHECK)),--skip-li
 # Usage:
 #   make                      — Build Lean 4 proofs and materialize manifests
 #   make lean-cache           — Fetch precompiled Mathlib4 .olean cache (non-fatal if offline)
-#   make lean                 — Build Lean 4 proof libraries and executables
+#   make lean                 — Build Lean 4 proof libraries and executables (export-manifest, zsqrt2-hunter, cert-emitter)
 #   make reference-proof-tree — Emit and locally verify a proof-tree certificate via the pure-Python reference search
 #   make clean                — Clean Lean build artifacts
 #   make check                — Run check-core, check-python, check-paper, and site-check targets
