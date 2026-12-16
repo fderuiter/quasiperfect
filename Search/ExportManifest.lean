@@ -572,7 +572,8 @@ private structure VerifiedBoundsBundle where
 
 private def isQuasiperfectName : Name := `UALBF.IsQuasiperfect
 
-private def verifyPureTheorem (declName : Name) : MetaM (Name × TheoremVal) := do
+private def verifyPureTheorem (auditedRecords : Std.HashMap String TheoremRecord)
+    (declName : Name) : MetaM (Name × TheoremVal) := do
   let env ← getEnv
   let some ci := env.find? declName
     | throwError "Bound verification failed for {declName}: declaration not found in Lean.Environment"
@@ -581,9 +582,14 @@ private def verifyPureTheorem (declName : Name) : MetaM (Name × TheoremVal) := 
   let some modIdx := env.getModuleIdxFor? declName
     | throwError "Bound verification failed for {declName}: could not resolve defining module"
   let modName := env.header.moduleNames[modIdx.toNat]!
-  let (axNames, usesSorry, usesReduceBool, custom) ← collectDeclAxioms declName
-  if usesSorry || usesReduceBool || !custom.isEmpty then
-    throwError "Bound verification failed for {declName} ({modName}): non-pure-kernel axioms {axNames.toList}"
+  match auditedRecords.get? declName.toString with
+  | some rec =>
+    if !rec.pureKernel || rec.usesSorry || rec.usesOfReduceBool || !rec.customAxioms.isEmpty then
+      throwError "Bound verification failed for {declName} ({modName}): non-pure-kernel axioms {rec.axioms.toList}"
+  | none =>
+    let (axNames, usesSorry, usesReduceBool, custom) ← collectDeclAxioms declName
+    if usesSorry || usesReduceBool || !custom.isEmpty then
+      throwError "Bound verification failed for {declName} ({modName}): non-pure-kernel axioms {axNames.toList}"
   return (modName, val)
 
 private def extractNatExprAux : Nat → Expr → MetaM (Option Nat)
@@ -615,9 +621,10 @@ private def hasQuasiperfectHyp (fvars : Array Expr) : MetaM Bool := do
       return true
   return false
 
-private def verifyLeLowerBound (declName : Name) (expectedRhsConst? : Option Name)
+private def verifyLeLowerBound (auditedRecords : Std.HashMap String TheoremRecord)
+    (declName : Name) (expectedRhsConst? : Option Name)
     (includeLog10 : Bool := false) : MetaM VerifiedNatBound := do
-  let (modName, val) ← verifyPureTheorem declName
+  let (modName, val) ← verifyPureTheorem auditedRecords declName
   let boundVal ← Meta.forallTelescopeReducing val.type fun fvars body => do
     if !(← hasQuasiperfectHyp fvars) then
       throwError "Bound verification failed for {declName}: missing IsQuasiperfect hypothesis"
@@ -644,8 +651,9 @@ private def verifyLeLowerBound (declName : Name) (expectedRhsConst? : Option Nam
     includeLog10 := includeLog10
   }
 
-private def verifyExistsPrimeFactorGeBound (declName : Name) : MetaM VerifiedNatBound := do
-  let (modName, val) ← verifyPureTheorem declName
+private def verifyExistsPrimeFactorGeBound (auditedRecords : Std.HashMap String TheoremRecord)
+    (declName : Name) : MetaM VerifiedNatBound := do
+  let (modName, val) ← verifyPureTheorem auditedRecords declName
   let boundVal ← Meta.forallTelescopeReducing val.type fun fvars body => do
     if !(← hasQuasiperfectHyp fvars) then
       throwError "Bound verification failed for {declName}: missing IsQuasiperfect hypothesis"
@@ -678,9 +686,10 @@ private def verifyExistsPrimeFactorGeBound (declName : Name) : MetaM VerifiedNat
     value := boundVal
   }
 
-private def verifyTheoremShape (declName : Name) (expectedConst : Name) :
+private def verifyTheoremShape (auditedRecords : Std.HashMap String TheoremRecord)
+    (declName : Name) (expectedConst : Name) :
     MetaM VerifiedTheoremRef := do
-  let (modName, val) ← verifyPureTheorem declName
+  let (modName, val) ← verifyPureTheorem auditedRecords declName
   Meta.forallTelescopeReducing val.type fun fvars body => do
     let hasHyp ← hasQuasiperfectHyp fvars
     let bodyHasQpn := body.getUsedConstants.contains isQuasiperfectName
@@ -700,12 +709,13 @@ private def verifyCrossCheckedConstant (bound : VerifiedNatBound) (constName : S
     throwError "Bound verification failed for {bound.theoremName}: theorem proves {bound.value}, but {constName} is {expectedConstVal}"
   return bound
 
-private def verifyOptionalBoundCert (declName : Name) :
+private def verifyOptionalBoundCert (auditedRecords : Std.HashMap String TheoremRecord)
+    (declName : Name) :
     MetaM (Option (VerifiedNatBound × Nat)) := do
   let env ← getEnv
   let some _ := env.find? declName
     | return none
-  let (modName, val) ← verifyPureTheorem declName
+  let (modName, val) ← verifyPureTheorem auditedRecords declName
   let boundVal ← Meta.forallTelescopeReducing val.type fun fvars body => do
     let body := body.consumeMData
     let hasHyp ← hasQuasiperfectHyp fvars
@@ -730,48 +740,49 @@ private def verifyOptionalBoundCert (declName : Name) :
   }
   return some (recBound, log10Floor boundVal)
 
-private def verifyAllBounds : MetaM VerifiedBoundsBundle := do
+private def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord) :
+    MetaM VerifiedBoundsBundle := do
   -- 1. Cross-verify omega_bounds against compiled theorems and NumberTheory.Constants
   let omegaPrasadSunitha ← verifyCrossCheckedConstant
-    (← verifyLeLowerBound `UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16 (some `Nat.primeFactors))
+    (← verifyLeLowerBound auditedRecords `UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16 (some `Nat.primeFactors))
     "UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND"
     UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND
   let omegaDiv5Coprime3 ← verifyCrossCheckedConstant
-    (← verifyLeLowerBound `UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 (some `Nat.primeFactors))
+    (← verifyLeLowerBound auditedRecords `UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 (some `Nat.primeFactors))
     "UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND"
     UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND
   let omegaHagis1982 ← verifyCrossCheckedConstant
-    (← verifyLeLowerBound `UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound (some `Nat.primeFactors))
+    (← verifyLeLowerBound auditedRecords `UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound (some `Nat.primeFactors))
     "UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND"
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND
   let omegaNotDiv15 ←
-    verifyLeLowerBound `UALBF.QPN.PrasadSunitha.qpn_not_div_15_omega_ge_8 (some `Nat.primeFactors)
+    verifyLeLowerBound auditedRecords `UALBF.QPN.PrasadSunitha.qpn_not_div_15_omega_ge_8 (some `Nat.primeFactors)
 
   -- 2. Analytical lower bounds (Quasiperfect.AnalyticalLowerBound)
   let lbUnconditional ←
-    verifyLeLowerBound `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional none true
+    verifyLeLowerBound auditedRecords `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional none true
   let lbDiv3 ←
-    verifyLeLowerBound `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_div_3 none true
+    verifyLeLowerBound auditedRecords `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_div_3 none true
   let lbCoprime3 ←
-    verifyLeLowerBound `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_3 none true
+    verifyLeLowerBound auditedRecords `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_3 none true
   let lbCoprime15 ←
-    verifyLeLowerBound `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_15 none true
+    verifyLeLowerBound auditedRecords `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_15 none true
 
   -- 3. Prime factor bounds (Quasiperfect.LargestPrimeFactor & Quasiperfect.SmoothnessBound)
   let lpfN ←
-    verifyLeLowerBound `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_97
+    verifyLeLowerBound auditedRecords `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_97
       (some `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor)
   let secondLpfN ←
-    verifyLeLowerBound `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_53
+    verifyLeLowerBound auditedRecords `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_53
       (some `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor)
   let lpfProduct ←
-    verifyLeLowerBound
+    verifyLeLowerBound auditedRecords
       `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_secondLargestPrimeFactor_ge_5141
       (some `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor)
   let lpfSigmaPrimary ←
-    verifyExistsPrimeFactorGeBound `UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_139
+    verifyExistsPrimeFactorGeBound auditedRecords `UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_139
   let lpfSigmaEquiv ←
-    verifyExistsPrimeFactorGeBound `UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139
+    verifyExistsPrimeFactorGeBound auditedRecords `UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139
   if lpfSigmaPrimary.value != lpfSigmaEquiv.value then
     throwError "Bound verification failed: {lpfSigmaPrimary.theoremName} ({lpfSigmaPrimary.value}) != {lpfSigmaEquiv.theoremName} ({lpfSigmaEquiv.value})"
   let lpfSigma : VerifiedSigmaPrimeBound := {
@@ -781,17 +792,17 @@ private def verifyAllBounds : MetaM VerifiedBoundsBundle := do
 
   -- 4. Multiplicity bounds (Quasiperfect.MultiplicityBounds)
   let bigOmegaUncond ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_20 (some `Nat.factorization)
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_20 (some `Nat.factorization)
   let bigOmegaDiv15 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_20_div_15 (some `Nat.factorization)
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_20_div_15 (some `Nat.factorization)
   let bigOmegaDiv3Not5 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_3_not_div_5
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_3_not_div_5
       (some `Nat.factorization)
   let bigOmegaDiv5Cop3 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_5_coprime_3
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_5_coprime_3
       (some `Nat.factorization)
   let bigOmegaCop15 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_32_coprime_15
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_32_coprime_15
       (some `Nat.factorization)
   let bigOmegaN : VerifiedBranchedNatBound := {
     unconditional := bigOmegaUncond
@@ -804,16 +815,16 @@ private def verifyAllBounds : MetaM VerifiedBoundsBundle := do
   }
 
   let bigOmega2N1Uncond ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_7
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_7
       (some `Nat.factorization)
   let bigOmega2N1NotDiv15 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_8_not_div_15
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_8_not_div_15
       (some `Nat.factorization)
   let bigOmega2N1Cop3 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_9_coprime_3
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_9_coprime_3
       (some `Nat.factorization)
   let bigOmega2N1Cop15 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_16_coprime_15
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_16_coprime_15
       (some `Nat.factorization)
   let bigOmegaTwoNPlusOne : VerifiedBranchedNatBound := {
     unconditional := bigOmega2N1Uncond
@@ -826,17 +837,17 @@ private def verifyAllBounds : MetaM VerifiedBoundsBundle := do
 
   -- 5. Divisor count bounds (Quasiperfect.MultiplicityBounds)
   let tauUncond ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_8505 (some `Nat.divisors)
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_8505 (some `Nat.divisors)
   let tauDiv15 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_8505_div_15 (some `Nat.divisors)
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_8505_div_15 (some `Nat.divisors)
   let tauDiv3Not5 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_30375_div_3_not_div_5
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_30375_div_3_not_div_5
       (some `Nat.divisors)
   let tauDiv5Cop3 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_45927_div_5_coprime_3
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_45927_div_5_coprime_3
       (some `Nat.divisors)
   let tauCop15 ←
-    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_43046721_coprime_15
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_43046721_coprime_15
       (some `Nat.divisors)
   let tauN : VerifiedBranchedNatBound := {
     unconditional := tauUncond
@@ -850,18 +861,18 @@ private def verifyAllBounds : MetaM VerifiedBoundsBundle := do
 
   -- 6. Effective omega upper bounds (Quasiperfect.UpperBoundByOmega)
   let upperByOmega ←
-    verifyTheoremShape `UALBF.QPN.UpperBoundByOmega.qpn_upper_bound_by_omega
+    verifyTheoremShape auditedRecords `UALBF.QPN.UpperBoundByOmega.qpn_upper_bound_by_omega
       `UALBF.QPN.UpperBoundByOmega.omegaUpperBound
   let upperOfOmegaLe ←
-    verifyTheoremShape `UALBF.QPN.UpperBoundByOmega.qpn_upper_bound_of_omega_le
+    verifyTheoremShape auditedRecords `UALBF.QPN.UpperBoundByOmega.qpn_upper_bound_of_omega_le
       `UALBF.QPN.UpperBoundByOmega.omegaUpperBound
   let finiteOfOmegaLe ←
-    verifyTheoremShape `UALBF.QPN.UpperBoundByOmega.qpn_finite_of_omega_le
+    verifyTheoremShape auditedRecords `UALBF.QPN.UpperBoundByOmega.qpn_finite_of_omega_le
       `Set.Finite
 
   -- 7. Optional sharded certificate bound (QuasiperfectCerts.Bound10Cert)
   let optionalBound10Cert ←
-    verifyOptionalBoundCert `UALBF.Certificate.Bound10Cert.no_qpn_le_10_10
+    verifyOptionalBoundCert auditedRecords `UALBF.Certificate.Bound10Cert.no_qpn_le_10_10
 
   return {
     omegaPrasadSunitha := omegaPrasadSunitha
@@ -1255,7 +1266,7 @@ def run (args : List String) : IO UInt32 := do
         let constNames := modData[idx].constNames
         let task ← IO.asTask (prio := .default) do
           let (res, _) ← (auditSingleModule modName target constNames csimpState true).toIO
-            { fileName := "<export-manifest>", fileMap := default } { env := env }
+            { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := env }
           return res
         moduleTasks := moduleTasks.push (target, task)
 
@@ -1299,7 +1310,7 @@ def run (args : List String) : IO UInt32 := do
               audited := audited + res.auditedCount
         return (axViols, tcbViols, conflicts, audited)
       let ((modAxViols, modTcbViols, modConflicts, modAudited), _) ←
-        execAuditAction.toIO { fileName := "<export-manifest>", fileMap := default } { env := execEnv }
+        execAuditAction.toIO { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := execEnv }
       axiomViolations := axiomViolations ++ modAxViols
       tcbViolations := tcbViolations ++ modTcbViols
       classificationConflicts := classificationConflicts ++ modConflicts
@@ -1345,10 +1356,14 @@ def run (args : List String) : IO UInt32 := do
   let sortedProofFiles := (fileChecksums.toArray.qsort (fun a b => a.1 < b.1)).map fun (rel, csum) =>
     Json.mkObj [("file", Json.str rel), ("checksum", Json.str csum)]
 
+  let mut auditedRecords : Std.HashMap String TheoremRecord := {}
+  for r in records do
+    auditedRecords := auditedRecords.insert r.name r
+
   let verifiedBoundsRes : Except String VerifiedBoundsBundle ←
     try
-      let (vb, _) ← (verifyAllBounds.run').toIO
-        { fileName := "<export-manifest>", fileMap := default } { env := env }
+      let (vb, _) ← ((verifyAllBounds auditedRecords).run').toIO
+        { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := env }
       pure (Except.ok vb)
     catch e =>
       pure (Except.error (toString e))
