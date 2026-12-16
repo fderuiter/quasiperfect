@@ -152,7 +152,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify GitHub Action SHA Pins
-        run: python3 ualbf-project/scripts/check_action_pins.py
+        run: python3 -I ualbf-project/scripts/check_action_pins.py
 
       - name: Setup Python
         uses: ./.github/actions/setup-python
@@ -577,6 +577,7 @@ jobs:
     name: Verification Gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions: {}
     needs:
       - detect-changes
       - lint
