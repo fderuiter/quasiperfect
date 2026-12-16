@@ -143,7 +143,7 @@ export function getPrototypeCaveats(bounds: BoundsManifest = loadBoundsManifest(
       'The Lean 4 library formally verifies the mathematical theorems listed on this site. The Rust search engine is an engineering prototype and does not establish any lower bound on N.',
     items: [
       `Target range 10^${target_min_log10.value} to 10^${target_max_log10.value} is an engineering target of the search engine, not an established lower bound on quasiperfect numbers.`,
-      `Search bounds are configured dynamically in bounds_manifest.json (sieve_limit = ${sieve_limit.value} and max_exponent = ${max_exponent.value} derive bounds from the target range and prefix stop threshold), but the engine remains an engineering prototype.`,
+      `Search bounds are configured dynamically in manifest.json (sieve_limit = ${sieve_limit.value} and max_exponent = ${max_exponent.value} derive bounds from the target range and prefix stop threshold), but the engine remains an engineering prototype.`,
       "Several pruning bounds only account for components present in the engine's own finite component list.",
       'The exact ray-casting stage has never been run to completion; no lower bound on N is claimed by the UALBF engine.',
       'Bipartition lemma no_solution_no_qpn justifies discarding individual suffixes, but does not prove that the engine enumerates every admissible suffix.',
@@ -154,53 +154,76 @@ export function getPrototypeCaveats(bounds: BoundsManifest = loadBoundsManifest(
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function resolveUalbfDir(): string {
-  if (process.env.UALBF_PROOF_MANIFEST_PATH) {
-    return path.dirname(path.resolve(process.env.UALBF_PROOF_MANIFEST_PATH));
-  }
-  if (process.env.UALBF_BOUNDS_MANIFEST_PATH) {
-    return path.dirname(path.resolve(process.env.UALBF_BOUNDS_MANIFEST_PATH));
+interface UnifiedManifest extends ProofManifest {
+  bounds: BoundsManifest;
+}
+
+function resolveRepoRoot(): string {
+  if (process.env.UALBF_LEAN_PROOFS_DIR) {
+    return path.resolve(process.env.UALBF_LEAN_PROOFS_DIR);
   }
   const candidates = [
-    path.resolve(__dirname, '../../../ualbf-project'),
-    path.resolve(process.cwd(), '../ualbf-project'),
-    path.resolve(process.cwd(), 'ualbf-project'),
+    path.resolve(__dirname, '../../..'),
+    path.resolve(process.cwd(), '..'),
+    process.cwd(),
   ];
   for (const candidate of candidates) {
-    if (fs.existsSync(path.join(candidate, 'proof_manifest.json'))) {
+    if (fs.existsSync(path.join(candidate, 'lean-toolchain'))) {
       return candidate;
     }
   }
   return candidates[0];
 }
 
-function readJsonFile<T>(filename: string, envOverride?: string): T {
-  const fullPath = envOverride || path.join(resolveUalbfDir(), filename);
-  if (!fs.existsSync(fullPath)) {
-    throw new Error(`Required manifest file not found: ${fullPath}`);
+function resolveManifestPath(): string {
+  if (process.env.UALBF_MANIFEST_PATH) {
+    return path.resolve(process.env.UALBF_MANIFEST_PATH);
   }
-  const raw = fs.readFileSync(fullPath, 'utf-8');
-  return JSON.parse(raw) as T;
+  const candidates = [
+    path.join(resolveRepoRoot(), 'manifest.json'),
+    path.resolve(__dirname, '../../../manifest.json'),
+    path.resolve(process.cwd(), '../manifest.json'),
+    path.resolve(process.cwd(), 'manifest.json'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return candidates[0];
 }
 
+let cachedManifestPath: string | null = null;
+let cachedRawManifest: UnifiedManifest | null = null;
 let cachedProofManifest: ProofManifest | null = null;
 let cachedBoundsManifest: BoundsManifest | null = null;
 let cachedTcbManifest: TcbManifest | null = null;
 
-const LEAN_TCB_ROOT_FILES = ['lean-toolchain', 'lakefile.toml', 'lake-manifest.json'];
-const LEAN_TCB_MANIFEST_FILES = ['bounds_manifest.json', 'proof_manifest.json'];
+function loadRawManifest(): UnifiedManifest {
+  const fullPath = resolveManifestPath();
+  if (cachedRawManifest && cachedManifestPath === fullPath) {
+    return cachedRawManifest;
+  }
+  if (!fs.existsSync(fullPath)) {
+    throw new Error(`Required manifest file not found: ${fullPath}`);
+  }
+  const raw = fs.readFileSync(fullPath, 'utf-8');
+  cachedRawManifest = JSON.parse(raw) as UnifiedManifest;
+  cachedManifestPath = fullPath;
+  cachedProofManifest = null;
+  cachedBoundsManifest = null;
+  cachedTcbManifest = null;
+  return cachedRawManifest;
+}
 
-function computeTcbManifestFromDisk(
-  ualbfDir: string,
-  proofManifestPath?: string,
-  boundsManifestPath?: string,
-): TcbManifest {
-  const repoRoot = path.dirname(ualbfDir);
+const LEAN_TCB_ROOT_FILES = ['lean-toolchain', 'lakefile.toml', 'lake-manifest.json'];
+const LEAN_TCB_MANIFEST_FILES = ['manifest.json'];
+
+function computeTcbManifestFromDisk(manifestPath: string): TcbManifest {
+  const repoRoot = resolveRepoRoot();
   const resolveDiskPath = (relPath: string): string => {
-    if (relPath === 'proof_manifest.json' && proofManifestPath) return proofManifestPath;
-    if (relPath === 'bounds_manifest.json' && boundsManifestPath) return boundsManifestPath;
-    if (LEAN_TCB_ROOT_FILES.includes(relPath)) return path.join(repoRoot, relPath);
-    return path.join(ualbfDir, relPath);
+    if (relPath === 'manifest.json') return manifestPath;
+    return path.join(repoRoot, relPath);
   };
 
   const files: string[] = [...LEAN_TCB_ROOT_FILES, ...LEAN_TCB_MANIFEST_FILES];
@@ -229,10 +252,8 @@ function computeTcbManifestFromDisk(
     logicHasher.update(lenBuf);
     logicHasher.update(content);
 
-    if (relPath !== 'proof_manifest.json') {
-      const checksum = crypto.createHash('sha256').update(content).digest('hex');
-      tcbFiles.push({ file: relPath, checksum });
-    }
+    const checksum = crypto.createHash('sha256').update(content).digest('hex');
+    tcbFiles.push({ file: relPath, checksum });
   }
 
   const verifiedLogicHash = logicHasher.digest('hex');
@@ -245,18 +266,15 @@ function computeTcbManifestFromDisk(
 }
 
 export function loadTcbManifest(): TcbManifest {
-  if (cachedTcbManifest) return cachedTcbManifest;
-  const ualbfDir = resolveUalbfDir();
-  const tcbManifestPath = process.env.UALBF_TCB_MANIFEST_PATH || path.join(ualbfDir, 'tcb_manifest.json');
+  const manifestPath = resolveManifestPath();
+  if (cachedTcbManifest && cachedManifestPath === manifestPath) return cachedTcbManifest;
+  const repoRoot = resolveRepoRoot();
+  const tcbManifestPath = process.env.UALBF_TCB_MANIFEST_PATH || path.join(repoRoot, 'ualbf-project', 'tcb_manifest.json');
   let data: TcbManifest;
   if (fs.existsSync(tcbManifestPath)) {
     data = JSON.parse(fs.readFileSync(tcbManifestPath, 'utf-8')) as TcbManifest;
   } else {
-    data = computeTcbManifestFromDisk(
-      ualbfDir,
-      process.env.UALBF_PROOF_MANIFEST_PATH,
-      process.env.UALBF_BOUNDS_MANIFEST_PATH,
-    );
+    data = computeTcbManifestFromDisk(manifestPath);
   }
   if (typeof data.verified_logic_hash !== 'string' || !data.verified_logic_hash) {
     throw new Error('TCB manifest is missing "verified_logic_hash"');
@@ -272,52 +290,63 @@ export function loadTcbManifest(): TcbManifest {
 }
 
 export function loadProofManifest(): ProofManifest {
+  const raw = loadRawManifest();
   if (cachedProofManifest) return cachedProofManifest;
-  const data = readJsonFile<ProofManifest>('proof_manifest.json', process.env.UALBF_PROOF_MANIFEST_PATH);
+  const data: ProofManifest = {
+    theorems: raw.theorems,
+    proof_files: raw.proof_files,
+    bounds_manifest_hash: raw.bounds_manifest_hash,
+    ghost_pruning_bindings: raw.ghost_pruning_bindings ?? {},
+    cross_language_bindings: raw.cross_language_bindings ?? [],
+  };
   if (!Array.isArray(data.theorems) || data.theorems.length === 0) {
-    throw new Error('proof_manifest.json is missing a non-empty "theorems" array');
+    throw new Error('manifest.json is missing a non-empty "theorems" array');
   }
   if (!Array.isArray(data.proof_files) || data.proof_files.length === 0) {
-    throw new Error('proof_manifest.json is missing a non-empty "proof_files" array');
+    throw new Error('manifest.json is missing a non-empty "proof_files" array');
   }
   if (typeof data.bounds_manifest_hash !== 'string' || !data.bounds_manifest_hash) {
-    throw new Error('proof_manifest.json is missing "bounds_manifest_hash"');
+    throw new Error('manifest.json is missing "bounds_manifest_hash"');
   }
   cachedProofManifest = data;
   return data;
 }
 
 export function loadBoundsManifest(): BoundsManifest {
+  const raw = loadRawManifest();
   if (cachedBoundsManifest) return cachedBoundsManifest;
-  const data = readJsonFile<BoundsManifest>('bounds_manifest.json', process.env.UALBF_BOUNDS_MANIFEST_PATH);
+  const data = raw.bounds;
+  if (!data || typeof data !== 'object') {
+    throw new Error('manifest.json is missing required "bounds" object');
+  }
   if (!data.omega_bounds?.prasad_sunitha || !data.omega_bounds.hagis1982) {
-    throw new Error('bounds_manifest.json is missing required omega_bounds entries');
+    throw new Error('manifest.json bounds is missing required omega_bounds entries');
   }
   if (!data.search_bounds || !data.euler_ceiling?.div_3 || !data.overflow_threshold) {
-    throw new Error('bounds_manifest.json is missing search_bounds, euler_ceiling.div_3, or overflow_threshold');
+    throw new Error('manifest.json bounds is missing search_bounds, euler_ceiling.div_3, or overflow_threshold');
   }
   if (!data.crt_obstruction || !data.touchard_mod_24 || !data.conjectural_bounds) {
-    throw new Error('bounds_manifest.json is missing crt_obstruction, touchard_mod_24, or conjectural_bounds');
+    throw new Error('manifest.json bounds is missing crt_obstruction, touchard_mod_24, or conjectural_bounds');
   }
   if (!Array.isArray(data.prime_factor_list) || data.prime_factor_list.length === 0) {
-    throw new Error('bounds_manifest.json is missing prime_factor_list');
+    throw new Error('manifest.json bounds is missing prime_factor_list');
   }
   if (!Array.isArray(data.static_suffix_bounds) || data.static_suffix_bounds.length === 0) {
-    throw new Error('bounds_manifest.json is missing static_suffix_bounds');
+    throw new Error('manifest.json bounds is missing static_suffix_bounds');
   }
   if (
     !Array.isArray(data.static_suffix_bounds_offset) ||
     data.static_suffix_bounds_offset.length === 0 ||
     !data.static_suffix_bounds_offset.every((row) => Array.isArray(row) && row.length > 0)
   ) {
-    throw new Error('bounds_manifest.json is missing a valid non-empty "static_suffix_bounds_offset" 2D array');
+    throw new Error('manifest.json bounds is missing a valid non-empty "static_suffix_bounds_offset" 2D array');
   }
   if (
     !data.verified_bounds ||
     !Array.isArray(data.verified_bounds.milestones) ||
     data.verified_bounds.milestones.length === 0
   ) {
-    throw new Error('bounds_manifest.json is missing a non-empty "verified_bounds.milestones" array');
+    throw new Error('manifest.json bounds is missing a non-empty "verified_bounds.milestones" array');
   }
   cachedBoundsManifest = data;
   return data;

@@ -52,24 +52,26 @@ def main():
                 ):
                     lean_files.append(os.path.join(root, file))
 
-    manifest_path = os.path.join(project_root, "bounds_manifest.json")
     root_manifest_path = os.path.join(monorepo_root, "manifest.json")
+    legacy_bounds_path = os.path.join(project_root, "bounds_manifest.json")
     manifest = None
-    if os.path.exists(manifest_path):
-        with open(manifest_path, encoding="utf-8") as f:
-            manifest = json.load(f)
-    elif os.path.exists(root_manifest_path):
+    if os.path.exists(root_manifest_path):
         with open(root_manifest_path, encoding="utf-8") as f:
             raw_manifest = json.load(f)
             if isinstance(raw_manifest, dict) and isinstance(
                 raw_manifest.get("bounds"), dict
             ):
                 manifest = raw_manifest["bounds"]
+    elif os.path.exists(legacy_bounds_path):
+        with open(legacy_bounds_path, encoding="utf-8") as f:
+            manifest = json.load(f)
 
     bounds = set()
 
     def extract_bounds(d):
-        for v in d.values():
+        for k, v in d.items():
+            if k == "verified_bounds":
+                continue
             if isinstance(v, dict):
                 extract_bounds(v)
             elif isinstance(v, int) and not isinstance(v, bool):

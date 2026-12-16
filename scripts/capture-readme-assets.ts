@@ -32,7 +32,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const DIST_DIR = process.env.SITE_DIST_DIR || path.join(REPO_ROOT, 'site', 'dist');
 const ASSETS_DIR = path.join(REPO_ROOT, 'docs', 'assets');
 const PROOF_MANIFEST_PATH =
-  process.env.UALBF_PROOF_MANIFEST_PATH || path.join(REPO_ROOT, 'ualbf-project', 'proof_manifest.json');
+  process.env.UALBF_MANIFEST_PATH || path.join(REPO_ROOT, 'manifest.json');
 const BASE_PATH = (process.env.ASTRO_BASE || '/quasiperfect').replace(/\/$/, '');
 
 interface ProofManifestCounts {
@@ -44,7 +44,7 @@ interface ProofManifestCounts {
 
 function loadProofManifestCounts(manifestPath: string): ProofManifestCounts {
   if (!fs.existsSync(manifestPath)) {
-    throw new Error(`proof_manifest.json not found at ${manifestPath}`);
+    throw new Error(`manifest.json not found at ${manifestPath}`);
   }
   const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as unknown;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -108,7 +108,7 @@ function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: strin
   if (actualRatio !== expectedRatio) {
     throw new Error(
       `Stale docs/assets/social-preview.svg detected: expected theorem ratio '${expectedRatio}' ` +
-        `from proof_manifest.json, found '${actualRatio}'. Update docs/assets/social-preview.svg to match proof_manifest.json.`,
+        `from manifest.json, found '${actualRatio}'. Update docs/assets/social-preview.svg to match manifest.json.`,
     );
   }
 
@@ -117,7 +117,7 @@ function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: strin
   if (actualFiles !== expectedFiles) {
     throw new Error(
       `Stale docs/assets/social-preview.svg detected: expected proof file label '${expectedFiles}' ` +
-        `from proof_manifest.json, found '${actualFiles}'. Update docs/assets/social-preview.svg to match proof_manifest.json.`,
+        `from manifest.json, found '${actualFiles}'. Update docs/assets/social-preview.svg to match manifest.json.`,
     );
   }
 

@@ -112,7 +112,6 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 ".github/workflows/ci.yml",
                 "ualbf-project/Makefile",
                 "ualbf-project/scripts/classify_ci_paths.py",
-                "ualbf-project/scripts/materialize_manifests.py",
                 "ualbf-project/manifest_util.py",
             }
         ),
@@ -139,8 +138,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 "Quasiperfect.lean",
                 "QuasiperfectCerts.lean",
                 "Search.lean",
-                "ualbf-project/proof_manifest.json",
-                "ualbf-project/bounds_manifest.json",
+                "manifest.json",
             }
         ),
         prefixes=(

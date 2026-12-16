@@ -273,8 +273,8 @@ def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
     assert "workflow_dispatch:" in content
     assert "\n  pull_request:" in content
     assert "\n  push:" in content
-    assert "ualbf-project/proof_manifest.json" in content
-    assert "ualbf-project/bounds_manifest.json" in content
+    assert "Search/ExportManifest.lean" in content
+    assert "NumberTheory/**" in content
     assert '"LICENSE"' in content
     assert "\n  readme-lint:" not in content
 

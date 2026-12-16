@@ -191,7 +191,6 @@ jobs:
         run: |
           set -euo pipefail
           lake exe export-manifest --output manifest.json
-          python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
 
       - name: Upload Build-Time Manifest Artifact
         if: success()
@@ -200,8 +199,6 @@ jobs:
           name: lean-manifest
           path: |
             manifest.json
-            ualbf-project/proof_manifest.json
-            ualbf-project/bounds_manifest.json
           retention-days: 1
           if-no-files-found: error
 
@@ -251,8 +248,6 @@ jobs:
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
           UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
-          UALBF_PROOF_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/proof_manifest.json
-          UALBF_BOUNDS_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/bounds_manifest.json
           UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}
         run: |
           set -euo pipefail
@@ -324,8 +319,6 @@ jobs:
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
           UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
-          UALBF_PROOF_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/proof_manifest.json
-          UALBF_BOUNDS_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/bounds_manifest.json
           UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}
         run: |
           set -euo pipefail

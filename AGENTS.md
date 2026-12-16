@@ -77,7 +77,6 @@ ualbf-project/scripts/check-code-quality.sh
 lake exe cache get
 lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest
 lake exe export-manifest --output manifest.json
-python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
 ```
 
 The compiled `export-manifest` executable inspects the Lean 4 environment directly and verifies that all theorems across `NumberTheory`, `Quasiperfect`, and `QuasiperfectCerts` depend only on standard Lean logical axioms (zero `sorry`, zero `admit`, zero `native_decide`, zero `Lean.ofReduceBool`, and zero custom axioms).

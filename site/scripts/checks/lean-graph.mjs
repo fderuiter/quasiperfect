@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
-async function loadLeanGraphModule(siteDir, proofManifestPath, leanProofsDir) {
+async function loadLeanGraphModule(siteDir, manifestPath, leanProofsDir) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ualbf-lean-graph-check-'));
   try {
     const transpile = (srcPath) => {
@@ -35,9 +35,9 @@ async function loadLeanGraphModule(siteDir, proofManifestPath, leanProofsDir) {
     fs.writeFileSync(manifestsTmp, manifestsJs, 'utf-8');
     fs.writeFileSync(leanGraphTmp, leanGraphJs, 'utf-8');
 
-    const prevManifestEnv = process.env.UALBF_PROOF_MANIFEST_PATH;
+    const prevManifestEnv = process.env.UALBF_MANIFEST_PATH;
     const prevLeanDirEnv = process.env.UALBF_LEAN_PROOFS_DIR;
-    process.env.UALBF_PROOF_MANIFEST_PATH = proofManifestPath;
+    process.env.UALBF_MANIFEST_PATH = manifestPath;
     process.env.UALBF_LEAN_PROOFS_DIR = leanProofsDir;
     try {
       const leanGraph = await import(pathToFileURL(leanGraphTmp).href);
@@ -45,9 +45,9 @@ async function loadLeanGraphModule(siteDir, proofManifestPath, leanProofsDir) {
       return { leanGraph, graphNodes };
     } finally {
       if (prevManifestEnv === undefined) {
-        delete process.env.UALBF_PROOF_MANIFEST_PATH;
+        delete process.env.UALBF_MANIFEST_PATH;
       } else {
-        process.env.UALBF_PROOF_MANIFEST_PATH = prevManifestEnv;
+        process.env.UALBF_MANIFEST_PATH = prevManifestEnv;
       }
       if (prevLeanDirEnv === undefined) {
         delete process.env.UALBF_LEAN_PROOFS_DIR;
@@ -68,7 +68,7 @@ function leanFileToModuleName(relFile) {
  * Validate Lean proof graph coverage, EXTRA_FFI_FILES classification,
  * MODULE_SPECS import edges against Lean sources, and SSR SVG coordinate validity.
  */
-export async function checkLeanGraph({ siteDir, leanProofsDir, proofManifestPath, proofManifest, proofsHtml, fail }) {
+export async function checkLeanGraph({ siteDir, leanProofsDir, manifestPath, proofManifest, proofsHtml, fail }) {
   const leanImportsCache = new Map();
   function readLeanUalbfImports(relFile) {
     if (leanImportsCache.has(relFile)) {
@@ -93,7 +93,7 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, proofManifestPath
     return imports;
   }
 
-  const { leanGraph, graphNodes } = await loadLeanGraphModule(siteDir, proofManifestPath, leanProofsDir);
+  const { leanGraph, graphNodes } = await loadLeanGraphModule(siteDir, manifestPath, leanProofsDir);
 
   // a. Every theorem in proof_manifest.json maps to exactly one node in buildLeanProofGraph()
   const theoremOwners = new Map();

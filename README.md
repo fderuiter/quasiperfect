@@ -166,7 +166,7 @@ make site-check
 ```bash
 make                      # Fetch Mathlib4 cache and build all Lean 4 proof targets
 make lean                 # Build Lean 4 libraries and export-manifest executable
-make export-manifest      # Run lake exe export-manifest and materialize JSON manifests
+make export-manifest      # Run lake exe export-manifest to emit manifest.json
 make reference-proof-tree # Run pure-Python reference search proof-tree check
 make check                # Run check-core, check-python, check-paper, and site-check
 make help                 # List all Makefile targets
@@ -177,7 +177,6 @@ make help                 # List all Makefile targets
 ```bash
 lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest
 lake exe export-manifest --output manifest.json
-python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
 (cd ualbf-project/paper && make all)
 ```
 

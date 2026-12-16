@@ -22,15 +22,11 @@
     "source_manifests": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["bounds_manifest", "proof_manifest"],
+      "required": ["manifest"],
       "properties": {
-        "bounds_manifest": {
+        "manifest": {
           "type": "string",
-          "const": "ualbf-project/bounds_manifest.json"
-        },
-        "proof_manifest": {
-          "type": "string",
-          "const": "ualbf-project/proof_manifest.json"
+          "const": "manifest.json"
         }
       }
     },

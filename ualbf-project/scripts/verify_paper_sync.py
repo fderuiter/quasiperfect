@@ -17,7 +17,13 @@ import unittest
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 project_root = os.path.dirname(script_dir)
+repo_root_dir = os.path.dirname(project_root)
 paper_dir = os.path.join(project_root, "paper")
+
+
+def _default_manifest_path() -> str:
+    return os.path.join(repo_root_dir, "manifest.json")
+
 
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
@@ -88,24 +94,24 @@ def verify_paper_macro_sync(
     bounds_path: str | None = None,
     paper_directory: str | None = None,
 ) -> bool:
-    """Assert telemetry.tex and verification_manifest.tex match proof_manifest.json."""
-    print("=== Verifying LaTeX Macro Synchronization against proof_manifest.json ===")
+    """Assert telemetry.tex and verification_manifest.tex match manifest.json."""
+    print("=== Verifying LaTeX Macro Synchronization against manifest.json ===")
     if manifest_path is None:
-        manifest_path = os.path.join(project_root, "proof_manifest.json")
+        manifest_path = _default_manifest_path()
     if bounds_path is None:
-        bounds_path = os.path.join(project_root, "bounds_manifest.json")
+        bounds_path = manifest_path
     if paper_directory is None:
         paper_directory = paper_dir
 
     if not os.path.exists(manifest_path):
         print(
-            f"Error: proof_manifest.json not found at {manifest_path}",
+            f"Error: manifest.json not found at {manifest_path}",
             file=sys.stderr,
         )
         return False
     if not os.path.exists(bounds_path):
         print(
-            f"Error: bounds_manifest.json not found at {bounds_path}",
+            f"Error: bounds manifest not found at {bounds_path}",
             file=sys.stderr,
         )
         return False
@@ -303,16 +309,16 @@ def verify_milestone_theorem_citations(
     paper_directory: str | None = None,
     milestone_theorems: tuple[str, ...] = MILESTONE_THEOREMS,
 ) -> bool:
-    """Verify every milestone theorem in proof_manifest.json is cited in paper prose."""
+    """Verify every milestone theorem in manifest.json is cited in paper prose."""
     print("=== Verifying Milestone Theorem Citations in Paper Prose ===")
     if manifest_path is None:
-        manifest_path = os.path.join(project_root, "proof_manifest.json")
+        manifest_path = _default_manifest_path()
     if paper_directory is None:
         paper_directory = paper_dir
 
     if not os.path.exists(manifest_path):
         print(
-            f"Error: proof_manifest.json not found at {manifest_path}",
+            f"Error: manifest.json not found at {manifest_path}",
             file=sys.stderr,
         )
         return False
@@ -442,16 +448,16 @@ def verify_manifest_module_coverage(
     manifest_path: str | None = None,
     paper_directory: str | None = None,
 ) -> bool:
-    """Verify every public theorem-bearing Lean module in proof_manifest.json is cited in paper/sections/."""
+    """Verify every public theorem-bearing Lean module in manifest.json is cited in paper/sections/."""
     print("=== Verifying Manifested Lean Module Coverage in Paper Sections ===")
     if manifest_path is None:
-        manifest_path = os.path.join(project_root, "proof_manifest.json")
+        manifest_path = _default_manifest_path()
     if paper_directory is None:
         paper_directory = paper_dir
 
     if not os.path.exists(manifest_path):
         print(
-            f"Error: proof_manifest.json not found at {manifest_path}",
+            f"Error: manifest.json not found at {manifest_path}",
             file=sys.stderr,
         )
         return False
@@ -517,10 +523,10 @@ def verify_manuscript_prose_compliance(
     print("=== Verifying Manuscript Prose Compliance ===")
     if paper_directory is None:
         paper_directory = paper_dir
-    if bounds_path is None:
-        bounds_path = os.path.join(project_root, "bounds_manifest.json")
     if manifest_path is None:
-        manifest_path = os.path.join(project_root, "proof_manifest.json")
+        manifest_path = _default_manifest_path()
+    if bounds_path is None:
+        bounds_path = manifest_path
 
     telemetry_path = os.path.join(paper_directory, "telemetry.tex")
     if not os.path.exists(telemetry_path) and (
@@ -564,8 +570,8 @@ def _run_verify(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         if args.update:
-            manifest_path = os.path.join(project_root, "proof_manifest.json")
-            bounds_path = os.path.join(project_root, "bounds_manifest.json")
+            manifest_path = _default_manifest_path()
+            bounds_path = manifest_path
             print("Generating paper TeX macros on disk...")
             generate_paper_macros(manifest_path, bounds_path, paper_dir)
             print("Paper TeX macros generated successfully.")
