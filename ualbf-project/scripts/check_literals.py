@@ -70,7 +70,14 @@ def main():
 
     def extract_bounds(d):
         for k, v in d.items():
-            if k == "verified_bounds":
+            if k in {
+                "verified_bounds",
+                "analytical_lower_bounds",
+                "prime_factor_bounds",
+                "multiplicity_bounds",
+                "divisor_count_bounds",
+                "omega_upper_bounds",
+            }:
                 continue
             if isinstance(v, dict):
                 extract_bounds(v)

@@ -465,6 +465,426 @@ private def auditSingleModule (modName : Name) (target : String)
 private def natArrayJson (xs : Array Nat) : Json :=
   Json.arr (xs.map toJson)
 
+private def jsMaxSafeInt : Nat := 9007199254740991
+
+private def log10Floor (n : Nat) : Nat :=
+  if n == 0 then 0 else (toString n).length - 1
+
+private structure VerifiedNatBound where
+  theoremName : Name
+  moduleName : Name
+  pureKernel : Bool
+  value : Nat
+  includeLog10 : Bool := false
+  deriving Inhabited
+
+private def VerifiedNatBound.toJson (b : VerifiedNatBound) : Json :=
+  let base : List (String × Json) := [
+    ("theorem", Json.str b.theoremName.toString),
+    ("module", Json.str b.moduleName.toString),
+    ("pure_kernel", Json.bool b.pureKernel)
+  ]
+  let valField : List (String × Json) :=
+    if b.value > jsMaxSafeInt then
+      [("value_exact", Json.str (toString b.value))]
+    else
+      [("value", Json.num b.value)]
+  let logField : List (String × Json) :=
+    if b.includeLog10 then
+      [("log10_floor", Json.num (log10Floor b.value))]
+    else
+      []
+  Json.mkObj (base ++ valField ++ logField)
+
+private structure VerifiedSigmaPrimeBound where
+  primary : VerifiedNatBound
+  equivalentTheorem : Name
+  deriving Inhabited
+
+private def VerifiedSigmaPrimeBound.toJson (b : VerifiedSigmaPrimeBound) : Json :=
+  Json.mkObj [
+    ("theorem", Json.str b.primary.theoremName.toString),
+    ("equivalent_theorem", Json.str b.equivalentTheorem.toString),
+    ("module", Json.str b.primary.moduleName.toString),
+    ("pure_kernel", Json.bool b.primary.pureKernel),
+    ("value", Json.num b.primary.value)
+  ]
+
+private structure VerifiedBranchedNatBound where
+  unconditional : VerifiedNatBound
+  branches : List (String × VerifiedNatBound)
+  deriving Inhabited
+
+private def VerifiedBranchedNatBound.toJson (b : VerifiedBranchedNatBound) : Json :=
+  let base : List (String × Json) := [
+    ("theorem", Json.str b.unconditional.theoremName.toString),
+    ("module", Json.str b.unconditional.moduleName.toString),
+    ("pure_kernel", Json.bool b.unconditional.pureKernel)
+  ]
+  let valField : List (String × Json) :=
+    if b.unconditional.value > jsMaxSafeInt then
+      [("value_exact", Json.str (toString b.unconditional.value))]
+    else
+      [("value", Json.num b.unconditional.value)]
+  let branchesObj := Json.mkObj (b.branches.map fun (k, v) => (k, v.toJson))
+  Json.mkObj (base ++ valField ++ [("branches", branchesObj)])
+
+private structure VerifiedTheoremRef where
+  theoremName : Name
+  moduleName : Name
+  pureKernel : Bool
+  deriving Inhabited
+
+private def VerifiedTheoremRef.toJson (r : VerifiedTheoremRef) : Json :=
+  Json.mkObj [
+    ("theorem", Json.str r.theoremName.toString),
+    ("module", Json.str r.moduleName.toString),
+    ("pure_kernel", Json.bool r.pureKernel)
+  ]
+
+private structure VerifiedBoundsBundle where
+  -- Cross-verified omega bounds
+  omegaPrasadSunitha : VerifiedNatBound
+  omegaDiv5Coprime3 : VerifiedNatBound
+  omegaHagis1982 : VerifiedNatBound
+  omegaNotDiv15 : VerifiedNatBound
+  -- Analytical lower bounds
+  lbUnconditional : VerifiedNatBound
+  lbDiv3 : VerifiedNatBound
+  lbCoprime3 : VerifiedNatBound
+  lbCoprime15 : VerifiedNatBound
+  -- Prime factor bounds
+  lpfN : VerifiedNatBound
+  secondLpfN : VerifiedNatBound
+  lpfProduct : VerifiedNatBound
+  lpfSigma : VerifiedSigmaPrimeBound
+  -- Multiplicity bounds
+  bigOmegaN : VerifiedBranchedNatBound
+  bigOmegaTwoNPlusOne : VerifiedBranchedNatBound
+  -- Divisor count bounds
+  tauN : VerifiedBranchedNatBound
+  -- Effective omega upper bounds
+  upperByOmega : VerifiedTheoremRef
+  upperOfOmegaLe : VerifiedTheoremRef
+  finiteOfOmegaLe : VerifiedTheoremRef
+  -- Optional Bound10Cert certificate bound
+  optionalBound10Cert : Option (VerifiedNatBound × Nat)
+
+private def isQuasiperfectName : Name := `UALBF.IsQuasiperfect
+
+private def verifyPureTheorem (declName : Name) : MetaM (Name × TheoremVal) := do
+  let env ← getEnv
+  let some ci := env.find? declName
+    | throwError "Bound verification failed for {declName}: declaration not found in Lean.Environment"
+  let .thmInfo val := ci
+    | throwError "Bound verification failed for {declName}: expected ConstantInfo.thmInfo"
+  let some modIdx := env.getModuleIdxFor? declName
+    | throwError "Bound verification failed for {declName}: could not resolve defining module"
+  let modName := env.header.moduleNames[modIdx.toNat]!
+  let (axNames, usesSorry, usesReduceBool, custom) ← collectDeclAxioms declName
+  if usesSorry || usesReduceBool || !custom.isEmpty then
+    throwError "Bound verification failed for {declName} ({modName}): non-pure-kernel axioms {axNames.toList}"
+  return (modName, val)
+
+private def extractNatExprAux : Nat → Expr → MetaM (Option Nat)
+  | 0, _ => return none
+  | fuel + 1, e => do
+    if let some n ← Meta.getNatValue? e then
+      return some n
+    let e' := e.consumeMData
+    if e'.isAppOfArity ``HPow.hPow 6 then
+      let baseExpr := e'.getArg! 4
+      let expExpr := e'.getArg! 5
+      if let (some b, some k) := (← extractNatExprAux fuel baseExpr, ← extractNatExprAux fuel expExpr) then
+        return some (b ^ k)
+    let reduced ← Meta.whnf e'
+    if let some n ← Meta.getNatValue? reduced then
+      return some n
+    if reduced.isAppOfArity ``Nat.succ 1 then
+      if let some pred ← extractNatExprAux fuel (reduced.getArg! 0) then
+        return some (pred + 1)
+    return none
+
+private def extractNatExpr (e : Expr) : MetaM (Option Nat) :=
+  extractNatExprAux 16 e
+
+private def hasQuasiperfectHyp (fvars : Array Expr) : MetaM Bool := do
+  for fv in fvars do
+    let ty ← Meta.inferType fv
+    if ty.getUsedConstants.contains isQuasiperfectName then
+      return true
+  return false
+
+private def verifyLeLowerBound (declName : Name) (expectedRhsConst? : Option Name)
+    (includeLog10 : Bool := false) : MetaM VerifiedNatBound := do
+  let (modName, val) ← verifyPureTheorem declName
+  let boundVal ← Meta.forallTelescopeReducing val.type fun fvars body => do
+    if !(← hasQuasiperfectHyp fvars) then
+      throwError "Bound verification failed for {declName}: missing IsQuasiperfect hypothesis"
+    let body := body.consumeMData
+    if !body.isAppOfArity ``LE.le 4 then
+      throwError "Bound verification failed for {declName}: expected conclusion of shape `c ≤ rhs`, got {body}"
+    let lhs := body.getArg! 2
+    let rhs := body.getArg! 3
+    match expectedRhsConst? with
+    | some expectedConst =>
+      if !rhs.getUsedConstants.contains expectedConst then
+        throwError "Bound verification failed for {declName}: RHS {rhs} does not reference expected constant {expectedConst}"
+    | none =>
+      if !rhs.isFVar then
+        throwError "Bound verification failed for {declName}: expected RHS to be bound variable N, got {rhs}"
+    let some n ← extractNatExpr lhs
+      | throwError "Bound verification failed for {declName}: could not extract Nat literal from LHS {lhs}"
+    return n
+  return {
+    theoremName := declName
+    moduleName := modName
+    pureKernel := true
+    value := boundVal
+    includeLog10 := includeLog10
+  }
+
+private def verifyExistsPrimeFactorGeBound (declName : Name) : MetaM VerifiedNatBound := do
+  let (modName, val) ← verifyPureTheorem declName
+  let boundVal ← Meta.forallTelescopeReducing val.type fun fvars body => do
+    if !(← hasQuasiperfectHyp fvars) then
+      throwError "Bound verification failed for {declName}: missing IsQuasiperfect hypothesis"
+    let body := body.consumeMData
+    if !body.isAppOfArity ``Exists 2 then
+      throwError "Bound verification failed for {declName}: expected existential conclusion `∃ q ∈ ..., c ≤ q`, got {body}"
+    let pred := body.getArg! 1
+    Meta.lambdaTelescope pred fun qVars inner => do
+      let inner := inner.consumeMData
+      let ineqExpr ←
+        if inner.isAppOfArity ``And 2 then
+          pure (inner.getArg! 1).consumeMData
+        else if inner.isAppOfArity ``Exists 2 then
+          Meta.lambdaTelescope (inner.getArg! 1) fun _ body2 => pure body2.consumeMData
+        else
+          throwError "Bound verification failed for {declName}: expected conjunction inside Exists, got {inner}"
+      if !ineqExpr.isAppOfArity ``LE.le 4 then
+        throwError "Bound verification failed for {declName}: expected `c ≤ q` inside Exists, got {ineqExpr}"
+      let lhs := ineqExpr.getArg! 2
+      let rhs := ineqExpr.getArg! 3
+      if !rhs.isFVar || !(qVars.contains rhs) then
+        throwError "Bound verification failed for {declName}: expected RHS of `c ≤ q` to be existential witness q"
+      let some n ← extractNatExpr lhs
+        | throwError "Bound verification failed for {declName}: could not extract Nat literal from LHS {lhs}"
+      return n
+  return {
+    theoremName := declName
+    moduleName := modName
+    pureKernel := true
+    value := boundVal
+  }
+
+private def verifyTheoremShape (declName : Name) (expectedConst : Name) :
+    MetaM VerifiedTheoremRef := do
+  let (modName, val) ← verifyPureTheorem declName
+  Meta.forallTelescopeReducing val.type fun fvars body => do
+    let hasHyp ← hasQuasiperfectHyp fvars
+    let bodyHasQpn := body.getUsedConstants.contains isQuasiperfectName
+    if !hasHyp && !bodyHasQpn then
+      throwError "Bound verification failed for {declName}: theorem does not reference IsQuasiperfect"
+    if !body.getUsedConstants.contains expectedConst then
+      throwError "Bound verification failed for {declName}: conclusion does not reference expected constant {expectedConst}"
+  return {
+    theoremName := declName
+    moduleName := modName
+    pureKernel := true
+  }
+
+private def verifyCrossCheckedConstant (bound : VerifiedNatBound) (constName : String)
+    (expectedConstVal : Nat) : MetaM VerifiedNatBound := do
+  if bound.value != expectedConstVal then
+    throwError "Bound verification failed for {bound.theoremName}: theorem proves {bound.value}, but {constName} is {expectedConstVal}"
+  return bound
+
+private def verifyOptionalBoundCert (declName : Name) :
+    MetaM (Option (VerifiedNatBound × Nat)) := do
+  let env ← getEnv
+  let some _ := env.find? declName
+    | return none
+  let (modName, val) ← verifyPureTheorem declName
+  let boundVal ← Meta.forallTelescopeReducing val.type fun fvars body => do
+    let body := body.consumeMData
+    let hasHyp ← hasQuasiperfectHyp fvars
+    if !hasHyp && !body.getUsedConstants.contains isQuasiperfectName then
+      throwError "Bound verification failed for {declName}: theorem does not reference IsQuasiperfect"
+    let mut extracted : Option Nat := none
+    for fv in fvars do
+      let ty := (← Meta.inferType fv).consumeMData
+      if ty.isAppOfArity ``LE.le 4 then
+        let rhs := ty.getArg! 3
+        if let some n ← extractNatExpr rhs then
+          extracted := some n
+    let some n := extracted
+      | throwError "Bound verification failed for {declName}: could not extract upper bound from hypothesis `N ≤ B`"
+    return n
+  let recBound : VerifiedNatBound := {
+    theoremName := declName
+    moduleName := modName
+    pureKernel := true
+    value := boundVal
+    includeLog10 := true
+  }
+  return some (recBound, log10Floor boundVal)
+
+private def verifyAllBounds : MetaM VerifiedBoundsBundle := do
+  -- 1. Cross-verify omega_bounds against compiled theorems and NumberTheory.Constants
+  let omegaPrasadSunitha ← verifyCrossCheckedConstant
+    (← verifyLeLowerBound `UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16 (some `Nat.primeFactors))
+    "UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND"
+    UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND
+  let omegaDiv5Coprime3 ← verifyCrossCheckedConstant
+    (← verifyLeLowerBound `UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 (some `Nat.primeFactors))
+    "UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND"
+    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND
+  let omegaHagis1982 ← verifyCrossCheckedConstant
+    (← verifyLeLowerBound `UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound (some `Nat.primeFactors))
+    "UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND"
+    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND
+  let omegaNotDiv15 ←
+    verifyLeLowerBound `UALBF.QPN.PrasadSunitha.qpn_not_div_15_omega_ge_8 (some `Nat.primeFactors)
+
+  -- 2. Analytical lower bounds (Quasiperfect.AnalyticalLowerBound)
+  let lbUnconditional ←
+    verifyLeLowerBound `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional none true
+  let lbDiv3 ←
+    verifyLeLowerBound `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_div_3 none true
+  let lbCoprime3 ←
+    verifyLeLowerBound `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_3 none true
+  let lbCoprime15 ←
+    verifyLeLowerBound `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_15 none true
+
+  -- 3. Prime factor bounds (Quasiperfect.LargestPrimeFactor & Quasiperfect.SmoothnessBound)
+  let lpfN ←
+    verifyLeLowerBound `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_97
+      (some `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor)
+  let secondLpfN ←
+    verifyLeLowerBound `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_53
+      (some `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor)
+  let lpfProduct ←
+    verifyLeLowerBound
+      `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_secondLargestPrimeFactor_ge_5141
+      (some `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor)
+  let lpfSigmaPrimary ←
+    verifyExistsPrimeFactorGeBound `UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_139
+  let lpfSigmaEquiv ←
+    verifyExistsPrimeFactorGeBound `UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139
+  if lpfSigmaPrimary.value != lpfSigmaEquiv.value then
+    throwError "Bound verification failed: {lpfSigmaPrimary.theoremName} ({lpfSigmaPrimary.value}) != {lpfSigmaEquiv.theoremName} ({lpfSigmaEquiv.value})"
+  let lpfSigma : VerifiedSigmaPrimeBound := {
+    primary := lpfSigmaPrimary
+    equivalentTheorem := lpfSigmaEquiv.theoremName
+  }
+
+  -- 4. Multiplicity bounds (Quasiperfect.MultiplicityBounds)
+  let bigOmegaUncond ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_20 (some `Nat.factorization)
+  let bigOmegaDiv15 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_20_div_15 (some `Nat.factorization)
+  let bigOmegaDiv3Not5 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_3_not_div_5
+      (some `Nat.factorization)
+  let bigOmegaDiv5Cop3 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_5_coprime_3
+      (some `Nat.factorization)
+  let bigOmegaCop15 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_32_coprime_15
+      (some `Nat.factorization)
+  let bigOmegaN : VerifiedBranchedNatBound := {
+    unconditional := bigOmegaUncond
+    branches := [
+      ("div_15", bigOmegaDiv15),
+      ("div_3_not_div_5", bigOmegaDiv3Not5),
+      ("div_5_coprime_3", bigOmegaDiv5Cop3),
+      ("coprime_15", bigOmegaCop15)
+    ]
+  }
+
+  let bigOmega2N1Uncond ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_7
+      (some `Nat.factorization)
+  let bigOmega2N1NotDiv15 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_8_not_div_15
+      (some `Nat.factorization)
+  let bigOmega2N1Cop3 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_9_coprime_3
+      (some `Nat.factorization)
+  let bigOmega2N1Cop15 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_16_coprime_15
+      (some `Nat.factorization)
+  let bigOmegaTwoNPlusOne : VerifiedBranchedNatBound := {
+    unconditional := bigOmega2N1Uncond
+    branches := [
+      ("not_div_15", bigOmega2N1NotDiv15),
+      ("coprime_3", bigOmega2N1Cop3),
+      ("coprime_15", bigOmega2N1Cop15)
+    ]
+  }
+
+  -- 5. Divisor count bounds (Quasiperfect.MultiplicityBounds)
+  let tauUncond ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_8505 (some `Nat.divisors)
+  let tauDiv15 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_8505_div_15 (some `Nat.divisors)
+  let tauDiv3Not5 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_30375_div_3_not_div_5
+      (some `Nat.divisors)
+  let tauDiv5Cop3 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_45927_div_5_coprime_3
+      (some `Nat.divisors)
+  let tauCop15 ←
+    verifyLeLowerBound `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_43046721_coprime_15
+      (some `Nat.divisors)
+  let tauN : VerifiedBranchedNatBound := {
+    unconditional := tauUncond
+    branches := [
+      ("div_15", tauDiv15),
+      ("div_3_not_div_5", tauDiv3Not5),
+      ("div_5_coprime_3", tauDiv5Cop3),
+      ("coprime_15", tauCop15)
+    ]
+  }
+
+  -- 6. Effective omega upper bounds (Quasiperfect.UpperBoundByOmega)
+  let upperByOmega ←
+    verifyTheoremShape `UALBF.QPN.UpperBoundByOmega.qpn_upper_bound_by_omega
+      `UALBF.QPN.UpperBoundByOmega.omegaUpperBound
+  let upperOfOmegaLe ←
+    verifyTheoremShape `UALBF.QPN.UpperBoundByOmega.qpn_upper_bound_of_omega_le
+      `UALBF.QPN.UpperBoundByOmega.omegaUpperBound
+  let finiteOfOmegaLe ←
+    verifyTheoremShape `UALBF.QPN.UpperBoundByOmega.qpn_finite_of_omega_le
+      `Set.Finite
+
+  -- 7. Optional sharded certificate bound (QuasiperfectCerts.Bound10Cert)
+  let optionalBound10Cert ←
+    verifyOptionalBoundCert `UALBF.Certificate.Bound10Cert.no_qpn_le_10_10
+
+  return {
+    omegaPrasadSunitha := omegaPrasadSunitha
+    omegaDiv5Coprime3 := omegaDiv5Coprime3
+    omegaHagis1982 := omegaHagis1982
+    omegaNotDiv15 := omegaNotDiv15
+    lbUnconditional := lbUnconditional
+    lbDiv3 := lbDiv3
+    lbCoprime3 := lbCoprime3
+    lbCoprime15 := lbCoprime15
+    lpfN := lpfN
+    secondLpfN := secondLpfN
+    lpfProduct := lpfProduct
+    lpfSigma := lpfSigma
+    bigOmegaN := bigOmegaN
+    bigOmegaTwoNPlusOne := bigOmegaTwoNPlusOne
+    tauN := tauN
+    upperByOmega := upperByOmega
+    upperOfOmegaLe := upperOfOmegaLe
+    finiteOfOmegaLe := finiteOfOmegaLe
+    optionalBound10Cert := optionalBound10Cert
+  }
+
 private def parseBoundLog10? (thmName : String) : Option Nat :=
   let shortName := (thmName.splitOn ".").getLastD thmName
   let pfx := "no_qpn_le_10_"
@@ -477,7 +897,7 @@ private def parseBoundLog10? (thmName : String) : Option Nat :=
     none
 
 private def deriveVerifiedBoundsJson (modNames : Array Name) (records : Array TheoremRecord)
-    (fileChecksums : Std.HashMap String String) : Json := Id.run do
+    (fileChecksums : Std.HashMap String String) (verified : VerifiedBoundsBundle) : Json := Id.run do
   let mut discovered : Array (Nat × TheoremRecord) := #[]
   for r in records do
     if r.target == "QuasiperfectCerts" && r.pureKernel && r.status == "proven" then
@@ -485,13 +905,15 @@ private def deriveVerifiedBoundsJson (modNames : Array Name) (records : Array Th
         discovered := discovered.push (k, r)
   let discoveredSorted := discovered.qsort (fun a b => a.1 < b.1)
 
-  let mut highestLog10 : Option Nat := none
+  let analyticalLog10 := log10Floor verified.lbUnconditional.value
+  let mut highestLog10 : Nat := analyticalLog10
+  if let some (_, certLog10) := verified.optionalBound10Cert then
+    highestLog10 := Nat.max highestLog10 certLog10
+
   let mut milestones : Array Json := #[]
 
   for (k, r) in discoveredSorted do
-    highestLog10 := match highestLog10 with
-      | none => some k
-      | some prev => some (Nat.max prev k)
+    highestLog10 := Nat.max highestLog10 k
     let shardPrefix := s!"QuasiperfectCerts.Bound{k}CertShard"
     let shardCount := (modNames.filter fun m => m.toString.startsWith shardPrefix).size
     let rootHash := fileChecksums.getD r.file ""
@@ -507,7 +929,20 @@ private def deriveVerifiedBoundsJson (modNames : Array Name) (records : Array Th
       ("shard_count", if shardCount > 0 then Json.num shardCount else Json.null)
     ])
 
-  let achieved := highestLog10.getD 0
+  let analyticalFile := moduleToFile verified.lbUnconditional.moduleName
+  let analyticalHash := fileChecksums.getD analyticalFile ""
+  milestones := milestones.push (Json.mkObj [
+    ("id", Json.str s!"analytical_unconditional_10e{analyticalLog10}"),
+    ("label", Json.str s!"Unconditional Analytical Lower Bound (N >= 10^{analyticalLog10})"),
+    ("target_log10", Json.num analyticalLog10),
+    ("reference", Json.str verified.lbUnconditional.theoremName.toString),
+    ("status", Json.str "verified"),
+    ("artifact_url", Json.null),
+    ("bundle_sha256", Json.null),
+    ("root_sha256", if analyticalHash.isEmpty then Json.null else Json.str analyticalHash),
+    ("shard_count", Json.null)
+  ])
+
   let roadmap : Array (String × String × Nat × String) := #[
     ("hagis_cohen_1982_10e35", "Milestone 1: Reproduce Hagis & Cohen (1982)", 35,
       "Hagis & Cohen (1982), N > 10^35"),
@@ -515,7 +950,7 @@ private def deriveVerifiedBoundsJson (modNames : Array Name) (records : Array Th
       "Alekseyev (2026), N > 10^45")
   ]
   for (mid, mlabel, targetLog10, mref) in roadmap do
-    let mstatus := if achieved ≥ targetLog10 then "verified" else "pending"
+    let mstatus := if highestLog10 ≥ targetLog10 then "verified" else "pending"
     milestones := milestones.push (Json.mkObj [
       ("id", Json.str mid),
       ("label", Json.str mlabel),
@@ -528,11 +963,8 @@ private def deriveVerifiedBoundsJson (modNames : Array Name) (records : Array Th
       ("shard_count", Json.null)
     ])
 
-  let highestJson := match highestLog10 with
-    | some k => Json.num k
-    | none => Json.null
   Json.mkObj [
-    ("highest_verified_log10", highestJson),
+    ("highest_verified_log10", Json.num highestLog10),
     ("milestones", Json.arr milestones)
   ]
 
@@ -557,16 +989,19 @@ private def floatToJson (x : Float) : Json :=
         Json.num { mantissa := if neg then -m else m, exponent := exp }
 
 private def boundsJson (modNames : Array Name) (records : Array TheoremRecord)
-    (fileChecksums : Std.HashMap String String) : Json :=
+    (fileChecksums : Std.HashMap String String) (verified : VerifiedBoundsBundle) : Json :=
   let M := UALBF.Manifest.PRIME_SPLIT_THRESHOLD
   let _ := M
   Json.mkObj [
     ("omega_bounds", Json.mkObj [
       ("prasad_sunitha", Json.mkObj [
-        ("proof_bound", Json.num UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND),
+        ("proof_bound", Json.num verified.omegaPrasadSunitha.value),
         ("engine_justified_gap", Json.num 0),
         ("justification", Json.str "Proved in Lean 4 by pure-kernel rfl reduction (UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16 / UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound) using Cert.liftExp: every quasiperfect number coprime to 15 has at least 16 distinct prime factors."),
         ("is_axiomatic", Json.bool false),
+        ("theorem", Json.str verified.omegaPrasadSunitha.theoremName.toString),
+        ("module", Json.str verified.omegaPrasadSunitha.moduleName.toString),
+        ("pure_kernel", Json.bool verified.omegaPrasadSunitha.pureKernel),
         ("citation", Json.mkObj [
           ("author", Json.str "Prasad, V. Siva Rama and Sunitha, C."),
           ("year", Json.str "2017"),
@@ -575,10 +1010,13 @@ private def boundsJson (modNames : Array Name) (records : Array TheoremRecord)
         ])
       ]),
       ("div_5_coprime_3", Json.mkObj [
-        ("proof_bound", Json.num UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND),
+        ("proof_bound", Json.num verified.omegaDiv5Coprime3.value),
         ("engine_justified_gap", Json.num 0),
         ("justification", Json.str "Proved in Lean 4 by pure-kernel rfl reduction (UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9): every quasiperfect number coprime to 3 has at least 9 distinct prime factors."),
         ("is_axiomatic", Json.bool false),
+        ("theorem", Json.str verified.omegaDiv5Coprime3.theoremName.toString),
+        ("module", Json.str verified.omegaDiv5Coprime3.moduleName.toString),
+        ("pure_kernel", Json.bool verified.omegaDiv5Coprime3.pureKernel),
         ("citation", Json.mkObj [
           ("author", Json.str "Hagis & Cohen"),
           ("year", Json.str "1982"),
@@ -586,11 +1024,29 @@ private def boundsJson (modNames : Array Name) (records : Array TheoremRecord)
           ("identifier", Json.str "10.1017/S1446788700018401")
         ])
       ]),
+      ("not_div_15", Json.mkObj [
+        ("proof_bound", Json.num verified.omegaNotDiv15.value),
+        ("engine_justified_gap", Json.num 0),
+        ("justification", Json.str "Proved in Lean 4 by pure-kernel reduction (UALBF.QPN.PrasadSunitha.qpn_not_div_15_omega_ge_8): every quasiperfect number not divisible by 15 has at least 8 distinct prime factors."),
+        ("is_axiomatic", Json.bool false),
+        ("theorem", Json.str verified.omegaNotDiv15.theoremName.toString),
+        ("module", Json.str verified.omegaNotDiv15.moduleName.toString),
+        ("pure_kernel", Json.bool verified.omegaNotDiv15.pureKernel),
+        ("citation", Json.mkObj [
+          ("author", Json.str "UALBF Project"),
+          ("year", Json.str "2026"),
+          ("title", Json.str "Pure-kernel distinct prime factor bound for 15 not dividing N"),
+          ("identifier", Json.str "Quasiperfect/MultiplicityBounds.lean")
+        ])
+      ]),
       ("hagis1982", Json.mkObj [
-        ("proof_bound", Json.num UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND),
+        ("proof_bound", Json.num verified.omegaHagis1982.value),
         ("engine_justified_gap", Json.num 0),
         ("justification", Json.str "Unconditional Hagis & Cohen (1982) 7-factor lower bound proved in Lean 4 for all quasiperfect numbers (UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound)."),
         ("is_axiomatic", Json.bool false),
+        ("theorem", Json.str verified.omegaHagis1982.theoremName.toString),
+        ("module", Json.str verified.omegaHagis1982.moduleName.toString),
+        ("pure_kernel", Json.bool verified.omegaHagis1982.pureKernel),
         ("citation", Json.mkObj [
           ("author", Json.str "Hagis & Cohen"),
           ("year", Json.str "1982"),
@@ -598,6 +1054,30 @@ private def boundsJson (modNames : Array Name) (records : Array TheoremRecord)
           ("identifier", Json.str "10.1017/S1446788700018401")
         ])
       ])
+    ]),
+    ("analytical_lower_bounds", Json.mkObj [
+      ("unconditional", verified.lbUnconditional.toJson),
+      ("div_3", verified.lbDiv3.toJson),
+      ("coprime_3", verified.lbCoprime3.toJson),
+      ("coprime_15", verified.lbCoprime15.toJson)
+    ]),
+    ("prime_factor_bounds", Json.mkObj [
+      ("largest_prime_factor_n", verified.lpfN.toJson),
+      ("second_largest_prime_factor_n", verified.secondLpfN.toJson),
+      ("largest_two_prime_factors_product", verified.lpfProduct.toJson),
+      ("largest_prime_factor_sigma", verified.lpfSigma.toJson)
+    ]),
+    ("multiplicity_bounds", Json.mkObj [
+      ("big_omega_n", verified.bigOmegaN.toJson),
+      ("big_omega_two_n_plus_one", verified.bigOmegaTwoNPlusOne.toJson)
+    ]),
+    ("divisor_count_bounds", Json.mkObj [
+      ("tau_n", verified.tauN.toJson)
+    ]),
+    ("omega_upper_bounds", Json.mkObj [
+      ("qpn_upper_bound_by_omega", verified.upperByOmega.toJson),
+      ("qpn_upper_bound_of_omega_le", verified.upperOfOmegaLe.toJson),
+      ("qpn_finite_of_omega_le", verified.finiteOfOmegaLe.toJson)
     ]),
     ("search_bounds", Json.mkObj [
       ("modular_obstructions", Json.mkObj [("is_axiomatic", Json.bool false)]),
@@ -658,7 +1138,7 @@ private def boundsJson (modNames : Array Name) (records : Array TheoremRecord)
     ]),
     ("lattice_target_penalty_base", floatToJson UALBF.Manifest.LATTICE_TARGET_PENALTY_BASE),
     ("lattice_precision_tolerance", floatToJson UALBF.Manifest.LATTICE_PRECISION_TOLERANCE),
-    ("verified_bounds", deriveVerifiedBoundsJson modNames records fileChecksums)
+    ("verified_bounds", deriveVerifiedBoundsJson modNames records fileChecksums verified)
   ]
 
 private def coreTargets : Array String :=
@@ -865,7 +1345,20 @@ def run (args : List String) : IO UInt32 := do
   let sortedProofFiles := (fileChecksums.toArray.qsort (fun a b => a.1 < b.1)).map fun (rel, csum) =>
     Json.mkObj [("file", Json.str rel), ("checksum", Json.str csum)]
 
-  let boundsVal := boundsJson modNames records fileChecksums
+  let verifiedBoundsRes : Except String VerifiedBoundsBundle ←
+    try
+      let (vb, _) ← (verifyAllBounds.run').toIO
+        { fileName := "<export-manifest>", fileMap := default } { env := env }
+      pure (Except.ok vb)
+    catch e =>
+      pure (Except.error (toString e))
+  let verifiedBounds ← match verifiedBoundsRes with
+    | Except.ok vb => pure vb
+    | Except.error msg =>
+      IO.eprintln s!"ERROR: {msg}"
+      return 1
+
+  let boundsVal := boundsJson modNames records fileChecksums verifiedBounds
   let boundsHash := sha256Hex (boundsVal.pretty ++ "\n").toUTF8
 
   let pureRecs := records.filter (·.pureKernel)
