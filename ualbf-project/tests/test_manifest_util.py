@@ -266,7 +266,7 @@ def test_load_proof_manifest_counts_valid_and_live_repo(tmp_path: Path):
 
 
 def test_load_proof_manifest_counts_missing_and_malformed(tmp_path: Path):
-    with pytest.raises(FileNotFoundError, match="proof_manifest.json not found"):
+    with pytest.raises(FileNotFoundError, match="manifest.json not found"):
         manifest_util.load_proof_manifest_counts(tmp_path)
 
     bad_json = tmp_path / "proof_manifest.json"

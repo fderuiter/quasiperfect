@@ -49,35 +49,38 @@ for (const rel of requiredPages) {
   }
 }
 
-// 2. Load authoritative manifests and verify traceability
-const proofManifestPath = process.env.UALBF_PROOF_MANIFEST_PATH || path.join(UALBF_DIR, 'proof_manifest.json');
-const boundsManifestPath = process.env.UALBF_BOUNDS_MANIFEST_PATH || path.join(UALBF_DIR, 'bounds_manifest.json');
-if (!fs.existsSync(proofManifestPath)) {
-  fail(`Missing authoritative proof manifest: ${proofManifestPath}`);
-  console.error(`Error: ${proofManifestPath} does not exist.`);
-  process.exit(1);
-}
-if (!fs.existsSync(boundsManifestPath)) {
-  fail(`Missing authoritative bounds manifest: ${boundsManifestPath}`);
-  console.error(`Error: ${boundsManifestPath} does not exist.`);
+// 2. Load authoritative manifest.json and verify traceability
+const manifestPath = process.env.UALBF_MANIFEST_PATH || path.join(REPO_ROOT, 'manifest.json');
+if (!fs.existsSync(manifestPath)) {
+  fail(`Missing authoritative manifest: ${manifestPath}`);
+  console.error(`Error: ${manifestPath} does not exist.`);
   process.exit(1);
 }
 
-const proofManifest = JSON.parse(fs.readFileSync(proofManifestPath, 'utf-8'));
-const boundsManifest = JSON.parse(fs.readFileSync(boundsManifestPath, 'utf-8'));
+const rawManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+const proofManifest = {
+  ...rawManifest,
+  ghost_pruning_bindings: rawManifest.ghost_pruning_bindings ?? {},
+  cross_language_bindings: rawManifest.cross_language_bindings ?? [],
+};
+const boundsManifest = rawManifest.bounds;
+if (!boundsManifest || typeof boundsManifest !== 'object') {
+  fail(`manifest.json at ${manifestPath} is missing required "bounds" object`);
+  console.error(`Error: ${manifestPath} is missing required "bounds" object.`);
+  process.exit(1);
+}
 const tcbManifest = loadOrComputeTcbManifest({
   ualbfDir: UALBF_DIR,
-  proofManifestPath,
-  boundsManifestPath,
+  manifestPath,
   tcbManifestPath: process.env.UALBF_TCB_MANIFEST_PATH,
 });
 
-if (!proofManifest.theorems?.length) fail('proof_manifest.json has no theorems');
+if (!proofManifest.theorems?.length) fail('manifest.json has no theorems');
 if (!tcbManifest.tcb_files?.length) fail('TCB manifest missing tcb_files');
-if (!boundsManifest.omega_bounds?.prasad_sunitha) fail('bounds_manifest.json missing prasad_sunitha');
-if (!boundsManifest.euler_ceiling?.div_3) fail('bounds_manifest.json missing euler_ceiling.div_3');
+if (!boundsManifest.omega_bounds?.prasad_sunitha) fail('manifest.json bounds missing prasad_sunitha');
+if (!boundsManifest.euler_ceiling?.div_3) fail('manifest.json bounds missing euler_ceiling.div_3');
 if (!boundsManifest.verified_bounds?.milestones?.length) {
-  fail('bounds_manifest.json missing verified_bounds.milestones');
+  fail('manifest.json bounds missing verified_bounds.milestones');
 }
 
 // 2b. Verify build-time generated JSON manifest bundle against its formal schema and authoritative manifests
@@ -462,7 +465,7 @@ const { presetCount } = checkRaycastPresets({
 const { nodeCount, theoremCount } = await checkLeanGraph({
   siteDir: SITE_DIR,
   leanProofsDir: LEAN_PROOFS_DIR,
-  proofManifestPath,
+  manifestPath,
   proofManifest,
   proofsHtml,
   fail,

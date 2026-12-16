@@ -9,8 +9,7 @@ export const GET: APIRoute = () => {
   const payload = {
     schema_version: '1.0',
     source_manifests: {
-      bounds_manifest: 'ualbf-project/bounds_manifest.json',
-      proof_manifest: 'ualbf-project/proof_manifest.json',
+      manifest: 'manifest.json',
     },
     hashes: {
       verified_logic_hash: tcb.verified_logic_hash,

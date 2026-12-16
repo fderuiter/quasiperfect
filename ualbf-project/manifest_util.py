@@ -223,25 +223,33 @@ def _resolve_repo_layout(repo_root: str | Path) -> tuple[str, str]:
 
 def load_proof_manifest_counts(repo_root: str | Path) -> ProofManifestCounts:
     """
-    Load live theorem and proof-file counts from `ualbf-project/proof_manifest.json`.
+    Load live theorem and proof-file counts from `manifest.json`.
 
-    Accepts either a repository/project root directory or a direct path to
-    `proof_manifest.json`. Fails closed with `FileNotFoundError` or `ValueError`
+    Accepts either a repository/project root directory or a direct path to a
+    manifest JSON file. Fails closed with `FileNotFoundError` or `ValueError`
     when the manifest is missing or malformed.
     """
     root_str = os.fspath(repo_root)
     if os.path.isfile(root_str) or root_str.endswith(".json"):
         manifest_path = root_str
     else:
-        _, ualbf_project_dir = _resolve_repo_layout(root_str)
+        monorepo_root, ualbf_project_dir = _resolve_repo_layout(root_str)
         if os.path.basename(os.path.normpath(root_str)) == "ualbf-project":
             ualbf_project_dir = root_str
-        cand_project = os.path.join(ualbf_project_dir, "proof_manifest.json")
-        cand_direct = os.path.join(root_str, "proof_manifest.json")
-        manifest_path = cand_project if os.path.isfile(cand_project) else cand_direct
+            monorepo_root = os.path.dirname(os.path.normpath(root_str))
+        candidates = [
+            os.path.join(monorepo_root, "manifest.json"),
+            os.path.join(root_str, "manifest.json"),
+            os.path.join(ualbf_project_dir, "proof_manifest.json"),
+            os.path.join(root_str, "proof_manifest.json"),
+        ]
+        manifest_path = next(
+            (c for c in candidates if os.path.isfile(c)),
+            candidates[0],
+        )
 
     if not os.path.isfile(manifest_path):
-        raise FileNotFoundError(f"proof_manifest.json not found at {manifest_path}.")
+        raise FileNotFoundError(f"manifest.json not found at {manifest_path}.")
 
     try:
         with open(manifest_path, encoding="utf-8") as handle:

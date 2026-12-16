@@ -170,7 +170,7 @@ make site-check
 ```bash
 make                      # Fetch Mathlib4 cache and build all Lean 4 proof targets
 make lean                 # Build Lean 4 libraries and executables (export-manifest, zsqrt2-hunter, cert-emitter)
-make export-manifest      # Run lake exe export-manifest and materialize JSON manifests
+make export-manifest      # Run lake exe export-manifest to emit manifest.json
 make reference-proof-tree # Run pure-Python reference search proof-tree check
 make check                # Run check-core, check-python, check-paper, and site-check
 make help                 # List all Makefile targets
@@ -185,7 +185,6 @@ lake exe zsqrt2-hunter --help
 lake exe zsqrt2-hunter --prefix 7 --json
 lake exe cert-emitter --help
 lake exe cert-emitter
-python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
 (cd ualbf-project/paper && make all)
 ```
 

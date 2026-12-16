@@ -102,7 +102,6 @@ def create_isolated_workspace(tmp_path: Path) -> IsolatedWorkspace:
     # Symlink read-only directories when safe
     for ro_dir in (
         "dashboard",
-        "auditor_lib",
         "cert_lib",
         "verifier_lib",
         "docs_validation_lib",

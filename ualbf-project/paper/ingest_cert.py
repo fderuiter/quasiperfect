@@ -217,17 +217,22 @@ def _format_euler_ratio(num: int, den: int, decimals: int = 4) -> str:
     return f"{Decimal(num) / Decimal(den):.{decimals}f}"
 
 
+def _default_manifest_path() -> str:
+    repo_root = os.path.dirname(project_root)
+    unified = os.path.join(repo_root, "manifest.json")
+    return unified
+
+
 def load_bounds(bounds_path: str | None = None) -> dict:
     if bounds_path is None:
-        bounds_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "bounds_manifest.json",
-        )
+        unified = _default_manifest_path()
+        legacy = os.path.join(project_root, "bounds_manifest.json")
+        bounds_path = unified if os.path.exists(unified) else legacy
     if not os.path.exists(bounds_path):
-        raise IngestError(f"Error: bounds_manifest.json not found at {bounds_path}.")
+        raise IngestError(f"Error: bounds manifest not found at {bounds_path}.")
 
     try:
-        bounds = cert_util.BoundedJSONLoader().load_file(bounds_path)
+        raw_bounds = cert_util.BoundedJSONLoader().load_file(bounds_path)
     except (
         cert_util.CertificateError,
         ValueError,
@@ -236,10 +241,19 @@ def load_bounds(bounds_path: str | None = None) -> dict:
     ) as e:
         raise IngestError(f"Error: {e}") from e
 
-    if not isinstance(bounds, dict):
+    if not isinstance(raw_bounds, dict):
         raise IngestError(
-            f"Error: bounds_manifest.json at {bounds_path} must be a JSON object."
+            f"Error: bounds manifest at {bounds_path} must be a JSON object."
         )
+
+    if (
+        "bounds" in raw_bounds
+        and isinstance(raw_bounds["bounds"], dict)
+        and "omega_bounds" not in raw_bounds
+    ):
+        bounds = raw_bounds["bounds"]
+    else:
+        bounds = raw_bounds
 
     # Enforce required keys
     required_keys = ["omega_bounds", "euler_ceiling", "search_bounds"]
@@ -274,10 +288,9 @@ def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
         except cli_util.CLIInputError as e:
             raise IngestError(e.message, hint=e.hint) from e
     if not manifest_path or not os.path.exists(manifest_path):
-        manifest_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "proof_manifest.json",
-        )
+        unified = _default_manifest_path()
+        legacy = os.path.join(project_root, "proof_manifest.json")
+        manifest_path = unified if os.path.exists(unified) else legacy
     if not os.path.exists(manifest_path):
         raise IngestError(f"Error: Proof manifest '{manifest_path}' not found.")
 
@@ -420,10 +433,9 @@ def write_telemetry_tex(
     publication_mode: bool = False,
 ) -> None:
     if bounds_path is None:
-        bounds_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "bounds_manifest.json",
-        )
+        unified = _default_manifest_path()
+        legacy = os.path.join(project_root, "bounds_manifest.json")
+        bounds_path = unified if os.path.exists(unified) else legacy
     bounds = load_bounds(bounds_path)
     manifest_data_macros, manifest_path = check_manifest(manifest_path)
 
@@ -974,10 +986,9 @@ def check_manuscript_compliance(
             else "telemetry.tex"
         )
     if bounds_path is None:
-        bounds_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "bounds_manifest.json",
-        )
+        unified = _default_manifest_path()
+        legacy = os.path.join(project_root, "bounds_manifest.json")
+        bounds_path = unified if os.path.exists(unified) else legacy
 
     target_exponent_bounds = set()
     hardcoded_euler_values: set[str] = set()
@@ -985,6 +996,12 @@ def check_manuscript_compliance(
     if os.path.exists(bounds_path):
         try:
             bdata = cert_util.BoundedJSONLoader().load_file(bounds_path)
+            if (
+                isinstance(bdata, dict)
+                and isinstance(bdata.get("bounds"), dict)
+                and "search_bounds" not in bdata
+            ):
+                bdata = bdata["bounds"]
             sb = bdata.get("search_bounds", {})
             if isinstance(sb, dict):
                 has_sieve_cfg = "sieve_limit" in sb or "max_exponent" in sb

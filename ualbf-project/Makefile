@@ -39,7 +39,7 @@ lean-cache: ## Fetch precompiled Mathlib4 .olean cache (non-fatal if offline)
 	-cd .. && lake exe cache get
 
 .PHONY: lean
-lean: ## Build Lean 4 proof libraries and executables, run export-manifest, and materialize compatibility manifests
+lean: ## Build Lean 4 proof libraries and executables and export manifest.json
 ifneq ($(SKIP_LEAN_CACHE),1)
 	@if [ ! -d ../.lake/build ]; then \
 		echo "Fetching precompiled Mathlib cache (set SKIP_LEAN_CACHE=1 to skip)..."; \
@@ -48,7 +48,6 @@ ifneq ($(SKIP_LEAN_CACHE),1)
 endif
 	cd .. && lake build NumberTheory Quasiperfect QuasiperfectCerts Search export-manifest zsqrt2-hunter cert-emitter
 	cd .. && lake exe export-manifest --output manifest.json
-	python3 scripts/materialize_manifests.py --input ../manifest.json --out-dir "$(CURDIR)"
 
 .PHONY: reference-proof-tree
 reference-proof-tree: ## Emit and locally verify a proof-tree certificate via the pure-Python reference search
@@ -79,41 +78,36 @@ check-paper: ## Verify paper unit tests and LaTeX macro synchronization
 .PHONY: site-build
 site-build: ## Build the Astro Islands static research site in ../site
 	@set -eu; \
-	proof_manifest="$(CURDIR)/proof_manifest.json"; \
-	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
+	manifest_path="$(abspath $(CURDIR)/../manifest.json)"; \
 	lean_proofs_dir="$(abspath $(CURDIR)/..)"; \
-	if [ ! -f "$$proof_manifest" ] || [ ! -f "$$bounds_manifest" ]; then \
+	if [ ! -f "$$manifest_path" ]; then \
 		(cd .. && lake exe export-manifest --output manifest.json); \
-		python3 scripts/materialize_manifests.py --input ../manifest.json --out-dir "$(CURDIR)"; \
 	fi; \
 	cd ../site; \
 	if [ ! -d node_modules ]; then npm ci; fi; \
-	UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run build
+	UALBF_MANIFEST_PATH="$$manifest_path" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run build
 
 .PHONY: site-dev
 site-dev: ## Run the Astro local development server for ../site
 	@set -eu; \
-	proof_manifest="$(CURDIR)/proof_manifest.json"; \
-	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
+	manifest_path="$(abspath $(CURDIR)/../manifest.json)"; \
 	lean_proofs_dir="$(abspath $(CURDIR)/..)"; \
-	if [ ! -f "$$proof_manifest" ] || [ ! -f "$$bounds_manifest" ]; then \
+	if [ ! -f "$$manifest_path" ]; then \
 		(cd .. && lake exe export-manifest --output manifest.json); \
-		python3 scripts/materialize_manifests.py --input ../manifest.json --out-dir "$(CURDIR)"; \
 	fi; \
 	cd ../site; \
 	if [ ! -d node_modules ]; then npm ci; fi; \
-	UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run dev
+	UALBF_MANIFEST_PATH="$$manifest_path" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run dev
 
 .PHONY: site-check
 site-check: site-build ## Validate static site (Biome, Astro/TS typecheck, links, manifests, static budgets)
 	@set -eu; \
-	proof_manifest="$(CURDIR)/proof_manifest.json"; \
-	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
+	manifest_path="$(abspath $(CURDIR)/../manifest.json)"; \
 	lean_proofs_dir="$(abspath $(CURDIR)/..)"; \
 	(cd ../site && npm run lint); \
 	(cd ../site-audit && npm run lint); \
 	(cd ../site && npm run typecheck); \
-	(cd ../site && UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run check); \
+	(cd ../site && UALBF_MANIFEST_PATH="$$manifest_path" UALBF_LEAN_PROOFS_DIR="$$lean_proofs_dir" npm run check); \
 	(cd ../site && npm run check:static)
 
 .PHONY: clean
