@@ -41,7 +41,7 @@ In `bounds_manifest.json`, `omega_bounds.hagis1982` records `proof_bound: 7`, `e
 
 The following components are outside the mathematical TCB and do not affect the validity of any Lean 4 theorem:
 
-- `lake exe zsqrt2-hunter` (`Search/ZSqrt2Hunter.lean`): Standalone $\mathbb{Z}[\sqrt{-2}]$ Coppersmith-LLL small-roots hunter outside the mathematical TCB; emits diagnostic text/JSON reports without affecting any kernel-checked theorem.
+- `lake exe zsqrt2-hunter` (`Search/ZSqrt2Hunter.lean`, `Search/ZSqrt2HunterMain.lean`): Standalone $\mathbb{Z}[\sqrt{-2}]$ Coppersmith-LLL small-roots hunter outside the mathematical TCB; emits diagnostic text/JSON reports without affecting any kernel-checked theorem.
 - `lake exe cert-emitter` (`Search/CertEmitter.lean`, `Search/CertEmitterMain.lean`): Standalone Farkas-dual LP and LRAT witness emitter outside the mathematical TCB; shares `Quasiperfect/Kernel/CompressionCore.lean` types to emit and self-check witnesses while formal soundness rests exclusively on the Lean 4 kernel checkers.
 - `ualbf-project/scripts/materialize_manifests.py`: Formats `lake exe export-manifest` JSON output into `proof_manifest.json` and `bounds_manifest.json` for the paper and static site.
 - `ualbf-project/reference_search.py`: Pure-Python educational/reference implementation of the branch-and-bound search over small bounds.

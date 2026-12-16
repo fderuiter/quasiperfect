@@ -187,13 +187,24 @@ jobs:
           lake build NumberTheory Quasiperfect QuasiperfectCerts Search
           lake build export-manifest zsqrt2-hunter cert-emitter
 
-      - name: Smoke-Test Search Executables
+      - name: Smoke-Test Lean 4 CLI Executables
         run: |
           set -euo pipefail
           lake exe zsqrt2-hunter --help
-          lake exe zsqrt2-hunter --prefix 7 --json | python3 -I -c 'import json, sys; data = json.load(sys.stdin); assert data.get("tool") == "zsqrt2-hunter", data'
+          lake exe zsqrt2-hunter --prefix 7 --bound 2 --json | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data.get("tool") == "zsqrt2-hunter", f"unexpected tool: {data}"
+          assert isinstance(data.get("reports"), list) and len(data["reports"]) == 1, f"unexpected reports: {data}"
+          assert data["reports"][0].get("m0") == 7, f"unexpected prefix report: {data}"
+          '
           lake exe cert-emitter --help
-          lake exe cert-emitter | python3 -I -c 'import json, sys; data = json.load(sys.stdin); assert data.get("tool") == "cert-emitter" and data.get("all_verified") is True, data'
+          lake exe cert-emitter | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data.get("tool") == "cert-emitter", f"unexpected tool: {data}"
+          assert data.get("all_verified") is True, f"cert-emitter verification failed: {data}"
+          '
           set +e
           lake exe zsqrt2-hunter --invalid-flag >/dev/null 2>&1
           status=$?
