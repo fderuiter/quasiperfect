@@ -331,7 +331,8 @@ def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
     assert "run-id: ${{ github.event.workflow_run.id }}" in capture_block
     assert "sha256sum -c --quiet ../site.sha256" in capture_block
     assert "SITE_DIST_DIR:" in capture_block
-    assert "UALBF_PROOF_MANIFEST_PATH:" in capture_block
+    assert "UALBF_MANIFEST_PATH:" in capture_block
+    assert "artifacts/lean-manifest/manifest.json" in capture_block
 
     # Fallback Lean 4 and Astro build steps are strictly gated on workflow_dispatch
     for step_pattern in (

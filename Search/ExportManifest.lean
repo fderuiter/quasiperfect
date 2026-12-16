@@ -1,17 +1,21 @@
 import Lean
 import Lean.Util.CollectAxioms
+import NumberTheory.Attributes
 import NumberTheory.Constants
 
 /-!
 # MetaM Manifest Exporter (`lake exe export-manifest`)
 
 Inspects the compiled `Lean.Environment` across all library targets
-(`NumberTheory`, `Quasiperfect`, `QuasiperfectCerts`, `Search`), collects
-axioms for every `thmInfo`, `defnInfo`, `opaqueInfo`, and `axiomInfo`
-declaration via `Lean.CollectAxioms`, checks `Lean.Environment` metadata for
-TCB escapes (`@[extern]`, `@[implemented_by]`, `@[csimp]`, `unsafe`,
-`partial`), enforces the strict pure-kernel and TCB gate across all four
-libraries, and emits a single JSON manifest.
+(`NumberTheory`, `Quasiperfect`, `QuasiperfectCerts`, `Search`), unconditionally
+collects axioms for every `thmInfo`, `defnInfo`, `opaqueInfo`, and `axiomInfo`
+declaration via `Lean.collectAxioms` inside `CoreM`, classifies theorems from
+compile-time `@[ualbf_core_theorem]` and `@[ualbf_conjectural_theorem]` tags,
+checks `Lean.Environment` metadata for TCB escapes (`@[extern]`,
+`@[implemented_by]`, `@[csimp]`, `unsafe`, `partial`), derives published bounds
+and verified certificate milestones directly from compiled Lean constants and
+theorems, computes FIPS 180-4 SHA-256 digests for all Lean source files, and
+emits a single authoritative `manifest.json`.
 -/
 
 namespace Search.ExportManifest
@@ -60,12 +64,134 @@ private def moduleRootTarget (modName : Name) : Option String :=
 private def moduleToFile (modName : Name) : String :=
   "/".intercalate (modName.components.map Name.toString) ++ ".lean"
 
+/-! ### Total Pure-Lean FIPS 180-4 SHA-256 -/
+
+private def sha256K : Array UInt32 := #[
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+]
+
+private def rotr32 (x : UInt32) (n : UInt32) : UInt32 :=
+  (x >>> n) ||| (x <<< (32 - n))
+
+private def readUInt32BE (bs : ByteArray) (off : Nat) : UInt32 :=
+  let b0 := (bs.get! off).toUInt32
+  let b1 := (bs.get! (off + 1)).toUInt32
+  let b2 := (bs.get! (off + 2)).toUInt32
+  let b3 := (bs.get! (off + 3)).toUInt32
+  (b0 <<< 24) ||| (b1 <<< 16) ||| (b2 <<< 8) ||| b3
+
+private def hexDigit (n : UInt32) : Char :=
+  let d := n &&& 0xf
+  if d < 10 then Char.ofNat (48 + d.toNat)
+  else Char.ofNat (87 + d.toNat)
+
+private def uint32ToHex (w : UInt32) : String :=
+  String.ofList [
+    hexDigit (w >>> 28),
+    hexDigit (w >>> 24),
+    hexDigit (w >>> 20),
+    hexDigit (w >>> 16),
+    hexDigit (w >>> 12),
+    hexDigit (w >>> 8),
+    hexDigit (w >>> 4),
+    hexDigit w
+  ]
+
+private def sha256Hex (data : ByteArray) : String := Id.run do
+  let bitLen : UInt64 := data.size.toUInt64 * 8
+  let rem := (data.size + 1) % 64
+  let padZeros := if rem ≤ 56 then 56 - rem else 120 - rem
+  let mut padded := ByteArray.emptyWithCapacity (data.size + 1 + padZeros + 8)
+  padded := padded ++ data
+  padded := padded.push 0x80
+  for _ in [:padZeros] do
+    padded := padded.push 0x00
+  for shift in #[56, 48, 40, 32, 24, 16, 8, 0] do
+    padded := padded.push ((bitLen >>> shift.toUInt64) &&& 0xff).toUInt8
+
+  let mut h0 : UInt32 := 0x6a09e667
+  let mut h1 : UInt32 := 0xbb67ae85
+  let mut h2 : UInt32 := 0x3c6ef372
+  let mut h3 : UInt32 := 0xa54ff53a
+  let mut h4 : UInt32 := 0x510e527f
+  let mut h5 : UInt32 := 0x9b05688c
+  let mut h6 : UInt32 := 0x1f83d9ab
+  let mut h7 : UInt32 := 0x5be0cd19
+
+  let numBlocks := padded.size / 64
+  for blk in [:numBlocks] do
+    let base := blk * 64
+    let mut w : Array UInt32 := Array.replicate 64 0
+    for i in [:16] do
+      w := w.set! i (readUInt32BE padded (base + i * 4))
+    for i in [16:64] do
+      let w15 := w[i - 15]!
+      let w2 := w[i - 2]!
+      let s0 := (rotr32 w15 7) ^^^ (rotr32 w15 18) ^^^ (w15 >>> 3)
+      let s1 := (rotr32 w2 17) ^^^ (rotr32 w2 19) ^^^ (w2 >>> 10)
+      w := w.set! i (w[i - 16]! + s0 + w[i - 7]! + s1)
+
+    let mut a := h0
+    let mut b := h1
+    let mut c := h2
+    let mut d := h3
+    let mut e := h4
+    let mut f := h5
+    let mut g := h6
+    let mut hh := h7
+
+    for i in [:64] do
+      let s1 := (rotr32 e 6) ^^^ (rotr32 e 11) ^^^ (rotr32 e 25)
+      let ch := (e &&& f) ^^^ ((~~~e) &&& g)
+      let temp1 := hh + s1 + ch + sha256K[i]! + w[i]!
+      let s0 := (rotr32 a 2) ^^^ (rotr32 a 13) ^^^ (rotr32 a 22)
+      let maj := (a &&& b) ^^^ (a &&& c) ^^^ (b &&& c)
+      let temp2 := s0 + maj
+      hh := g
+      g := f
+      f := e
+      e := d + temp1
+      d := c
+      c := b
+      b := a
+      a := temp1 + temp2
+
+    h0 := h0 + a
+    h1 := h1 + b
+    h2 := h2 + c
+    h3 := h3 + d
+    h4 := h4 + e
+    h5 := h5 + f
+    h6 := h6 + g
+    h7 := h7 + hh
+
+  uint32ToHex h0 ++ uint32ToHex h1 ++ uint32ToHex h2 ++ uint32ToHex h3 ++
+    uint32ToHex h4 ++ uint32ToHex h5 ++ uint32ToHex h6 ++ uint32ToHex h7
+
+private def sha256File (path : System.FilePath) : IO String := do
+  if ← path.pathExists then
+    let bytes ← IO.FS.readBinFile path
+    return sha256Hex bytes
+  else
+    return ""
+
+/-! ### Manifest Data Structures -/
+
 private structure TheoremRecord where
   name : String
   module : String
   target : String
   file : String
   status : String
+  checksum : String
+  hypothesisDependency : Option String
   axioms : Array String
   pureKernel : Bool
   usesSorry : Bool
@@ -74,17 +200,40 @@ private structure TheoremRecord where
   deriving Inhabited
 
 private def TheoremRecord.toJson (r : TheoremRecord) : Json :=
-  Json.mkObj [
+  let base : List (String × Json) := [
     ("name", Json.str r.name),
     ("module", Json.str r.module),
     ("target", Json.str r.target),
     ("file", Json.str r.file),
     ("status", Json.str r.status),
+    ("checksum", Json.str r.checksum),
     ("pure_kernel", Json.bool r.pureKernel),
     ("axioms", Json.arr (r.axioms.map Json.str)),
     ("uses_sorry", Json.bool r.usesSorry),
     ("uses_of_reduce_bool", Json.bool r.usesOfReduceBool),
     ("custom_axioms", Json.arr (r.customAxioms.map Json.str))
+  ]
+  match r.hypothesisDependency with
+  | some dep => Json.mkObj (base ++ [("hypothesis_dependency", Json.str dep)])
+  | none => Json.mkObj base
+
+private structure OpaqueRecord where
+  name : String
+  module : String
+  target : String
+  file : String
+  axioms : Array String
+  pureKernel : Bool
+  deriving Inhabited
+
+private def OpaqueRecord.toJson (r : OpaqueRecord) : Json :=
+  Json.mkObj [
+    ("name", Json.str r.name),
+    ("module", Json.str r.module),
+    ("target", Json.str r.target),
+    ("file", Json.str r.file),
+    ("pure_kernel", Json.bool r.pureKernel),
+    ("axioms", Json.arr (r.axioms.map Json.str))
   ]
 
 private structure TcbViolation where
@@ -120,59 +269,11 @@ private structure AxiomViolation where
   customAxioms : Array String
   deriving Inhabited
 
-private def mergeAxiomArrays (a b : Array Name) : Array Name :=
-  b.foldl (init := a) fun acc x => if acc.contains x then acc else acc.push x
-
-private def collectAxiomsMemo (env : Environment)
-    (fuel : Nat) (cache : Std.HashMap Name (Array Name)) (c : Name) :
-    Array Name × Std.HashMap Name (Array Name) :=
-  match fuel with
-  | 0 => (#[`Search.ExportManifest.FuelExhausted], cache)
-  | fuel' + 1 =>
-    match cache.get? c with
-    | some axs => (axs, cache)
-    | none =>
-      -- Insert empty sentinel first to prevent cycles
-      let cache := cache.insert c #[]
-      match env.find? c with
-      | none => (#[], cache)
-      | some (.axiomInfo _) =>
-        let res := #[c]
-        (res, cache.insert c res)
-      | some (.defnInfo v) =>
-        let used := v.type.getUsedConstants ++ v.value.getUsedConstants
-        let (res, cache) := used.foldl (init := (#[], cache)) fun (acc, m) dep =>
-          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
-          (mergeAxiomArrays acc dAxs, m')
-        (res, cache.insert c res)
-      | some (.thmInfo v) =>
-        let used := v.type.getUsedConstants ++ v.value.getUsedConstants
-        let (res, cache) := used.foldl (init := (#[], cache)) fun (acc, m) dep =>
-          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
-          (mergeAxiomArrays acc dAxs, m')
-        (res, cache.insert c res)
-      | some (.opaqueInfo v) =>
-        let used := v.type.getUsedConstants ++ v.value.getUsedConstants
-        let (res, cache) := used.foldl (init := (#[], cache)) fun (acc, m) dep =>
-          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
-          (mergeAxiomArrays acc dAxs, m')
-        (res, cache.insert c res)
-      | some (.ctorInfo v) =>
-        let (res, cache) := v.type.getUsedConstants.foldl (init := (#[], cache)) fun (acc, m) dep =>
-          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
-          (mergeAxiomArrays acc dAxs, m')
-        (res, cache.insert c res)
-      | some (.recInfo v) =>
-        let (res, cache) := v.type.getUsedConstants.foldl (init := (#[], cache)) fun (acc, m) dep =>
-          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
-          (mergeAxiomArrays acc dAxs, m')
-        (res, cache.insert c res)
-      | some (.inductInfo v) =>
-        let (res, cache) := v.type.getUsedConstants.foldl (init := (#[], cache)) fun (acc, m) dep =>
-          let (dAxs, m') := collectAxiomsMemo env fuel' m dep
-          (mergeAxiomArrays acc dAxs, m')
-        (res, cache.insert c res)
-      | some (.quotInfo _) => (#[], cache)
+private structure ClassificationConflict where
+  name : String
+  module : String
+  file : String
+  deriving Inhabited
 
 private def declKindOf? : ConstantInfo → Option String
   | .thmInfo _ => some "theorem"
@@ -181,25 +282,15 @@ private def declKindOf? : ConstantInfo → Option String
   | .axiomInfo _ => some "axiom"
   | _ => none
 
-private def classifyDeclAxioms (env : Environment) (maxFuel : Nat)
-    (cache : Std.HashMap Name (Array Name)) (declName : Name) :
-    IO (Array Name × Bool × Bool × Array Name × Std.HashMap Name (Array Name)) := do
-  let (rawAxioms, cache') := collectAxiomsMemo env maxFuel cache declName
-  -- Cross-verify with Lean.collectAxioms whenever a non-standard axiom is detected
-  let hasNonStd := rawAxioms.any fun ax => !isStandardAxiom ax
-  let verifiedAxioms ← if hasNonStd then do
-    let (exactAxs, _) ← (Lean.collectAxioms declName : CoreM (Array Name)).toIO
-      { fileName := "<export-manifest>", fileMap := default }
-      { env := env }
-    pure exactAxs
-  else
-    pure rawAxioms
-  let axNames := verifiedAxioms.qsort (fun a b => a.toString < b.toString)
+private def collectDeclAxioms (declName : Name) :
+    CoreM (Array Name × Bool × Bool × Array Name) := do
+  let rawAxioms ← Lean.collectAxioms declName
+  let axNames := rawAxioms.qsort (fun a b => a.toString < b.toString)
   let usesSorry := axNames.any isSorryAxiom
   let usesReduceBool := axNames.any isOfReduceBoolAxiom
   let custom := axNames.filter fun ax =>
     !isStandardAxiom ax && !isSorryAxiom ax && !isOfReduceBoolAxiom ax
-  return (axNames, usesSorry, usesReduceBool, custom, cache')
+  return (axNames, usesSorry, usesReduceBool, custom)
 
 private def isDerivedReprOrBEqHelper (env : Environment) (declName : Name) : Bool :=
   match declName with
@@ -260,19 +351,49 @@ private def checkTcbEscapes (env : Environment) (csimpState : Compiler.CSimp.Sta
     else acc
   acc
 
-private def auditSingleModule (env : Environment) (modName : Name) (target : String)
-    (constNames : Array Name) (csimpState : Compiler.CSimp.State) (maxFuel : Nat)
-    (collectTheorems : Bool) (cache : Std.HashMap Name (Array Name)) :
-    IO (Array TheoremRecord × Array AxiomViolation × Array TcbViolation × Nat × Std.HashMap Name (Array Name)) := do
+private def classifyTheoremStatus (env : Environment) (declName : Name) (typeExpr : Expr) :
+    Except Unit (String × Option String) :=
+  let isCoreTag := UALBF.ualbfCoreTheoremAttr.hasTag env declName
+  let isConjTag := UALBF.ualbfConjecturalTheoremAttr.hasTag env declName
+  if isCoreTag && isConjTag then
+    .error ()
+  else
+    let usedInType := typeExpr.getUsedConstants
+    let usesABC := usedInType.contains `UALBF.Pure.ABCConjecture.ABCConjectureStatement
+    let usesFermatStem := usedInType.contains `UALBF.QPN.Div3Omega8.FermatStemHighExp
+    if isConjTag then
+      let dep :=
+        if usesABC then "ABCConjecture"
+        else if usesFermatStem then "FermatStemHighExp"
+        else "ConditionalHypothesis"
+      .ok ("conjectural", some dep)
+    else if isCoreTag then
+      .ok ("proven", none)
+    else if usesABC then
+      .ok ("conjectural", some "ABCConjecture")
+    else
+      .ok ("proven", none)
+
+private structure ModuleAuditResult where
+  records : Array TheoremRecord
+  opaqueRecords : Array OpaqueRecord
+  axiomViolations : Array AxiomViolation
+  tcbViolations : Array TcbViolation
+  classificationConflicts : Array ClassificationConflict
+  auditedCount : Nat
+
+private def auditSingleModule (modName : Name) (target : String)
+    (constNames : Array Name) (csimpState : Compiler.CSimp.State)
+    (collectTheorems : Bool) : CoreM ModuleAuditResult := do
+  let env ← getEnv
   let mut records : Array TheoremRecord := #[]
+  let mut opaqueRecords : Array OpaqueRecord := #[]
   let mut axiomViolations : Array AxiomViolation := #[]
   let mut tcbViolations : Array TcbViolation := #[]
+  let mut classificationConflicts : Array ClassificationConflict := #[]
   let mut auditedCount : Nat := 0
-  let mut axiomCache := cache
   let modStr := modName.toString
   let file := moduleToFile modName
-  let isConjectural :=
-    modStr == "NumberTheory.ABCConjecture" || modStr == "Quasiperfect.ABCBridge"
   for declName in constNames do
     if let some ci := env.find? declName then
       if let some declKind := declKindOf? ci then
@@ -280,42 +401,163 @@ private def auditSingleModule (env : Environment) (modName : Name) (target : Str
         let escapes := checkTcbEscapes env csimpState declName modName target declKind ci
         if !escapes.isEmpty then
           tcbViolations := tcbViolations ++ escapes
-        let (axNames, usesSorry, usesReduceBool, custom, nextCache) ←
-          classifyDeclAxioms env maxFuel axiomCache declName
-        axiomCache := nextCache
-        let pureKernel := !usesSorry && !usesReduceBool && custom.isEmpty
-        if !pureKernel && gatedTargets.contains target then
-          axiomViolations := axiomViolations.push {
+        if UALBF.ualbfCoreTheoremAttr.hasTag env declName &&
+           UALBF.ualbfConjecturalTheoremAttr.hasTag env declName then
+          classificationConflicts := classificationConflicts.push {
             name := declName.toString
             module := modStr
-            target := target
             file := file
-            declKind := declKind
-            axioms := axNames.map Name.toString
-            usesSorry := usesSorry
-            usesOfReduceBool := usesReduceBool
-            customAxioms := custom.map Name.toString
           }
-        if collectTheorems && !isInternalDecl declName then
-          if let .thmInfo _ := ci then
-            records := records.push {
+        if !isInternalDecl declName then
+          let (axNames, usesSorry, usesReduceBool, custom) ← collectDeclAxioms declName
+          let pureKernel := !usesSorry && !usesReduceBool && custom.isEmpty
+          if !pureKernel && gatedTargets.contains target then
+            axiomViolations := axiomViolations.push {
               name := declName.toString
               module := modStr
               target := target
               file := file
-              status := if isConjectural then "conjectural" else "proven"
+              declKind := declKind
               axioms := axNames.map Name.toString
-              pureKernel := pureKernel
               usesSorry := usesSorry
               usesOfReduceBool := usesReduceBool
               customAxioms := custom.map Name.toString
             }
-  return (records, axiomViolations, tcbViolations, auditedCount, axiomCache)
+          if collectTheorems then
+            match ci with
+            | .thmInfo v =>
+              match classifyTheoremStatus env declName v.type with
+              | .ok (status, hypDep) =>
+                records := records.push {
+                  name := declName.toString
+                  module := modStr
+                  target := target
+                  file := file
+                  status := status
+                  checksum := ""
+                  hypothesisDependency := hypDep
+                  axioms := axNames.map Name.toString
+                  pureKernel := pureKernel
+                  usesSorry := usesSorry
+                  usesOfReduceBool := usesReduceBool
+                  customAxioms := custom.map Name.toString
+                }
+              | .error () => pure ()
+            | .opaqueInfo _ =>
+              opaqueRecords := opaqueRecords.push {
+                name := declName.toString
+                module := modStr
+                target := target
+                file := file
+                axioms := axNames.map Name.toString
+                pureKernel := pureKernel
+              }
+            | _ => pure ()
+  return {
+    records := records
+    opaqueRecords := opaqueRecords
+    axiomViolations := axiomViolations
+    tcbViolations := tcbViolations
+    classificationConflicts := classificationConflicts
+    auditedCount := auditedCount
+  }
 
 private def natArrayJson (xs : Array Nat) : Json :=
   Json.arr (xs.map toJson)
 
-private def boundsJson : Json :=
+private def parseBoundLog10? (thmName : String) : Option Nat :=
+  let shortName := (thmName.splitOn ".").getLastD thmName
+  let pfx := "no_qpn_le_10_"
+  if shortName.startsWith pfx then
+    let suffix := (shortName.drop pfx.length).toString
+    match suffix.toNat? with
+    | some k => if k > 0 then some k else none
+    | none => none
+  else
+    none
+
+private def deriveVerifiedBoundsJson (modNames : Array Name) (records : Array TheoremRecord)
+    (fileChecksums : Std.HashMap String String) : Json := Id.run do
+  let mut discovered : Array (Nat × TheoremRecord) := #[]
+  for r in records do
+    if r.target == "QuasiperfectCerts" && r.pureKernel && r.status == "proven" then
+      if let some k := parseBoundLog10? r.name then
+        discovered := discovered.push (k, r)
+  let discoveredSorted := discovered.qsort (fun a b => a.1 < b.1)
+
+  let mut highestLog10 : Option Nat := none
+  let mut milestones : Array Json := #[]
+
+  for (k, r) in discoveredSorted do
+    highestLog10 := match highestLog10 with
+      | none => some k
+      | some prev => some (Nat.max prev k)
+    let shardPrefix := s!"QuasiperfectCerts.Bound{k}CertShard"
+    let shardCount := (modNames.filter fun m => m.toString.startsWith shardPrefix).size
+    let rootHash := fileChecksums.getD r.file ""
+    milestones := milestones.push (Json.mkObj [
+      ("id", Json.str s!"pure_kernel_10e{k}"),
+      ("label", Json.str s!"Pure-Kernel Sharded Certificate (N <= 10^{k})"),
+      ("target_log10", Json.num k),
+      ("reference", Json.str r.name),
+      ("status", Json.str "verified"),
+      ("artifact_url", Json.null),
+      ("bundle_sha256", Json.null),
+      ("root_sha256", if rootHash.isEmpty then Json.null else Json.str rootHash),
+      ("shard_count", if shardCount > 0 then Json.num shardCount else Json.null)
+    ])
+
+  let achieved := highestLog10.getD 0
+  let roadmap : Array (String × String × Nat × String) := #[
+    ("hagis_cohen_1982_10e35", "Milestone 1: Reproduce Hagis & Cohen (1982)", 35,
+      "Hagis & Cohen (1982), N > 10^35"),
+    ("alekseyev_2026_10e45", "Milestone 2: Reproduce Alekseyev (2026)", 45,
+      "Alekseyev (2026), N > 10^45")
+  ]
+  for (mid, mlabel, targetLog10, mref) in roadmap do
+    let mstatus := if achieved ≥ targetLog10 then "verified" else "pending"
+    milestones := milestones.push (Json.mkObj [
+      ("id", Json.str mid),
+      ("label", Json.str mlabel),
+      ("target_log10", Json.num targetLog10),
+      ("reference", Json.str mref),
+      ("status", Json.str mstatus),
+      ("artifact_url", Json.null),
+      ("bundle_sha256", Json.null),
+      ("root_sha256", Json.null),
+      ("shard_count", Json.null)
+    ])
+
+  let highestJson := match highestLog10 with
+    | some k => Json.num k
+    | none => Json.null
+  Json.mkObj [
+    ("highest_verified_log10", highestJson),
+    ("milestones", Json.arr milestones)
+  ]
+
+private def floatToJson (x : Float) : Json :=
+  if x == 0.0 then
+    Json.num 0
+  else
+    let neg := x < 0.0
+    let ax := if neg then -x else x
+    if ax ≥ 1.0 && ax == Float.floor ax then
+      let n : Int := ax.toUInt64.toNat
+      Json.num (JsonNumber.fromInt (if neg then -n else n))
+    else
+      Id.run do
+        let mut scaled := ax
+        let mut exp : Nat := 0
+        for _ in [:18] do
+          if scaled < 1.0 || Float.abs (scaled - Float.round scaled) > 1e-9 then
+            scaled := scaled * 10.0
+            exp := exp + 1
+        let m : Int := (Float.round scaled).toUInt64.toNat
+        Json.num { mantissa := if neg then -m else m, exponent := exp }
+
+private def boundsJson (modNames : Array Name) (records : Array TheoremRecord)
+    (fileChecksums : Std.HashMap String String) : Json :=
   let M := UALBF.Manifest.PRIME_SPLIT_THRESHOLD
   let _ := M
   Json.mkObj [
@@ -414,42 +656,16 @@ private def boundsJson : Json :=
         ("identifier", Json.str "Scripta Mathematica")
       ])
     ]),
-    ("lattice_target_penalty_base", Json.num 1000000000),
-    ("lattice_precision_tolerance", Json.num (JsonNumber.fromNat 1 |> fun _ => ⟨1, 9⟩)),
-    ("verified_bounds", Json.mkObj [
-      ("highest_verified_log10", Json.null),
-      ("milestones", Json.arr #[
-        Json.mkObj [
-          ("id", Json.str "hagis_cohen_1982_10e35"),
-          ("label", Json.str "Milestone 1: Reproduce Hagis & Cohen (1982)"),
-          ("target_log10", Json.num 35),
-          ("reference", Json.str "Hagis & Cohen (1982), N > 10^35"),
-          ("status", Json.str "pending"),
-          ("artifact_url", Json.null),
-          ("bundle_sha256", Json.null),
-          ("root_sha256", Json.null),
-          ("shard_count", Json.null)
-        ],
-        Json.mkObj [
-          ("id", Json.str "alekseyev_2026_10e45"),
-          ("label", Json.str "Milestone 2: Reproduce Alekseyev (2026)"),
-          ("target_log10", Json.num 45),
-          ("reference", Json.str "Alekseyev (2026), N > 10^45"),
-          ("status", Json.str "pending"),
-          ("artifact_url", Json.null),
-          ("bundle_sha256", Json.null),
-          ("root_sha256", Json.null),
-          ("shard_count", Json.null)
-        ]
-      ])
-    ])
+    ("lattice_target_penalty_base", floatToJson UALBF.Manifest.LATTICE_TARGET_PENALTY_BASE),
+    ("lattice_precision_tolerance", floatToJson UALBF.Manifest.LATTICE_PRECISION_TOLERANCE),
+    ("verified_bounds", deriveVerifiedBoundsJson modNames records fileChecksums)
   ]
 
 private def coreTargets : Array String :=
   #["NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"]
 
 private def standaloneSearchExecutables : Array Name :=
-  #[`Search.ExportManifest, `Search.CertEmitterMain]
+  #[`Search.ExportManifest, `Search.CertEmitterMain, `Search.ZSqrt2HunterMain]
 
 private def discoverLeanModulesAux (dir : System.FilePath) (modPrefix : Name) :
     Nat → IO (Array Name)
@@ -467,6 +683,24 @@ private def discoverLeanModulesAux (dir : System.FilePath) (modPrefix : Name) :
       else if entry.fileName.endsWith ".lean" then
         if let some stem := path.fileStem then
           found := found.push (modPrefix.str stem)
+    return found
+
+private def discoverLeanFilesAux (dir : System.FilePath) (relPrefix : String) :
+    Nat → IO (Array String)
+  | 0 => return #[]
+  | fuel + 1 => do
+    if !(← dir.isDir) then
+      return #[]
+    let entries ← dir.readDir
+    let mut found : Array String := #[]
+    for entry in entries do
+      let path := entry.path
+      let rel := if relPrefix.isEmpty then entry.fileName else s!"{relPrefix}/{entry.fileName}"
+      if ← path.isDir then
+        let sub ← discoverLeanFilesAux path rel fuel
+        found := found ++ sub
+      else if entry.fileName.endsWith ".lean" then
+        found := found.push rel
     return found
 
 private def discoverCertModules : IO (Array Name) := do
@@ -520,7 +754,6 @@ def run (args : List String) : IO UInt32 := do
   let imports : Array Import := requiredModules.map fun m => { module := m }
   let env ← importModules imports {}
   let csimpState := Compiler.CSimp.ext.getState env
-  let maxFuel := env.constants.map₁.size + 65536
 
   let modNames := env.header.moduleNames
   let mut targetModules : Std.HashMap String (Array String) := {}
@@ -533,51 +766,112 @@ def run (args : List String) : IO UInt32 := do
       let prev := targetModules.getD t #[]
       targetModules := targetModules.insert t (prev.push modName.toString)
 
-  let mut records : Array TheoremRecord := #[]
-  let mut axiomViolations : Array AxiomViolation := #[]
-  let mut tcbViolations : Array TcbViolation := #[]
-  let mut totalAuditedDecls : Nat := 0
-  let mut axiomCache : Std.HashMap Name (Array Name) := {}
   let modData := env.header.moduleData
+  let mut moduleTasks : Array (String × Task (Except IO.Error ModuleAuditResult)) := #[]
   for idx in [:modNames.size] do
     let modName := modNames[idx]!
     if let some target := moduleRootTarget modName then
       if h : idx < modData.size then
-        let (modRecs, modAxViols, modTcbViols, modAudited, nextCache) ←
-          auditSingleModule env modName target modData[idx].constNames csimpState maxFuel true axiomCache
-        records := records ++ modRecs
-        axiomViolations := axiomViolations ++ modAxViols
-        tcbViolations := tcbViolations ++ modTcbViols
-        totalAuditedDecls := totalAuditedDecls + modAudited
-        targetAuditedCounts := targetAuditedCounts.insert target
-          (targetAuditedCounts.getD target 0 + modAudited)
-        axiomCache := nextCache
+        let constNames := modData[idx].constNames
+        let task ← IO.asTask (prio := .default) do
+          let (res, _) ← (auditSingleModule modName target constNames csimpState true).toIO
+            { fileName := "<export-manifest>", fileMap := default } { env := env }
+          return res
+        moduleTasks := moduleTasks.push (target, task)
+
+  let mut records : Array TheoremRecord := #[]
+  let mut opaqueRecords : Array OpaqueRecord := #[]
+  let mut axiomViolations : Array AxiomViolation := #[]
+  let mut tcbViolations : Array TcbViolation := #[]
+  let mut classificationConflicts : Array ClassificationConflict := #[]
+  let mut totalAuditedDecls : Nat := 0
+  for (target, task) in moduleTasks do
+    let res ← IO.ofExcept task.get
+    records := records ++ res.records
+    opaqueRecords := opaqueRecords ++ res.opaqueRecords
+    axiomViolations := axiomViolations ++ res.axiomViolations
+    tcbViolations := tcbViolations ++ res.tcbViolations
+    classificationConflicts := classificationConflicts ++ res.classificationConflicts
+    totalAuditedDecls := totalAuditedDecls + res.auditedCount
+    targetAuditedCounts := targetAuditedCounts.insert target
+      (targetAuditedCounts.getD target 0 + res.auditedCount)
 
   -- Audit standalone Search executable entrypoints in isolated environments to avoid `_root_.main` collisions.
   for execMod in standaloneSearchExecutables do
     if ← moduleOleanExists execMod then
       let execEnv ← importModules #[{ module := execMod }] {}
       let execCsimp := Compiler.CSimp.ext.getState execEnv
-      let execFuel := execEnv.constants.map₁.size + 65536
       let execModNames := execEnv.header.moduleNames
       let execModData := execEnv.header.moduleData
-      for idx in [:execModNames.size] do
-        if execModNames[idx]! == execMod then
-          if h : idx < execModData.size then
-            let (_, modAxViols, modTcbViols, modAudited, _) ←
-              auditSingleModule execEnv execMod "Search" execModData[idx].constNames execCsimp execFuel false {}
-            axiomViolations := axiomViolations ++ modAxViols
-            tcbViolations := tcbViolations ++ modTcbViols
-            totalAuditedDecls := totalAuditedDecls + modAudited
-            targetAuditedCounts := targetAuditedCounts.insert "Search"
-              (targetAuditedCounts.getD "Search" 0 + modAudited)
+      let execAuditAction : CoreM (Array AxiomViolation × Array TcbViolation ×
+          Array ClassificationConflict × Nat) := do
+        let mut axViols : Array AxiomViolation := #[]
+        let mut tcbViols : Array TcbViolation := #[]
+        let mut conflicts : Array ClassificationConflict := #[]
+        let mut audited : Nat := 0
+        for idx in [:execModNames.size] do
+          if execModNames[idx]! == execMod then
+            if h : idx < execModData.size then
+              let res ← auditSingleModule execMod "Search" execModData[idx].constNames execCsimp false
+              axViols := axViols ++ res.axiomViolations
+              tcbViols := tcbViols ++ res.tcbViolations
+              conflicts := conflicts ++ res.classificationConflicts
+              audited := audited + res.auditedCount
+        return (axViols, tcbViols, conflicts, audited)
+      let ((modAxViols, modTcbViols, modConflicts, modAudited), _) ←
+        execAuditAction.toIO { fileName := "<export-manifest>", fileMap := default } { env := execEnv }
+      axiomViolations := axiomViolations ++ modAxViols
+      tcbViolations := tcbViolations ++ modTcbViols
+      classificationConflicts := classificationConflicts ++ modConflicts
+      totalAuditedDecls := totalAuditedDecls + modAudited
+      targetAuditedCounts := targetAuditedCounts.insert "Search"
+        (targetAuditedCounts.getD "Search" 0 + modAudited)
 
   records := records.qsort (fun a b => a.name < b.name)
+  opaqueRecords := opaqueRecords.qsort (fun a b => a.name < b.name)
   tcbViolations := tcbViolations.qsort (fun a b =>
     if a.name != b.name then a.name < b.name else a.category < b.category)
 
+  if !axiomViolations.isEmpty || !tcbViolations.isEmpty || !classificationConflicts.isEmpty then
+    if !axiomViolations.isEmpty then
+      IO.eprintln s!"ERROR: Axiom gate failed with {axiomViolations.size} violation(s) across gated libraries:"
+      for v in axiomViolations do
+        IO.eprintln s!"  - {v.name} [{v.declKind}] ({v.module}): axioms={v.axioms.toList}"
+    if !tcbViolations.isEmpty then
+      IO.eprintln s!"ERROR: MetaM TCB gate failed with {tcbViolations.size} escape(s) across gated libraries:"
+      for v in tcbViolations do
+        IO.eprintln s!"  - {v.name} [{v.declKind}] ({v.module}): [{v.category}] {v.details}"
+    if !classificationConflicts.isEmpty then
+      IO.eprintln s!"ERROR: Theorem attribute conflict: {classificationConflicts.size} declaration(s) tagged with both @[ualbf_core_theorem] and @[ualbf_conjectural_theorem]:"
+      for c in classificationConflicts do
+        IO.eprintln s!"  - {c.name} ({c.module}, {c.file})"
+    return 1
+
+  -- Compute FIPS 180-4 SHA-256 digests for all Lean source files across all targets.
+  let mut fileChecksums : Std.HashMap String String := {}
+  for t in libraryTargets do
+    let files ← discoverLeanFilesAux (t : System.FilePath) t 64
+    for rel in files do
+      if !fileChecksums.contains rel then
+        let digest ← sha256File (rel : System.FilePath)
+        fileChecksums := fileChecksums.insert rel digest
+  for r in records do
+    if !fileChecksums.contains r.file then
+      let digest ← sha256File (r.file : System.FilePath)
+      fileChecksums := fileChecksums.insert r.file digest
+
+  records := records.map fun r => { r with checksum := fileChecksums.getD r.file "" }
+
+  let sortedProofFiles := (fileChecksums.toArray.qsort (fun a b => a.1 < b.1)).map fun (rel, csum) =>
+    Json.mkObj [("file", Json.str rel), ("checksum", Json.str csum)]
+
+  let boundsVal := boundsJson modNames records fileChecksums
+  let boundsHash := sha256Hex (boundsVal.pretty ++ "\n").toUTF8
+
   let pureRecs := records.filter (·.pureKernel)
   let nonPureRecs := records.filter (!·.pureKernel)
+  let provenCount := (records.filter (·.status == "proven")).size
+  let conjecturalCount := (records.filter (·.status == "conjectural")).size
   let sorryCount := (axiomViolations.filter (·.usesSorry)).size
   let reduceBoolCount := (axiomViolations.filter (·.usesOfReduceBool)).size
   let customCount := (axiomViolations.filter (!·.customAxioms.isEmpty)).size
@@ -587,17 +881,6 @@ def run (args : List String) : IO UInt32 := do
   let csimpCount := (tcbViolations.filter (·.category == "csimp")).size
   let unsafeCount := (tcbViolations.filter (·.category == "unsafe")).size
   let partialCount := (tcbViolations.filter (·.category == "partial")).size
-
-  if !axiomViolations.isEmpty || !tcbViolations.isEmpty then
-    if !axiomViolations.isEmpty then
-      IO.eprintln s!"ERROR: Axiom gate failed with {axiomViolations.size} violation(s) across gated libraries:"
-      for v in axiomViolations do
-        IO.eprintln s!"  - {v.name} [{v.declKind}] ({v.module}): axioms={v.axioms.toList}"
-    if !tcbViolations.isEmpty then
-      IO.eprintln s!"ERROR: MetaM TCB gate failed with {tcbViolations.size} escape(s) across gated libraries:"
-      for v in tcbViolations do
-        IO.eprintln s!"  - {v.name} [{v.declKind}] ({v.module}): [{v.category}] {v.details}"
-    return 1
 
   let mut targetEntries : List (String × Json) := []
   for t in libraryTargets do
@@ -628,8 +911,11 @@ def run (args : List String) : IO UInt32 := do
     ("targets", Json.mkObj targetEntries),
     ("summary", Json.mkObj [
       ("total_theorems", Json.num records.size),
+      ("proven_count", Json.num provenCount),
+      ("conjectural_count", Json.num conjecturalCount),
       ("pure_kernel_count", Json.num pureRecs.size),
       ("non_pure_count", Json.num nonPureRecs.size),
+      ("opaque_count", Json.num opaqueRecords.size),
       ("sorry_count", Json.num sorryCount),
       ("of_reduce_bool_count", Json.num reduceBoolCount),
       ("custom_axiom_count", Json.num customCount),
@@ -645,17 +931,22 @@ def run (args : List String) : IO UInt32 := do
       ("tcb_gate_passed", Json.bool true)
     ]),
     ("tcb_violations", tcbViolationsJson),
+    ("opaque_declarations", Json.arr (opaqueRecords.map OpaqueRecord.toJson)),
     ("pure_kernel_theorems", Json.arr (pureRecs.map TheoremRecord.toJson)),
     ("non_pure_theorems", Json.arr (nonPureRecs.map TheoremRecord.toJson)),
     ("theorems", Json.arr (records.map TheoremRecord.toJson)),
-    ("bounds", boundsJson)
+    ("proof_files", Json.arr sortedProofFiles),
+    ("bounds_manifest_hash", Json.str boundsHash),
+    ("ghost_pruning_bindings", Json.mkObj []),
+    ("cross_language_bindings", Json.arr #[]),
+    ("bounds", boundsVal)
   ]
 
   let rendered := manifest.pretty
   match outPath with
   | some p =>
     IO.FS.writeFile p (rendered ++ "\n")
-    IO.eprintln s!"Wrote manifest ({records.size} theorems, {pureRecs.size} pure-kernel, {totalAuditedDecls} audited declarations, 0 TCB escapes) to {p}"
+    IO.eprintln s!"Wrote manifest ({records.size} theorems, {provenCount} proven, {conjecturalCount} conjectural, {pureRecs.size} pure-kernel, {totalAuditedDecls} audited declarations, 0 TCB escapes) to {p}"
   | none =>
     IO.println rendered
   return 0

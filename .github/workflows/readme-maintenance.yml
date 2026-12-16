@@ -86,7 +86,7 @@ jobs:
         if: github.event_name == 'workflow_run' && steps.check-artifacts.outputs.has_artifacts == 'true'
         run: |
           set -euo pipefail
-          test -f artifacts/lean-manifest/ualbf-project/proof_manifest.json
+          test -f artifacts/lean-manifest/manifest.json
           (
             cd artifacts/static-site/dist
             sha256sum -c --quiet ../site.sha256
@@ -107,7 +107,6 @@ jobs:
           lake build NumberTheory Quasiperfect QuasiperfectCerts Search
           lake build export-manifest
           lake exe export-manifest --output manifest.json
-          python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
 
       - name: Setup Node.js
         if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
@@ -124,8 +123,6 @@ jobs:
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
           UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
-          UALBF_PROOF_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/proof_manifest.json
-          UALBF_BOUNDS_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/bounds_manifest.json
           UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}
         run: |
           set -euo pipefail
@@ -158,7 +155,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         env:
           SITE_DIST_DIR: ${{ github.event_name == 'workflow_run' && format('{0}/artifacts/static-site/dist', github.workspace) || format('{0}/site/dist', github.workspace) }}
-          UALBF_PROOF_MANIFEST_PATH: ${{ github.event_name == 'workflow_run' && format('{0}/artifacts/lean-manifest/ualbf-project/proof_manifest.json', github.workspace) || format('{0}/ualbf-project/proof_manifest.json', github.workspace) }}
+          UALBF_MANIFEST_PATH: ${{ github.event_name == 'workflow_run' && format('{0}/artifacts/lean-manifest/manifest.json', github.workspace) || format('{0}/manifest.json', github.workspace) }}
         run: node scripts/capture-readme-assets.ts
 
       - name: Render Terminal Demo GIF (Optional VHS)

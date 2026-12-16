@@ -67,10 +67,7 @@ def test_shared_full_pipeline_paths() -> None:
         assert match.rule_name == "shared_full_pipeline", path
         assert match.flags == FULL, path
 
-    for path in (
-        "ualbf-project/proof_manifest.json",
-        "ualbf-project/bounds_manifest.json",
-    ):
+    for path in ("manifest.json",):
         match = classify_ci_paths.classify_path(path)
         assert match.rule_name == "lean_and_frontend_manifests", path
         assert match.flags == CORE_PYTHON_PAPER_FRONTEND_STATIC, path
@@ -81,7 +78,6 @@ def test_shared_full_pipeline_paths() -> None:
 def test_every_script_in_ualbf_scripts_routes_to_exact_required_flags() -> None:
     expected_by_script = {
         "ualbf-project/scripts/classify_ci_paths.py": FULL,
-        "ualbf-project/scripts/materialize_manifests.py": FULL,
         "ualbf-project/scripts/check_literals.py": CORE_PYTHON,
         "ualbf-project/scripts/check_coverage_gates.py": CORE_PYTHON,
         "ualbf-project/scripts/check-code-quality.sh": CORE_PYTHON,

@@ -246,7 +246,7 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
                         paper_directory=root_dir,
                     )
                 )
-            self.assertIn("proof_manifest.json not found", err_buf.getvalue())
+            self.assertIn("manifest.json not found", err_buf.getvalue())
 
             manifest_path = os.path.join(root_dir, "proof_manifest.json")
             with open(manifest_path, "w", encoding="utf-8") as f:
@@ -261,7 +261,7 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
                         paper_directory=root_dir,
                     )
                 )
-            self.assertIn("bounds_manifest.json not found", err_buf2.getvalue())
+            self.assertIn("bounds manifest not found", err_buf2.getvalue())
 
     def test_verify_paper_macro_sync_invalid_theorems_structures(self):
         def _write_empty_tex(_m, _b, target_dir):

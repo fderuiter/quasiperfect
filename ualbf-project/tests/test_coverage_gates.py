@@ -45,7 +45,6 @@ def _baseline_python_entries() -> list[tuple[str, int, int]]:
         ("scripts/check_python_quality.py", 102, 114),
         ("scripts/check_readme_humanization.py", 125, 135),
         ("scripts/classify_ci_paths.py", 147, 150),
-        ("scripts/materialize_manifests.py", 120, 140),
         ("scripts/parse_latex_log.py", 68, 150),
         ("scripts/validate_paper.py", 180, 189),
         ("scripts/verify_paper_sync.py", 130, 192),

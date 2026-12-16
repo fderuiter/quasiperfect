@@ -457,16 +457,21 @@ def validate_paper_sources(
     telemetry_path = os.path.join(paper_dir_abs, "telemetry.tex")
     verification_path = os.path.join(paper_dir_abs, "verification_manifest.tex")
     if not (os.path.exists(telemetry_path) and os.path.exists(verification_path)):
-        manifest_path = os.path.join(repo_root_abs, "proof_manifest.json")
-        if not os.path.exists(manifest_path):
-            manifest_path = os.path.join(
-                repo_root_abs, "ualbf-project", "proof_manifest.json"
-            )
-        bounds_path = os.path.join(repo_root_abs, "bounds_manifest.json")
-        if not os.path.exists(bounds_path):
-            bounds_path = os.path.join(
-                repo_root_abs, "ualbf-project", "bounds_manifest.json"
-            )
+        unified_manifest = os.path.join(repo_root_abs, "manifest.json")
+        if os.path.exists(unified_manifest):
+            manifest_path = unified_manifest
+            bounds_path = unified_manifest
+        else:
+            manifest_path = os.path.join(repo_root_abs, "proof_manifest.json")
+            if not os.path.exists(manifest_path):
+                manifest_path = os.path.join(
+                    repo_root_abs, "ualbf-project", "proof_manifest.json"
+                )
+            bounds_path = os.path.join(repo_root_abs, "bounds_manifest.json")
+            if not os.path.exists(bounds_path):
+                bounds_path = os.path.join(
+                    repo_root_abs, "ualbf-project", "bounds_manifest.json"
+                )
 
         if os.path.exists(manifest_path) and os.path.exists(bounds_path):
             try:

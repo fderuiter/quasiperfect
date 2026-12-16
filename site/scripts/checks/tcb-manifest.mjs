@@ -3,20 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const LEAN_TCB_ROOT_FILES = ['lean-toolchain', 'lakefile.toml', 'lake-manifest.json'];
-const LEAN_TCB_MANIFEST_FILES = ['bounds_manifest.json', 'proof_manifest.json'];
+const LEAN_TCB_MANIFEST_FILES = ['manifest.json'];
 
-export function loadOrComputeTcbManifest({ ualbfDir, proofManifestPath, boundsManifestPath, tcbManifestPath }) {
+export function loadOrComputeTcbManifest({ ualbfDir, manifestPath, tcbManifestPath }) {
   const candidatePath = tcbManifestPath || path.join(ualbfDir, 'tcb_manifest.json');
   if (fs.existsSync(candidatePath)) {
     return JSON.parse(fs.readFileSync(candidatePath, 'utf-8'));
   }
 
   const repoRoot = path.dirname(ualbfDir);
+  const resolvedManifestPath = manifestPath || path.join(repoRoot, 'manifest.json');
   const resolveDiskPath = (relPath) => {
-    if (relPath === 'proof_manifest.json' && proofManifestPath) return proofManifestPath;
-    if (relPath === 'bounds_manifest.json' && boundsManifestPath) return boundsManifestPath;
-    if (LEAN_TCB_ROOT_FILES.includes(relPath)) return path.join(repoRoot, relPath);
-    return path.join(ualbfDir, relPath);
+    if (relPath === 'manifest.json') return resolvedManifestPath;
+    return path.join(repoRoot, relPath);
   };
 
   const files = [...LEAN_TCB_ROOT_FILES, ...LEAN_TCB_MANIFEST_FILES];
@@ -45,10 +44,8 @@ export function loadOrComputeTcbManifest({ ualbfDir, proofManifestPath, boundsMa
     logicHasher.update(lenBuf);
     logicHasher.update(content);
 
-    if (relPath !== 'proof_manifest.json') {
-      const checksum = crypto.createHash('sha256').update(content).digest('hex');
-      tcbFiles.push({ file: relPath, checksum });
-    }
+    const checksum = crypto.createHash('sha256').update(content).digest('hex');
+    tcbFiles.push({ file: relPath, checksum });
   }
 
   const verifiedLogicHash = logicHasher.digest('hex');

@@ -169,30 +169,41 @@ def format_duration(seconds: int | float, style: str = "short") -> str:
 def verify_manifest_chain(
     cert: dict[str, Any],
     proof_manifest_path: str | Path,
-    bounds_manifest_path: str | Path,
+    bounds_manifest_path: str | Path | None = None,
 ) -> None:
-    """Verify hash linkage between certificate, proof_manifest.json, and bounds_manifest.json."""
+    """Verify hash linkage between certificate and manifest.json (or legacy split manifests)."""
     loader = BoundedJSONLoader()
     proof_bytes = loader.read_file_bytes(proof_manifest_path)
-    bounds_bytes = loader.read_file_bytes(bounds_manifest_path)
 
     proof_data = json.loads(proof_bytes.decode("utf-8"))
     if not isinstance(proof_data, dict):
-        raise CertificateValidationError("proof_manifest.json must be a JSON object.")
+        raise CertificateValidationError("manifest.json must be a JSON object.")
 
-    actual_bounds_hash = hashlib.sha256(bounds_bytes).hexdigest()
-    expected_bounds_hash = proof_data.get("bounds_manifest_hash")
-    if expected_bounds_hash and expected_bounds_hash != actual_bounds_hash:
-        raise CertificateValidationError(
-            "bounds_manifest_hash mismatch between proof_manifest.json and bounds_manifest.json."
-        )
+    is_unified = bounds_manifest_path is None or (
+        Path(proof_manifest_path).resolve() == Path(bounds_manifest_path).resolve()
+    )
+
+    if is_unified:
+        if not isinstance(proof_data.get("bounds"), dict):
+            raise CertificateValidationError(
+                "Unified manifest.json is missing required 'bounds' object."
+            )
+    else:
+        assert bounds_manifest_path is not None
+        bounds_bytes = loader.read_file_bytes(bounds_manifest_path)
+        actual_bounds_hash = hashlib.sha256(bounds_bytes).hexdigest()
+        expected_bounds_hash = proof_data.get("bounds_manifest_hash")
+        if expected_bounds_hash and expected_bounds_hash != actual_bounds_hash:
+            raise CertificateValidationError(
+                "bounds_manifest_hash mismatch between proof_manifest.json and bounds_manifest.json."
+            )
 
     cert_manifest_hash = cert.get("manifest_hash")
     if cert_manifest_hash:
         actual_proof_hash = hashlib.sha256(proof_bytes).hexdigest()
         if cert_manifest_hash != actual_proof_hash:
             raise CertificateValidationError(
-                "manifest_hash mismatch between certificate and proof_manifest.json."
+                "manifest_hash mismatch between certificate and manifest."
             )
 
 

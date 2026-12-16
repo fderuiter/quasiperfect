@@ -20,13 +20,13 @@ Local pre-commit hooks in `.pre-commit-config.yaml` run fast formatting, linting
 pre-commit run --all-files
 ```
 
-Before opening a pull request, run the checks that match the area you modified from `ualbf-project/`:
+Before opening a pull request, run the checks that match the area you modified:
 
-- Lean 4 proofs: `make lean` and `make check-core`
-- Python scripts and tests: `make check-python`
-- LaTeX paper: `make check-paper`
-- Astro research site: `make site-check`
-- Root documentation and SVG prose guardrails: `python3 scripts/check_readme_humanization.py`
+- Lean 4 proofs and `Search/` executables (from the repository root): `lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest zsqrt2-hunter cert-emitter`, `lake exe export-manifest --output manifest.json`, `lake exe zsqrt2-hunter --help`, `lake exe cert-emitter --help`, and `make -C ualbf-project check-core`
+- Python scripts and tests (from `ualbf-project/`): `make check-python`
+- LaTeX paper (from `ualbf-project/`): `make check-paper`
+- Astro research site (from `ualbf-project/`): `make site-check`
+- Root documentation and SVG prose guardrails (from `ualbf-project/`): `python3 scripts/check_readme_humanization.py`
 
 ## Documentation and Manifest Rules
 

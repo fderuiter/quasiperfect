@@ -124,15 +124,12 @@ jobs:
           lake build NumberTheory Quasiperfect QuasiperfectCerts Search
           lake build export-manifest
           lake exe export-manifest --output manifest.json
-          python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
 
       - name: Build and Check Static Site
         if: github.event_name == 'workflow_dispatch'
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
           UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
-          UALBF_PROOF_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/proof_manifest.json
-          UALBF_BOUNDS_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/bounds_manifest.json
           UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}
         run: |
           set -euo pipefail

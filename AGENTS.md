@@ -71,16 +71,19 @@ ualbf-project/scripts/check-code-quality.sh
 (cd ualbf-project && python3 scripts/check_literals.py && ruff format --check . && ruff check . && mypy . && python3 scripts/validate_paper.py && python3 scripts/check_readme_humanization.py)
 ```
 
-### Lean 4 Proof Library & Manifest Export (`ci.yml: lean`)
+### Lean 4 Proof Library, Executables & Manifest Export (`ci.yml: lean`)
 
 ```bash
 lake exe cache get
-lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest
+lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest zsqrt2-hunter cert-emitter
+lake exe zsqrt2-hunter --help
+lake exe zsqrt2-hunter --prefix 7 --json
+lake exe cert-emitter --help
+lake exe cert-emitter
 lake exe export-manifest --output manifest.json
-python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
 ```
 
-The compiled `export-manifest` executable inspects the Lean 4 environment directly and verifies that all theorems across `NumberTheory`, `Quasiperfect`, and `QuasiperfectCerts` depend only on standard Lean logical axioms (zero `sorry`, zero `admit`, zero `native_decide`, zero `Lean.ofReduceBool`, and zero custom axioms).
+The compiled `export-manifest` executable inspects the Lean 4 environment directly and verifies that all theorems across `NumberTheory`, `Quasiperfect`, `QuasiperfectCerts`, and `Search` depend only on standard Lean logical axioms (zero `sorry`, zero `admit`, zero `native_decide`, zero `Lean.ofReduceBool`, and zero custom axioms). Both `zsqrt2-hunter` and `cert-emitter` are standalone non-TCB executables; verify that invalid flags exit with status `2`.
 
 ### Makefile Quality Targets (`ualbf-project/Makefile`)
 

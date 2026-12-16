@@ -15,6 +15,8 @@ Every theorem and certified lower bound in this repository is checked directly b
   - Zero-Mathlib shard modules (`QuasiperfectCerts/Bound10CertShard0.lean`..`QuasiperfectCerts/Bound10CertShard2.lean`, importing only `Quasiperfect/Kernel/Core.lean`) and the skeleton in `QuasiperfectCerts/Bound10Cert.lean` are verified directly by kernel `decide` (no `native_decide`, no `Lean.ofReduceBool`, no compiled C runtime, no JSON decoder, and no FFI bridge).
   - `UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10` (`∀ N < 10^10, ¬ IsQuasiperfect N`) is verified purely in the Lean 4 kernel, and `lake exe export-manifest` audits axioms directly from the compiled Lean environment.
   - Pure-kernel omega-bound certificates use `Quasiperfect/Kernel/HagisCohenCore.lean` and `Quasiperfect/Kernel/HagisCohenVerifier.lean`.
+  - Pure-kernel Farkas-dual LP discharging and RUP/LRAT proof-compression certificates use the zero-Mathlib `Quasiperfect/Kernel/CompressionCore.lean` checkers paired with `Quasiperfect/Kernel/FarkasLP.lean` (`checkFarkasCert_sound`, `qpn_farkas_discharging_sound`) and `Quasiperfect/Kernel/LRATBridge.lean` (`checkLRAT_sound`, `lrat_qpn_refutation_sound`).
+  - Pure-kernel sharded second-largest prime factor lower-bound certificates use the zero-Mathlib `Quasiperfect/Kernel/SecondLargestCore.lean` checkers paired with `Quasiperfect/Kernel/SecondLargestVerifier.lean` (`verifySecondLargestBoundSharded_sound`).
 
 ## 2. Pure-Init Primality, Compositeness, and Sidecar Resolution Checkers
 
@@ -33,15 +35,16 @@ No mathematical results are assumed as Lean axioms. The `ALLOWED_AXIOMS` whiteli
 - **Coprime to 3 (`N.gcd 3 = 1`, bound 8):** `UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound` (via `UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8`) / `UALBF.Engine.coprime_3_component_bound_qpn`.
 - **Unconditional (including `3 | N`, bound 7):** `UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound` and `UALBF.QPN.PrasadSunitha.qpn_omega_bound` (via `UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) / `UALBF.Engine.baseline_component_bound_qpn`.
 
-In `bounds_manifest.json`, `omega_bounds.hagis1982` records `proof_bound: 7`, `engine_justified_gap: 0`, and `is_axiomatic: false`, and `omega_bounds.div_5_coprime_3` records `proof_bound: 8`, `engine_justified_gap: 0`, and `is_axiomatic: false`.
+In `manifest.json` (`bounds.omega_bounds`), `omega_bounds.hagis1982` records `proof_bound: 7`, `engine_justified_gap: 0`, and `is_axiomatic: false`, and `omega_bounds.div_5_coprime_3` records `proof_bound: 8`, `engine_justified_gap: 0`, and `is_axiomatic: false`.
 
 ## 4. Non-TCB Supporting Tooling
 
 The following components are outside the mathematical TCB and do not affect the validity of any Lean 4 theorem:
 
-- `ualbf-project/scripts/materialize_manifests.py`: Formats `lake exe export-manifest` JSON output into `proof_manifest.json` and `bounds_manifest.json` for the paper and static site.
+- `lake exe zsqrt2-hunter` (`Search/ZSqrt2Hunter.lean`, `Search/ZSqrt2HunterMain.lean`): Standalone $\mathbb{Z}[\sqrt{-2}]$ Coppersmith-LLL small-roots hunter outside the mathematical TCB; emits diagnostic text/JSON reports without affecting any kernel-checked theorem.
+- `lake exe cert-emitter` (`Search/CertEmitter.lean`, `Search/CertEmitterMain.lean`): Standalone Farkas-dual LP and LRAT witness emitter outside the mathematical TCB; shares `Quasiperfect/Kernel/CompressionCore.lean` types to emit and self-check witnesses while formal soundness rests exclusively on the Lean 4 kernel checkers.
 - `ualbf-project/reference_search.py`: Pure-Python educational/reference implementation of the branch-and-bound search over small bounds.
-- `ualbf-project/paper/` and `site/`: LaTeX manuscript sources, paper validation scripts, and the Astro static proof explorer.
+- `ualbf-project/paper/` and `site/`: LaTeX manuscript sources, paper validation scripts, and the Astro static proof explorer (all consuming the unified `manifest.json` directly from `lake exe export-manifest`).
 
 ## 5. Build Environment Variables & Configuration
 

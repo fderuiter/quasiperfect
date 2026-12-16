@@ -211,10 +211,10 @@ jobs:
       - name: Verify Social Preview SVG Against Committed Manifest
         run: |
           set -euo pipefail
-          if [ -f ualbf-project/proof_manifest.json ]; then
+          if [ -f manifest.json ]; then
             node scripts/capture-readme-assets.ts --check-svg-only
           else
-            echo "ualbf-project/proof_manifest.json is build-time generated; SVG ratio is verified in frontend-static against lean-manifest."
+            echo "manifest.json is build-time generated; SVG ratio is verified in frontend-static against lean-manifest."
           fi
 
   lean:
@@ -235,17 +235,51 @@ jobs:
           build: "false"
           use-mathlib-cache: "true"
 
-      - name: Build Lean 4 Proof Libraries (Warnings as Errors)
+      - name: Build Lean 4 Proof Libraries & Executables (Warnings as Errors)
         run: |
           set -euo pipefail
           lake build NumberTheory Quasiperfect QuasiperfectCerts Search
-          lake build export-manifest
+          lake build export-manifest zsqrt2-hunter cert-emitter
+
+      - name: Smoke-Test Lean 4 CLI Executables
+        run: |
+          set -euo pipefail
+          lake exe zsqrt2-hunter --help
+          lake exe zsqrt2-hunter --prefix 7 --bound 2 --json | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data.get("tool") == "zsqrt2-hunter", f"unexpected tool: {data}"
+          assert isinstance(data.get("reports"), list) and len(data["reports"]) == 1, f"unexpected reports: {data}"
+          assert data["reports"][0].get("m0") == 7, f"unexpected prefix report: {data}"
+          '
+          lake exe cert-emitter --help
+          lake exe cert-emitter | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data.get("tool") == "cert-emitter", f"unexpected tool: {data}"
+          assert data.get("all_verified") is True, f"cert-emitter verification failed: {data}"
+          '
+          set +e
+          lake exe zsqrt2-hunter --invalid-flag >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "Expected exit code 2 from zsqrt2-hunter --invalid-flag, got $status" >&2
+            exit 1
+          fi
+          set +e
+          lake exe cert-emitter --invalid-flag >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "Expected exit code 2 from cert-emitter --invalid-flag, got $status" >&2
+            exit 1
+          fi
 
       - name: Export Build-Time Manifest & Enforce Pure-Kernel Axiom Gate
         run: |
           set -euo pipefail
           lake exe export-manifest --output manifest.json
-          python3 ualbf-project/scripts/materialize_manifests.py --input manifest.json --out-dir ualbf-project
 
       - name: Upload Build-Time Manifest Artifact
         if: success()
@@ -254,8 +288,6 @@ jobs:
           name: lean-manifest
           path: |
             manifest.json
-            ualbf-project/proof_manifest.json
-            ualbf-project/bounds_manifest.json
           retention-days: 1
           if-no-files-found: error
 
@@ -285,7 +317,7 @@ jobs:
 
       - name: Verify Social Preview SVG Against Build-Time Manifest
         env:
-          UALBF_PROOF_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/proof_manifest.json
+          UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
         run: node scripts/capture-readme-assets.ts --check-svg-only
 
       - name: Install Biome
@@ -310,8 +342,6 @@ jobs:
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
           UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
-          UALBF_PROOF_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/proof_manifest.json
-          UALBF_BOUNDS_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/bounds_manifest.json
           UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}
         run: |
           set -euo pipefail
@@ -383,8 +413,6 @@ jobs:
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
           UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
-          UALBF_PROOF_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/proof_manifest.json
-          UALBF_BOUNDS_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/bounds_manifest.json
           UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}
         run: |
           set -euo pipefail
