@@ -181,11 +181,35 @@ jobs:
           build: "false"
           use-mathlib-cache: "true"
 
-      - name: Build Lean 4 Proof Libraries (Warnings as Errors)
+      - name: Build Lean 4 Proof Libraries & Executables (Warnings as Errors)
         run: |
           set -euo pipefail
           lake build NumberTheory Quasiperfect QuasiperfectCerts Search
-          lake build export-manifest
+          lake build export-manifest zsqrt2-hunter cert-emitter
+
+      - name: Smoke-Test Search Executables
+        run: |
+          set -euo pipefail
+          lake exe zsqrt2-hunter --help
+          lake exe zsqrt2-hunter --prefix 7 --json | python3 -I -c 'import json, sys; data = json.load(sys.stdin); assert data.get("tool") == "zsqrt2-hunter", data'
+          lake exe cert-emitter --help
+          lake exe cert-emitter | python3 -I -c 'import json, sys; data = json.load(sys.stdin); assert data.get("tool") == "cert-emitter" and data.get("all_verified") is True, data'
+          set +e
+          lake exe zsqrt2-hunter --invalid-flag >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "Expected exit code 2 from zsqrt2-hunter --invalid-flag, got $status" >&2
+            exit 1
+          fi
+          set +e
+          lake exe cert-emitter --invalid-flag >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "Expected exit code 2 from cert-emitter --invalid-flag, got $status" >&2
+            exit 1
+          fi
 
       - name: Export Build-Time Manifest & Enforce Pure-Kernel Axiom Gate
         run: |

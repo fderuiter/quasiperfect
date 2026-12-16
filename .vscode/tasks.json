@@ -4,24 +4,44 @@
     {
       "label": "Fetch Mathlib4 cache",
       "type": "shell",
-      "command": "make lean-cache",
+      "command": "lake exe cache get",
       "options": {
-        "cwd": "${workspaceFolder}/ualbf-project"
+        "cwd": "${workspaceFolder}"
       },
       "group": "build",
       "problemMatcher": []
     },
     {
-      "label": "Build Lean 4 proofs",
+      "label": "Build Lean 4 proofs & executables",
       "type": "shell",
-      "command": "make lean",
+      "command": "lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest zsqrt2-hunter cert-emitter",
       "options": {
-        "cwd": "${workspaceFolder}/ualbf-project"
+        "cwd": "${workspaceFolder}"
       },
       "group": {
         "kind": "build",
         "isDefault": true
       },
+      "problemMatcher": []
+    },
+    {
+      "label": "Run zsqrt2-hunter (prefix 7 JSON)",
+      "type": "shell",
+      "command": "lake exe zsqrt2-hunter --prefix 7 --json",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Run cert-emitter (summary JSON)",
+      "type": "shell",
+      "command": "lake exe cert-emitter",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "test",
       "problemMatcher": []
     },
     {

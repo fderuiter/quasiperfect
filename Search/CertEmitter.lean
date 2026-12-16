@@ -121,7 +121,8 @@ def coprime3PairExclOmega9Cert : FarkasCert :=
   emitFarkasWithPairExclusion [5, 7, 11, 13, 17, 19, 23, 29] 31 8 0 1
 
 /-- Coprime-to-15 `ω(N) ≥ 15` Farkas certificate (16 rows vs. sharded DFS trees),
-    self-verified at runtime by `checkFarkasCert` in `lake exe cert-emitter`. -/
+    verified in the Lean kernel by `coprime15Omega15Cert_valid` and self-checked
+    at runtime by `checkFarkasCert` in `lake exe cert-emitter`. -/
 def coprime15Omega15Cert : FarkasCert :=
   buildOmegaFarkasCert [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59] 61 14
 
@@ -150,6 +151,10 @@ def extendedCoupledProof : LRATProof :=
 
 theorem coprime3PairExclOmega9Cert_valid :
     checkFarkasCert coprime3PairExclOmega9Cert = true := by
+  decide
+
+theorem coprime15Omega15Cert_valid :
+    checkFarkasCert coprime15Omega15Cert = true := by
   decide
 
 theorem extendedCoupledProof_valid :
@@ -183,26 +188,67 @@ def buildSummaryJson : Json :=
     ))
   ]
 
+private inductive CliAction where
+  | showHelp
+  | emit (mode : String)
+  deriving BEq, Repr
+
+def validModes : List String :=
+  ["summary", "farkas-omega8", "farkas-omega9", "farkas-coprime15", "lrat-demo"]
+
+def usageText : String :=
+  "Usage: lake exe cert-emitter [mode] [--help]\n" ++
+  "  summary           Emit all Farkas-dual LP and LRAT witnesses (default)\n" ++
+  "  farkas-omega8     Emit div3 tail omega(N) >= 8 Farkas LP witness\n" ++
+  "  farkas-omega9     Emit coprime-to-3 pair-exclusion omega(N) >= 9 Farkas LP witness\n" ++
+  "  farkas-coprime15  Emit coprime-to-15 omega(N) >= 15 Farkas LP witness\n" ++
+  "  lrat-demo         Emit coupled modular + LTE + mod-8 LRAT refutation witness\n" ++
+  "  -h, --help        Show this help message\n"
+
+private def parseArgs : List String → Except String CliAction
+  | [] => .ok (.emit "summary")
+  | "--help" :: _ | "-h" :: _ => .ok .showHelp
+  | [mode] =>
+    if validModes.contains mode then
+      .ok (.emit mode)
+    else
+      .error s!"Unknown argument: {mode}"
+  | mode :: extra :: _ =>
+    if validModes.contains mode then
+      .error s!"Unexpected argument: {extra}"
+    else
+      .error s!"Unknown argument: {mode}"
+
 def run (args : List String) : IO UInt32 := do
-  let mode := args.headD "summary"
-  let out : Lean.Json :=
-    match mode with
-    | "farkas-omega8" =>
-      farkasCertToJson "div3_tail_omega_ge_8"
-        UALBF.Certificate.FarkasLP.div3Omega8Cert
-    | "farkas-omega9" =>
-      farkasCertToJson "coprime3_pair_excl_omega_ge_9"
-        coprime3PairExclOmega9Cert
-    | "farkas-coprime15" =>
-      farkasCertToJson "coprime15_omega_ge_15"
-        coprime15Omega15Cert
-    | "lrat-demo" =>
-      lratCertToJson "coupled_modular_lte_mod8_demo"
-        UALBF.Certificate.LRATBridge.coupledDemoCNF
-        UALBF.Certificate.LRATBridge.coupledDemoProof
-    | _ =>
-      buildSummaryJson
-  IO.println out.pretty
-  return 0
+  let action ← match parseArgs args with
+    | .ok a => pure a
+    | .error msg =>
+      IO.eprintln msg
+      IO.eprintln usageText
+      return 2
+  match action with
+  | .showHelp =>
+    IO.println usageText
+    return 0
+  | .emit mode =>
+    let out : Lean.Json :=
+      match mode with
+      | "farkas-omega8" =>
+        farkasCertToJson "div3_tail_omega_ge_8"
+          UALBF.Certificate.FarkasLP.div3Omega8Cert
+      | "farkas-omega9" =>
+        farkasCertToJson "coprime3_pair_excl_omega_ge_9"
+          coprime3PairExclOmega9Cert
+      | "farkas-coprime15" =>
+        farkasCertToJson "coprime15_omega_ge_15"
+          coprime15Omega15Cert
+      | "lrat-demo" =>
+        lratCertToJson "coupled_modular_lte_mod8_demo"
+          UALBF.Certificate.LRATBridge.coupledDemoCNF
+          UALBF.Certificate.LRATBridge.coupledDemoProof
+      | _ =>
+        buildSummaryJson
+    IO.println out.pretty
+    return 0
 
 end Search.CertEmitter
