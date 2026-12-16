@@ -16,7 +16,7 @@ PYTHON_QUALITY_ARGS := $(strip $(if $(filter 1,$(SKIP_LITERALS_CHECK)),--skip-li
 # Usage:
 #   make                      — Build Lean 4 proofs and materialize manifests
 #   make lean-cache           — Fetch precompiled Mathlib4 .olean cache (non-fatal if offline)
-#   make lean                 — Build Lean 4 proof libraries and export-manifest
+#   make lean                 — Build Lean 4 proof libraries and executables
 #   make reference-proof-tree — Emit and locally verify a proof-tree certificate via the pure-Python reference search
 #   make clean                — Clean Lean build artifacts
 #   make check                — Run check-core, check-python, check-paper, and site-check targets
@@ -39,14 +39,14 @@ lean-cache: ## Fetch precompiled Mathlib4 .olean cache (non-fatal if offline)
 	-cd .. && lake exe cache get
 
 .PHONY: lean
-lean: ## Build Lean 4 proof libraries, run export-manifest, and materialize compatibility manifests
+lean: ## Build Lean 4 proof libraries and executables, run export-manifest, and materialize compatibility manifests
 ifneq ($(SKIP_LEAN_CACHE),1)
 	@if [ ! -d ../.lake/build ]; then \
 		echo "Fetching precompiled Mathlib cache (set SKIP_LEAN_CACHE=1 to skip)..."; \
 		(cd .. && lake exe cache get) || echo "Warning: lake exe cache get failed; falling back to building Mathlib from source."; \
 	fi
 endif
-	cd .. && lake build NumberTheory Quasiperfect QuasiperfectCerts Search export-manifest
+	cd .. && lake build NumberTheory Quasiperfect QuasiperfectCerts Search export-manifest zsqrt2-hunter cert-emitter
 	cd .. && lake exe export-manifest --output manifest.json
 	python3 scripts/materialize_manifests.py --input ../manifest.json --out-dir "$(CURDIR)"
 
