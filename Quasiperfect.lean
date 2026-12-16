@@ -49,6 +49,7 @@ import Quasiperfect.Kernel.StreamChecker
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.Kernel.WitnessCore
 import Quasiperfect.Kernel.WitnessSoundness
+import Quasiperfect.LagrangianMultiplicity
 import Quasiperfect.LargestPrimeFactor
 import Quasiperfect.MultiplicityBounds
 import Quasiperfect.Obstruction
