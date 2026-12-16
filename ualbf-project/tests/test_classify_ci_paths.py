@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import io
+import os
+import re
+import shutil
 import subprocess
+import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -339,3 +344,241 @@ def test_cli_writes_github_output_from_stdin_and_file(
     )
     assert rc_3 == 1
     assert not gh_out_3.exists()
+
+
+def test_docs_assets_png_only_routes_to_static_linters_only() -> None:
+    """Automated Living README PNG-only refresh commits must skip Lean, paper, Python, and frontend builds."""
+    png_refresh_files = [
+        "docs/assets/site-overview-light.png",
+        "docs/assets/site-overview-dark.png",
+        "docs/assets/bento-proofs-light.png",
+        "docs/assets/bento-proofs-dark.png",
+        "docs/assets/bento-bounds-light.png",
+        "docs/assets/bento-bounds-dark.png",
+        "docs/assets/bento-explainer-light.png",
+        "docs/assets/bento-explainer-dark.png",
+        "docs/assets/social-preview.png",
+    ]
+    result = classify_ci_paths.classify_paths(png_refresh_files)
+    assert result.flags == NONE
+    assert result.matched_rules == ("static_linters_only",)
+    assert result.fallback_paths == ()
+    assert result.invalid_paths == ()
+    assert result.fail_closed_reason is None
+
+    # Mixing a PNG with a site or Lean file still enables the required heavy gates
+    mixed_site = classify_ci_paths.classify_paths(
+        ["docs/assets/site-overview-light.png", "site/src/pages/index.astro"]
+    )
+    assert mixed_site.flags == FRONTEND_ONLY
+
+    mixed_lean = classify_ci_paths.classify_paths(
+        ["docs/assets/social-preview.png", "NumberTheory/Basic.lean"]
+    )
+    assert mixed_lean.flags == CORE_PYTHON_PAPER_FRONTEND_STATIC
+
+
+def _extract_detect_changes_script() -> str:
+    """Extract and dedent the bash `run: |` script from ci.yml's detect-changes job."""
+    ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
+        encoding="utf-8"
+    )
+    detect_idx = ci_yml.index("\n  detect-changes:\n")
+    lint_idx = ci_yml.index("\n  lint:\n")
+    detect_block = ci_yml[detect_idx:lint_idx]
+    match = re.search(r"        run: \|\n((?:          [^\n]*\n|\n)+)", detect_block)
+    assert match is not None, "Expected `run: |` block inside detect-changes job"
+    return textwrap.dedent(match.group(1))
+
+
+def _parse_github_output(output_file: Path) -> dict[str, str]:
+    parsed: dict[str, str] = {}
+    for line in output_file.read_text(encoding="utf-8").splitlines():
+        if "=" in line:
+            key, val = line.split("=", 1)
+            parsed[key] = val
+    return parsed
+
+
+def _init_temp_git_repo(tmp_path: Path) -> tuple[Path, str]:
+    """Create a temporary git repo containing the real classify_ci_paths.py and manifest_util.py."""
+    repo = tmp_path / "repo"
+    scripts_dir = repo / "ualbf-project" / "scripts"
+    scripts_dir.mkdir(parents=True)
+    shutil.copy2(
+        UALBF_ROOT / "manifest_util.py",
+        repo / "ualbf-project" / "manifest_util.py",
+    )
+    shutil.copy2(
+        UALBF_ROOT / "scripts" / "classify_ci_paths.py",
+        scripts_dir / "classify_ci_paths.py",
+    )
+    assets_dir = repo / "docs" / "assets"
+    assets_dir.mkdir(parents=True)
+    (assets_dir / "site-overview-light.png").write_bytes(b"\x89PNG\r\n\x1a\nbase")
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+    git("init", "-b", "main")
+    git("config", "user.name", "Test Bot")
+    git("config", "user.email", "test@example.com")
+    git("add", ".")
+    git("commit", "-m", "initial")
+    base_sha = git("rev-parse", "HEAD")
+    return repo, base_sha
+
+
+def test_detect_changes_push_classification_and_fail_closed_edge_cases(
+    tmp_path: Path,
+) -> None:
+    """Verify ci.yml detect-changes classifies main pushes and fails closed on all unsafe edge cases."""
+    script = _extract_detect_changes_script()
+    repo, base_sha = _init_temp_git_repo(tmp_path)
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+    # Commit 2: PNG-only refresh commit on main
+    (repo / "docs" / "assets" / "site-overview-light.png").write_bytes(
+        b"\x89PNG\r\n\x1a\nupdated"
+    )
+    (repo / "docs" / "assets" / "social-preview.png").write_bytes(
+        b"\x89PNG\r\n\x1a\nsocial"
+    )
+    git("add", "docs/assets/")
+    git("commit", "-m", "chore(docs): refresh Living README visual assets")
+    png_sha = git("rev-parse", "HEAD")
+
+    # Commit 3: Empty commit on main
+    git("commit", "--allow-empty", "-m", "empty commit")
+    empty_sha = git("rev-parse", "HEAD")
+
+    # Commit 4: Lean proof edit on main
+    nt_dir = repo / "NumberTheory"
+    nt_dir.mkdir(exist_ok=True)
+    (nt_dir / "Basic.lean").write_text("-- lean proof\n", encoding="utf-8")
+    git("add", "NumberTheory/Basic.lean")
+    git("commit", "-m", "feat(lean4): update proof")
+    lean_sha = git("rev-parse", "HEAD")
+
+    # Divergent branch commit for non-fast-forward test
+    git("checkout", "-b", "diverged", base_sha)
+    (repo / "README.md").write_text("# diverged\n", encoding="utf-8")
+    git("add", "README.md")
+    git("commit", "-m", "diverged")
+    diverged_sha = git("rev-parse", "HEAD")
+    git("checkout", "main")
+
+    full_outputs = {
+        "core": "true",
+        "python": "true",
+        "paper": "true",
+        "frontend_static": "true",
+        "frontend_full": "true",
+    }
+    none_outputs = {
+        "core": "false",
+        "python": "false",
+        "paper": "false",
+        "frontend_static": "false",
+        "frontend_full": "false",
+    }
+
+    py_bin_dir = str(Path(sys.executable).parent)
+    base_path = f"{py_bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}"
+
+    def run_detect(name: str, env_overrides: dict[str, str]) -> dict[str, str]:
+        gh_out = tmp_path / f"gh_out_{name}.txt"
+        gh_out.write_text("", encoding="utf-8")
+        env = {
+            "PATH": base_path,
+            "GITHUB_OUTPUT": str(gh_out),
+            "EVENT_NAME": "push",
+            "GH_TOKEN": "",
+            "REPO": "fderuiter/quasiperfect",
+            "PR_NUMBER": "",
+            "PUSH_BEFORE": base_sha,
+            "PUSH_SHA": png_sha,
+            "PUSH_FORCED": "false",
+            "REF_NAME": "refs/heads/main",
+        }
+        env.update(env_overrides)
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"{name} failed: {proc.stdout}\n{proc.stderr}"
+        return _parse_github_output(gh_out)
+
+    # 1. PNG-only push on main -> all optional gates false
+    assert run_detect("png_only", {}) == none_outputs
+
+    # 2. Lean proof push on main -> core, python, paper, frontend_static true; frontend_full false
+    assert run_detect(
+        "lean_push", {"PUSH_BEFORE": empty_sha, "PUSH_SHA": lean_sha}
+    ) == {
+        "core": "true",
+        "python": "true",
+        "paper": "true",
+        "frontend_static": "true",
+        "frontend_full": "false",
+    }
+
+    # 3. Non-push / non-PR events fail closed to full verification
+    for event_name in ("schedule", "workflow_dispatch", "merge_group"):
+        assert (
+            run_detect(f"event_{event_name}", {"EVENT_NAME": event_name})
+            == full_outputs
+        )
+
+    # 4. Zero-SHA before value fails closed
+    assert (
+        run_detect(
+            "zero_sha",
+            {"PUSH_BEFORE": "0" * 40, "PUSH_SHA": png_sha},
+        )
+        == full_outputs
+    )
+
+    # 5. Force push flag fails closed even if diff is PNG-only
+    assert run_detect("forced_push", {"PUSH_FORCED": "true"}) == full_outputs
+
+    # 6. Non-fast-forward (non-ancestor) range fails closed
+    assert (
+        run_detect(
+            "non_ancestor",
+            {"PUSH_BEFORE": diverged_sha, "PUSH_SHA": png_sha},
+        )
+        == full_outputs
+    )
+
+    # 7. Identical before and after SHAs fail closed
+    assert (
+        run_detect("same_sha", {"PUSH_BEFORE": png_sha, "PUSH_SHA": png_sha})
+        == full_outputs
+    )
+
+    # 8. Empty commit (empty diff) fails closed
+    assert (
+        run_detect("empty_diff", {"PUSH_BEFORE": png_sha, "PUSH_SHA": empty_sha})
+        == full_outputs
+    )
+
+    # 9. Missing/unresolvable commit SHA (git error) fails closed
+    assert (
+        run_detect(
+            "missing_commit",
+            {"PUSH_BEFORE": "deadbeef" * 5, "PUSH_SHA": png_sha},
+        )
+        == full_outputs
+    )
+
+    # 10. Non-main push ref fails closed
+    assert (
+        run_detect("non_main_ref", {"REF_NAME": "refs/heads/release"}) == full_outputs
+    )
