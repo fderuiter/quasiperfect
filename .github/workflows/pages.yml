@@ -31,9 +31,36 @@ jobs:
       contents: read
       attestations: write
       id-token: write
+    outputs:
+      should_deploy: ${{ github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true' }}
     steps:
-      - name: Download Static Site Artifact
+      - name: Check Upstream CI Artifacts
+        id: check-artifacts
         if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          ARTIFACTS_JSON="$(gh api --paginate --slurp "repos/${REPO}/actions/runs/${RUN_ID}/artifacts?per_page=100")"
+          HAS_SITE="$(printf '%s' "${ARTIFACTS_JSON}" | jq '[.[] | (.artifacts // [])[] | select(.name == "static-site" and .expired == false)] | length > 0')"
+          HAS_PAPER="$(printf '%s' "${ARTIFACTS_JSON}" | jq '[.[] | (.artifacts // [])[] | select(.name == "compiled-paper" and .expired == false)] | length > 0')"
+          if [ "${HAS_SITE}" = "true" ] && [ "${HAS_PAPER}" = "true" ]; then
+            echo "Found static-site and compiled-paper artifacts on workflow_run ${RUN_ID}."
+            echo "has_artifacts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Upstream workflow_run ${RUN_ID} did not upload both static-site (${HAS_SITE}) and compiled-paper (${HAS_PAPER}); skipping GitHub Pages deployment."
+            {
+              echo "### GitHub Pages Deployment Skipped"
+              echo ""
+              echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` did not produce both \`static-site\` (\`${HAS_SITE}\`) and \`compiled-paper\` (\`${HAS_PAPER}\`) artifacts (e.g. non-site, non-paper \`main\` push such as \`docs/assets/*.png\`)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "has_artifacts=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download Static Site Artifact
+        if: github.event_name == 'workflow_run' && steps.check-artifacts.outputs.has_artifacts == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: static-site
@@ -42,7 +69,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download Compiled Paper Artifact
-        if: github.event_name == 'workflow_run'
+        if: github.event_name == 'workflow_run' && steps.check-artifacts.outputs.has_artifacts == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compiled-paper
@@ -51,7 +78,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify Downloaded Artifacts and Assemble _site
-        if: github.event_name == 'workflow_run'
+        if: github.event_name == 'workflow_run' && steps.check-artifacts.outputs.has_artifacts == 'true'
         run: |
           set -euo pipefail
           (
@@ -142,6 +169,7 @@ jobs:
           cp ualbf-project/paper/main.pdf _site/main.pdf
 
       - name: Generate SHA-256 Checksums
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         run: |
           set -euo pipefail
           (
@@ -154,7 +182,7 @@ jobs:
           )
 
       - name: Attest Build Provenance for Site & Paper Artifacts
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true')
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -163,9 +191,11 @@ jobs:
             _site/SHA256SUMS
 
       - name: Configure GitHub Pages
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Upload GitHub Pages Artifact
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
@@ -175,7 +205,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: build
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
+    if: needs.build.outputs.should_deploy == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository))
     permissions:
       pages: write
       id-token: write

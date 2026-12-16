@@ -191,10 +191,21 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "pages: write" not in build_perm_block
     assert "actions: write" not in build_perm_block
 
-    # workflow_run path downloads static-site and compiled-paper via SHA-pinned action and verifies checksums
+    # workflow_run path checks upstream artifacts, downloads static-site and compiled-paper via SHA-pinned action, and verifies checksums
+    assert "outputs:\n      should_deploy:" in build_block
+    assert "- name: Check Upstream CI Artifacts\n" in build_block
+    assert "id: check-artifacts\n" in build_block
+    assert 'select(.name == "static-site" and .expired == false)' in build_block
+    assert 'select(.name == "compiled-paper" and .expired == false)' in build_block
+    assert 'echo "has_artifacts=false" >> "$GITHUB_OUTPUT"' in build_block
+    assert "GITHUB_STEP_SUMMARY" in build_block
     assert (
         len(re.findall(r"uses: actions/download-artifact@[0-9a-f]{40}", build_block))
         == 2
+    )
+    assert (
+        "if: github.event_name == 'workflow_run' && steps.check-artifacts.outputs.has_artifacts == 'true'"
+        in build_block
     )
     assert "name: static-site" in build_block
     assert "name: compiled-paper" in build_block
@@ -238,10 +249,10 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "sha256sum" in build_block
     assert "> SHA256SUMS" in build_block
 
-    # SHA-pinned provenance attestation gated on non-PR events
+    # SHA-pinned provenance attestation gated on non-PR events and available artifacts
     attest_match = re.search(
         r"- name:[^\n]*Attest[^\n]*\n"
-        r"        if: github\.event_name != 'pull_request'\n"
+        r"        if: github\.event_name != 'pull_request'[^\n]*\n"
         r"        uses: actions/attest-build-provenance@[0-9a-f]{40}",
         build_block,
     )
@@ -251,8 +262,9 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "_site/data/verified-manifests.json" in attest_block
     assert "_site/SHA256SUMS" in attest_block
 
-    # deploy job preserves existing behavior with least-privilege permissions
+    # deploy job preserves existing behavior with least-privilege permissions and skips cleanly when no artifacts exist
     assert "needs: build" in deploy_block
+    assert "needs.build.outputs.should_deploy == 'true'" in deploy_block
     assert "github.event.workflow_run.conclusion == 'success'" in deploy_block
     assert (
         "github.event.workflow_run.head_repository.full_name == github.repository"
@@ -265,17 +277,19 @@ def test_pages_workflow_checksums_and_provenance() -> None:
 
 
 def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
-    """Verify readme-maintenance.yml triggers on manifest/LICENSE/asset changes and separates read-only capture from main-only PR publication."""
+    """Verify readme-maintenance.yml chains off workflow_run, reuses CI artifacts with SHA-256 verification, and isolates App token publishing."""
     repo_root = Path(__file__).resolve().parents[2]
     workflow_path = repo_root / ".github" / "workflows" / "readme-maintenance.yml"
     content = workflow_path.read_text(encoding="utf-8")
 
+    # Triggered via workflow_run on Unified Publication & Verification Build (main, completed) + workflow_dispatch only
+    assert "workflow_run:" in content
+    assert "- Unified Publication & Verification Build" in content
+    assert "- main" in content
+    assert "- completed" in content
     assert "workflow_dispatch:" in content
-    assert "\n  pull_request:" in content
-    assert "\n  push:" in content
-    assert "Search/ExportManifest.lean" in content
-    assert "NumberTheory/**" in content
-    assert '"LICENSE"' in content
+    assert "\n  pull_request:" not in content
+    assert "\n  push:" not in content
     assert "\n  readme-lint:" not in content
 
     capture_idx = content.index("\n  capture-readme-assets:\n")
@@ -284,19 +298,70 @@ def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
     capture_block = content[capture_idx:publish_idx]
     publish_block = content[publish_idx:]
 
-    # Capture job is strictly read-only with credential persistence disabled
+    # Capture job guards workflow_run on successful non-PR main runs from this repo
+    assert "github.event.workflow_run.conclusion == 'success'" in capture_block
+    assert "github.event.workflow_run.event != 'pull_request'" in capture_block
+    assert "github.event.workflow_run.head_branch == 'main'" in capture_block
+    assert (
+        "github.event.workflow_run.head_repository.full_name == github.repository"
+        in capture_block
+    )
+
+    # Capture job is strictly read-only (actions: read + contents: read) with credential persistence disabled
+    assert "actions: read" in capture_block
     assert "contents: read" in capture_block
     assert "write" not in capture_block
     assert "persist-credentials: false" in capture_block
+    assert "outputs:\n      artifacts_ready:" in capture_block
+
+    # Upstream artifact check queries lean-manifest and static-site and skips cleanly with summary when absent
+    assert "- name: Check Upstream CI Artifacts\n" in capture_block
+    assert 'select(.name == "lean-manifest" and .expired == false)' in capture_block
+    assert 'select(.name == "static-site" and .expired == false)' in capture_block
+    assert 'echo "has_artifacts=false" >> "$GITHUB_OUTPUT"' in capture_block
+    assert "GITHUB_STEP_SUMMARY" in capture_block
+
+    # workflow_run path downloads lean-manifest and static-site, verifies site.sha256, and passes env paths to capture script
+    assert (
+        len(re.findall(r"uses: actions/download-artifact@[0-9a-f]{40}", capture_block))
+        == 2
+    )
+    assert "name: lean-manifest" in capture_block
+    assert "name: static-site" in capture_block
+    assert "run-id: ${{ github.event.workflow_run.id }}" in capture_block
+    assert "sha256sum -c --quiet ../site.sha256" in capture_block
+    assert "SITE_DIST_DIR:" in capture_block
+    assert "UALBF_MANIFEST_PATH:" in capture_block
+    assert "artifacts/lean-manifest/manifest.json" in capture_block
+
+    # Fallback Lean 4 and Astro build steps are strictly gated on workflow_dispatch
+    for step_pattern in (
+        r"- name: Setup Lean 4\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Export Build-Time Manifest\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Build Static Site\n        if: github\.event_name == 'workflow_dispatch'",
+    ):
+        assert re.search(step_pattern, capture_block) is not None
+
     assert "uses: ./.github/actions/setup-node" in capture_block
     assert "assets.sha256" in capture_block
     assert "name: readme-assets" in capture_block
     assert re.search(r"uses: actions/upload-artifact@[0-9a-f]{40}", capture_block)
 
-    # Publish job is restricted to refs/heads/main on workflow_dispatch or push, never runs npm/node, and verifies checksums
+    # Publish job is restricted to main on workflow_dispatch or workflow_run when artifacts were captured, never runs npm/node, and verifies checksums
     assert "needs: [capture-readme-assets]" in publish_block
     assert (
-        "if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'"
+        "needs.capture-readme-assets.outputs.artifacts_ready == 'true'" in publish_block
+    )
+    assert (
+        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+        in publish_block
+    )
+    assert "github.event_name == 'workflow_run'" in publish_block
+    assert "github.event.workflow_run.conclusion == 'success'" in publish_block
+    assert "github.event.workflow_run.event != 'pull_request'" in publish_block
+    assert "github.event.workflow_run.head_branch == 'main'" in publish_block
+    assert (
+        "github.event.workflow_run.head_repository.full_name == github.repository"
         in publish_block
     )
     _assert_app_token_contract(publish_block)
@@ -414,6 +479,11 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "write" not in detect_block
     assert "if: github.event_name == 'pull_request'" in detect_block
     assert "ref: ${{ github.event.pull_request.base.ref }}" in detect_block
+    assert "if: github.event_name == 'push'" in detect_block
+    assert "fetch-depth: 0" in detect_block
+    assert "PUSH_BEFORE: ${{ github.event.before }}" in detect_block
+    assert "PUSH_SHA: ${{ github.sha }}" in detect_block
+    assert "PUSH_FORCED: ${{ github.event.forced }}" in detect_block
     assert "classify_ci_paths.py" in detect_block
     assert "enable_full_verification" in detect_block
 
@@ -435,6 +505,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "scripts/check_readme_humanization.py",
         "check_lean_fmt.sh",
         "markdownlint-cli2",
+        "node scripts/capture-readme-assets.ts --check-svg-only",
     ):
         assert expected_check in lint_block
 
@@ -456,6 +527,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "needs.detect-changes.outputs.frontend_full == 'true'"
     ) in fe_static_block
     assert "uses: ./.github/actions/setup-node" in fe_static_block
+    assert "node scripts/capture-readme-assets.ts --check-svg-only" in fe_static_block
     assert "tool: biome@2.5.0" in fe_static_block
     assert "npm run lint" in fe_static_block
     assert "npm run typecheck" in fe_static_block
@@ -569,11 +641,12 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     on_block = on_match.group(1)
     assert "\n  merge_group:\n" in f"\n{on_block}"
 
-    # detect-changes remains fail-closed on non-PR events (including merge_group)
+    # detect-changes remains fail-closed on non-PR/non-push events (including merge_group)
     detect_idx = content.index("\n  detect-changes:\n")
     lint_idx = content.index("\n  lint:\n")
     detect_block = content[detect_idx:lint_idx]
-    assert 'if [ "${EVENT_NAME}" != "pull_request" ]; then' in detect_block
+    assert 'if [ "${EVENT_NAME}" = "pull_request" ]; then' in detect_block
+    assert 'elif [ "${EVENT_NAME}" = "push" ]; then' in detect_block
     assert "enable_full_verification" in detect_block
 
     # ci-gate job exists after paper, named Verification Gate, read-only, no checkout

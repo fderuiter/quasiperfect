@@ -43,6 +43,13 @@ jobs:
           ref: ${{ github.event.pull_request.base.ref }}
           persist-credentials: false
 
+      - name: Checkout Push History for Path Classification
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Classify Changed Files
         id: changes
         env:
@@ -50,6 +57,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+          PUSH_FORCED: ${{ github.event.forced }}
+          REF_NAME: ${{ github.ref }}
         run: |
           set -euo pipefail
           enable_full_verification() {
@@ -65,30 +76,64 @@ jobs:
             exit 0
           }
 
-          if [ "${EVENT_NAME}" != "pull_request" ]; then
-            enable_full_verification "Non-PR event (${EVENT_NAME}); enabling full verification."
-          fi
+          CHANGED_FILES=""
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            if ! CHANGED_FILES="$(gh api --paginate \
+              "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
+              --jq '.[] | .filename, (.previous_filename // empty)')"; then
+              echo "::warning::Failed to fetch PR file list via GitHub API; failing closed."
+              enable_full_verification "API error fetching PR files; enabling full verification."
+            fi
 
-          if ! PR_FILES="$(gh api --paginate \
-            "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
-            --jq '.[] | .filename, (.previous_filename // empty)')"; then
-            echo "::warning::Failed to fetch PR file list via GitHub API; failing closed."
-            enable_full_verification "API error fetching PR files; enabling full verification."
-          fi
-
-          if [ -z "$(printf '%s' "$PR_FILES" | tr -d '[:space:]')" ]; then
-            echo "::warning::PR file list is empty; failing closed."
-            enable_full_verification "Empty PR file list; enabling full verification."
+            if [ -z "$(printf '%s' "$CHANGED_FILES" | tr -d '[:space:]')" ]; then
+              echo "::warning::PR file list is empty; failing closed."
+              enable_full_verification "Empty PR file list; enabling full verification."
+            fi
+          elif [ "${EVENT_NAME}" = "push" ]; then
+            ZERO_SHA="0000000000000000000000000000000000000000"
+            if [ "${REF_NAME}" != "refs/heads/main" ]; then
+              enable_full_verification "Push to non-main ref (${REF_NAME}); enabling full verification."
+            fi
+            if [ "${PUSH_FORCED}" = "true" ]; then
+              echo "::warning::Force push detected on main; failing closed."
+              enable_full_verification "Force push on main; enabling full verification."
+            fi
+            if [ -z "${PUSH_BEFORE}" ] || [ "${PUSH_BEFORE}" = "${ZERO_SHA}" ] || [[ ! "${PUSH_BEFORE}" =~ ^[0-9a-fA-F]{40}$ ]] || [[ ! "${PUSH_SHA}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+              echo "::warning::Invalid or zero push commit range (${PUSH_BEFORE}..${PUSH_SHA}); failing closed."
+              enable_full_verification "Invalid or zero-SHA push range; enabling full verification."
+            fi
+            if [ "${PUSH_BEFORE}" = "${PUSH_SHA}" ]; then
+              echo "::warning::Push before and after SHAs are identical; failing closed."
+              enable_full_verification "Identical push SHAs; enabling full verification."
+            fi
+            if ! git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null || ! git cat-file -e "${PUSH_SHA}^{commit}" 2>/dev/null; then
+              echo "::warning::Unable to resolve push commits (${PUSH_BEFORE}..${PUSH_SHA}); failing closed."
+              enable_full_verification "Unresolvable push commits; enabling full verification."
+            fi
+            if ! git merge-base --is-ancestor "${PUSH_BEFORE}" "${PUSH_SHA}" 2>/dev/null; then
+              echo "::warning::Push range ${PUSH_BEFORE}..${PUSH_SHA} is not fast-forward; failing closed."
+              enable_full_verification "Non-fast-forward push range; enabling full verification."
+            fi
+            if ! CHANGED_FILES="$(git -c core.quotepath=false diff --no-renames --name-only "${PUSH_BEFORE}" "${PUSH_SHA}")"; then
+              echo "::warning::git diff failed for push range ${PUSH_BEFORE}..${PUSH_SHA}; failing closed."
+              enable_full_verification "git diff error on push; enabling full verification."
+            fi
+            if [ -z "$(printf '%s' "$CHANGED_FILES" | tr -d '[:space:]')" ]; then
+              echo "::warning::Push file list is empty; failing closed."
+              enable_full_verification "Empty push file list; enabling full verification."
+            fi
+          else
+            enable_full_verification "Non-PR/non-push event (${EVENT_NAME}); enabling full verification."
           fi
 
           if [ ! -f ualbf-project/scripts/classify_ci_paths.py ]; then
-            echo "::warning::Path classifier not found on base branch; failing closed."
-            enable_full_verification "Classifier script missing on base branch; enabling full verification."
+            echo "::warning::Path classifier not found; failing closed."
+            enable_full_verification "Classifier script missing; enabling full verification."
           fi
 
           CLASSIFIER_OUT="$(mktemp)"
           trap 'rm -f "$CLASSIFIER_OUT"' EXIT
-          if ! printf '%s\n' "$PR_FILES" | python3 -I ualbf-project/scripts/classify_ci_paths.py --github-output "$CLASSIFIER_OUT"; then
+          if ! printf '%s\n' "$CHANGED_FILES" | python3 -I ualbf-project/scripts/classify_ci_paths.py --github-output "$CLASSIFIER_OUT"; then
             echo "::warning::Path classifier exited with an error; failing closed."
             enable_full_verification "Path classifier error; enabling full verification."
           fi
@@ -162,6 +207,15 @@ jobs:
           npx --yes markdownlint-cli2@0.17.2 \
             --config "$TMP_DIR/.markdownlint.json" \
             README.md CONTRIBUTING.md SECURITY.md
+
+      - name: Verify Social Preview SVG Against Committed Manifest
+        run: |
+          set -euo pipefail
+          if [ -f manifest.json ]; then
+            node scripts/capture-readme-assets.ts --check-svg-only
+          else
+            echo "manifest.json is build-time generated; SVG ratio is verified in frontend-static against lean-manifest."
+          fi
 
   lean:
     name: Verify Lean 4 Proofs & Axioms
@@ -260,6 +314,11 @@ jobs:
           node-version: "22"
           cache-dependency-path: |
             site/package-lock.json
+
+      - name: Verify Social Preview SVG Against Build-Time Manifest
+        env:
+          UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
+        run: node scripts/capture-readme-assets.ts --check-svg-only
 
       - name: Install Biome
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19

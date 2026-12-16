@@ -4,39 +4,20 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   PYTHONUNBUFFERED: "1"
 
 on:
-  pull_request:
-    paths:
-      - "README.md"
-      - "LICENSE"
-      - "docs/assets/*.svg"
-      - "scripts/capture-readme-assets.ts"
-      - "site/**"
-      - "Search/ExportManifest.lean"
-      - "NumberTheory/**"
-      - "Quasiperfect/**"
-      - "QuasiperfectCerts/**"
-      - ".github/workflows/readme-maintenance.yml"
-  push:
+  workflow_run:
+    workflows:
+      - Unified Publication & Verification Build
     branches:
       - main
-    paths:
-      - "README.md"
-      - "LICENSE"
-      - "docs/assets/*.svg"
-      - "scripts/capture-readme-assets.ts"
-      - "site/**"
-      - "Search/ExportManifest.lean"
-      - "NumberTheory/**"
-      - "Quasiperfect/**"
-      - "QuasiperfectCerts/**"
-      - ".github/workflows/readme-maintenance.yml"
+    types:
+      - completed
   workflow_dispatch:
 
 jobs:
@@ -44,14 +25,75 @@ jobs:
     name: Capture Living README Visual Assets
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
+      actions: read
       contents: read
+    outputs:
+      artifacts_ready: ${{ github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check Upstream CI Artifacts
+        id: check-artifacts
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          ARTIFACTS_JSON="$(gh api --paginate --slurp "repos/${REPO}/actions/runs/${RUN_ID}/artifacts?per_page=100")"
+          HAS_MANIFEST="$(printf '%s' "${ARTIFACTS_JSON}" | jq '[.[] | (.artifacts // [])[] | select(.name == "lean-manifest" and .expired == false)] | length > 0')"
+          HAS_SITE="$(printf '%s' "${ARTIFACTS_JSON}" | jq '[.[] | (.artifacts // [])[] | select(.name == "static-site" and .expired == false)] | length > 0')"
+          if [ "${HAS_MANIFEST}" = "true" ] && [ "${HAS_SITE}" = "true" ]; then
+            echo "Found lean-manifest and static-site artifacts on workflow_run ${RUN_ID}."
+            echo "has_artifacts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Upstream workflow_run ${RUN_ID} did not upload both lean-manifest (${HAS_MANIFEST}) and static-site (${HAS_SITE}); skipping README asset refresh."
+            {
+              echo "### Living README Asset Refresh Skipped"
+              echo ""
+              echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` did not produce both \`lean-manifest\` (\`${HAS_MANIFEST}\`) and \`static-site\` (\`${HAS_SITE}\`) artifacts (e.g. docs-only or PNG-only \`main\` push)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "has_artifacts=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout Repository
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
+      - name: Download Build-Time Manifest Artifact
+        if: github.event_name == 'workflow_run' && steps.check-artifacts.outputs.has_artifacts == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lean-manifest
+          path: artifacts/lean-manifest
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download Static Site Artifact
+        if: github.event_name == 'workflow_run' && steps.check-artifacts.outputs.has_artifacts == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: static-site
+          path: artifacts/static-site
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify Downloaded Static Site Checksums
+        if: github.event_name == 'workflow_run' && steps.check-artifacts.outputs.has_artifacts == 'true'
+        run: |
+          set -euo pipefail
+          test -f artifacts/lean-manifest/manifest.json
+          (
+            cd artifacts/static-site/dist
+            sha256sum -c --quiet ../site.sha256
+          )
+
       - name: Setup Lean 4
+        if: github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/setup-lean
         with:
           lake-package-directory: .
@@ -59,6 +101,7 @@ jobs:
           use-mathlib-cache: "true"
 
       - name: Export Build-Time Manifest
+        if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
           lake build NumberTheory Quasiperfect QuasiperfectCerts Search
@@ -66,6 +109,7 @@ jobs:
           lake exe export-manifest --output manifest.json
 
       - name: Setup Node.js
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         uses: ./.github/actions/setup-node
         with:
           node-version: "22"
@@ -74,6 +118,7 @@ jobs:
             site-audit/package-lock.json
 
       - name: Build Static Site
+        if: github.event_name == 'workflow_dispatch'
         working-directory: site
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
@@ -86,12 +131,14 @@ jobs:
 
       - name: Cache Playwright Browsers
         id: playwright-cache
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('site-audit/package-lock.json') }}
 
       - name: Install Playwright Dependencies
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         working-directory: site-audit
         env:
           PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
@@ -105,9 +152,14 @@ jobs:
           fi
 
       - name: Capture Light and Dark Site Screenshots
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
+        env:
+          SITE_DIST_DIR: ${{ github.event_name == 'workflow_run' && format('{0}/artifacts/static-site/dist', github.workspace) || format('{0}/site/dist', github.workspace) }}
+          UALBF_MANIFEST_PATH: ${{ github.event_name == 'workflow_run' && format('{0}/artifacts/lean-manifest/manifest.json', github.workspace) || format('{0}/manifest.json', github.workspace) }}
         run: node scripts/capture-readme-assets.ts
 
       - name: Render Terminal Demo GIF (Optional VHS)
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         run: |
           set -euo pipefail
           if command -v vhs >/dev/null 2>&1; then
@@ -117,9 +169,11 @@ jobs:
           fi
 
       - name: Verify Humanization on Generated SVGs
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         run: python3 ualbf-project/scripts/check_readme_humanization.py
 
       - name: Package Generated README Assets
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         run: |
           set -euo pipefail
           rm -rf "${RUNNER_TEMP}/readme-assets"
@@ -135,6 +189,7 @@ jobs:
           )
 
       - name: Upload Generated README Assets
+        if: github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: readme-assets
@@ -145,7 +200,7 @@ jobs:
   publish-readme-assets:
     name: Publish Living README Visual Assets PR
     needs: [capture-readme-assets]
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'
+    if: needs.capture-readme-assets.outputs.artifacts_ready == 'true' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Writes go through a short-lived GitHub App installation token so the
