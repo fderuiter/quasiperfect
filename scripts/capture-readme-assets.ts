@@ -263,7 +263,7 @@ async function main(): Promise<void> {
   const socialSvgPath = path.join(ASSETS_DIR, 'social-preview.svg');
   if (process.argv.includes('--check-svg-only')) {
     verifySocialPreviewMatchesManifest(socialSvgPath, PROOF_MANIFEST_PATH);
-    console.log('Verified docs/assets/social-preview.svg matches ualbf-project/proof_manifest.json.');
+    console.log('Verified docs/assets/social-preview.svg matches manifest.json.');
     return;
   }
 
