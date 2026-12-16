@@ -64,9 +64,14 @@ reflecting the logical dependency structure of the proofs:
     congruences (\texttt{QPN/\allowbreak{}ValuationObstruction.\allowbreak{}lean}, proving
     \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}1296\_\allowbreak{}of\_\allowbreak{}3\_\allowbreak{}dvd}
     and \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}81\_\allowbreak{}survival}),
+    the exact rational Lagrangian multiplicity framework and
     prime-multiplicity and divisor-count lower bounds
-    (\texttt{QPN/\allowbreak{}MultiplicityBounds.\allowbreak{}lean}, establishing
-    \texttt{qpn\_\allowbreak{}bigOmega\_\allowbreak{}ge\_\allowbreak{}16}),
+    (\texttt{QPN/\allowbreak{}Lagrangian\allowbreak{}Multiplicity.\allowbreak{}lean}
+    and \texttt{QPN/\allowbreak{}MultiplicityBounds.\allowbreak{}lean}, establishing
+    \texttt{qpn\_\allowbreak{}bigOmega\_\allowbreak{}ge\_\allowbreak{}16} as well as
+    the coprime-to-15 bounds $\Omega(N) \ge 84$ and
+    $\tau(N) \ge 342{,}566{,}866{,}811$ and the $3 \nmid N,\, 5 \mid N$ bounds
+    $\Omega(N) \ge 36$ and $\tau(N) \ge 126{,}413$),
     the modulo-8 obstruction
     (\texttt{QPN/\allowbreak{}Obstruction.\allowbreak{}lean}), Touchard modulo-24 congruences
     (\texttt{QPN/\allowbreak{}TouchardQPN.\allowbreak{}lean}), smoothness and
@@ -406,7 +411,14 @@ certified valuation floors $\le 100$ without an Euler ceiling.  This
 immediately lifts the coprime-to-15 multiplicity and divisor bounds in
 \texttt{QPN/\allowbreak{}Multiplicity\allowbreak{}Bounds.\allowbreak{}lean} to
 $\Omega(2N + 1) \ge 16$, $\Omega(N) \ge 32$, and
-$\tau(N) \ge 3^{16} = 43{,}046{,}721$.  The shift from
+$\tau(N) \ge 3^{16} = 43{,}046{,}721$; applying the exact rational Lagrangian
+framework in \texttt{QPN/\allowbreak{}Lagrangian\allowbreak{}Multiplicity.\allowbreak{}lean}
+further sharpens these unconditional coprime-to-15 bounds to $\Omega(N) \ge 84$
+(\texttt{qpn\_\allowbreak{}bigOmega\_\allowbreak{}ge\_\allowbreak{}84\_\allowbreak{}coprime\_\allowbreak{}15})
+and $\tau(N) \ge 342{,}566{,}866{,}811$
+(\texttt{qpn\_\allowbreak{}tau\_\allowbreak{}ge\_\allowbreak{}342566866811\_\allowbreak{}coprime\_\allowbreak{}15}),
+and yields $\Omega(N) \ge 36$ and $\tau(N) \ge 126{,}413$ in the
+$3 \nmid N,\, 5 \mid N$ branch.  The shift from
 $\omega(N) \ge 7$ to $\omega(N) \ge 16$ demonstrates how structural
 traps cascade: the absence of just two primes ($3$ and~$5$) forces the
 required dimensionality of the factorisation to more than double.
