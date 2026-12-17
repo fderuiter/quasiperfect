@@ -440,6 +440,8 @@ def _is_auxiliary_manifest_module(mod_file: str) -> bool:
         return True
     if mod_file.startswith("Quasiperfect/Kernel/Soundness/"):
         return True
+    if mod_file.startswith("NumberTheory/ProductMinimization/"):
+        return True
     if re.fullmatch(r"Quasiperfect/HagisCohenCert\d+\.lean", mod_file):
         return True
     return mod_file in _AUXILIARY_MANIFEST_MODULES
