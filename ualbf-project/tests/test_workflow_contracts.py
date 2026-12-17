@@ -4,10 +4,268 @@ import re
 import subprocess
 import textwrap
 from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
+GHA_EXPR_RE = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 
 APP_TOKEN_ACTION_RE = re.compile(
     r"uses: actions/create-github-app-token@[0-9a-f]{40} # v\d"
 )
+
+
+def _workflow_paths() -> list[Path]:
+    """Return all workflow YAML files under .github/workflows/."""
+    paths = sorted(WORKFLOWS_DIR.glob("*.yml"))
+    assert paths, f"Expected workflow YAML files in {WORKFLOWS_DIR}"
+    return paths
+
+
+def _load_workflow_yaml(workflow_path: Path) -> dict[Any, Any]:
+    """Load and parse a GitHub Actions workflow YAML file with yaml.safe_load."""
+    data = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+    assert isinstance(data, dict), (
+        f"Expected top-level YAML mapping in {workflow_path.name}"
+    )
+    return data
+
+
+def _workflow_on_trigger(doc: dict[Any, Any]) -> Any:
+    """Read the workflow `on:` trigger, accounting for YAML 1.1 parsing `on` as `True`."""
+    if "on" in doc:
+        return doc["on"]
+    return doc.get(True)
+
+
+def _is_false_condition(value: Any) -> bool:
+    """Return True when a job `if:` condition is YAML boolean False or literal 'false'."""
+    if value is False:
+        return True
+    if isinstance(value, str):
+        return value.strip().lower() == "false"
+    return False
+
+
+def _is_closed_pr_cancellation_workflow(doc: dict[Any, Any]) -> bool:
+    """Return True if a workflow triggers solely on `pull_request` `types: [closed]`."""
+    on_trigger = _workflow_on_trigger(doc)
+    if not isinstance(on_trigger, dict):
+        return False
+    pr_trigger = on_trigger.get("pull_request")
+    if not isinstance(pr_trigger, dict):
+        return False
+    return pr_trigger.get("types") == ["closed"]
+
+
+def _split_top_level(expr: str, delimiter: str) -> list[str]:
+    """Split an expression by delimiter outside single-quoted strings and parentheses."""
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    in_quote = False
+    i = 0
+    delim_len = len(delimiter)
+    while i < len(expr):
+        ch = expr[i]
+        if ch == "'":
+            in_quote = not in_quote
+            current.append(ch)
+            i += 1
+        elif not in_quote and ch == "(":
+            depth += 1
+            current.append(ch)
+            i += 1
+        elif not in_quote and ch == ")":
+            depth -= 1
+            current.append(ch)
+            i += 1
+        elif not in_quote and depth == 0 and expr[i : i + delim_len] == delimiter:
+            parts.append("".join(current).strip())
+            current = []
+            i += delim_len
+        else:
+            current.append(ch)
+            i += 1
+    parts.append("".join(current).strip())
+    return parts
+
+
+def _is_gha_truthy(value: Any) -> bool:
+    """Evaluate GitHub Actions expression truthiness."""
+    if value is None or value is False:
+        return False
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value != 0
+    if isinstance(value, str):
+        return value != ""
+    return bool(value)
+
+
+def _eval_gha_expr(expr: str, context: dict[str, Any]) -> Any:
+    """Evaluate a subset of GitHub Actions expressions used in concurrency groups."""
+    expr = expr.strip()
+    while expr.startswith("(") and expr.endswith(")"):
+        depth = 0
+        in_quote = False
+        closes_outer = True
+        for idx, ch in enumerate(expr):
+            if ch == "'":
+                in_quote = not in_quote
+            elif not in_quote:
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0 and idx < len(expr) - 1:
+                        closes_outer = False
+                        break
+        if not closes_outer:
+            break
+        expr = expr[1:-1].strip()
+
+    or_parts = _split_top_level(expr, "||")
+    if len(or_parts) > 1:
+        result: Any = ""
+        for part in or_parts:
+            result = _eval_gha_expr(part, context)
+            if _is_gha_truthy(result):
+                return result
+        return result
+
+    and_parts = _split_top_level(expr, "&&")
+    if len(and_parts) > 1:
+        result = True
+        for part in and_parts:
+            result = _eval_gha_expr(part, context)
+            if not _is_gha_truthy(result):
+                return result
+        return result
+
+    for op in ("==", "!="):
+        cmp_parts = _split_top_level(expr, op)
+        if len(cmp_parts) == 2:
+            left = _eval_gha_expr(cmp_parts[0], context)
+            right = _eval_gha_expr(cmp_parts[1], context)
+            return (left == right) if op == "==" else (left != right)
+
+    if expr.startswith("format(") and expr.endswith(")"):
+        inner = expr[len("format(") : -1]
+        args = [_eval_gha_expr(arg, context) for arg in _split_top_level(inner, ",")]
+        template = str(args[0])
+        for idx, val in enumerate(args[1:]):
+            template = template.replace(f"{{{idx}}}", "" if val is None else str(val))
+        return template
+
+    if len(expr) >= 2 and expr[0] == "'" and expr[-1] == "'":
+        return expr[1:-1]
+
+    if expr in context:
+        return context[expr]
+
+    raise AssertionError(f"Unsupported GitHub Actions expression token: {expr!r}")
+
+
+def _eval_concurrency_group(
+    group_expr: str,
+    *,
+    workflow_name: str,
+    event_name: str,
+    pr_number: int | None,
+    ref: str,
+    run_id: str = "999999",
+) -> str:
+    """Evaluate a workflow `concurrency.group` string in a simulated GitHub Actions context."""
+    context: dict[str, Any] = {
+        "github.workflow": workflow_name,
+        "github.event_name": event_name,
+        "github.event.pull_request.number": pr_number,
+        "github.ref": ref,
+        "github.run_id": run_id,
+    }
+
+    def _replace(match: re.Match[str]) -> str:
+        val = _eval_gha_expr(match.group(1), context)
+        return "" if val is None else str(val)
+
+    return GHA_EXPR_RE.sub(_replace, group_expr)
+
+
+def _validate_closed_pr_cancellation_workflow(
+    workflow_label: str,
+    doc: dict[Any, Any],
+    expected_pr_groups_by_pr: dict[int, set[str]],
+) -> None:
+    """Assert a closed-PR cancellation workflow has cancel-in-progress, if: false jobs, and synced PR group."""
+    concurrency = doc.get("concurrency")
+    assert isinstance(concurrency, dict), (
+        f"{workflow_label}: missing top-level concurrency mapping"
+    )
+    assert concurrency.get("cancel-in-progress") is True, (
+        f"{workflow_label}: closed-PR cancellation workflow must set cancel-in-progress: true"
+    )
+    group_expr = concurrency.get("group")
+    assert isinstance(group_expr, str) and group_expr.strip(), (
+        f"{workflow_label}: missing non-empty concurrency.group"
+    )
+
+    jobs = doc.get("jobs")
+    assert isinstance(jobs, dict) and jobs, (
+        f"{workflow_label}: expected non-empty jobs mapping"
+    )
+    for job_id, job_cfg in jobs.items():
+        assert isinstance(job_cfg, dict), (
+            f"{workflow_label}.{job_id}: expected job mapping"
+        )
+        assert _is_false_condition(job_cfg.get("if")), (
+            f"{workflow_label}.{job_id}: closed-PR cancellation job must set `if: false`"
+        )
+
+    workflow_name = str(doc.get("name", workflow_label))
+    for pr_number, expected_groups in expected_pr_groups_by_pr.items():
+        evaluated = _eval_concurrency_group(
+            group_expr,
+            workflow_name=workflow_name,
+            event_name="pull_request",
+            pr_number=pr_number,
+            ref=f"refs/pull/{pr_number}/merge",
+        )
+        assert evaluated in expected_groups, (
+            f"{workflow_label}: PR #{pr_number} concurrency group {evaluated!r} does not match "
+            f"any target workflow PR group ({sorted(expected_groups)})"
+        )
+
+
+def _validate_job_timeout(
+    workflow_label: str, job_id: str, job_cfg: dict[str, Any]
+) -> bool:
+    """Validate explicit bounded integer `timeout-minutes` for a non-reusable job.
+
+    Returns True if a non-reusable job timeout was validated, False if skipped (reusable or
+    `if: false` stub without explicit timeout).
+    """
+    if "uses" in job_cfg:
+        return False
+
+    is_stub = _is_false_condition(job_cfg.get("if"))
+    if "timeout-minutes" not in job_cfg:
+        if is_stub:
+            return False
+        raise AssertionError(
+            f"{workflow_label}.{job_id}: non-reusable job is missing explicit `timeout-minutes`"
+        )
+
+    timeout = job_cfg["timeout-minutes"]
+    assert type(timeout) is int, (
+        f"{workflow_label}.{job_id}: `timeout-minutes` must be an int (not bool/str), got {timeout!r}"
+    )
+    assert 1 <= timeout <= 120, (
+        f"{workflow_label}.{job_id}: `timeout-minutes` must satisfy 1 <= timeout <= 120, got {timeout}"
+    )
+    return True
 
 
 def _assert_app_token_contract(job_block: str) -> None:
@@ -820,3 +1078,276 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         ).returncode
         != 0
     )
+
+
+def test_ci_workflow_concurrency_contract() -> None:
+    """Verify ci.yml defines a stable top-level concurrency group without github.run_id."""
+    ci_doc = _load_workflow_yaml(WORKFLOWS_DIR / "ci.yml")
+    workflow_name = str(ci_doc["name"])
+
+    concurrency = ci_doc.get("concurrency")
+    assert isinstance(concurrency, dict), (
+        "ci.yml must define a top-level concurrency mapping"
+    )
+
+    group = concurrency.get("group")
+    assert isinstance(group, str) and group.strip(), (
+        "ci.yml concurrency.group must be a non-empty string"
+    )
+    assert "github.run_id" not in group, (
+        "ci.yml concurrency.group must never fall back to github.run_id"
+    )
+    assert "github.event.pull_request.number" in group
+    assert "github.ref" in group
+    assert (
+        concurrency.get("cancel-in-progress")
+        == "${{ github.event_name == 'pull_request' }}"
+    )
+
+    pr_42 = _eval_concurrency_group(
+        group,
+        workflow_name=workflow_name,
+        event_name="pull_request",
+        pr_number=42,
+        ref="refs/pull/42/merge",
+        run_id="1001",
+    )
+    pr_42_rerun = _eval_concurrency_group(
+        group,
+        workflow_name=workflow_name,
+        event_name="pull_request",
+        pr_number=42,
+        ref="refs/pull/42/merge",
+        run_id="1002",
+    )
+    pr_99 = _eval_concurrency_group(
+        group,
+        workflow_name=workflow_name,
+        event_name="pull_request",
+        pr_number=99,
+        ref="refs/pull/99/merge",
+        run_id="1003",
+    )
+    assert pr_42 == pr_42_rerun
+    assert pr_42 != pr_99
+
+    non_pr_events = [
+        ("push", "refs/heads/main"),
+        ("merge_group", "refs/heads/gh-readonly-queue/main/pr-42-deadbeef"),
+        ("schedule", "refs/heads/main"),
+        ("workflow_dispatch", "refs/heads/main"),
+    ]
+    non_pr_keys: dict[str, str] = {}
+    for event_name, ref in non_pr_events:
+        key_a = _eval_concurrency_group(
+            group,
+            workflow_name=workflow_name,
+            event_name=event_name,
+            pr_number=None,
+            ref=ref,
+            run_id="2001",
+        )
+        key_b = _eval_concurrency_group(
+            group,
+            workflow_name=workflow_name,
+            event_name=event_name,
+            pr_number=None,
+            ref=ref,
+            run_id="2002",
+        )
+        key_other_ref = _eval_concurrency_group(
+            group,
+            workflow_name=workflow_name,
+            event_name=event_name,
+            pr_number=None,
+            ref="refs/heads/release-branch",
+            run_id="2003",
+        )
+        assert key_a == key_b, (
+            f"{event_name} concurrency key must be stable across runs"
+        )
+        assert key_a != key_other_ref, (
+            f"{event_name} concurrency key must be ref-scoped"
+        )
+        assert key_a not in {pr_42, pr_99}
+        non_pr_keys[event_name] = key_a
+
+    # Distinct non-PR triggers on the same ref must not collide with each other.
+    assert len(set(non_pr_keys.values())) == len(non_pr_events)
+
+
+def test_closed_pr_cancellation_workflows_stay_in_sync() -> None:
+    """Verify any closed-PR cancellation workflow matches ci.yml or auto-merge.yml PR concurrency groups."""
+    sample_prs = (42, 123)
+    target_workflows = ("ci.yml", "auto-merge.yml")
+    expected_pr_groups_by_pr: dict[int, set[str]] = {pr: set() for pr in sample_prs}
+
+    for target_name in target_workflows:
+        target_doc = _load_workflow_yaml(WORKFLOWS_DIR / target_name)
+        target_concurrency = target_doc.get("concurrency")
+        assert isinstance(target_concurrency, dict), (
+            f"{target_name}: expected top-level concurrency mapping"
+        )
+        target_group = target_concurrency.get("group")
+        assert isinstance(target_group, str) and target_group.strip()
+        for pr_number in sample_prs:
+            expected_pr_groups_by_pr[pr_number].add(
+                _eval_concurrency_group(
+                    target_group,
+                    workflow_name=str(target_doc["name"]),
+                    event_name="pull_request",
+                    pr_number=pr_number,
+                    ref=f"refs/pull/{pr_number}/merge",
+                )
+            )
+
+    # Validate every discovered closed-PR cancellation workflow on disk.
+    for workflow_path in _workflow_paths():
+        doc = _load_workflow_yaml(workflow_path)
+        if _is_closed_pr_cancellation_workflow(doc):
+            _validate_closed_pr_cancellation_workflow(
+                workflow_path.name, doc, expected_pr_groups_by_pr
+            )
+
+    # Self-test the discovery and sync validator against valid and drifted synthetic workflows.
+    valid_ci_cancel = yaml.safe_load(
+        textwrap.dedent(
+            """\
+            name: Cancel Closed PR CI Runs
+            on:
+              pull_request:
+                types: [closed]
+            concurrency:
+              group: Unified Publication & Verification Build-${{ github.event.pull_request.number }}
+              cancel-in-progress: true
+            jobs:
+              cancel:
+                if: false
+                runs-on: ubuntu-latest
+                steps: []
+            """
+        )
+    )
+    assert _is_closed_pr_cancellation_workflow(valid_ci_cancel)
+    _validate_closed_pr_cancellation_workflow(
+        "synthetic-ci-cancel.yml", valid_ci_cancel, expected_pr_groups_by_pr
+    )
+
+    valid_auto_merge_cancel = yaml.safe_load(
+        textwrap.dedent(
+            """\
+            name: Cancel Closed PR Auto-Merge Runs
+            on:
+              pull_request:
+                types: [closed]
+            concurrency:
+              group: Auto Approve and Merge Non-Core PRs-${{ github.event.pull_request.number }}
+              cancel-in-progress: true
+            jobs:
+              cancel:
+                if: "false"
+                runs-on: ubuntu-latest
+                steps: []
+            """
+        )
+    )
+    assert _is_closed_pr_cancellation_workflow(valid_auto_merge_cancel)
+    _validate_closed_pr_cancellation_workflow(
+        "synthetic-auto-merge-cancel.yml",
+        valid_auto_merge_cancel,
+        expected_pr_groups_by_pr,
+    )
+
+    drifted_group = {
+        **valid_ci_cancel,
+        "concurrency": {
+            "group": "Drifted Name-${{ github.event.pull_request.number }}",
+            "cancel-in-progress": True,
+        },
+    }
+    with pytest.raises(AssertionError, match="does not match"):
+        _validate_closed_pr_cancellation_workflow(
+            "drifted.yml", drifted_group, expected_pr_groups_by_pr
+        )
+
+    no_cancel_in_progress = {
+        **valid_ci_cancel,
+        "concurrency": {
+            **valid_ci_cancel["concurrency"],
+            "cancel-in-progress": False,
+        },
+    }
+    with pytest.raises(AssertionError, match="cancel-in-progress"):
+        _validate_closed_pr_cancellation_workflow(
+            "no-cancel.yml", no_cancel_in_progress, expected_pr_groups_by_pr
+        )
+
+    missing_if_false = {
+        **valid_ci_cancel,
+        "jobs": {"cancel": {"runs-on": "ubuntu-latest", "steps": []}},
+    }
+    with pytest.raises(AssertionError, match="if: false"):
+        _validate_closed_pr_cancellation_workflow(
+            "missing-if.yml", missing_if_false, expected_pr_groups_by_pr
+        )
+
+
+def test_all_non_reusable_workflow_jobs_declare_bounded_timeouts() -> None:
+    """Verify every non-reusable job across .github/workflows/*.yml declares integer 1 <= timeout-minutes <= 120."""
+    checked_jobs = 0
+    for workflow_path in _workflow_paths():
+        doc = _load_workflow_yaml(workflow_path)
+        jobs = doc.get("jobs")
+        assert isinstance(jobs, dict) and jobs, (
+            f"{workflow_path.name}: expected non-empty jobs mapping"
+        )
+        for job_id, job_cfg in jobs.items():
+            assert isinstance(job_cfg, dict), (
+                f"{workflow_path.name}.{job_id}: expected job mapping"
+            )
+            if _validate_job_timeout(workflow_path.name, str(job_id), job_cfg):
+                checked_jobs += 1
+
+    assert checked_jobs >= 15, (
+        f"Expected at least 15 non-reusable workflow jobs with timeouts, checked {checked_jobs}"
+    )
+
+    # Edge-case verification: reject bool (isinstance(True, int) is True), out-of-range, and missing timeouts;
+    # allow reusable callers (`uses`) and `if: false` stub jobs with or without small explicit timeouts.
+    assert (
+        _validate_job_timeout(
+            "w.yml", "reusable", {"uses": "./.github/workflows/sub.yml"}
+        )
+        is False
+    )
+    assert (
+        _validate_job_timeout(
+            "w.yml", "stub-no-timeout", {"if": False, "runs-on": "ubuntu-latest"}
+        )
+        is False
+    )
+    assert (
+        _validate_job_timeout(
+            "w.yml", "stub-str-false", {"if": "false", "runs-on": "ubuntu-latest"}
+        )
+        is False
+    )
+    assert (
+        _validate_job_timeout(
+            "w.yml",
+            "stub-small-timeout",
+            {"if": False, "runs-on": "ubuntu-latest", "timeout-minutes": 1},
+        )
+        is True
+    )
+
+    for bad_timeout in (True, False, 0, -5, 121, "10"):
+        with pytest.raises(AssertionError):
+            _validate_job_timeout(
+                "w.yml",
+                "bad",
+                {"runs-on": "ubuntu-latest", "timeout-minutes": bad_timeout},
+            )
+
+    with pytest.raises(AssertionError, match="missing explicit"):
+        _validate_job_timeout("w.yml", "missing", {"runs-on": "ubuntu-latest"})
