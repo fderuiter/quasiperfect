@@ -157,6 +157,12 @@ jobs:
       - name: Setup Python
         uses: ./.github/actions/setup-python
 
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: "22"
+          cache-dependency-path: .github/tools/markdownlint/package-lock.json
+
       - name: Install actionlint
         run: |
           set -euo pipefail
@@ -202,11 +208,9 @@ jobs:
           npm_config_ignore_scripts: "true"
         run: |
           set -euo pipefail
-          TMP_DIR="$(mktemp -d)"
-          trap 'rm -rf "$TMP_DIR"' EXIT
-          printf '%s\n' '{"MD013":false,"MD033":false,"MD041":false,"MD034":false}' > "$TMP_DIR/.markdownlint.json"
-          npx --yes markdownlint-cli2@0.17.2 \
-            --config "$TMP_DIR/.markdownlint.json" \
+          npm --prefix .github/tools/markdownlint ci --ignore-scripts
+          .github/tools/markdownlint/node_modules/.bin/markdownlint-cli2 \
+            --config .markdownlint.json \
             README.md CONTRIBUTING.md SECURITY.md
 
       - name: Verify Social Preview SVG Against Committed Manifest
