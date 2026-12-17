@@ -932,7 +932,7 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
 
     assert "    name: Verification Gate\n" in gate_block
     assert "    runs-on: ubuntu-latest\n" in gate_block
-    assert "    if: always()\n" in gate_block
+    assert "    if: always() && !cancelled()\n" in gate_block
     assert "actions/checkout" not in gate_block
     assert "permissions:" not in gate_block
     assert "write" not in gate_block
@@ -1574,3 +1574,146 @@ def test_all_non_reusable_workflow_jobs_declare_bounded_timeouts() -> None:
 
     with pytest.raises(AssertionError, match="missing explicit"):
         _validate_job_timeout("w.yml", "missing", {"runs-on": "ubuntu-latest"})
+
+
+_ALWAYS_CALL_RE = re.compile(r"\balways\s*\(\s*\)", re.IGNORECASE)
+_NOT_CANCELLED_RE = re.compile(r"^!\s*cancelled\s*\(\s*\)$", re.IGNORECASE)
+
+
+def _strip_outer_parens(expr: str) -> str:
+    """Strip balanced outermost parentheses from a GitHub Actions expression."""
+    expr = expr.strip()
+    while expr.startswith("(") and expr.endswith(")"):
+        depth = 0
+        in_quote = False
+        closes_outer = True
+        for idx, ch in enumerate(expr):
+            if ch == "'":
+                in_quote = not in_quote
+            elif not in_quote:
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0 and idx < len(expr) - 1:
+                        closes_outer = False
+                        break
+        if not closes_outer:
+            break
+        expr = expr[1:-1].strip()
+    return expr
+
+
+def _strip_single_quoted_strings(expr: str) -> str:
+    """Replace single-quoted string literals with empty quotes so regexes ignore literals."""
+    out: list[str] = []
+    in_quote = False
+    for ch in expr:
+        if ch == "'":
+            in_quote = not in_quote
+            out.append(ch)
+        elif not in_quote:
+            out.append(ch)
+    return "".join(out)
+
+
+def _validate_job_always_cancellation_guard(
+    workflow_name: str, job_id: str, job_cfg: dict[Any, Any]
+) -> bool:
+    """Reject any job-level `if:` containing `always()` unless guarded by `!cancelled()`.
+
+    Returns True when the job uses `always()` and satisfies the `!cancelled()` guard,
+    or False when the job's `if:` condition does not invoke `always()`.
+    """
+    if_expr = job_cfg.get("if")
+    if not isinstance(if_expr, str):
+        return False
+
+    expr = if_expr.strip()
+    if expr.startswith("${{") and expr.endswith("}}"):
+        expr = expr[3:-2].strip()
+    expr = _strip_outer_parens(expr)
+
+    if not _ALWAYS_CALL_RE.search(_strip_single_quoted_strings(expr)):
+        return False
+
+    for or_branch in _split_top_level(expr, "||"):
+        branch = _strip_outer_parens(or_branch)
+        if not _ALWAYS_CALL_RE.search(_strip_single_quoted_strings(branch)):
+            continue
+        conjuncts = [
+            _strip_outer_parens(part) for part in _split_top_level(branch, "&&")
+        ]
+        if not any(_NOT_CANCELLED_RE.match(conjunct) for conjunct in conjuncts):
+            raise AssertionError(
+                f"{workflow_name}.{job_id}: job-level `if:` uses always() without "
+                f"a `!cancelled()` guard ({if_expr!r}); use `always() && !cancelled()` "
+                "so cancelled workflow runs do not queue runners."
+            )
+
+    return True
+
+
+def test_all_workflow_jobs_with_always_guard_against_cancellation() -> None:
+    """Verify no job-level `if: always()` across .github/workflows/*.yml omits `!cancelled()`."""
+    checked_always_jobs = 0
+    for workflow_path in _workflow_paths():
+        doc = _load_workflow_yaml(workflow_path)
+        jobs = doc.get("jobs")
+        assert isinstance(jobs, dict) and jobs, (
+            f"{workflow_path.name}: expected non-empty jobs mapping"
+        )
+        for job_id, job_cfg in jobs.items():
+            assert isinstance(job_cfg, dict), (
+                f"{workflow_path.name}.{job_id}: expected job mapping"
+            )
+            if _validate_job_always_cancellation_guard(
+                workflow_path.name, str(job_id), job_cfg
+            ):
+                checked_always_jobs += 1
+
+    assert checked_always_jobs >= 1, (
+        "Expected at least one job using `always() && !cancelled()` (e.g. ci.yml:ci-gate)"
+    )
+
+    # Positive cases: guarded always() forms and non-always() conditions must pass.
+    for valid_if in (
+        "always() && !cancelled()",
+        "!cancelled() && always()",
+        "${{ always() && !cancelled() }}",
+        "always() && !cancelled() && needs.lint.result != 'skipped'",
+        "!cancelled() && (always() || failure())",
+        "(always() && !cancelled()) || failure()",
+        "ALWAYS() && !Cancelled()",
+    ):
+        assert (
+            _validate_job_always_cancellation_guard("w.yml", "ok", {"if": valid_if})
+            is True
+        )
+
+    for non_always_if in (
+        None,
+        False,
+        "false",
+        "needs.detect-changes.outputs.core == 'true'",
+        "github.event.head_commit.message != 'always()'",
+    ):
+        sample_cfg: dict[Any, Any] = (
+            {} if non_always_if is None else {"if": non_always_if}
+        )
+        assert (
+            _validate_job_always_cancellation_guard("w.yml", "other", sample_cfg)
+            is False
+        )
+
+    # Negative cases: unguarded always() forms must be rejected.
+    for bad_if in (
+        "always()",
+        "${{ always() }}",
+        "always() && github.event_name == 'pull_request'",
+        "always() || !cancelled()",
+        "always() && cancelled()",
+        "always() && !!cancelled()",
+    ):
+        with pytest.raises(AssertionError, match="!cancelled\\(\\)"):
+            _validate_job_always_cancellation_guard("w.yml", "bad", {"if": bad_if})
