@@ -586,7 +586,7 @@ jobs:
       - paper
       - frontend-static
       - frontend-full
-    if: always()
+    if: always() && !cancelled()
     steps:
       - name: Evaluate Verification Results
         env:

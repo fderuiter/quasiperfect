@@ -933,7 +933,7 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
 
     assert "    name: Verification Gate\n" in gate_block
     assert "    runs-on: ubuntu-latest\n" in gate_block
-    assert "    if: always()\n" in gate_block
+    assert "    if: always() && !cancelled()\n" in gate_block
     assert "actions/checkout" not in gate_block
     assert "permissions:" not in gate_block
     assert "write" not in gate_block
@@ -1400,6 +1400,168 @@ def test_ci_workflow_concurrency_contract() -> None:
     assert len(set(non_pr_keys.values())) == len(non_pr_events)
 
 
+def _extract_concurrency_group(concurrency: Any, label: str) -> str:
+    """Extract and validate a workflow or job concurrency group string."""
+    if isinstance(concurrency, str):
+        group = concurrency
+    elif isinstance(concurrency, dict):
+        raw_group = concurrency.get("group")
+        assert isinstance(raw_group, str), (
+            f"{label}: concurrency.group must be a string, got {raw_group!r}"
+        )
+        group = raw_group
+    else:
+        raise AssertionError(
+            f"{label}: concurrency must be a string or mapping, got {concurrency!r}"
+        )
+    assert group.strip(), f"{label}: concurrency group must be non-empty"
+    return group
+
+
+def test_all_workflow_concurrency_groups_forbid_run_id() -> None:
+    """Verify no top-level or job-level concurrency group across .github/workflows/*.yml references github.run_id."""
+    checked_workflows = 0
+    for workflow_path in _workflow_paths():
+        doc = _load_workflow_yaml(workflow_path)
+        checked_workflows += 1
+
+        top_concurrency = doc.get("concurrency")
+        assert top_concurrency is not None, (
+            f"{workflow_path.name}: must define a top-level concurrency group"
+        )
+        top_group = _extract_concurrency_group(
+            top_concurrency, f"{workflow_path.name} (top-level)"
+        )
+        assert re.search(r"github\s*\.\s*run_id", top_group, re.IGNORECASE) is None, (
+            f"{workflow_path.name}: top-level concurrency.group must never reference github.run_id"
+        )
+
+        jobs = doc.get("jobs")
+        assert isinstance(jobs, dict) and jobs, (
+            f"{workflow_path.name}: expected non-empty jobs mapping"
+        )
+        for job_id, job_cfg in jobs.items():
+            assert isinstance(job_cfg, dict), (
+                f"{workflow_path.name}.{job_id}: expected job mapping"
+            )
+            if "concurrency" in job_cfg:
+                job_group = _extract_concurrency_group(
+                    job_cfg["concurrency"], f"{workflow_path.name}.{job_id}"
+                )
+                assert (
+                    re.search(r"github\s*\.\s*run_id", job_group, re.IGNORECASE) is None
+                ), (
+                    f"{workflow_path.name}.{job_id}: job concurrency.group must never reference github.run_id"
+                )
+
+    assert checked_workflows >= 6, (
+        f"Expected at least 6 workflows to be checked, checked {checked_workflows}"
+    )
+
+
+def test_auto_merge_workflow_concurrency_contract() -> None:
+    """Verify auto-merge.yml defines a stable top-level concurrency group without github.run_id."""
+    auto_merge_doc = _load_workflow_yaml(WORKFLOWS_DIR / "auto-merge.yml")
+    workflow_name = str(auto_merge_doc["name"])
+
+    concurrency = auto_merge_doc.get("concurrency")
+    assert isinstance(concurrency, dict), (
+        "auto-merge.yml must define a top-level concurrency mapping"
+    )
+
+    jobs = auto_merge_doc.get("jobs")
+    assert isinstance(jobs, dict) and jobs
+    for job_id, job_cfg in jobs.items():
+        assert isinstance(job_cfg, dict)
+        assert "concurrency" not in job_cfg, (
+            f"auto-merge.yml.{job_id} must not define a job-level concurrency override"
+        )
+
+    group = concurrency.get("group")
+    assert isinstance(group, str) and group.strip(), (
+        "auto-merge.yml concurrency.group must be a non-empty string"
+    )
+    assert "github.run_id" not in group, (
+        "auto-merge.yml concurrency.group must never fall back to github.run_id"
+    )
+    assert "github.event.pull_request.number" in group
+    assert "github.ref" in group
+    assert concurrency.get("cancel-in-progress") is True, (
+        "auto-merge.yml concurrency must set cancel-in-progress: true"
+    )
+
+    pr_42 = _eval_concurrency_group(
+        group,
+        workflow_name=workflow_name,
+        event_name="pull_request",
+        pr_number=42,
+        ref="refs/pull/42/merge",
+        run_id="1001",
+    )
+    pr_42_rerun = _eval_concurrency_group(
+        group,
+        workflow_name=workflow_name,
+        event_name="pull_request",
+        pr_number=42,
+        ref="refs/pull/42/merge",
+        run_id="1002",
+    )
+    pr_99 = _eval_concurrency_group(
+        group,
+        workflow_name=workflow_name,
+        event_name="pull_request",
+        pr_number=99,
+        ref="refs/pull/99/merge",
+        run_id="1003",
+    )
+    assert pr_42 == f"{workflow_name}-42"
+    assert pr_42 == pr_42_rerun
+    assert pr_42 != pr_99
+
+    fallback_events = [
+        ("workflow_dispatch", "refs/heads/main"),
+        ("push", "refs/heads/main"),
+        ("pull_request", "refs/heads/main"),
+    ]
+    fallback_keys: dict[str, str] = {}
+    for event_name, ref in fallback_events:
+        key_a = _eval_concurrency_group(
+            group,
+            workflow_name=workflow_name,
+            event_name=event_name,
+            pr_number=None,
+            ref=ref,
+            run_id="2001",
+        )
+        key_b = _eval_concurrency_group(
+            group,
+            workflow_name=workflow_name,
+            event_name=event_name,
+            pr_number=None,
+            ref=ref,
+            run_id="2002",
+        )
+        key_other_ref = _eval_concurrency_group(
+            group,
+            workflow_name=workflow_name,
+            event_name=event_name,
+            pr_number=None,
+            ref="refs/heads/release-branch",
+            run_id="2003",
+        )
+        assert key_a == key_b, (
+            f"{event_name} fallback concurrency key must be stable across runs"
+        )
+        assert key_a != key_other_ref, (
+            f"{event_name} fallback concurrency key must be ref-scoped"
+        )
+        assert key_a not in {pr_42, pr_99}
+        fallback_keys[event_name] = key_a
+
+    # Distinct fallback triggers on the same ref must not collide with each other.
+    assert len(set(fallback_keys.values())) == len(fallback_events)
+
+
 def test_closed_pr_cancellation_workflows_stay_in_sync() -> None:
     """Verify any closed-PR cancellation workflow matches ci.yml or auto-merge.yml PR concurrency groups."""
     sample_prs = (42, 123)
@@ -1575,3 +1737,146 @@ def test_all_non_reusable_workflow_jobs_declare_bounded_timeouts() -> None:
 
     with pytest.raises(AssertionError, match="missing explicit"):
         _validate_job_timeout("w.yml", "missing", {"runs-on": "ubuntu-latest"})
+
+
+_ALWAYS_CALL_RE = re.compile(r"\balways\s*\(\s*\)", re.IGNORECASE)
+_NOT_CANCELLED_RE = re.compile(r"^!\s*cancelled\s*\(\s*\)$", re.IGNORECASE)
+
+
+def _strip_outer_parens(expr: str) -> str:
+    """Strip balanced outermost parentheses from a GitHub Actions expression."""
+    expr = expr.strip()
+    while expr.startswith("(") and expr.endswith(")"):
+        depth = 0
+        in_quote = False
+        closes_outer = True
+        for idx, ch in enumerate(expr):
+            if ch == "'":
+                in_quote = not in_quote
+            elif not in_quote:
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0 and idx < len(expr) - 1:
+                        closes_outer = False
+                        break
+        if not closes_outer:
+            break
+        expr = expr[1:-1].strip()
+    return expr
+
+
+def _strip_single_quoted_strings(expr: str) -> str:
+    """Replace single-quoted string literals with empty quotes so regexes ignore literals."""
+    out: list[str] = []
+    in_quote = False
+    for ch in expr:
+        if ch == "'":
+            in_quote = not in_quote
+            out.append(ch)
+        elif not in_quote:
+            out.append(ch)
+    return "".join(out)
+
+
+def _validate_job_always_cancellation_guard(
+    workflow_name: str, job_id: str, job_cfg: dict[Any, Any]
+) -> bool:
+    """Reject any job-level `if:` containing `always()` unless guarded by `!cancelled()`.
+
+    Returns True when the job uses `always()` and satisfies the `!cancelled()` guard,
+    or False when the job's `if:` condition does not invoke `always()`.
+    """
+    if_expr = job_cfg.get("if")
+    if not isinstance(if_expr, str):
+        return False
+
+    expr = if_expr.strip()
+    if expr.startswith("${{") and expr.endswith("}}"):
+        expr = expr[3:-2].strip()
+    expr = _strip_outer_parens(expr)
+
+    if not _ALWAYS_CALL_RE.search(_strip_single_quoted_strings(expr)):
+        return False
+
+    for or_branch in _split_top_level(expr, "||"):
+        branch = _strip_outer_parens(or_branch)
+        if not _ALWAYS_CALL_RE.search(_strip_single_quoted_strings(branch)):
+            continue
+        conjuncts = [
+            _strip_outer_parens(part) for part in _split_top_level(branch, "&&")
+        ]
+        if not any(_NOT_CANCELLED_RE.match(conjunct) for conjunct in conjuncts):
+            raise AssertionError(
+                f"{workflow_name}.{job_id}: job-level `if:` uses always() without "
+                f"a `!cancelled()` guard ({if_expr!r}); use `always() && !cancelled()` "
+                "so cancelled workflow runs do not queue runners."
+            )
+
+    return True
+
+
+def test_all_workflow_jobs_with_always_guard_against_cancellation() -> None:
+    """Verify no job-level `if: always()` across .github/workflows/*.yml omits `!cancelled()`."""
+    checked_always_jobs = 0
+    for workflow_path in _workflow_paths():
+        doc = _load_workflow_yaml(workflow_path)
+        jobs = doc.get("jobs")
+        assert isinstance(jobs, dict) and jobs, (
+            f"{workflow_path.name}: expected non-empty jobs mapping"
+        )
+        for job_id, job_cfg in jobs.items():
+            assert isinstance(job_cfg, dict), (
+                f"{workflow_path.name}.{job_id}: expected job mapping"
+            )
+            if _validate_job_always_cancellation_guard(
+                workflow_path.name, str(job_id), job_cfg
+            ):
+                checked_always_jobs += 1
+
+    assert checked_always_jobs >= 1, (
+        "Expected at least one job using `always() && !cancelled()` (e.g. ci.yml:ci-gate)"
+    )
+
+    # Positive cases: guarded always() forms and non-always() conditions must pass.
+    for valid_if in (
+        "always() && !cancelled()",
+        "!cancelled() && always()",
+        "${{ always() && !cancelled() }}",
+        "always() && !cancelled() && needs.lint.result != 'skipped'",
+        "!cancelled() && (always() || failure())",
+        "(always() && !cancelled()) || failure()",
+        "ALWAYS() && !Cancelled()",
+    ):
+        assert (
+            _validate_job_always_cancellation_guard("w.yml", "ok", {"if": valid_if})
+            is True
+        )
+
+    for non_always_if in (
+        None,
+        False,
+        "false",
+        "needs.detect-changes.outputs.core == 'true'",
+        "github.event.head_commit.message != 'always()'",
+    ):
+        sample_cfg: dict[Any, Any] = (
+            {} if non_always_if is None else {"if": non_always_if}
+        )
+        assert (
+            _validate_job_always_cancellation_guard("w.yml", "other", sample_cfg)
+            is False
+        )
+
+    # Negative cases: unguarded always() forms must be rejected.
+    for bad_if in (
+        "always()",
+        "${{ always() }}",
+        "always() && github.event_name == 'pull_request'",
+        "always() || !cancelled()",
+        "always() && cancelled()",
+        "always() && !!cancelled()",
+    ):
+        with pytest.raises(AssertionError, match="!cancelled\\(\\)"):
+            _validate_job_always_cancellation_guard("w.yml", "bad", {"if": bad_if})
