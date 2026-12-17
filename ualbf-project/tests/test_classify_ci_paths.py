@@ -177,8 +177,6 @@ def test_editor_config_docs_and_doc_allowlist_routing() -> None:
         ".gitignore",
         ".gitattributes",
         ".github/CODEOWNERS",
-        ".github/dependabot.yml",
-        ".pre-commit-config.yaml",
         ".yamllint.yml",
         ".markdownlint.json",
         ".github/tools/markdownlint/package.json",
@@ -194,6 +192,18 @@ def test_editor_config_docs_and_doc_allowlist_routing() -> None:
     for path in static_only_paths:
         result = classify_ci_paths.classify_paths([path])
         assert result.flags == NONE, f"{path}: got {result.flags}"
+
+
+def test_dependabot_and_pre_commit_configs_route_to_python_only() -> None:
+    for path in (".github/dependabot.yml", ".pre-commit-config.yaml"):
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "python_only", path
+        assert match.flags == PYTHON_ONLY, f"{path}: got {match.flags}"
+
+        result = classify_ci_paths.classify_paths([path])
+        assert result.flags == PYTHON_ONLY, f"{path}: got {result.flags}"
+        assert result.matched_rules == ("python_only",), path
+        assert result.fail_closed_reason is None, path
 
 
 @pytest.mark.parametrize(
