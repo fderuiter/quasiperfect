@@ -697,7 +697,7 @@ jobs:
     name: Attest Compiled Paper Provenance
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [paper]
+    needs: [paper, ci-gate]
     if: github.event_name != 'pull_request'
     permissions:
       contents: read
