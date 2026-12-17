@@ -15,7 +15,6 @@ Install local Git hooks once from the repository root:
 
 ```bash
 pre-commit install --install-hooks
-pre-commit install --hook-type pre-push --install-hooks
 ```
 
 ## 2. Fast Pre-Commit Validation
@@ -34,12 +33,13 @@ The commit hooks run fast static checks:
 - **Lean code quality** (`lean-quality`): runs `ualbf-project/scripts/check-code-quality.sh` on staged Lean files.
 - **Python formatting and linting** (`python-lint`): runs `ruff format --check` and `ruff check` on staged Python files.
 - **Python static type checking** (`python-mypy`): runs `mypy` inside `ualbf-project/` using `pyproject.toml`.
+- **Paper reference validation** (`validate-paper`): runs `ualbf-project/scripts/validate_paper.py` on staged LaTeX, BibTeX, and Lean files.
 - **GitHub Actions SHA pins** (`check-action-pins`): runs `ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
 - **Shell script linting** (`shellcheck`): runs `shellcheck` on staged shell scripts under `ualbf-project/scripts/`.
 - **GitHub Actions workflow linting** (`actionlint`): runs `actionlint` on staged workflow YAML files under `.github/workflows/`.
 - **YAML linting** (`yamllint`): runs `yamllint` on staged GitHub workflow, composite action, and Dependabot YAML files, `.pre-commit-config.yaml`, and `.yamllint.yml`.
-- **Frontend formatting and linting** (`frontend-biome`): runs `biome check .` inside `site/` and `site-audit/` on staged frontend files.
-- **Frontend TypeScript check** (`frontend-typecheck`): runs `npm run typecheck` (`astro check && tsc --noEmit`) inside `site/`.
+- **Frontend formatting and linting** (`frontend-biome`): runs `biome check .` inside `site/` and `biome check . ../scripts/capture-readme-assets.ts` inside `site-audit/` on staged frontend and capture-script files.
+- **Frontend TypeScript check** (`frontend-typecheck`): runs `npm run typecheck` (`astro check && tsc --noEmit && npm run typecheck:scripts`) inside `site/`, covering both `site/` and `scripts/capture-readme-assets.ts`.
 - **Frontend reduced-motion CSS check** (`frontend-reduced-motion`): runs `site/scripts/check-frontend-static.mjs` with `--css-only`.
 
 Heavier gates (full Lean builds and LaTeX builds) are intentionally excluded from pre-commit to keep commits fast. Run them before pushing using the commands below.
@@ -67,6 +67,8 @@ actionlint
 yamllint .github/workflows/*.yml .github/actions/*/action.yml .github/dependabot.yml .pre-commit-config.yaml .yamllint.yml
 ualbf-project/scripts/check_lean_fmt.sh
 ualbf-project/scripts/check-code-quality.sh
+npm --prefix .github/tools/markdownlint ci --ignore-scripts
+.github/tools/markdownlint/node_modules/.bin/markdownlint-cli2 --config .markdownlint.json README.md CONTRIBUTING.md SECURITY.md AGENTS.md
 (cd ualbf-project && ruff format --check . && ruff check . && mypy . && python3 scripts/validate_paper.py && python3 scripts/check_readme_humanization.py)
 ```
 
@@ -74,9 +76,9 @@ ualbf-project/scripts/check-code-quality.sh
 
 ```bash
 lake exe cache get
-lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest zsqrt2-hunter cert-emitter
+lake build NumberTheory Quasiperfect QuasiperfectCerts Search export-manifest zsqrt2-hunter cert-emitter
 lake exe zsqrt2-hunter --help
-lake exe zsqrt2-hunter --prefix 7 --json
+lake exe zsqrt2-hunter --prefix 7 --bound 2 --json
 lake exe cert-emitter --help
 lake exe cert-emitter
 lake exe export-manifest --output manifest.json
@@ -117,12 +119,20 @@ make all
 
 ### Frontend Verification (`ci.yml: frontend`)
 
-For fast local static site builds, Biome linting, Astro/TypeScript strict typecheck (`npm run typecheck`), and link/manifest/static budget checks (`npm run check` and `npm run check:static`):
+For fast local static site builds, Biome linting, Astro/TypeScript strict typecheck (`npm run typecheck`, including `scripts/capture-readme-assets.ts` via `npm run typecheck:scripts`), and link/manifest/static budget checks (`npm run check` and `npm run check:static`):
 
 ```bash
 cd ualbf-project
 make site-build
 make site-check
+```
+
+To check `scripts/capture-readme-assets.ts` directly (Biome formatting/linting, strict TypeScript `--noEmit`, and `docs/assets/social-preview.svg` verification against `manifest.json`):
+
+```bash
+(cd site-audit && npm run lint)
+(cd site && npm run typecheck:scripts)
+UALBF_MANIFEST_PATH=manifest.json node scripts/capture-readme-assets.ts --check-svg-only
 ```
 
 For full CI parity including Playwright WCAG 2.1 AA accessibility and Lighthouse CI audits:

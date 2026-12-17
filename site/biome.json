@@ -7,6 +7,7 @@
     "includes": [
       "astro.config.mjs",
       "tsconfig.json",
+      "tsconfig.scripts.json",
       "scripts/**/*.mjs",
       "src/**/*.ts",
       "src/**/*.tsx",

@@ -24,8 +24,8 @@ Supports two certificate branches for exact prefix squares `m₀² ‖ n` with m
 
 namespace UALBF.Certificate.QuadFormNeg2Cert
 
-open UALBF.Pure.ReflectivePrimitives
-open UALBF.Pure.PrimalityCert
+open NumberTheory.ReflectivePrimitives
+open NumberTheory.PrimalityCert
 
 /-! ### Part 1: Primality and Prime-Power Factorization Certificates -/
 

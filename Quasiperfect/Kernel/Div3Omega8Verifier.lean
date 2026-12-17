@@ -36,7 +36,7 @@ Zero `sorry`, zero custom axioms, and zero `native_decide`.
 namespace UALBF.QPN.Div3Omega8
 
 open UALBF
-open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite
+open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.Valuation
@@ -89,37 +89,37 @@ lemma beqState_eq {a b : PartitionState} (h : beqState a b = true) : a = b := by
 /-! ### Part 2: Soundness of Kernel Primality and Compositeness Checks -/
 
 lemma not_prime_of_checkDiv6 {n d : ℕ} (hd : 2 ≤ d) (h : checkDiv6 n d = true) : ¬ n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.not_prime_of_checkDiv6 hd h
+  NumberTheory.ReflectivePrimitives.not_prime_of_checkDiv6 hd h
 
 lemma not_prime_of_hasDivTree {n k d : ℕ} (hd : 2 ≤ d) (h : hasDivTree n k d = true) :
     ¬ n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.not_prime_of_hasDivTree hd h
+  NumberTheory.ReflectivePrimitives.not_prime_of_hasDivTree hd h
 
 lemma not_prime_of_isComposite {n : ℕ} (h : isComposite n = true) : ¬ n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.not_prime_of_isComposite h
+  NumberTheory.ReflectivePrimitives.not_prime_of_isComposite h
 
 lemma not_prime_of_isSmallComp {n : ℕ} (h : isSmallComp n = true) : ¬ n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.not_prime_of_isSmallComp h
+  NumberTheory.ReflectivePrimitives.not_prime_of_isSmallComp h
 
 lemma noDivRange_sound {n k d x : ℕ}
     (h : noDivRange n k d = true)
     (hx_lo : d ≤ x) (hx_hi : x < d + 2 ^ k) (hx_sq : x * x ≤ n) :
     n % x ≠ 0 :=
-  UALBF.Pure.ReflectivePrimitives.noDivRange_sound h hx_lo hx_hi hx_sq
+  NumberTheory.ReflectivePrimitives.noDivRange_sound h hx_lo hx_hi hx_sq
 
 lemma noDivisorFrom_sound {n d fuel x : ℕ}
     (h : noDivisorFrom n d fuel = true)
     (hx_lo : d ≤ x) (hx_hi : x < d + fuel) (hx_sq : x * x ≤ n) :
     n % x ≠ 0 :=
-  UALBF.Pure.ReflectivePrimitives.noDivisorFrom_sound h hx_lo hx_hi hx_sq
+  NumberTheory.ReflectivePrimitives.noDivisorFrom_sound h hx_lo hx_hi hx_sq
 
 lemma prime_of_isPrimeBool {q : ℕ} (h : isPrimeBool q = true) : q.Prime :=
-  UALBF.Pure.ReflectivePrimitives.prime_of_isPrimeBool h
+  NumberTheory.ReflectivePrimitives.prime_of_isPrimeBool h
 
 /-! ### Part 3: Arithmetic Helpers, ValidEntries, and ValidState -/
 
 lemma sigmaPP_eq_sigma {p e : ℕ} (hp : p.Prime) : sigmaPP p e = sigma (p ^ e) :=
-  UALBF.Pure.ReflectivePrimitives.sigmaPP_eq_sigma hp
+  NumberTheory.ReflectivePrimitives.sigmaPP_eq_sigma hp
 
 abbrev ValidEntries := UALBF.QPN.ReflectiveCertSoundness.ValidEntries
 
@@ -454,7 +454,7 @@ lemma isAbundantNat_sound {lNum lDen pMin : ℕ} (h : isAbundantNat lNum lDen pM
   UALBF.QPN.ReflectiveCertSoundness.isAbundantNat_sound h
 
 lemma memNat_iff {x : ℕ} {l : List ℕ} : memNat x l = true ↔ x ∈ l :=
-  UALBF.Pure.ReflectivePrimitives.memNat_iff
+  NumberTheory.ReflectivePrimitives.memNat_iff
 
 lemma checkCompOutside_sound {allowed : List ℕ} :
     ∀ steps start, checkCompOutside allowed steps start = true →
@@ -466,7 +466,7 @@ lemma allInRange_sound {lo hi : ℕ} {qs : List ℕ} (h : allInRange lo hi qs = 
   UALBF.QPN.ReflectiveCertSoundness.allInRange_sound h
 
 lemma prodPredList_pos {qs : List ℕ} (hqs : ∀ q ∈ qs, 2 ≤ q) : 0 < prodPredList qs :=
-  UALBF.Pure.ReflectivePrimitives.prodPredList_pos hqs
+  NumberTheory.ReflectivePrimitives.prodPredList_pos hqs
 
 lemma nat_euler_head_tail_bound (S : Finset ℕ) (qs : List ℕ) (T : ℕ)
     (hT : 2 ≤ T)
@@ -1402,7 +1402,7 @@ lemma checkLeaf_sound {N : ℕ} {reason : LeafReason} {st : PartitionState}
             have hq := allInRange_sound hrange q (List.mem_cons_self ..)
             omega
         subst hqs_nil
-        simp [Pure.ReflectivePrimitives.prodList, Pure.ReflectivePrimitives.prodPredList] at hbound
+        simp [NumberTheory.ReflectivePrimitives.prodList, NumberTheory.ReflectivePrimitives.prodPredList] at hbound
         have hcard0 : Stail.card = 0 := by rw [hs.rem_eq, ← hlen]; rfl
         have hemp : Stail = ∅ := Finset.card_eq_zero.mp hcard0
         have ht : prodSigma N Stail * 1 ≤ prodPow N Stail * 1 := by
@@ -1425,9 +1425,9 @@ lemma checkLeaf_sound {N : ℕ} {reason : LeafReason} {st : PartitionState}
             have hpl : 0 < prodList qs := by
               clear hbound hcomp hlen hrange hq
               induction qs with
-              | nil => simp [Pure.ReflectivePrimitives.prodList]
+              | nil => simp [NumberTheory.ReflectivePrimitives.prodList]
               | cons a as ih =>
-                simp only [Pure.ReflectivePrimitives.prodList, nat_mul_eq]
+                simp only [NumberTheory.ReflectivePrimitives.prodList, nat_mul_eq]
                 exact Nat.mul_pos (this a (List.mem_cons_self ..)) (ih fun r hr => this r (List.mem_cons_of_mem _ hr))
             simpa [ReflectiveCertCore.uNumOf] using hpl
           have hpd0 : prodPredList qs = 0 := by
@@ -1436,8 +1436,8 @@ lemma checkLeaf_sound {N : ℕ} {reason : LeafReason} {st : PartitionState}
             | nil => simp at hq
             | cons a as ih =>
               rcases List.mem_cons.mp hq with rfl | hq'
-              · simp [Pure.ReflectivePrimitives.prodPredList]
-              · simp only [Pure.ReflectivePrimitives.prodPredList, nat_mul_eq, ih hq', mul_zero]
+              · simp [NumberTheory.ReflectivePrimitives.prodPredList]
+              · simp only [NumberTheory.ReflectivePrimitives.prodPredList, nat_mul_eq, ih hq', mul_zero]
           rw [hes, hpd0, mul_zero] at hbound
           omega
         | cons x _ =>
@@ -2026,6 +2026,7 @@ theorem checkNode_root_sound (root : Div3Cert)
          `8 ≤ N.factorization 17`, `16 ≤ N.factorization 257`, or
       3. A 5-prime `{3, 5}` prefix `T ⊆ N.primeFactors` (`T.card = 5`, `3 ∈ T`, `5 ∈ T`)
          with near-2 Euler product `0 < 2 - ∏ p ∈ T, p / (p - 1) ≤ 4 / 50000`. -/
+@[conditional_hypothesis]
 def FermatStemHighExp (N : ℕ) : Prop :=
   N.primeFactors.card = 7 ∧
   3 ∈ N.primeFactors ∧ 5 ∈ N.primeFactors ∧
@@ -2408,7 +2409,7 @@ theorem checkConditionalSkeletonNode_sound {N : ℕ} (h_qpn : IsQuasiperfect N) 
     if `checkDiv3Omega8Conditional root specs shards = true`, then no quasiperfect number `N`
     with `3 ∣ N`, `¬ FermatStemHighExp N`, and `N.primeFactors.card = 7` exists.
     Strictly separated from the unconditional `checkDiv3Omega8_sound`. -/
-@[ualbf_core_theorem]
+@[ualbf_conjectural_theorem]
 theorem checkDiv3Omega8_conditional_sound (root : Div3Cert) (specs : List ShardSpec)
     (shards : String → Option Div3Cert)
     (hcheck : checkDiv3Omega8Conditional root specs shards = true) :

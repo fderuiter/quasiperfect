@@ -11,7 +11,7 @@ and `(pellU x k, pellV x k)` solving `x u^2 - (x - 1) v^2 = 1` for arbitrary int
 Pure Layer 1 mathematics with ZERO `IsQuasiperfect` hypotheses.
 -/
 
-namespace UALBF.Pure.Ljunggren
+namespace NumberTheory.Ljunggren
 
 /-! ### Part 1: Pell Sequence for `X^2 - x(x - 1) Y^2 = 1` -/
 
@@ -268,4 +268,4 @@ lemma pellU_mod_x_sq (x k : ℕ) :
       exact ⟨-8 * (-1 : ℤ) ^ (k + 1) * ((k : ℤ) + 1) * ((k : ℤ) + 2) * (2 * (k : ℤ) + 3) +
           (4 * (x : ℤ) - 2) * c1 - c0, by push_cast; ring⟩
 
-end UALBF.Pure.Ljunggren
+end NumberTheory.Ljunggren

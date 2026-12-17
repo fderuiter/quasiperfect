@@ -1,6 +1,7 @@
-# Keep the GitHub Actions dependencies used by CI on supported versions.
-# Updates arrive as PRs; auto-merge.yml never auto-merges .github/ changes,
-# so each one waits for CI and a manual merge.
+# Keep GitHub Actions, npm (site and site-audit), and CI/runtime pip
+# dependencies on supported versions. Updates arrive as grouped monthly PRs;
+# auto-merge.yml / auto_merge_policy.py only allowlists informal docs and
+# scratch paths, so every Dependabot PR waits for CI and a manual merge.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -11,4 +12,34 @@ updates:
       default-days: 7
     groups:
       actions:
+        patterns: ["*"]
+
+  - package-ecosystem: "npm"
+    directory: "/site"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      site-npm:
+        patterns: ["*"]
+
+  - package-ecosystem: "npm"
+    directory: "/site-audit"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      site-audit-npm:
+        patterns: ["*"]
+
+  - package-ecosystem: "pip"
+    directory: "/.github/actions/setup-python"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      ci-python:
         patterns: ["*"]

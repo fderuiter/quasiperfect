@@ -1,7 +1,7 @@
 import Lean
 import Lean.Util.CollectAxioms
 import NumberTheory.Attributes
-import NumberTheory.Constants
+import Quasiperfect.Constants
 
 /-!
 # MetaM Manifest Exporter (`lake exe export-manifest`)
@@ -273,6 +273,7 @@ private structure ClassificationConflict where
   name : String
   module : String
   file : String
+  reason : String
   deriving Inhabited
 
 private structure LiteralViolation where
@@ -563,26 +564,30 @@ private def checkTcbEscapes (env : Environment) (csimpState : Compiler.CSimp.Sta
     else acc
   acc
 
+private def conditionalHypothesisDisplayName (c : Name) : String :=
+  match c with
+  | .str _ "ABCConjectureStatement" => "ABCConjecture"
+  | .str _ shortName => shortName
+  | _ => c.toString
+
 private def classifyTheoremStatus (env : Environment) (declName : Name) (typeExpr : Expr) :
-    Except Unit (String × Option String) :=
-  let isCoreTag := UALBF.ualbfCoreTheoremAttr.hasTag env declName
-  let isConjTag := UALBF.ualbfConjecturalTheoremAttr.hasTag env declName
+    Except String (String × Option String) :=
+  let isCoreTag := NumberTheory.Attributes.ualbfCoreTheoremAttr.hasTag env declName
+  let isConjTag := NumberTheory.Attributes.ualbfConjecturalTheoremAttr.hasTag env declName
   if isCoreTag && isConjTag then
-    .error ()
+    .error "tagged with both @[ualbf_core_theorem] and @[ualbf_conjectural_theorem]"
   else
     let usedInType := typeExpr.getUsedConstants
-    let usesABC := usedInType.contains `UALBF.Pure.ABCConjecture.ABCConjectureStatement
-    let usesFermatStem := usedInType.contains `UALBF.QPN.Div3Omega8.FermatStemHighExp
-    if isConjTag then
-      let dep :=
-        if usesABC then "ABCConjecture"
-        else if usesFermatStem then "FermatStemHighExp"
-        else "ConditionalHypothesis"
-      .ok ("conjectural", some dep)
-    else if isCoreTag then
-      .ok ("proven", none)
-    else if usesABC then
-      .ok ("conjectural", some "ABCConjecture")
+    let condHyps := usedInType.filter fun c =>
+      NumberTheory.Attributes.conditionalHypothesisAttr.hasTag env c
+    if !condHyps.isEmpty then
+      let dep := conditionalHypothesisDisplayName condHyps[0]!
+      if isCoreTag then
+        .error s!"tagged @[ualbf_core_theorem] but references @[conditional_hypothesis] {dep}"
+      else
+        .ok ("conjectural", some dep)
+    else if isConjTag then
+      .ok ("conjectural", some "ConditionalHypothesis")
     else
       .ok ("proven", none)
 
@@ -613,13 +618,25 @@ private def auditSingleModule (modName : Name) (target : String)
         let escapes := checkTcbEscapes env csimpState declName modName target declKind ci
         if !escapes.isEmpty then
           tcbViolations := tcbViolations ++ escapes
-        if UALBF.ualbfCoreTheoremAttr.hasTag env declName &&
-           UALBF.ualbfConjecturalTheoremAttr.hasTag env declName then
+        if NumberTheory.Attributes.ualbfCoreTheoremAttr.hasTag env declName &&
+           NumberTheory.Attributes.ualbfConjecturalTheoremAttr.hasTag env declName then
           classificationConflicts := classificationConflicts.push {
             name := declName.toString
             module := modStr
             file := file
+            reason := "tagged with both @[ualbf_core_theorem] and @[ualbf_conjectural_theorem]"
           }
+        else if let .thmInfo v := ci then
+          if !isInternalDecl declName then
+            match classifyTheoremStatus env declName v.type with
+            | .error reason =>
+              classificationConflicts := classificationConflicts.push {
+                name := declName.toString
+                module := modStr
+                file := file
+                reason := reason
+              }
+            | .ok _ => pure ()
         if !isInternalDecl declName then
           let (axNames, usesSorry, usesReduceBool, custom) ← collectDeclAxioms declName
           let pureKernel := !usesSorry && !usesReduceBool && custom.isEmpty
@@ -654,7 +671,7 @@ private def auditSingleModule (modName : Name) (target : String)
                   usesOfReduceBool := usesReduceBool
                   customAxioms := custom.map Name.toString
                 }
-              | .error () => pure ()
+              | .error _ => pure ()
             | .opaqueInfo _ =>
               opaqueRecords := opaqueRecords.push {
                 name := declName.toString
@@ -954,7 +971,7 @@ private def verifyOptionalBoundCert (auditedRecords : Std.HashMap String Theorem
 
 private def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord) :
     MetaM VerifiedBoundsBundle := do
-  -- 1. Cross-verify omega_bounds against compiled theorems and NumberTheory.Constants
+  -- 1. Cross-verify omega_bounds against compiled theorems and Quasiperfect.Constants
   let omegaPrasadSunitha ← verifyCrossCheckedConstant
     (← verifyLeLowerBound auditedRecords `UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16 (some `Nat.primeFactors))
     "UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND"
@@ -1545,9 +1562,9 @@ def run (args : List String) : IO UInt32 := do
       for v in tcbViolations do
         IO.eprintln s!"  - {v.name} [{v.declKind}] ({v.module}): [{v.category}] {v.details}"
     if !classificationConflicts.isEmpty then
-      IO.eprintln s!"ERROR: Theorem attribute conflict: {classificationConflicts.size} declaration(s) tagged with both @[ualbf_core_theorem] and @[ualbf_conjectural_theorem]:"
+      IO.eprintln s!"ERROR: Theorem classification conflict: {classificationConflicts.size} declaration(s) failed MetaM classification guard:"
       for c in classificationConflicts do
-        IO.eprintln s!"  - {c.name} ({c.module}, {c.file})"
+        IO.eprintln s!"  - {c.name} ({c.module}, {c.file}): {c.reason}"
     return 1
 
   -- Compute FIPS 180-4 SHA-256 digests for all Lean source files across all targets.

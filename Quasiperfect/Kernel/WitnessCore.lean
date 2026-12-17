@@ -14,11 +14,11 @@ namespace UALBF.Certificate
 
 /-! ### Part 1: Pure-Init Compositeness Helpers -/
 
-abbrev stripTwosAux := UALBF.Pure.PrimalityCert.stripTwosAux
-abbrev stripTwos := UALBF.Pure.PrimalityCert.stripTwos
-abbrev CompositenessKind := UALBF.Pure.PrimalityCert.CompositenessKind
-abbrev CompositenessWitness := UALBF.Pure.PrimalityCert.CompositenessWitness
-abbrev mrNoNeg1 := UALBF.Pure.PrimalityCert.mrNoNeg1
-abbrev checkCompositenessWitness := UALBF.Pure.PrimalityCert.checkCompositenessWitness
+abbrev stripTwosAux := NumberTheory.PrimalityCert.stripTwosAux
+abbrev stripTwos := NumberTheory.PrimalityCert.stripTwos
+abbrev CompositenessKind := NumberTheory.PrimalityCert.CompositenessKind
+abbrev CompositenessWitness := NumberTheory.PrimalityCert.CompositenessWitness
+abbrev mrNoNeg1 := NumberTheory.PrimalityCert.mrNoNeg1
+abbrev checkCompositenessWitness := NumberTheory.PrimalityCert.checkCompositenessWitness
 
 end UALBF.Certificate

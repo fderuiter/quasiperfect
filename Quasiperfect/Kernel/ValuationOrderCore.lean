@@ -21,15 +21,15 @@ namespace UALBF.QPN.ValuationOrder
 def TRIAL_DIV_THRESHOLD : Nat :=
   Nat.mul 1026 1026
 
-abbrev noDivRange := UALBF.Pure.ReflectivePrimitives.noDivRange
-abbrev isPrimeSmall := UALBF.Pure.ReflectivePrimitives.isPrimeSmall
-abbrev modPowAux := UALBF.Pure.ReflectivePrimitives.modPowAux
-abbrev modPow := UALBF.Pure.ReflectivePrimitives.modPow
-abbrev prodPrimePows := UALBF.Pure.ReflectivePrimitives.prodPrimePows
+abbrev noDivRange := NumberTheory.ReflectivePrimitives.noDivRange
+abbrev isPrimeSmall := NumberTheory.ReflectivePrimitives.isPrimeSmall
+abbrev modPowAux := NumberTheory.ReflectivePrimitives.modPowAux
+abbrev modPow := NumberTheory.ReflectivePrimitives.modPow
+abbrev prodPrimePows := NumberTheory.ReflectivePrimitives.prodPrimePows
 
-abbrev PrimalityCert := UALBF.Pure.PrimalityCert.PrimalityCert
-abbrev checkPrimalityCert := UALBF.Pure.PrimalityCert.checkPrimalityCert
-abbrev checkPocklingtonFactors := UALBF.Pure.PrimalityCert.checkPocklingtonFactors
+abbrev PrimalityCert := NumberTheory.PrimalityCert.PrimalityCert
+abbrev checkPrimalityCert := NumberTheory.PrimalityCert.checkPrimalityCert
+abbrev checkPocklingtonFactors := NumberTheory.PrimalityCert.checkPocklingtonFactors
 
 /-! ### Part 2: Multiplicative-Order Valuation Floor Witness Checker -/
 

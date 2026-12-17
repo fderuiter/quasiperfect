@@ -1,14 +1,14 @@
 import Quasiperfect.Basic
 import NumberTheory.EulerProduct
 import NumberTheory.RationalBounds
-import NumberTheory.Fixed64
+import Quasiperfect.Fixed64
 import Quasiperfect.BasicProperties
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.BaselineLowerBound
 import Quasiperfect.ValuationConservation
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.ValuationOrderCert
-import NumberTheory.Constants
+import Quasiperfect.Constants
 import Mathlib.Data.Rat.Defs
 import Mathlib.Data.Nat.Totient
 import Mathlib.Algebra.BigOperators.Ring.Nat
@@ -46,7 +46,7 @@ namespace UALBF.QPN.AbundancyBound
 
 open UALBF UALBF.QPN.BasicProperties UALBF.QPN.PrasadSunitha UALBF.QPN.AnalyticalLowerBound
 open UALBF.QPN.Valuation UALBF.QPN.HagisCohen
-open UALBF.Pure.EulerProduct UALBF.Pure.RationalBounds
+open NumberTheory.EulerProduct NumberTheory.RationalBounds
 open Nat Finset
 
 /-! ### QPN Abundancy Target -/

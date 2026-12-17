@@ -28,9 +28,7 @@ Note: The general Nagell–Ljunggren conjecture for arbitrary higher prime power
 (`q ≥ 3`) remains an open problem in number theory and is NOT claimed or axiomatized here.
 -/
 
-namespace UALBF.Pure.Ljunggren
-
-open UALBF
+namespace NumberTheory.Ljunggren
 
 /-! ### Part 1: `EuclideanDomain` and `UniqueFactorizationMonoid` on `Zsqrtd (-1)` -/
 
@@ -383,4 +381,4 @@ theorem geomSum_three_mod_three_obstruction {x y q : ℕ} (hx : x % 3 = 1) (hq :
 @[ualbf_core_theorem]
 theorem nagell_cube_solution_18_7 : (18 ^ 3 - 1) / (18 - 1) = 7 ^ 3 := by decide
 
-end UALBF.Pure.Ljunggren
+end NumberTheory.Ljunggren

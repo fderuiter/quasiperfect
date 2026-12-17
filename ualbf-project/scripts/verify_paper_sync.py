@@ -271,7 +271,7 @@ def verify_paper_macro_sync(
 
 
 MILESTONE_THEOREMS: tuple[str, ...] = (
-    "UALBF.Pure.Zsigmondy.sigma_prime_pow_omega_ge_tau_sub_one",
+    "NumberTheory.Zsigmondy.sigma_prime_pow_omega_ge_tau_sub_one",
     "UALBF.QPN.BasicProperties.qpn_is_odd_square",
     "UALBF.QPN.Obstruction.legendre_cattaneo_obstruction",
     "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_1296_of_3_dvd",
@@ -410,12 +410,12 @@ def _paper_module_candidates(mod_file: str) -> tuple[str, ...]:
 _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
     {
         "NumberTheory/Basic.lean",
-        "NumberTheory/CyclotomicAlgebra.lean",
         "NumberTheory/PrimalityCert.lean",
         "NumberTheory/PrimalityCertSoundness.lean",
         "NumberTheory/ProductMinimization.lean",
         "NumberTheory/ReflectivePrimitives.lean",
         "NumberTheory/ReflectivePrimitivesSoundness.lean",
+        "Quasiperfect/Basic.lean",
         "Quasiperfect/HagisCohen.lean",
         "Quasiperfect/Kernel/CompressionCore.lean",
         "Quasiperfect/Kernel/Div3Omega8Core.lean",
@@ -440,6 +440,8 @@ def _is_auxiliary_manifest_module(mod_file: str) -> bool:
     if mod_file.startswith("QuasiperfectCerts/"):
         return True
     if mod_file.startswith("Quasiperfect/Kernel/Soundness/"):
+        return True
+    if mod_file.startswith("NumberTheory/ProductMinimization/"):
         return True
     if re.fullmatch(r"Quasiperfect/HagisCohenCert\d+\.lean", mod_file):
         return True

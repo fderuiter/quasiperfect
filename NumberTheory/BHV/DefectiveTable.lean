@@ -11,7 +11,7 @@ soundness theorem (`isDefectiveEntryBool_sound`) proving—using pure kernel `de
 prime divisor.
 -/
 
-namespace UALBF.Pure.BHV
+namespace NumberTheory.BHV
 
 /-- An entry `(P, Q, n)` representing a defective Lucas pair at index `n`. -/
 structure BHVDefectiveEntry where
@@ -208,4 +208,4 @@ theorem bhvSporadicTable_all_defective :
   intro e he
   exact isDefectiveEntryBool_sound e (bhvSporadicTable_check e he)
 
-end UALBF.Pure.BHV
+end NumberTheory.BHV

@@ -22,7 +22,7 @@ for every quasiperfect number `N`, complementing the conditional ABC bounds in
 
 namespace UALBF.QPN.UpperBoundByOmega
 
-open UALBF UALBF.Pure.Arithmetic UALBF.Pure.EulerProduct
+open UALBF NumberTheory.Arithmetic NumberTheory.EulerProduct
 open UALBF.QPN.BasicProperties UALBF.QPN.CofactorIdentity
 open Finset
 

@@ -19,7 +19,14 @@ reflecting the logical dependency structure of the proofs:
 
   \item \textbf{Pure (upstreamable) layer:}
     General-purpose number-theoretic results---including cyclotomic
-    polynomials (\texttt{Pure/\allowbreak{}Cyclotomic.\allowbreak{}lean}),
+    polynomials (\texttt{Pure/\allowbreak{}Cyclotomic.\allowbreak{}lean},
+    aggregating \texttt{Pure/\allowbreak{}Cyclotomic/\allowbreak{}Basic.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}Cyclotomic/\allowbreak{}Primitivity.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}Cyclotomic/\allowbreak{}Iterated\allowbreak{}Eval.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}Cyclotomic/\allowbreak{}LTE.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}Cyclotomic/\allowbreak{}Valuation\allowbreak{}Odd.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}Cyclotomic/\allowbreak{}Valuation\allowbreak{}Two.\allowbreak{}lean},
+    and \texttt{Pure/\allowbreak{}Cyclotomic/\allowbreak{}Totient\allowbreak{}Bound.\allowbreak{}lean}),
     Zsigmondy primitive-prime-divisor bounds
     (\texttt{Pure/\allowbreak{}Zsigmondy.\allowbreak{}lean}, notably
     \texttt{sigma\_\allowbreak{}prime\_\allowbreak{}pow\_\allowbreak{}omega\_\allowbreak{}ge\_\allowbreak{}tau\_\allowbreak{}sub\_\allowbreak{}one}),
@@ -45,7 +52,11 @@ reflecting the logical dependency structure of the proofs:
     \texttt{Pure/\allowbreak{}BHV/\allowbreak{}Defective\allowbreak{}Table.\allowbreak{}lean},
     and \texttt{Pure/\allowbreak{}BHV/\allowbreak{}Complex.\allowbreak{}lean}),
     Pocklington and Brillhart--Lehmer--Selfridge primality certification
-    (\texttt{Pure/\allowbreak{}Arithmetic.\allowbreak{}lean}),
+    (\texttt{Pure/\allowbreak{}Arithmetic.\allowbreak{}lean}, aggregating
+    \texttt{Pure/\allowbreak{}Arithmetic/\allowbreak{}Parity.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}Arithmetic/\allowbreak{}Geometric\allowbreak{}Sum.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}Arithmetic/\allowbreak{}Order.\allowbreak{}lean},
+    and \texttt{Pure/\allowbreak{}Arithmetic/\allowbreak{}Primality.\allowbreak{}lean}),
     multiplicative-order, $q$-adic valuation conservation, and
     quadratic-residue obstructions
     (\texttt{Pure/\allowbreak{}MultiplicativeOrder.\allowbreak{}lean},
@@ -53,21 +64,33 @@ reflecting the logical dependency structure of the proofs:
     \texttt{Pure/\allowbreak{}QuadraticObstruction.\allowbreak{}lean}),
     Diophantine power, $\mathbb{Z}[\sqrt{-2}]$ norm-split congruence pinning,
     and Euler-product bounds
-    (\texttt{Pure/\allowbreak{}DiophantinePower.\allowbreak{}lean},
-    \texttt{Pure/\allowbreak{}QuadFormNeg2.\allowbreak{}lean}, and
-    \texttt{Pure/\allowbreak{}EulerProduct.\allowbreak{}lean}),
-    fixed-point arithmetic (\texttt{Pure/\allowbreak{}Fixed64.\allowbreak{}lean}),
+    (\texttt{Pure/\allowbreak{}DiophantinePower.\allowbreak{}lean}, aggregating
+    \texttt{Pure/\allowbreak{}DiophantinePower/\allowbreak{}Zsqrtd\allowbreak{}Neg2.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}DiophantinePower/\allowbreak{}Small\allowbreak{}Powers.\allowbreak{}lean},
+    and \texttt{Pure/\allowbreak{}DiophantinePower/\allowbreak{}Prime\allowbreak{}Power.\allowbreak{}lean};
+    \texttt{Pure/\allowbreak{}QuadFormNeg2.\allowbreak{}lean}; and
+    \texttt{Pure/\allowbreak{}EulerProduct.\allowbreak{}lean}, aggregating
+    \texttt{Pure/\allowbreak{}EulerProduct/\allowbreak{}Basic.\allowbreak{}lean} and
+    \texttt{Pure/\allowbreak{}EulerProduct/\allowbreak{}Sylvester.\allowbreak{}lean}),
     pure-$\mathbb{Q}$ tail bounds
-    (\texttt{Pure/\allowbreak{}RationalBounds.\allowbreak{}lean}), and pure
+    (\texttt{Pure/\allowbreak{}RationalBounds.\allowbreak{}lean}, aggregating
+    \texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Telescoping.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Weierstrass.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Mod6\allowbreak{}Tail.\allowbreak{}lean},
+    and \texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Geometric\allowbreak{}Rankin.\allowbreak{}lean}), and pure
     radical and rational ABC inequalities
-    (\texttt{Pure/\allowbreak{}ABCConjecture.\allowbreak{}lean}, parameterized by
-    \texttt{ABCConjectureStatement})---that are independent of the QPN
-    problem and suitable for contribution to Mathlib.
+    (\texttt{Pure/\allowbreak{}ABCConjecture.\allowbreak{}lean}, aggregating
+    \texttt{Pure/\allowbreak{}ABCConjecture/\allowbreak{}Radical.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}ABCConjecture/\allowbreak{}Root\allowbreak{}Floor.\allowbreak{}lean},
+    and \texttt{Pure/\allowbreak{}ABCConjecture/\allowbreak{}Prime\allowbreak{}Power\allowbreak{}Sigma.\allowbreak{}lean},
+    parameterized by \texttt{ABCConjectureStatement})---that are independent
+    of the QPN problem and suitable for contribution to Mathlib.
 
   \item \textbf{QPN layer:}
     Domain-specific theorems that depend on the QPN equation
     $\sigma(N) = 2N+1$, including parity and basic properties
-    (\texttt{QPN/\allowbreak{}BasicProperties.\allowbreak{}lean}), the universal
+    (\texttt{QPN/\allowbreak{}BasicProperties.\allowbreak{}lean}),
+    fixed-point arithmetic (\texttt{QPN/\allowbreak{}Fixed64.\allowbreak{}lean}), the universal
     $p_i$-adic cofactor identity and unconditional Sylvester--cofactor upper
     bounds $N < F(\omega(N))$
     (\texttt{QPN/\allowbreak{}CofactorIdentity.\allowbreak{}lean} and

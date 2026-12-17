@@ -30,7 +30,7 @@ Layer 2 theorems connecting the pure `ℤ[√(-2)]` norm-split congruence pinnin
 namespace UALBF.QPN.QuadFormNeg2Bridge
 
 open UALBF
-open UALBF.Pure.QuadFormNeg2
+open NumberTheory.QuadFormNeg2
 open UALBF.QPN.BasicProperties
 
 private lemma odd_of_odd_mul_left {a b : ℕ} (h : Odd (a * b)) : Odd b := by

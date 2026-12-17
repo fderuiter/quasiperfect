@@ -92,6 +92,7 @@ site/node_modules/
 site/dist/
 site/.astro/
 site-audit/node_modules/
+.github/tools/markdownlint/node_modules/
 site-audit/reports/
 site-audit/test-results/
 site-audit/.served/

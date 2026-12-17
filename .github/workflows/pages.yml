@@ -25,14 +25,14 @@ jobs:
     name: Build Static Site & Paper Bundle
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
       actions: read
       contents: read
       attestations: write
       id-token: write
     outputs:
-      should_deploy: ${{ github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true' }}
+      should_deploy: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || steps.check-artifacts.outputs.has_artifacts == 'true' }}
     steps:
       - name: Check Upstream CI Artifacts
         id: check-artifacts
@@ -41,23 +41,124 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
         run: |
           set -euo pipefail
+
+          find_counterpart_run() {
+            local artifact_name="$1"
+            local page=1
+            local max_pages=5
+            while [ "${page}" -le "${max_pages}" ]; do
+              local runs_json
+              runs_json="$(gh api "repos/${REPO}/actions/workflows/${WORKFLOW_ID}/runs?branch=main&status=success&per_page=100&page=${page}")" || return 1
+              local total_in_page
+              total_in_page="$(printf '%s' "${runs_json}" | jq '(.workflow_runs // []) | length')" || return 1
+              if [ "${total_in_page}" -eq 0 ]; then
+                break
+              fi
+              local candidates
+              candidates="$(printf '%s' "${runs_json}" | jq -r \
+                --arg repo "${REPO}" \
+                --arg current_run_id "${RUN_ID}" \
+                '(.workflow_runs // [])[]
+                  | select(
+                      (.id | tostring) != $current_run_id
+                      and .name == "Unified Publication & Verification Build"
+                      and .conclusion == "success"
+                      and .event != "pull_request"
+                      and .event != "pull_request_target"
+                      and .head_branch == "main"
+                      and (.head_repository.full_name // "") == $repo
+                    )
+                  | "\(.id)\t\(.head_sha // "unknown")"')" || return 1
+              local cand_id cand_sha
+              while IFS=$'\t' read -r cand_id cand_sha; do
+                [ -z "${cand_id}" ] && continue
+                local cand_artifacts
+                cand_artifacts="$(gh api --paginate --slurp "repos/${REPO}/actions/runs/${cand_id}/artifacts?per_page=100")" || return 1
+                local has_artifact
+                has_artifact="$(printf '%s' "${cand_artifacts}" | jq --arg name "${artifact_name}" '[.[] | (.artifacts // [])[] | select(.name == $name and .expired == false)] | length > 0')" || return 1
+                if [ "${has_artifact}" = "true" ]; then
+                  printf '%s\t%s\n' "${cand_id}" "${cand_sha}"
+                  return 0
+                fi
+              done <<< "${candidates}"
+              if [ "${total_in_page}" -lt 100 ]; then
+                break
+              fi
+              page=$((page + 1))
+            done
+            return 1
+          }
+
           ARTIFACTS_JSON="$(gh api --paginate --slurp "repos/${REPO}/actions/runs/${RUN_ID}/artifacts?per_page=100")"
           HAS_SITE="$(printf '%s' "${ARTIFACTS_JSON}" | jq '[.[] | (.artifacts // [])[] | select(.name == "static-site" and .expired == false)] | length > 0')"
           HAS_PAPER="$(printf '%s' "${ARTIFACTS_JSON}" | jq '[.[] | (.artifacts // [])[] | select(.name == "compiled-paper" and .expired == false)] | length > 0')"
-          if [ "${HAS_SITE}" = "true" ] && [ "${HAS_PAPER}" = "true" ]; then
-            echo "Found static-site and compiled-paper artifacts on workflow_run ${RUN_ID}."
-            echo "has_artifacts=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Upstream workflow_run ${RUN_ID} did not upload both static-site (${HAS_SITE}) and compiled-paper (${HAS_PAPER}); skipping GitHub Pages deployment."
+
+          if [ "${HAS_SITE}" = "false" ] && [ "${HAS_PAPER}" = "false" ]; then
+            echo "Upstream workflow_run ${RUN_ID} did not upload static-site or compiled-paper; skipping GitHub Pages deployment."
             {
               echo "### GitHub Pages Deployment Skipped"
               echo ""
-              echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` did not produce both \`static-site\` (\`${HAS_SITE}\`) and \`compiled-paper\` (\`${HAS_PAPER}\`) artifacts (e.g. non-site, non-paper \`main\` push such as \`docs/assets/*.png\`)."
+              echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) did not produce \`static-site\` or \`compiled-paper\` artifacts (e.g. non-site, non-paper \`main\` push such as \`docs/assets/*.png\`)."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "has_artifacts=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+
+          SITE_RUN_ID="${RUN_ID}"
+          SITE_SHA="${RUN_SHA}"
+          PAPER_RUN_ID="${RUN_ID}"
+          PAPER_SHA="${RUN_SHA}"
+          SITE_SOURCE="triggering run"
+          PAPER_SOURCE="triggering run"
+
+          if [ "${HAS_SITE}" = "true" ] && [ "${HAS_PAPER}" = "false" ]; then
+            if ! MATCH="$(find_counterpart_run "compiled-paper")"; then
+              echo "::error::Single-surface run ${RUN_ID} uploaded static-site without compiled-paper, and no unexpired compiled-paper artifact was found in prior passing main runs."
+              {
+                echo "### GitHub Pages Deployment Failed"
+                echo ""
+                echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) uploaded \`static-site\` without \`compiled-paper\`, and no unexpired \`compiled-paper\` artifact was found in prior passing \`main\` runs."
+                echo ""
+                echo "**Recovery:** Trigger \`workflow_dispatch\` on \`Build and Deploy GitHub Pages Site\` (\`.github/workflows/pages.yml\`) to rebuild and deploy both surfaces."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            IFS=$'\t' read -r PAPER_RUN_ID PAPER_SHA <<< "${MATCH}"
+            PAPER_SOURCE="reused from prior passing main run"
+          elif [ "${HAS_SITE}" = "false" ] && [ "${HAS_PAPER}" = "true" ]; then
+            if ! MATCH="$(find_counterpart_run "static-site")"; then
+              echo "::error::Single-surface run ${RUN_ID} uploaded compiled-paper without static-site, and no unexpired static-site artifact was found in prior passing main runs."
+              {
+                echo "### GitHub Pages Deployment Failed"
+                echo ""
+                echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) uploaded \`compiled-paper\` without \`static-site\`, and no unexpired \`static-site\` artifact was found in prior passing \`main\` runs."
+                echo ""
+                echo "**Recovery:** Trigger \`workflow_dispatch\` on \`Build and Deploy GitHub Pages Site\` (\`.github/workflows/pages.yml\`) to rebuild and deploy both surfaces."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            IFS=$'\t' read -r SITE_RUN_ID SITE_SHA <<< "${MATCH}"
+            SITE_SOURCE="reused from prior passing main run"
+          fi
+
+          echo "Resolved static-site from run ${SITE_RUN_ID} (${SITE_SHA}, ${SITE_SOURCE}) and compiled-paper from run ${PAPER_RUN_ID} (${PAPER_SHA}, ${PAPER_SOURCE})."
+          {
+            echo "### GitHub Pages Artifact Resolution"
+            echo ""
+            echo "| Surface | Artifact | Run ID | Commit SHA | Source |"
+            echo "| --- | --- | --- | --- | --- |"
+            echo "| Static site | \`static-site\` | \`${SITE_RUN_ID}\` | \`${SITE_SHA}\` | ${SITE_SOURCE} |"
+            echo "| Compiled paper | \`compiled-paper\` | \`${PAPER_RUN_ID}\` | \`${PAPER_SHA}\` | ${PAPER_SOURCE} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "has_artifacts=true"
+            echo "site_run_id=${SITE_RUN_ID}"
+            echo "paper_run_id=${PAPER_RUN_ID}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Download Static Site Artifact
         if: github.event_name == 'workflow_run' && steps.check-artifacts.outputs.has_artifacts == 'true'
@@ -65,7 +166,7 @@ jobs:
         with:
           name: static-site
           path: artifacts/static-site
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.check-artifacts.outputs.site_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download Compiled Paper Artifact
@@ -74,7 +175,7 @@ jobs:
         with:
           name: compiled-paper
           path: artifacts/compiled-paper
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.check-artifacts.outputs.paper_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify Downloaded Artifacts and Assemble _site
@@ -102,6 +203,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Run Lean Formatting & Code Quality Checks
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          ualbf-project/scripts/check_lean_fmt.sh
+          ualbf-project/scripts/check-code-quality.sh
+
       - name: Setup Node.js
         if: github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/setup-node
@@ -117,13 +225,75 @@ jobs:
           build: "false"
           use-mathlib-cache: "true"
 
-      - name: Generate Build-Time Manifest for Site & Paper
+      - name: Cache Lean 4 Build Artifacts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}
+          restore-keys: |
+            lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
+
+      - name: Build Lean 4 Proof Libraries & Executables (Warnings as Errors)
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
           lake build NumberTheory Quasiperfect QuasiperfectCerts Search
-          lake build export-manifest
+          lake build export-manifest zsqrt2-hunter cert-emitter
+
+      - name: Smoke-Test Lean 4 CLI Executables
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          lake exe zsqrt2-hunter --help
+          lake exe zsqrt2-hunter --prefix 7 --bound 2 --json | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data.get("tool") == "zsqrt2-hunter", f"unexpected tool: {data}"
+          assert isinstance(data.get("reports"), list) and len(data["reports"]) == 1, f"unexpected reports: {data}"
+          assert data["reports"][0].get("m0") == 7, f"unexpected prefix report: {data}"
+          '
+          lake exe cert-emitter --help
+          lake exe cert-emitter | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data.get("tool") == "cert-emitter", f"unexpected tool: {data}"
+          assert data.get("all_verified") is True, f"cert-emitter verification failed: {data}"
+          '
+          set +e
+          lake exe zsqrt2-hunter --invalid-flag >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "Expected exit code 2 from zsqrt2-hunter --invalid-flag, got $status" >&2
+            exit 1
+          fi
+          set +e
+          lake exe cert-emitter --invalid-flag >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "Expected exit code 2 from cert-emitter --invalid-flag, got $status" >&2
+            exit 1
+          fi
+
+      - name: Export Build-Time Manifest & Enforce Pure-Kernel Axiom Gate
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
           lake exe export-manifest --output manifest.json
+
+      - name: Verify Social Preview SVG Against Build-Time Manifest
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
+        run: node scripts/capture-readme-assets.ts --check-svg-only
+
+      - name: Install Biome
+        if: github.event_name == 'workflow_dispatch'
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: biome@2.5.0
 
       - name: Build and Check Static Site
         if: github.event_name == 'workflow_dispatch'
@@ -133,7 +303,15 @@ jobs:
           UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}
         run: |
           set -euo pipefail
-          (cd site && npm ci && npm run build && npm run check)
+          (
+            cd site
+            npm ci
+            npm run lint
+            npm run typecheck
+            npm run build
+            npm run check
+            npm run check:static
+          )
           rm -rf _site
           mkdir -p _site
           cp -a site/dist/. _site/
@@ -144,7 +322,15 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/setup-python
         with:
-          install-dev: "false"
+          install-dev: "true"
+
+      - name: Run Paper Sync & Compliance Checks
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: ualbf-project
+        run: |
+          set -euo pipefail
+          make check-paper
+          python3 scripts/validate_paper.py
 
       - name: Generate Publication-Mode Telemetry Macros
         if: github.event_name == 'workflow_dispatch'
@@ -205,7 +391,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: build
-    if: needs.build.outputs.should_deploy == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository))
+    if: needs.build.outputs.should_deploy == 'true' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository))
     permissions:
       pages: write
       id-token: write

@@ -5,12 +5,9 @@ import NumberTheory.Arithmetic
 import NumberTheory.Attributes
 import NumberTheory.BHV
 import NumberTheory.Basic
-import NumberTheory.Constants
 import NumberTheory.Cyclotomic
-import NumberTheory.CyclotomicAlgebra
 import NumberTheory.DiophantinePower
 import NumberTheory.EulerProduct
-import NumberTheory.Fixed64
 import NumberTheory.Ljunggren
 import NumberTheory.MultiplicativeOrder
 import NumberTheory.PrimalityCert

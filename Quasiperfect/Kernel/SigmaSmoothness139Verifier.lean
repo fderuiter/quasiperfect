@@ -21,7 +21,7 @@ Zero `sorry`, zero custom axioms, zero `native_decide`.
 namespace UALBF.QPN.SigmaSmoothness139Verifier
 
 open UALBF
-open UALBF.Pure.ReflectivePrimitives
+open NumberTheory.ReflectivePrimitives
 open UALBF.QPN.SigmaSmoothness139
 
 private lemma sigma_pp_eq_geom' {p e : ℕ} (hp : p.Prime) :

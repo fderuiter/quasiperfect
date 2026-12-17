@@ -27,8 +27,8 @@ For near-abundant odd prefixes `m₀`:
 namespace Search.ZSqrt2Hunter
 
 open Lean
-open UALBF.Pure.ReflectivePrimitives
-open UALBF.Pure.PrimalityCert
+open NumberTheory.ReflectivePrimitives
+open NumberTheory.PrimalityCert
 open UALBF.Certificate.QuadFormNeg2Cert
 
 /-! ### Exact Rational Arithmetic for LLL -/
