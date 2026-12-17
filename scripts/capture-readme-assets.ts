@@ -105,39 +105,37 @@ function replaceSvgTextById(
   svgPath: string,
 ): string {
   const escapedId = elementId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(<text\\b[^>]*\\bid="${escapedId}"[^>]*>)[^<]*(</text>)`, 'g');
+  const re = new RegExp(`(<text\\b[^>]*\\bid="${escapedId}"[^>]*>)([^<]*)(</text>)`, 'g');
   const matches = [...svgContent.matchAll(re)];
   if (matches.length !== 1) {
     throw new Error(
       `Expected exactly 1 <text id="${elementId}"> element in ${svgPath}, found ${matches.length}.`,
     );
   }
-  return svgContent.replace(re, `$1${newValue}$2`);
+  return svgContent.replace(re, `$1${newValue}$3`);
 }
 
-function syncSocialPreviewFromManifest(svgPath: string, manifestPath: string): boolean {
+function syncSocialPreviewWithManifest(svgPath: string, manifestPath: string): {
+  changed: boolean;
+  expectedRatio: string;
+  expectedFiles: string;
+} {
   if (!fs.existsSync(svgPath)) {
     throw new Error(`social-preview.svg not found at ${svgPath}`);
   }
   const counts = loadProofManifestCounts(manifestPath);
   const original = fs.readFileSync(svgPath, 'utf-8');
-  let updated = replaceSvgTextById(
-    original,
-    'social-theorems-ratio',
-    `${counts.proven} / ${counts.total}`,
-    svgPath,
-  );
-  updated = replaceSvgTextById(
-    updated,
-    'social-proof-files',
-    `across ${counts.proofFiles} proof files`,
-    svgPath,
-  );
-  if (updated !== original) {
+  const expectedRatio = `${counts.proven} / ${counts.total}`;
+  const expectedFiles = `across ${counts.proofFiles} proof files`;
+
+  let updated = replaceSvgTextById(original, 'social-theorems-ratio', expectedRatio, svgPath);
+  updated = replaceSvgTextById(updated, 'social-proof-files', expectedFiles, svgPath);
+
+  const changed = updated !== original;
+  if (changed) {
     fs.writeFileSync(svgPath, updated, 'utf-8');
   }
-  verifySocialPreviewMatchesManifest(svgPath, manifestPath);
-  return updated !== original;
+  return { changed, expectedRatio, expectedFiles };
 }
 
 function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: string): string {
@@ -152,7 +150,7 @@ function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: strin
   if (actualRatio !== expectedRatio) {
     throw new Error(
       `Stale docs/assets/social-preview.svg detected: expected theorem ratio '${expectedRatio}' ` +
-        `from manifest.json, found '${actualRatio}'. Update docs/assets/social-preview.svg to match manifest.json.`,
+        `from manifest.json, found '${actualRatio}'. Run 'node scripts/capture-readme-assets.ts --sync-svg' to update.`,
     );
   }
 
@@ -161,7 +159,7 @@ function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: strin
   if (actualFiles !== expectedFiles) {
     throw new Error(
       `Stale docs/assets/social-preview.svg detected: expected proof file label '${expectedFiles}' ` +
-        `from manifest.json, found '${actualFiles}'. Update docs/assets/social-preview.svg to match manifest.json.`,
+        `from manifest.json, found '${actualFiles}'. Run 'node scripts/capture-readme-assets.ts --sync-svg' to update.`,
     );
   }
 
@@ -306,11 +304,10 @@ function startStaticServer(distDir: string): Promise<{ server: http.Server; port
 async function main(): Promise<void> {
   const socialSvgPath = path.join(ASSETS_DIR, 'social-preview.svg');
   if (process.argv.includes('--sync-svg')) {
-    const changed = syncSocialPreviewFromManifest(socialSvgPath, PROOF_MANIFEST_PATH);
+    const result = syncSocialPreviewWithManifest(socialSvgPath, PROOF_MANIFEST_PATH);
+    const verb = result.changed ? 'Updated' : 'Already up-to-date';
     console.log(
-      changed
-        ? 'Updated docs/assets/social-preview.svg to match manifest.json.'
-        : 'docs/assets/social-preview.svg already matches manifest.json.',
+      `${verb} docs/assets/social-preview.svg (${result.expectedRatio}, ${result.expectedFiles}).`,
     );
     return;
   }
