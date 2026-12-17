@@ -872,9 +872,18 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     assert "main.pdf" in paper_block
     assert "main.pdf.sha256" in paper_block
 
-    # attest-paper depends on paper, skips pull requests, and has least-privilege permissions
-    assert "needs: [paper]" in attest_block
+    # attest-paper depends on paper and ci-gate, skips pull requests, and has least-privilege permissions
+    workflow_doc = _load_workflow_yaml(workflow_path)
+    jobs = workflow_doc.get("jobs")
+    assert isinstance(jobs, dict)
+    attest_job = jobs.get("attest-paper")
+    assert isinstance(attest_job, dict)
+    attest_needs = attest_job.get("needs")
+    assert isinstance(attest_needs, list)
+    assert "paper" in attest_needs
+    assert "ci-gate" in attest_needs
     assert "if: github.event_name != 'pull_request'" in attest_block
+    assert "always(" not in str(attest_job.get("if", ""))
     attest_perm_match = re.search(
         r"^    permissions:\n((?:      [^\n]+\n)+)", attest_block, flags=re.MULTILINE
     )
