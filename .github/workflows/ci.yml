@@ -577,7 +577,6 @@ jobs:
     name: Verification Gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions: {}
     needs:
       - detect-changes
       - lint

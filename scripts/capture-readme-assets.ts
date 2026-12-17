@@ -9,6 +9,8 @@
  *
  * Usage:
  *   node scripts/capture-readme-assets.ts
+ *   node scripts/capture-readme-assets.ts --check-svg-only
+ *   node scripts/capture-readme-assets.ts --sync-svg
  *   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/google-chrome node scripts/capture-readme-assets.ts
  */
 
@@ -94,6 +96,48 @@ function extractSvgTextById(svgContent: string, elementId: string, svgPath: stri
     );
   }
   return matches[0][1].trim();
+}
+
+function replaceSvgTextById(
+  svgContent: string,
+  elementId: string,
+  newValue: string,
+  svgPath: string,
+): string {
+  const escapedId = elementId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(<text\\b[^>]*\\bid="${escapedId}"[^>]*>)[^<]*(</text>)`, 'g');
+  const matches = [...svgContent.matchAll(re)];
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected exactly 1 <text id="${elementId}"> element in ${svgPath}, found ${matches.length}.`,
+    );
+  }
+  return svgContent.replace(re, `$1${newValue}$2`);
+}
+
+function syncSocialPreviewFromManifest(svgPath: string, manifestPath: string): boolean {
+  if (!fs.existsSync(svgPath)) {
+    throw new Error(`social-preview.svg not found at ${svgPath}`);
+  }
+  const counts = loadProofManifestCounts(manifestPath);
+  const original = fs.readFileSync(svgPath, 'utf-8');
+  let updated = replaceSvgTextById(
+    original,
+    'social-theorems-ratio',
+    `${counts.proven} / ${counts.total}`,
+    svgPath,
+  );
+  updated = replaceSvgTextById(
+    updated,
+    'social-proof-files',
+    `across ${counts.proofFiles} proof files`,
+    svgPath,
+  );
+  if (updated !== original) {
+    fs.writeFileSync(svgPath, updated, 'utf-8');
+  }
+  verifySocialPreviewMatchesManifest(svgPath, manifestPath);
+  return updated !== original;
 }
 
 function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: string): string {
@@ -261,6 +305,15 @@ function startStaticServer(distDir: string): Promise<{ server: http.Server; port
 
 async function main(): Promise<void> {
   const socialSvgPath = path.join(ASSETS_DIR, 'social-preview.svg');
+  if (process.argv.includes('--sync-svg')) {
+    const changed = syncSocialPreviewFromManifest(socialSvgPath, PROOF_MANIFEST_PATH);
+    console.log(
+      changed
+        ? 'Updated docs/assets/social-preview.svg to match manifest.json.'
+        : 'docs/assets/social-preview.svg already matches manifest.json.',
+    );
+    return;
+  }
   if (process.argv.includes('--check-svg-only')) {
     verifySocialPreviewMatchesManifest(socialSvgPath, PROOF_MANIFEST_PATH);
     console.log('Verified docs/assets/social-preview.svg matches manifest.json.');
