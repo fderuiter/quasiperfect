@@ -1880,3 +1880,123 @@ def test_all_workflow_jobs_with_always_guard_against_cancellation() -> None:
     ):
         with pytest.raises(AssertionError, match="!cancelled\\(\\)"):
             _validate_job_always_cancellation_guard("w.yml", "bad", {"if": bad_if})
+
+
+def test_setup_lean_action_disables_github_cache_by_default() -> None:
+    """Verify setup-lean disables lean-action's inline GitHub cache while keeping Mathlib cache."""
+    action_path = REPO_ROOT / ".github" / "actions" / "setup-lean" / "action.yml"
+    doc = _load_workflow_yaml(action_path)
+
+    inputs = doc.get("inputs")
+    assert isinstance(inputs, dict)
+    assert inputs["use-github-cache"]["default"] == "false"
+    assert inputs["use-mathlib-cache"]["default"] == "true"
+    assert inputs["build"]["default"] == "false"
+
+    runs = doc.get("runs")
+    assert isinstance(runs, dict)
+    steps = runs.get("steps")
+    assert isinstance(steps, list)
+    lean_action_steps = [
+        step
+        for step in steps
+        if isinstance(step, dict)
+        and isinstance(step.get("uses"), str)
+        and re.fullmatch(
+            r"leanprover/lean-action@[0-9a-f]{40}",
+            step["uses"],
+        )
+    ]
+    assert len(lean_action_steps) == 1
+    lean_with = lean_action_steps[0].get("with")
+    assert isinstance(lean_with, dict)
+    assert lean_with["use-github-cache"] == "${{ inputs.use-github-cache }}"
+    assert lean_with["use-mathlib-cache"] == "${{ inputs.use-mathlib-cache }}"
+    assert lean_with["build"] == "${{ inputs.build }}"
+
+
+def test_lean_build_cache_step_contract_across_workflows() -> None:
+    """Verify ci.yml, pages.yml, and readme-maintenance.yml cache only .lake/build via SHA-pinned actions/cache."""
+    expected_prefix = (
+        "lean-build-${{ runner.os }}-${{ runner.arch }}-"
+        "${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-"
+    )
+    expected_key = (
+        expected_prefix
+        + "${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', "
+        "'Quasiperfect.lean', 'Quasiperfect/**/*.lean', "
+        "'QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean', "
+        "'Search.lean', 'Search/**/*.lean') }}"
+    )
+
+    workflow_targets = [
+        ("ci.yml", "lean", False),
+        ("pages.yml", "build", True),
+        ("readme-maintenance.yml", "capture-readme-assets", True),
+    ]
+
+    for workflow_name, job_id, require_dispatch_gate in workflow_targets:
+        doc = _load_workflow_yaml(WORKFLOWS_DIR / workflow_name)
+        jobs = doc.get("jobs")
+        assert isinstance(jobs, dict)
+        job_cfg = jobs[job_id]
+        assert isinstance(job_cfg, dict)
+        steps = job_cfg.get("steps")
+        assert isinstance(steps, list)
+
+        setup_indices = [
+            idx
+            for idx, step in enumerate(steps)
+            if isinstance(step, dict)
+            and step.get("uses") == "./.github/actions/setup-lean"
+        ]
+        assert len(setup_indices) == 1, (
+            f"{workflow_name}.{job_id}: expected exactly one setup-lean step"
+        )
+        setup_idx = setup_indices[0]
+
+        cache_indices = [
+            idx
+            for idx, step in enumerate(steps)
+            if isinstance(step, dict)
+            and isinstance(step.get("uses"), str)
+            and step["uses"].startswith("actions/cache@")
+            and isinstance(step.get("with"), dict)
+            and step["with"].get("path") == ".lake/build"
+        ]
+        assert len(cache_indices) == 1, (
+            f"{workflow_name}.{job_id}: expected exactly one .lake/build cache step"
+        )
+        cache_idx = cache_indices[0]
+
+        build_indices = [
+            idx
+            for idx, step in enumerate(steps)
+            if isinstance(step, dict)
+            and isinstance(step.get("run"), str)
+            and "lake build " in step["run"]
+        ]
+        assert build_indices, (
+            f"{workflow_name}.{job_id}: expected a lake build step after setup-lean"
+        )
+        first_build_idx = build_indices[0]
+
+        assert setup_idx < cache_idx < first_build_idx, (
+            f"{workflow_name}.{job_id}: .lake/build cache step must run after setup-lean and before lake build"
+        )
+
+        cache_step = steps[cache_idx]
+        assert re.fullmatch(r"actions/cache@[0-9a-f]{40}", cache_step["uses"]), (
+            f"{workflow_name}.{job_id}: actions/cache must be pinned to a 40-char SHA"
+        )
+        cache_with = cache_step["with"]
+        assert cache_with["path"] == ".lake/build"
+        assert cache_with["key"] == expected_key
+        restore_keys = cache_with.get("restore-keys")
+        assert isinstance(restore_keys, str)
+        assert restore_keys.strip() == expected_prefix
+
+        if require_dispatch_gate:
+            assert cache_step.get("if") == "github.event_name == 'workflow_dispatch'", (
+                f"{workflow_name}.{job_id}: .lake/build cache step must be gated on workflow_dispatch"
+            )
