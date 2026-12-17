@@ -220,7 +220,9 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 ".github/workflows/cancel-closed-pr-ci.yml",
                 ".github/workflows/cancel-closed-pr-auto-merge.yml",
                 ".github/workflows/readme-maintenance.yml",
+                ".markdownlint.json",
                 ".pre-commit-config.yaml",
+                "AGENTS.md",
                 "pyproject.toml",
                 "ualbf-project/reference_search.py",
                 "ualbf-project/scripts/auto_merge_policy.py",
@@ -247,7 +249,6 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 ".gitattributes",
                 ".github/CODEOWNERS",
                 ".yamllint.yml",
-                ".markdownlint.json",
             }
         ),
         prefixes=(

@@ -12,9 +12,9 @@ Orchestrates Python code quality, style, typing, and verification passes:
 By default, missing linters (ruff, mypy) or missing pytest_cov fail
 closed with exit code 1 and remediation instructions on stderr. Outside CI,
 passing --allow-missing-tools skips missing linters or coverage enforcement
-with warnings while still executing the unit test suite. Passing
---skip-static-linters skips ruff and mypy when they have already been verified
-in an earlier CI stage (e.g., the `lint` job).
+with warnings while still executing the unit test suite. Passing --skip-static-linters skips
+ruff, mypy, and env reference sync when they have already been verified in an earlier CI stage
+(e.g., the `lint` job).
 """
 
 import argparse

@@ -361,7 +361,7 @@ def test_main_allow_missing_tools_rejected_in_ci(monkeypatch, capsys, ci_value):
         assert "--allow-missing-tools" in captured.err
 
 
-def test_main_default_runs_env_reference_sync(monkeypatch):
+def test_main_default_runs_env_reference_sync_and_not_check_literals(monkeypatch):
     monkeypatch.delenv("CI", raising=False)
     with (
         patch(
@@ -374,7 +374,11 @@ def test_main_default_runs_env_reference_sync(monkeypatch):
         assert exit_code == 0
         called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
         assert called_cmds == [
-            [sys.executable, "scripts/sync_env_reference.py", "--check"]
+            [
+                sys.executable,
+                "scripts/sync_env_reference.py",
+                "--check",
+            ]
         ]
 
 

@@ -27,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
@@ -56,6 +57,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_SHA: ${{ github.sha }}
@@ -114,8 +116,46 @@ jobs:
               echo "::warning::Push range ${PUSH_BEFORE}..${PUSH_SHA} is not fast-forward; failing closed."
               enable_full_verification "Non-fast-forward push range; enabling full verification."
             fi
-            if ! CHANGED_FILES="$(git -c core.quotepath=false diff --no-renames --name-only "${PUSH_BEFORE}" "${PUSH_SHA}")"; then
-              echo "::warning::git diff failed for push range ${PUSH_BEFORE}..${PUSH_SHA}; failing closed."
+            if ! RUNS_JSON="$(gh api \
+              "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=20")"; then
+              echo "::warning::Failed to query last successful main CI run via GitHub API; failing closed."
+              enable_full_verification "API error querying last successful main CI run; enabling full verification."
+            fi
+            if ! CANDIDATE_SHAS="$(printf '%s' "${RUNS_JSON}" | jq -r \
+              --arg current_run_id "${CURRENT_RUN_ID}" \
+              --arg repo "${REPO}" \
+              --arg push_sha "${PUSH_SHA}" \
+              '.workflow_runs // [] | .[] | select(
+                ((.id | tostring) != $current_run_id)
+                and (.conclusion == "success")
+                and (.head_branch == "main")
+                and ((.head_repository.full_name // "") == $repo)
+                and ((.head_sha // "") | test("^[0-9a-fA-F]{40}$"))
+                and (.head_sha != $push_sha)
+              ) | .head_sha')"; then
+              echo "::warning::Failed to parse workflow runs JSON; failing closed."
+              enable_full_verification "Malformed workflow runs JSON; enabling full verification."
+            fi
+            DIFF_BASE=""
+            while IFS= read -r candidate_sha; do
+              [ -z "${candidate_sha}" ] && continue
+              if [[ ! "${candidate_sha}" =~ ^[0-9a-fA-F]{40}$ ]] || [ "${candidate_sha}" = "${PUSH_SHA}" ]; then
+                continue
+              fi
+              if git cat-file -e "${candidate_sha}^{commit}" 2>/dev/null \
+                && git merge-base --is-ancestor "${candidate_sha}" "${PUSH_BEFORE}" 2>/dev/null \
+                && git merge-base --is-ancestor "${candidate_sha}" "${PUSH_SHA}" 2>/dev/null; then
+                DIFF_BASE="${candidate_sha}"
+                break
+              fi
+            done <<< "${CANDIDATE_SHAS}"
+            if [ -z "${DIFF_BASE}" ]; then
+              echo "::warning::No valid ancestor successful main CI run found; failing closed."
+              enable_full_verification "No valid ancestor successful main CI run found; enabling full verification."
+            fi
+            echo "Resolved main push diff base: ${DIFF_BASE}..${PUSH_SHA} (push before: ${PUSH_BEFORE})"
+            if ! CHANGED_FILES="$(git -c core.quotepath=false diff --no-renames --name-only "${DIFF_BASE}" "${PUSH_SHA}")"; then
+              echo "::warning::git diff failed for push range ${DIFF_BASE}..${PUSH_SHA}; failing closed."
               enable_full_verification "git diff error on push; enabling full verification."
             fi
             if [ -z "$(printf '%s' "$CHANGED_FILES" | tr -d '[:space:]')" ]; then
@@ -279,7 +319,7 @@ jobs:
             exit 1
           fi
 
-      - name: Export Build-Time Manifest & Enforce Pure-Kernel Axiom & Literal Gates
+      - name: Export Build-Time Manifest & Enforce Axiom, TCB, and Literal Gates
         run: |
           set -euo pipefail
           lake exe export-manifest --output manifest.json

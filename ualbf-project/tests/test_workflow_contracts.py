@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 import yaml
 
+import classify_ci_paths
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 GHA_EXPR_RE = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
@@ -1140,6 +1142,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
             in detect_block
         )
     assert "site_lockfile_without_flake" not in detect_block
+    assert "actions: read" in detect_block
     assert "contents: read" in detect_block
     assert "pull-requests: read" in detect_block
     assert "write" not in detect_block
@@ -1147,9 +1150,29 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "ref: ${{ github.event.pull_request.base.ref }}" in detect_block
     assert "if: github.event_name == 'push'" in detect_block
     assert "fetch-depth: 0" in detect_block
+    assert "CURRENT_RUN_ID: ${{ github.run_id }}" in detect_block
     assert "PUSH_BEFORE: ${{ github.event.before }}" in detect_block
     assert "PUSH_SHA: ${{ github.sha }}" in detect_block
     assert "PUSH_FORCED: ${{ github.event.forced }}" in detect_block
+    assert (
+        "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=20"
+        in detect_block
+    )
+    assert '(.conclusion == "success")' in detect_block
+    assert '(.head_branch == "main")' in detect_block
+    assert "(.head_repository.full_name" in detect_block
+    assert "git cat-file -e" in detect_block
+    assert (
+        'git merge-base --is-ancestor "${candidate_sha}" "${PUSH_BEFORE}"'
+        in detect_block
+    )
+    assert (
+        'git merge-base --is-ancestor "${candidate_sha}" "${PUSH_SHA}"' in detect_block
+    )
+    assert (
+        'git -c core.quotepath=false diff --no-renames --name-only "${DIFF_BASE}" "${PUSH_SHA}"'
+        in detect_block
+    )
     assert "classify_ci_paths.py" in detect_block
     assert "enable_full_verification" in detect_block
 
@@ -1179,7 +1202,6 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     ):
         assert expected_check in lint_block
     assert "check_literals.py" not in lint_block
-    assert "check_literals.py" not in content
     assert "capture-readme-assets.ts" not in lint_block
     assert "if [ -f manifest.json ]" not in lint_block
 
@@ -1193,6 +1215,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "lake build NumberTheory Quasiperfect QuasiperfectCerts Search" in lean_block
     assert "lake build export-manifest" in lean_block
     assert "lake exe export-manifest --output manifest.json" in lean_block
+    assert "Literal Gates" in lean_block
     export_manifest_src = (REPO_ROOT / "Search" / "ExportManifest.lean").read_text(
         encoding="utf-8"
     )
@@ -1236,6 +1259,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "make check-python SKIP_STATIC_LINTERS=1" in py_block
     assert "SKIP_LITERALS_CHECK" not in py_block
     assert "SKIP_LITERALS_CHECK" not in content
+    assert "check_literals.py" not in content
 
     # paper job runs check-paper + latex-action + parse_latex_log.py and uploads compiled-paper
     paper_block = content[paper_idx:gate_idx]
@@ -1513,8 +1537,37 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     )
 
 
+def _discover_expected_dependabot_targets() -> set[tuple[str, str]]:
+    """Discover expected Dependabot (ecosystem, directory) pairs from tracked lockfiles."""
+    output = subprocess.check_output(
+        ["git", "ls-files"],
+        cwd=REPO_ROOT,
+        text=True,
+    )
+    expected_targets: set[tuple[str, str]] = {("github-actions", "/")}
+
+    for raw_path in output.splitlines():
+        rel_str = raw_path.strip()
+        if not rel_str or not (REPO_ROOT / rel_str).exists():
+            continue
+        rel_path = Path(rel_str)
+        filename = rel_path.name
+        if filename == "package-lock.json":
+            ecosystem = "npm"
+        elif filename.startswith("requirements-") and filename.endswith(".txt"):
+            ecosystem = "pip"
+        else:
+            continue
+
+        relative_dir = rel_path.parent
+        directory = "/" if relative_dir == Path(".") else "/" + relative_dir.as_posix()
+        expected_targets.add((ecosystem, directory))
+
+    return expected_targets
+
+
 def test_dependabot_github_actions_cooldown_and_grouping_contract() -> None:
-    """Verify .github/dependabot.yml covers all 4 ecosystems with monthly grouped updates and a >=7-day cooldown."""
+    """Verify .github/dependabot.yml covers GitHub Actions and all tracked npm/pip lockfile directories with monthly grouped updates and a >=7-day cooldown."""
     dependabot_path = REPO_ROOT / ".github" / "dependabot.yml"
     data = yaml.safe_load(dependabot_path.read_text(encoding="utf-8"))
 
@@ -1526,12 +1579,13 @@ def test_dependabot_github_actions_cooldown_and_grouping_contract() -> None:
         "Expected non-empty `updates` list in dependabot.yml"
     )
 
-    expected_targets = {
-        ("github-actions", "/"),
-        ("npm", "/site"),
-        ("npm", "/site-audit"),
-        ("pip", "/.github/actions/setup-python"),
-    }
+    expected_targets = _discover_expected_dependabot_targets()
+    assert any(eco == "npm" for eco, _ in expected_targets), (
+        "Expected git ls-files to discover at least one tracked npm package-lock.json"
+    )
+    assert any(eco == "pip" for eco, _ in expected_targets), (
+        "Expected git ls-files to discover at least one tracked pip requirements-*.txt"
+    )
     found_targets: set[tuple[str, str]] = set()
 
     for entry in updates:
@@ -1800,6 +1854,39 @@ def test_ci_workflow_concurrency_contract() -> None:
 
     # Distinct non-PR triggers on the same ref must not collide with each other.
     assert len(set(non_pr_keys.values())) == len(non_pr_events)
+
+    # cancel-in-progress must stay false on main push and merge_group so in-flight
+    # runs finish, while detect-changes resolves cumulative main push diff bases
+    # across any cancelled pending runs using read-only actions: read permissions.
+    cancel_expr = concurrency.get("cancel-in-progress")
+    assert cancel_expr == "${{ github.event_name == 'pull_request' }}"
+    for non_pr_event in ("push", "merge_group", "schedule", "workflow_dispatch"):
+        assert (non_pr_event == "pull_request") is False
+
+    detect_job = jobs.get("detect-changes")
+    assert isinstance(detect_job, dict)
+    detect_perms = detect_job.get("permissions")
+    assert detect_perms == {
+        "actions": "read",
+        "contents": "read",
+        "pull-requests": "read",
+    }
+    detect_steps = detect_job.get("steps", [])
+    assert isinstance(detect_steps, list)
+    classify_step = next(
+        step
+        for step in detect_steps
+        if isinstance(step, dict) and step.get("id") == "changes"
+    )
+    classify_env = classify_step.get("env", {})
+    assert classify_env.get("CURRENT_RUN_ID") == "${{ github.run_id }}"
+    classify_run = str(classify_step.get("run", ""))
+    assert (
+        "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=20"
+        in classify_run
+    )
+    assert "DIFF_BASE" in classify_run
+    assert "enable_full_verification" in classify_run
 
 
 def _extract_concurrency_group(concurrency: Any, label: str) -> str:
@@ -2552,3 +2639,25 @@ def test_agents_md_and_ci_workflow_verification_parity() -> None:
     assert {"README.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md"}.issubset(
         set(ci_md_cmd[3:])
     )
+
+
+def test_contract_tested_configs_and_docs_route_to_python_ci() -> None:
+    """Verify every config/doc file checked by parity tests triggers the python CI job."""
+    contract_tested_paths = (
+        "AGENTS.md",
+        ".markdownlint.json",
+        ".pre-commit-config.yaml",
+        ".github/dependabot.yml",
+    )
+    for rel_path in contract_tested_paths:
+        assert (REPO_ROOT / rel_path).is_file(), (
+            f"Expected tracked file at repository root: {rel_path}"
+        )
+        result = classify_ci_paths.classify_paths([rel_path])
+        assert result.fail_closed_reason is None, (
+            f"{rel_path} fell back to fail-closed routing: {result.fail_closed_reason}"
+        )
+        assert result.flags.python is True, (
+            f"{rel_path} must enable the python CI job so workflow contract tests run, "
+            f"got {result.flags}"
+        )

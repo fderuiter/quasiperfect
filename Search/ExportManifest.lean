@@ -1623,7 +1623,7 @@ def run (args : List String) : IO UInt32 := do
     else a.literal < b.literal
 
   if !literalViolations.isEmpty then
-    IO.eprintln s!"ERROR: MetaM literal gate failed with {literalViolations.size} violation(s) across audited libraries:"
+    IO.eprintln s!"ERROR: MetaM literal gate failed with {literalViolations.size} violation(s) across gated libraries:"
     for v in literalViolations do
       IO.eprintln s!"  - {v.name} [{v.declKind}] ({v.module}, {v.file}): forbidden manifest literal {v.literal}"
     return 1
@@ -1707,7 +1707,7 @@ def run (args : List String) : IO UInt32 := do
   match outPath with
   | some p =>
     IO.FS.writeFile p (rendered ++ "\n")
-    IO.eprintln s!"Wrote manifest ({records.size} theorems, {provenCount} proven, {conjecturalCount} conjectural, {pureRecs.size} pure-kernel, {totalAuditedDecls} audited declarations, 0 TCB escapes) to {p}"
+    IO.eprintln s!"Wrote manifest ({records.size} theorems, {provenCount} proven, {conjecturalCount} conjectural, {pureRecs.size} pure-kernel, {totalAuditedDecls} audited declarations, 0 TCB escapes, 0 forbidden literals) to {p}"
   | none =>
     IO.println rendered
   return 0

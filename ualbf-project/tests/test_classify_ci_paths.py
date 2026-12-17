@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import textwrap
@@ -198,11 +200,9 @@ def test_editor_config_docs_and_doc_allowlist_routing() -> None:
         ".gitattributes",
         ".github/CODEOWNERS",
         ".yamllint.yml",
-        ".markdownlint.json",
         ".github/tools/markdownlint/package.json",
         ".github/tools/markdownlint/package-lock.json",
         "README.md",
-        "AGENTS.md",
         "ualbf-project/TODO.md",
         "ualbf-project/TCB.md",
         "ualbf-project/ENV_REFERENCE.md",
@@ -219,6 +219,23 @@ def test_dependabot_and_pre_commit_configs_route_to_python_only() -> None:
         match = classify_ci_paths.classify_path(path)
         assert match.rule_name == "python_only", path
         assert match.flags == PYTHON_ONLY, f"{path}: got {match.flags}"
+
+        result = classify_ci_paths.classify_paths([path])
+        assert result.flags == PYTHON_ONLY, f"{path}: got {result.flags}"
+        assert result.matched_rules == ("python_only",), path
+        assert result.fail_closed_reason is None, path
+
+
+def test_agents_md_and_markdownlint_config_route_to_python_only() -> None:
+    for path in ("AGENTS.md", ".markdownlint.json"):
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "python_only", path
+        assert match.flags == PYTHON_ONLY, f"{path}: got {match.flags}"
+        assert match.flags.python is True, path
+        assert match.flags.core is False, path
+        assert match.flags.paper is False, path
+        assert match.flags.frontend_static is False, path
+        assert match.flags.frontend_full is False, path
 
         result = classify_ci_paths.classify_paths([path])
         assert result.flags == PYTHON_ONLY, f"{path}: got {result.flags}"
@@ -492,6 +509,30 @@ def test_detect_changes_push_classification_and_fail_closed_edge_cases(
     git("commit", "-m", "feat(lean4): update proof")
     lean_sha = git("rev-parse", "HEAD")
 
+    # Commit 5: site + paper edit (simulating burst merge PRs like #959 / #975)
+    site_dir = repo / "site" / "src"
+    site_dir.mkdir(parents=True, exist_ok=True)
+    (site_dir / "index.astro").write_text(
+        "---\n---\n<h1>UALBF</h1>\n", encoding="utf-8"
+    )
+    paper_dir = repo / "ualbf-project" / "paper"
+    paper_dir.mkdir(parents=True, exist_ok=True)
+    (paper_dir / "main.tex").write_text("\\documentclass{article}\n", encoding="utf-8")
+    git("add", "site/", "ualbf-project/paper/")
+    git("commit", "-m", "feat: update site and paper during merge burst")
+    burst_mid_sha = git("rev-parse", "HEAD")
+
+    # Commit 6: workflow + test-only edit (simulating surviving PR #972 commit eee017d)
+    wf_dir = repo / ".github" / "workflows"
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "pages.yml").write_text("name: Pages\n", encoding="utf-8")
+    tests_dir = repo / "ualbf-project" / "tests"
+    tests_dir.mkdir(parents=True, exist_ok=True)
+    (tests_dir / "test_workflow_contracts.py").write_text("# test\n", encoding="utf-8")
+    git("add", ".github/workflows/pages.yml", "ualbf-project/tests/")
+    git("commit", "-m", "test: update pages workflow and contract tests")
+    pages_only_sha = git("rev-parse", "HEAD")
+
     # Divergent branch commit for non-fast-forward test
     git("checkout", "-b", "diverged", base_sha)
     (repo / "README.md").write_text("# diverged\n", encoding="utf-8")
@@ -514,24 +555,91 @@ def test_detect_changes_push_classification_and_fail_closed_edge_cases(
         "frontend_static": "false",
         "frontend_full": "false",
     }
+    python_only_outputs = {
+        "core": "false",
+        "python": "true",
+        "paper": "false",
+        "frontend_static": "false",
+        "frontend_full": "false",
+    }
+
+    mock_bin_dir = tmp_path / "mock_bin"
+    mock_bin_dir.mkdir()
+    mock_gh = mock_bin_dir / "gh"
+    mock_gh.write_text(
+        textwrap.dedent(
+            """\
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [ "${MOCK_GH_EXIT_CODE:-0}" != "0" ]; then
+              echo "mock gh api error" >&2
+              exit "${MOCK_GH_EXIT_CODE}"
+            fi
+            expected_endpoint="repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=20"
+            if [ "${1:-}" != "api" ] || [ "${2:-}" != "${expected_endpoint}" ]; then
+              echo "unexpected gh args: $*" >&2
+              exit 99
+            fi
+            cat "${MOCK_GH_RESPONSE_FILE}"
+            """
+        ),
+        encoding="utf-8",
+    )
+    mock_gh.chmod(mock_gh.stat().st_mode | stat.S_IEXEC)
+
+    def make_run(
+        run_id: int,
+        head_sha: str,
+        *,
+        conclusion: str = "success",
+        head_branch: str = "main",
+        repo_full_name: str = "fderuiter/quasiperfect",
+    ) -> dict[str, object]:
+        return {
+            "id": run_id,
+            "conclusion": conclusion,
+            "head_branch": head_branch,
+            "head_sha": head_sha,
+            "head_repository": {"full_name": repo_full_name},
+        }
 
     py_bin_dir = str(Path(sys.executable).parent)
-    base_path = f"{py_bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}"
+    base_path = f"{mock_bin_dir}:{py_bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}"
 
-    def run_detect(name: str, env_overrides: dict[str, str]) -> dict[str, str]:
+    def run_detect(
+        name: str,
+        env_overrides: dict[str, str],
+        *,
+        runs_payload: dict[str, object] | str | None = None,
+        gh_exit_code: int = 0,
+    ) -> dict[str, str]:
         gh_out = tmp_path / f"gh_out_{name}.txt"
         gh_out.write_text("", encoding="utf-8")
+        resp_file = tmp_path / f"gh_resp_{name}.json"
+        effective_before = env_overrides.get("PUSH_BEFORE", base_sha)
+        if runs_payload is None:
+            payload_text = json.dumps(
+                {"workflow_runs": [make_run(100, effective_before)]}
+            )
+        elif isinstance(runs_payload, str):
+            payload_text = runs_payload
+        else:
+            payload_text = json.dumps(runs_payload)
+        resp_file.write_text(payload_text, encoding="utf-8")
         env = {
             "PATH": base_path,
             "GITHUB_OUTPUT": str(gh_out),
             "EVENT_NAME": "push",
-            "GH_TOKEN": "",
+            "GH_TOKEN": "test-token",
             "REPO": "fderuiter/quasiperfect",
+            "CURRENT_RUN_ID": "999",
             "PR_NUMBER": "",
             "PUSH_BEFORE": base_sha,
             "PUSH_SHA": png_sha,
             "PUSH_FORCED": "false",
             "REF_NAME": "refs/heads/main",
+            "MOCK_GH_RESPONSE_FILE": str(resp_file),
+            "MOCK_GH_EXIT_CODE": str(gh_exit_code),
         }
         env.update(env_overrides)
         proc = subprocess.run(
@@ -611,4 +719,98 @@ def test_detect_changes_push_classification_and_fail_closed_edge_cases(
     # 10. Non-main push ref fails closed
     assert (
         run_detect("non_main_ref", {"REF_NAME": "refs/heads/release"}) == full_outputs
+    )
+
+    # 11. Single-commit non-Lean push where last successful main push SHA equals PUSH_BEFORE
+    assert (
+        run_detect(
+            "single_commit_pages_only",
+            {"PUSH_BEFORE": burst_mid_sha, "PUSH_SHA": pages_only_sha},
+            runs_payload={"workflow_runs": [make_run(200, burst_mid_sha)]},
+        )
+        == python_only_outputs
+    )
+
+    # 12. Burst merge (0165ce0..eee017d pattern): PUSH_BEFORE..PUSH_SHA is python_only,
+    #     but DIFF_BASE resolves to earlier last successful main push commit and classifies all 5 flags true
+    assert (
+        run_detect(
+            "burst_merge_cumulative",
+            {"PUSH_BEFORE": burst_mid_sha, "PUSH_SHA": pages_only_sha},
+            runs_payload={"workflow_runs": [make_run(150, empty_sha)]},
+        )
+        == full_outputs
+    )
+
+    # 13. API run filtering skips CURRENT_RUN_ID, non-success, non-main, foreign repo,
+    #     invalid SHA, PUSH_SHA, missing commit, and non-ancestor, selecting the valid ancestor run
+    assert (
+        run_detect(
+            "api_filtering_selects_valid_ancestor",
+            {"PUSH_BEFORE": burst_mid_sha, "PUSH_SHA": pages_only_sha},
+            runs_payload={
+                "workflow_runs": [
+                    make_run(999, empty_sha),  # CURRENT_RUN_ID
+                    make_run(301, empty_sha, conclusion="failure"),
+                    make_run(302, empty_sha, head_branch="release"),
+                    make_run(303, empty_sha, repo_full_name="attacker/quasiperfect"),
+                    make_run(304, "not-a-sha"),
+                    make_run(305, pages_only_sha),  # equals PUSH_SHA
+                    make_run(306, "cafebabe" * 5),  # missing commit
+                    make_run(307, diverged_sha),  # non-ancestor
+                    make_run(308, burst_mid_sha),  # valid ancestor == PUSH_BEFORE
+                ]
+            },
+        )
+        == python_only_outputs
+    )
+
+    # 14. GitHub API error fails closed
+    assert (
+        run_detect(
+            "api_error",
+            {"PUSH_BEFORE": burst_mid_sha, "PUSH_SHA": pages_only_sha},
+            gh_exit_code=1,
+        )
+        == full_outputs
+    )
+
+    # 15. Malformed JSON fails closed
+    assert (
+        run_detect(
+            "malformed_json",
+            {"PUSH_BEFORE": burst_mid_sha, "PUSH_SHA": pages_only_sha},
+            runs_payload="{not valid json",
+        )
+        == full_outputs
+    )
+
+    # 16. Empty workflow_runs list fails closed
+    assert (
+        run_detect(
+            "empty_runs",
+            {"PUSH_BEFORE": burst_mid_sha, "PUSH_SHA": pages_only_sha},
+            runs_payload={"workflow_runs": []},
+        )
+        == full_outputs
+    )
+
+    # 17. Only non-ancestor / diverged base SHA returned fails closed
+    assert (
+        run_detect(
+            "only_diverged_run",
+            {"PUSH_BEFORE": burst_mid_sha, "PUSH_SHA": pages_only_sha},
+            runs_payload={"workflow_runs": [make_run(401, diverged_sha)]},
+        )
+        == full_outputs
+    )
+
+    # 18. Candidate SHA that is a descendant of PUSH_BEFORE (not an ancestor of PUSH_BEFORE) fails closed
+    assert (
+        run_detect(
+            "descendant_of_push_before",
+            {"PUSH_BEFORE": empty_sha, "PUSH_SHA": pages_only_sha},
+            runs_payload={"workflow_runs": [make_run(402, burst_mid_sha)]},
+        )
+        == full_outputs
     )
