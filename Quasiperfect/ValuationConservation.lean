@@ -103,6 +103,46 @@ theorem qpn_factorization_ge_two_dichotomy {N q : ℕ}
   rw [← h_qpn.2] at hval
   exact sigma_factorization_ge_two_dichotomy h_qpn.1.ne' hq hval
 
+/-- **General `v_q(2N + 1) = k` active-prime cardinality cap**:
+    if `v_q(2N + 1) = k`, then at most `k` prime factors `p ∈ N.primeFactors`
+    satisfy `1 ≤ v_q(σ(p^{v_p(N)}))`, while every other `p ∈ N.primeFactors` satisfies
+    `v_q(σ(p^{v_p(N)})) = 0`. -/
+@[ualbf_core_theorem]
+theorem qpn_active_primes_card_le_of_factorization_eq {N q k : ℕ}
+    (h_qpn : IsQuasiperfect N) (hval : (2 * N + 1).factorization q = k) :
+    (N.primeFactors.filter
+      (fun p => 1 ≤ (sigma (p ^ N.factorization p)).factorization q)).card ≤ k ∧
+    ∀ p ∈ N.primeFactors,
+      p ∉ N.primeFactors.filter
+        (fun p => 1 ≤ (sigma (p ^ N.factorization p)).factorization q) →
+      (sigma (p ^ N.factorization p)).factorization q = 0 := by
+  rw [← h_qpn.2] at hval
+  exact sigma_active_primes_card_le h_qpn.1.ne' hval
+
+/-- **General odd-prime `v_q(2N + 1) = 0` exclusion template**:
+    combines global valuation conservation with Layer 1 odd-prime LTE to prove
+    that every prime factor `p ∈ N.primeFactors` satisfies
+    `v_q(σ(p^{v_p(N)})) = 0`, ruling out `q ∣ p - 1 ∧ q ∣ v_p(N) + 1` and
+    `¬ (q ∣ p - 1) ∧ orderOf (p : ZMod q) ∣ v_p(N) + 1`. -/
+@[ualbf_core_theorem]
+theorem qpn_exponent_exclusion_of_factorization_eq_zero {N q : ℕ}
+    (h_qpn : IsQuasiperfect N) (hq : q.Prime) (hq_odd : q ≠ 2)
+    (hval : (2 * N + 1).factorization q = 0) :
+    ∀ p ∈ N.primeFactors,
+      (sigma (p ^ N.factorization p)).factorization q = 0 ∧
+      (q ∣ p - 1 → ¬ (q ∣ N.factorization p + 1)) ∧
+      (¬ (q ∣ p - 1) → ¬ (orderOf (p : ZMod q) ∣ N.factorization p + 1)) := by
+  rw [← h_qpn.2] at hval
+  exact sigma_exponent_exclusion_of_factorization_eq_zero h_qpn.1.ne' hq hq_odd hval
+
+/-- Modular criterion for zero valuation `v_q(2N + 1) = 0`:
+    for any odd prime `q`, if `N % q ≠ q / 2`, then `(2 * N + 1).factorization q = 0`. -/
+@[ualbf_core_theorem]
+theorem qpn_factorization_two_mul_add_one_eq_zero_of_mod {N q : ℕ}
+    (hq : q.Prime) (hq_odd : q ≠ 2) (hmod : N % q ≠ q / 2) :
+    (2 * N + 1).factorization q = 0 :=
+  factorization_two_mul_add_one_eq_zero_of_mod hq hq_odd hmod
+
 /-- Modular criterion for exact valuation `v_q(2N + 1) = 1`:
     for any odd prime `q`, if `N % q = q / 2` and `N % q^2 ≠ q^2 / 2`, then
     `(2 * N + 1).factorization q = 1`. -/
@@ -253,6 +293,43 @@ theorem qpn_mod_nine_one_or_seven_unique_prime {N : ℕ}
 theorem qpn_factorization_three_ge_two_of_mod_nine_four {N : ℕ} (hmod : N % 9 = 4) :
     2 ≤ (2 * N + 1).factorization 3 :=
   factorization_two_mul_add_one_three_ge_two_of_mod_nine_four hmod
+
+/-- When `N % 27 ∈ {4, 22}`, exact 3-adic valuation is `v_3(2N + 1) = 2`. -/
+@[ualbf_core_theorem]
+theorem qpn_factorization_three_eq_two_of_mod_27 {N : ℕ}
+    (hmod : N % 27 = 4 ∨ N % 27 = 22) :
+    (2 * N + 1).factorization 3 = 2 :=
+  factorization_two_mul_add_one_three_eq_two_of_mod_27 hmod
+
+/-- **Mod-27 `v_3(2N + 1) = 2` active-prime cap (`N % 27 ∈ {4, 22}`)**:
+    at most two primes `p ∈ N.primeFactors` with `p ≡ 1 (mod 3)` satisfy
+    `v_p(N) % 6 = 2`, while every other `p ∈ N.primeFactors` with `p ≡ 1 (mod 3)`
+    satisfies `v_p(N) ≥ 4`. -/
+@[ualbf_core_theorem]
+theorem qpn_mod_27_four_or_twentytwo_at_most_two_primes {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (hmod : N % 27 = 4 ∨ N % 27 = 22) :
+    (N.primeFactors.filter (fun p => p % 3 = 1 ∧ N.factorization p % 6 = 2)).card ≤ 2 ∧
+    ∀ p ∈ N.primeFactors, p % 3 = 1 → N.factorization p % 6 ≠ 2 → 4 ≤ N.factorization p := by
+  have hval2 : (2 * N + 1).factorization 3 = 2 :=
+    qpn_factorization_three_eq_two_of_mod_27 hmod
+  have hcap := (qpn_active_primes_card_le_of_factorization_eq h_qpn hval2).1
+  have hsub :
+      N.primeFactors.filter (fun p => p % 3 = 1 ∧ N.factorization p % 6 = 2) ⊆
+        N.primeFactors.filter (fun p => 1 ≤ (sigma (p ^ N.factorization p)).factorization 3) := by
+    intro p hp
+    simp only [Finset.mem_filter] at hp ⊢
+    obtain ⟨hp_pf, hp_mod1, hp_mod6⟩ := hp
+    refine ⟨hp_pf, ?_⟩
+    have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp_pf
+    have hpdvd3 : 3 ∣ p - 1 := by have := hp_prime.two_le; omega
+    have h3e : 3 ∣ N.factorization p + 1 := by omega
+    rw [factorization_sigma_prime_pow_of_dvd_sub_one hp_prime Nat.prime_three (by decide) hpdvd3]
+    exact (Nat.prime_three.pow_dvd_iff_le_factorization (by omega)).mp (by simpa using h3e)
+  refine ⟨le_trans (Finset.card_le_card hsub) hcap, ?_⟩
+  intro p hp _ hne
+  have hge2 := qpn_factorization_ge_two h_qpn hp
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
+  omega
 
 /-- **Mod-9 `N % 9 = 4` dichotomy**:
     when `N % 9 = 4`, either there exist two distinct primes `p₁, p₂ ≡ 1 (mod 3)`
