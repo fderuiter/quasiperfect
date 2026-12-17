@@ -15,7 +15,6 @@ Install local Git hooks once from the repository root:
 
 ```bash
 pre-commit install --install-hooks
-pre-commit install --hook-type pre-push --install-hooks
 ```
 
 ## 2. Fast Pre-Commit Validation
@@ -32,9 +31,10 @@ The commit hooks run fast static checks:
 
 - **Lean formatting** (`lean-fmt`): runs `ualbf-project/scripts/check_lean_fmt.sh` on staged Lean files.
 - **Lean code quality** (`lean-quality`): runs `ualbf-project/scripts/check-code-quality.sh` on staged Lean files.
-- **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Lean or `bounds_manifest.json` files.
+- **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Lean files.
 - **Python formatting and linting** (`python-lint`): runs `ruff format --check` and `ruff check` on staged Python files.
 - **Python static type checking** (`python-mypy`): runs `mypy` inside `ualbf-project/` using `pyproject.toml`.
+- **Paper reference validation** (`validate-paper`): runs `ualbf-project/scripts/validate_paper.py` on staged LaTeX, BibTeX, and Lean files.
 - **GitHub Actions SHA pins** (`check-action-pins`): runs `ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
 - **Shell script linting** (`shellcheck`): runs `shellcheck` on staged shell scripts under `ualbf-project/scripts/`.
 - **GitHub Actions workflow linting** (`actionlint`): runs `actionlint` on staged workflow YAML files under `.github/workflows/`.
@@ -69,7 +69,7 @@ yamllint .github/workflows/*.yml .github/actions/*/action.yml .github/dependabot
 ualbf-project/scripts/check_lean_fmt.sh
 ualbf-project/scripts/check-code-quality.sh
 npm --prefix .github/tools/markdownlint ci --ignore-scripts
-.github/tools/markdownlint/node_modules/.bin/markdownlint-cli2 --config .markdownlint.json README.md CONTRIBUTING.md SECURITY.md
+.github/tools/markdownlint/node_modules/.bin/markdownlint-cli2 --config .markdownlint.json README.md CONTRIBUTING.md SECURITY.md AGENTS.md
 (cd ualbf-project && python3 scripts/check_literals.py && ruff format --check . && ruff check . && mypy . && python3 scripts/validate_paper.py && python3 scripts/check_readme_humanization.py)
 ```
 
@@ -77,9 +77,9 @@ npm --prefix .github/tools/markdownlint ci --ignore-scripts
 
 ```bash
 lake exe cache get
-lake build NumberTheory Quasiperfect Search QuasiperfectCerts.Bound10Cert export-manifest zsqrt2-hunter cert-emitter
+lake build NumberTheory Quasiperfect QuasiperfectCerts Search export-manifest zsqrt2-hunter cert-emitter
 lake exe zsqrt2-hunter --help
-lake exe zsqrt2-hunter --prefix 7 --json
+lake exe zsqrt2-hunter --prefix 7 --bound 2 --json
 lake exe cert-emitter --help
 lake exe cert-emitter
 lake exe export-manifest --output manifest.json

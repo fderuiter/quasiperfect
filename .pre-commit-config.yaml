@@ -19,7 +19,7 @@ repos:
         name: Hardcoded literal check (check_literals.py)
         entry: python3 ualbf-project/scripts/check_literals.py
         language: system
-        files: (\.lean$|bounds_manifest\.json$)
+        files: \.lean$
         pass_filenames: false
 
       - id: python-lint

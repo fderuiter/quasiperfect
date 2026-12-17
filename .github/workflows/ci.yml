@@ -211,7 +211,7 @@ jobs:
           npm --prefix .github/tools/markdownlint ci --ignore-scripts
           .github/tools/markdownlint/node_modules/.bin/markdownlint-cli2 \
             --config .markdownlint.json \
-            README.md CONTRIBUTING.md SECURITY.md
+            README.md CONTRIBUTING.md SECURITY.md AGENTS.md
 
   lean:
     name: Verify Lean 4 Proofs & Axioms
