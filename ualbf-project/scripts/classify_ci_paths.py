@@ -243,12 +243,14 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 ".github/dependabot.yml",
                 ".pre-commit-config.yaml",
                 ".yamllint.yml",
+                ".markdownlint.json",
             }
         ),
         prefixes=(
             ".devcontainer/",
             ".vscode/",
             ".jules/",
+            ".github/tools/markdownlint/",
             "docs/assets/",
             "ualbf-project/prototypes/",
         ),

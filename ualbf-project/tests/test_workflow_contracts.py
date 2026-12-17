@@ -766,6 +766,11 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "needs: [detect-changes]" in lint_block
     assert "permissions:" not in lint_block
     assert "uses: ./.github/actions/setup-python" in lint_block
+    assert "uses: ./.github/actions/setup-node" in lint_block
+    assert ".github/tools/markdownlint/package-lock.json" in lint_block
+    assert "npm_config_ignore_scripts" in lint_block
+    assert "--ignore-scripts" in lint_block
+    assert "npx --yes" not in lint_block
     for expected_check in (
         "check_action_pins.py",
         "shellcheck ualbf-project/scripts/*.sh",

@@ -68,6 +68,8 @@ actionlint
 yamllint .github/workflows/*.yml .github/actions/*/action.yml .github/dependabot.yml .pre-commit-config.yaml .yamllint.yml
 ualbf-project/scripts/check_lean_fmt.sh
 ualbf-project/scripts/check-code-quality.sh
+npm --prefix .github/tools/markdownlint ci --ignore-scripts
+.github/tools/markdownlint/node_modules/.bin/markdownlint-cli2 --config .markdownlint.json README.md CONTRIBUTING.md SECURITY.md
 (cd ualbf-project && python3 scripts/check_literals.py && ruff format --check . && ruff check . && mypy . && python3 scripts/validate_paper.py && python3 scripts/check_readme_humanization.py)
 ```
 
