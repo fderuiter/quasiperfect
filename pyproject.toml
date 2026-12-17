@@ -71,7 +71,7 @@ exclude = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["cryptography", "cryptography.*"]
+module = ["cryptography", "cryptography.*", "yaml", "yaml.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

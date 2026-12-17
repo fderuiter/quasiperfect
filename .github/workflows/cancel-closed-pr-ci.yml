@@ -17,7 +17,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: Unified Publication & Verification Build-pr-${{ github.event.pull_request.number }}
+  group: Unified Publication & Verification Build-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
