@@ -8,6 +8,7 @@ import NumberTheory.DiophantinePower
 import NumberTheory.RationalBounds
 import NumberTheory.Zsigmondy
 import Quasiperfect.AbundancyBound
+import Quasiperfect.BHVBridge
 import Quasiperfect.BasicProperties
 import QuasiperfectCerts.SecondLargest53CertAssembly
 import QuasiperfectCerts.Smoothness97CertAssembly
@@ -16,6 +17,7 @@ import Quasiperfect.Kernel.SecondLargestVerifier
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier
 import Quasiperfect.HagisCohen
 import Quasiperfect.HagisCohenCert
+import Quasiperfect.LjunggrenBridge
 import Quasiperfect.Obstruction
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Valuation
@@ -55,8 +57,10 @@ open NumberTheory.DiophantinePower
 open NumberTheory.RationalBounds
 open NumberTheory.Zsigmondy
 open UALBF.QPN.AbundancyBound
+open UALBF.QPN.BHVBridge
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.HagisCohen
+open UALBF.QPN.LjunggrenBridge
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.SmoothnessStraddle
@@ -198,6 +202,15 @@ theorem largestPrimeFactor_sigma_ge_of_valuation {N p : ℕ} (h_qpn : IsQuasiper
     2 * N.factorization p + 3 ≤ largestPrimeFactor (2 * N + 1) := by
   obtain ⟨q, hq_prime, hq_dvd, _, _, hq_ge⟩ := exists_prime_dvd_sigma_of_valuation h_qpn hp
   exact le_trans hq_ge (largestPrimeFactor_ge_of_dvd (by omega) hq_prime hq_dvd)
+
+/-- 3x sharpened valuation-driven lower bound on `P^+(2N + 1)` via split-real BHV and
+    Cattaneo mod-8 arithmetic: whenever `v_p(N) ≡ 2 (mod 4)`,
+    `6 * v_p(N) + 7 ≤ largestPrimeFactor (2 * N + 1)`. -/
+@[ualbf_core_theorem]
+theorem largestPrimeFactor_sigma_ge_six_mul_add_seven {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) (hv_mod4 : N.factorization p % 4 = 2) :
+    6 * N.factorization p + 7 ≤ largestPrimeFactor (2 * N + 1) :=
+  qpn_largestPrimeFactor_sigma_ge_six_mul_add_seven h_qpn hp hv_mod4
 
 /-! ### Part 3: Unconditional `P^+(2N + 1) ≥ 19` via Special Factors -/
 
@@ -839,13 +852,13 @@ private lemma v4_classification {N p : ℕ} (h_qpn : IsQuasiperfect N)
   have hb_odd : Odd (m.factorization 41) := by
     rcases Nat.even_or_odd (m.factorization 41) with ⟨k, hk⟩ | hodd
     · exfalso
-      have hsq : IsSquare (sigma (p ^ 4)) := by
-        rw [sigma_prime_pow_four_eq hp_prime]
+      have hsq : IsSquare (sigma (p ^ N.factorization p)) := by
+        rw [hv4, sigma_prime_pow_four_eq hp_prime]
         refine ⟨11 ^ (m.factorization 11 / 2) * 41 ^ k, ?_⟩
         calc m = 11 ^ (2 * (m.factorization 11 / 2)) * 41 ^ (k + k) := by rw [← hk]; exact hm_eq'
           _ = (11 ^ (m.factorization 11 / 2) * 41 ^ k) *
               (11 ^ (m.factorization 11 / 2) * 41 ^ k) := by ring
-      exact hp_ne3 ((sigma_prime_pow_four_isSquare_iff hp_prime).mp hsq)
+      exact hp_ne3 ((qpn_sigma_prime_pow_isSquare_iff h_qpn hp).mp hsq).1
     · exact hodd
   refine ⟨hb_odd, ?_⟩
   set u := m.factorization 11 / 2
