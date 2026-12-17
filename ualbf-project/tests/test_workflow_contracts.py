@@ -820,3 +820,82 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         ).returncode
         != 0
     )
+
+
+def test_dependabot_github_actions_cooldown_and_grouping_contract() -> None:
+    """Verify .github/dependabot.yml keeps monthly grouped updates with a >=7-day cooldown."""
+    repo_root = Path(__file__).resolve().parents[2]
+    dependabot_path = repo_root / ".github" / "dependabot.yml"
+    content = dependabot_path.read_text(encoding="utf-8")
+
+    assert (
+        re.search(r"^version:\s*2(?:\s+#.*)?$", content, flags=re.MULTILINE) is not None
+    )
+    assert re.search(r"^updates:\s*(?:#.*)?$", content, flags=re.MULTILINE) is not None
+
+    entry_match = re.search(
+        r'^  - package-ecosystem:\s*["\']?github-actions["\']?(?:\s+#.*)?\n((?:    [^\n]*(?:\n|$))+)',
+        content,
+        flags=re.MULTILINE,
+    )
+    assert entry_match is not None
+    entry_block = entry_match.group(1)
+
+    assert (
+        re.search(
+            r'^    directory:\s*["\']?/["\']?(?:\s+#.*)?$',
+            entry_block,
+            flags=re.MULTILINE,
+        )
+        is not None
+    )
+
+    schedule_match = re.search(
+        r"^    schedule:\s*(?:#.*)?\n((?:      [^\n]*(?:\n|$))+)",
+        entry_block,
+        flags=re.MULTILINE,
+    )
+    assert schedule_match is not None
+    assert (
+        re.search(
+            r'^      interval:\s*["\']?monthly["\']?(?:\s+#.*)?$',
+            schedule_match.group(1),
+            flags=re.MULTILINE,
+        )
+        is not None
+    )
+
+    groups_match = re.search(
+        r"^    groups:\s*(?:#.*)?\n((?:      [^\n]*(?:\n|$))+)",
+        entry_block,
+        flags=re.MULTILINE,
+    )
+    assert groups_match is not None
+    actions_match = re.search(
+        r"^      actions:\s*(?:#.*)?\n((?:        [^\n]*(?:\n|$))+)",
+        groups_match.group(1),
+        flags=re.MULTILINE,
+    )
+    assert actions_match is not None
+    assert (
+        re.search(
+            r'^        patterns:\s*\[\s*["\']\*["\']\s*\](?:\s+#.*)?$',
+            actions_match.group(1),
+            flags=re.MULTILINE,
+        )
+        is not None
+    )
+
+    cooldown_match = re.search(
+        r"^    cooldown:\s*(?:#.*)?\n((?:      [^\n]*(?:\n|$))+)",
+        entry_block,
+        flags=re.MULTILINE,
+    )
+    assert cooldown_match is not None
+    default_days_match = re.search(
+        r"^      default-days:\s*(\d+)(?:\s+#.*)?$",
+        cooldown_match.group(1),
+        flags=re.MULTILINE,
+    )
+    assert default_days_match is not None
+    assert int(default_days_match.group(1)) >= 7
