@@ -5,7 +5,8 @@ UALBF Centralized Python Quality Verification Wrapper
 
 Orchestrates Python code quality, style, typing, and verification passes:
 1. Mandatory code literal checks (scripts/check_literals.py)
-2. Linter passes (ruff format --check, ruff check, mypy) resolved via importlib.util.find_spec
+2. Static checks: ENV_REFERENCE.md sync (scripts/sync_env_reference.py --check) and
+   linter passes (ruff format --check, ruff check, mypy) resolved via importlib.util.find_spec
    with fallback to standalone binaries on PATH via shutil.which.
 3. Mandatory unit test execution with coverage enforcement (pytest tests paper)
 
@@ -262,13 +263,20 @@ def main(argv: list[str] | None = None) -> int:
     ):
         failures += 1
 
-    # 2. Static linters (opt-in skip when already verified in CI Stage 1)
+    # 2. Static linters and env reference sync (opt-in skip when already verified in CI Stage 1)
     if args.skip_static_linters:
         print(
             "==> [SKIPPED] Static Linters "
             "(--skip-static-linters specified; already verified in earlier CI stage)"
         )
     else:
+        if not run_mandatory_script(
+            [sys.executable, "scripts/sync_env_reference.py", "--check"],
+            "Env Reference Sync",
+            project_root,
+        ):
+            failures += 1
+
         # Linters: ruff (format + check), mypy
         linters = [
             ("ruff", ["format", "--check", "."]),

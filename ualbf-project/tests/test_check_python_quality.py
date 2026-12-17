@@ -240,6 +240,7 @@ def test_pyproject_coverage_config_includes_production_and_omits_non_production(
         "scripts/check_literals.py",
         "scripts/check_python_quality.py",
         "scripts/parse_latex_log.py",
+        "scripts/sync_env_reference.py",
         "scripts/validate_paper.py",
         "scripts/verify_paper_sync.py",
     ]
@@ -374,6 +375,11 @@ def test_main_default_runs_check_literals(monkeypatch):
         assert exit_code == 0
         called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
         assert [sys.executable, "scripts/check_literals.py"] in called_cmds
+        assert [
+            sys.executable,
+            "scripts/sync_env_reference.py",
+            "--check",
+        ] in called_cmds
 
 
 @pytest.mark.parametrize("ci_value", [None, "true"])
@@ -394,7 +400,9 @@ def test_main_skip_literals_skips_check_literals(monkeypatch, capsys, ci_value):
         assert exit_code == 0
         called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
         assert [sys.executable, "scripts/check_literals.py"] not in called_cmds
-        assert called_cmds == []
+        assert called_cmds == [
+            [sys.executable, "scripts/sync_env_reference.py", "--check"]
+        ]
         captured = capsys.readouterr()
         assert "[SKIPPED]" in captured.out
         assert "Check Literals" in captured.out

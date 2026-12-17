@@ -772,6 +772,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "actionlint",
         "yamllint",
         "scripts/check_literals.py",
+        "scripts/sync_env_reference.py --check",
         "ruff format --check .",
         "ruff check .",
         "mypy .",
