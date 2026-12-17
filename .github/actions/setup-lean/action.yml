@@ -17,7 +17,7 @@ inputs:
   use-github-cache:
     description: Whether lean-action should restore/save the GitHub Actions cache ("true" or "false")
     required: false
-    default: "true"
+    default: "false"
 
 runs:
   using: composite
