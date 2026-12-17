@@ -1510,8 +1510,37 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     )
 
 
+def _discover_expected_dependabot_targets() -> set[tuple[str, str]]:
+    """Discover expected Dependabot (ecosystem, directory) pairs from tracked lockfiles."""
+    output = subprocess.check_output(
+        ["git", "ls-files"],
+        cwd=REPO_ROOT,
+        text=True,
+    )
+    expected_targets: set[tuple[str, str]] = {("github-actions", "/")}
+
+    for raw_path in output.splitlines():
+        rel_str = raw_path.strip()
+        if not rel_str or not (REPO_ROOT / rel_str).exists():
+            continue
+        rel_path = Path(rel_str)
+        filename = rel_path.name
+        if filename == "package-lock.json":
+            ecosystem = "npm"
+        elif filename.startswith("requirements-") and filename.endswith(".txt"):
+            ecosystem = "pip"
+        else:
+            continue
+
+        relative_dir = rel_path.parent
+        directory = "/" if relative_dir == Path(".") else "/" + relative_dir.as_posix()
+        expected_targets.add((ecosystem, directory))
+
+    return expected_targets
+
+
 def test_dependabot_github_actions_cooldown_and_grouping_contract() -> None:
-    """Verify .github/dependabot.yml covers all 4 ecosystems with monthly grouped updates and a >=7-day cooldown."""
+    """Verify .github/dependabot.yml covers GitHub Actions and all tracked npm/pip lockfile directories with monthly grouped updates and a >=7-day cooldown."""
     dependabot_path = REPO_ROOT / ".github" / "dependabot.yml"
     data = yaml.safe_load(dependabot_path.read_text(encoding="utf-8"))
 
@@ -1523,12 +1552,13 @@ def test_dependabot_github_actions_cooldown_and_grouping_contract() -> None:
         "Expected non-empty `updates` list in dependabot.yml"
     )
 
-    expected_targets = {
-        ("github-actions", "/"),
-        ("npm", "/site"),
-        ("npm", "/site-audit"),
-        ("pip", "/.github/actions/setup-python"),
-    }
+    expected_targets = _discover_expected_dependabot_targets()
+    assert any(eco == "npm" for eco, _ in expected_targets), (
+        "Expected git ls-files to discover at least one tracked npm package-lock.json"
+    )
+    assert any(eco == "pip" for eco, _ in expected_targets), (
+        "Expected git ls-files to discover at least one tracked pip requirements-*.txt"
+    )
     found_targets: set[tuple[str, str]] = set()
 
     for entry in updates:
