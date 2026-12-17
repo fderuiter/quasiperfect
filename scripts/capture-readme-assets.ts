@@ -116,6 +116,7 @@ function replaceSvgTextById(
 }
 
 function syncSocialPreviewWithManifest(svgPath: string, manifestPath: string): {
+  svgContent: string;
   changed: boolean;
   expectedRatio: string;
   expectedFiles: string;
@@ -135,7 +136,12 @@ function syncSocialPreviewWithManifest(svgPath: string, manifestPath: string): {
   if (changed) {
     fs.writeFileSync(svgPath, updated, 'utf-8');
   }
-  return { changed, expectedRatio, expectedFiles };
+  return {
+    svgContent: verifySocialPreviewMatchesManifest(svgPath, manifestPath),
+    changed,
+    expectedRatio,
+    expectedFiles,
+  };
 }
 
 function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: string): string {
@@ -317,9 +323,9 @@ async function main(): Promise<void> {
     return;
   }
 
-  // Fail closed before launching the browser if social-preview.svg is out of sync.
+  // Synchronize social-preview.svg natively from manifest.json before rendering PNGs.
   const verifiedSocialSvg = fs.existsSync(socialSvgPath)
-    ? verifySocialPreviewMatchesManifest(socialSvgPath, PROOF_MANIFEST_PATH)
+    ? syncSocialPreviewWithManifest(socialSvgPath, PROOF_MANIFEST_PATH).svgContent
     : null;
 
   if (!fs.existsSync(DIST_DIR)) {

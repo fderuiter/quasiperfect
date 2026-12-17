@@ -20,9 +20,6 @@ export interface RaycastPocklingtonProps {
   compositenessWitnessTheorem: string;
   compositenessWitnessChecksum: string;
   compositenessWitnessUrl: string;
-  sidecarBundleTheorem: string;
-  sidecarBundleChecksum: string;
-  sidecarBundleUrl: string;
   mr20IsAxiomatic: boolean;
   prefixStopThreshold: number;
   factorizationUrl: string;
@@ -128,7 +125,7 @@ const STEPS = [
     id: 'certificate',
     label: 'Certify via Pocklington / BLS F^3 > n − 1 & Lean 4 validator CLI',
     summary:
-      'generate_and_verify_pocklington (factorization.rs) emits recursive Pocklington (F^2 > n − 1) and BLS (F^3 > n − 1) certificates, while sidecar resolution bundles bind unresolved/overflow discharges for compiled Lean 4 validator verification (checkPrimalityCert_sound, checkSidecarResolutionBundle_sound).',
+      'generate_and_verify_pocklington (factorization.rs) emits recursive Pocklington (F^2 > n − 1) and BLS (F^3 > n − 1) certificates for pure-kernel Lean 4 witness verification (checkPrimalityCert_sound).',
   },
 ] as const;
 
@@ -145,9 +142,6 @@ export default function RaycastPocklingtonIsland({
   compositenessWitnessTheorem,
   compositenessWitnessChecksum,
   compositenessWitnessUrl,
-  sidecarBundleTheorem,
-  sidecarBundleChecksum,
-  sidecarBundleUrl,
   mr20IsAxiomatic,
   prefixStopThreshold,
   factorizationUrl,
@@ -267,7 +261,7 @@ export default function RaycastPocklingtonIsland({
       codeRef: 'generate_and_verify_pocklington · validator CLI (TCB.md §3)',
       value: isAboveThreshold
         ? pocklington?.certified
-          ? `Certified prime (base a=${pocklington.base}, F^2 > n-1 / BLS F^3 > n-1, sidecar bundle verified by validator)`
+          ? `Certified prime (base a=${pocklington.base}, F^2 > n-1 / BLS F^3 > n-1, verified in Lean 4)`
           : 'Certificate check failed'
         : (candidate.compositenessWitness ??
           'Verified prime via recursive Pocklington / BLS cert (no compositeness witness)'),
@@ -536,7 +530,7 @@ export default function RaycastPocklingtonIsland({
             ≥ 2^64
           </text>
 
-          {/* Top-right: Arbitrary-Precision Compositeness Witness & Sidecar Path */}
+          {/* Top-right: Arbitrary-Precision Compositeness Witness Path */}
           <g opacity={!isAboveThreshold ? 1 : 0.45}>
             <rect
               x="466"
@@ -556,7 +550,7 @@ export default function RaycastPocklingtonIsland({
                 ? mrPasses
                   ? '✓ Prime certified · no compositeness witness'
                   : '✕ Arbitrary-precision witness verified in Lean 4'
-                : 'Decimal divisor / MR witness + sidecar bundle'}
+                : 'Decimal divisor / MR compositeness witness'}
             </text>
             <text x="635" y="86" text-anchor="middle" font-size="9.5" fill="#475569">
               Compiled Lean 4 validator CLI · Rust/Python outside TCB (TCB.md §3)
@@ -647,7 +641,7 @@ export default function RaycastPocklingtonIsland({
               Pocklington / BLS
             </text>
             <text x="725" y="210" text-anchor="middle" font-size="9.5" font-family="monospace" fill="#14532d">
-              {isAboveThreshold && pocklington?.certified ? '✓ F^2 / F^3 > n-1' : 'F^3 > n-1 · sidecar'}
+              {isAboveThreshold && pocklington?.certified ? '✓ F^2 / F^3 > n-1' : 'F^2 / F^3 > n-1'}
             </text>
             <text x="725" y="232" text-anchor="middle" font-size="9.5" fill="#14532d">
               validator CLI · TCB §3
@@ -735,10 +729,6 @@ export default function RaycastPocklingtonIsland({
             <code>{compositenessWitnessTheorem}</code>
           </a>{' '}
           (<span class="hash">{compositenessWitnessChecksum.slice(0, 12)}…</span>) ·{' '}
-          <a href={sidecarBundleUrl} rel="noopener noreferrer">
-            <code>{sidecarBundleTheorem}</code>
-          </a>{' '}
-          (<span class="hash">{sidecarBundleChecksum.slice(0, 12)}…</span>) ·{' '}
           <a href={factorizationUrl} rel="noopener noreferrer">
             <code>factorization.rs</code>
           </a>

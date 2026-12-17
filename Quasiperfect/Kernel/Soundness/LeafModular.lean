@@ -44,11 +44,7 @@ theorem checkLeaf_targetBound_sound {ctx : BranchCtx} {bound N : Nat}
     (h_qpn : IsQuasiperfect N) :
     False := by
   simp only [checkLeaf, nat_blt_eq_decide, decide_eq_true_eq] at hleaf
-  let s : SearchState :=
-    { n_l := ctx.forcedDiv, s_l := 0, last_idx := 0, factors := #[],
-      sigma_factors := #[], sigma_factors_u64 := #[], active_mask := #[],
-      sigma_mod24 := 0, sigma_mod72 := 0, sigma_mod5 := 0, sigma_chi16 := 0 }
-  have hgt : bound < N := ruleA_safe s bound N hleaf (forcedDiv_dvd hctx) h_qpn.1
+  have hgt : bound < N := Nat.lt_of_lt_of_le hleaf (Nat.le_of_dvd h_qpn.1 (forcedDiv_dvd hctx))
   omega
 
 

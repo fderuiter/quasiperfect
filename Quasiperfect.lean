@@ -48,7 +48,6 @@ import Quasiperfect.Kernel.Soundness.LeafModular
 import Quasiperfect.Kernel.Soundness.Leaves
 import Quasiperfect.Kernel.Soundness.Tree
 import Quasiperfect.Kernel.SoundnessTests
-import Quasiperfect.Kernel.StreamChecker
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.Kernel.WitnessCore
 import Quasiperfect.Kernel.WitnessSoundness

@@ -284,11 +284,7 @@ if (!proofsHtml.includes('id="proof-svg-title"')) {
   fail('Missing static SSR declarative SVG marker id="proof-svg-title" in proofs/index.html');
 }
 
-const requiredFoundationsTcbCitations = [
-  'checkPrimalityCert_sound',
-  'checkCompositenessWitness_sound',
-  'checkSidecarResolutionBundle_sound',
-];
+const requiredFoundationsTcbCitations = ['checkPrimalityCert_sound', 'checkCompositenessWitness_sound'];
 for (const token of requiredFoundationsTcbCitations) {
   if (!foundationsHtml.includes(token)) {
     fail(`Expected TCB witness soundness citation "${token}" missing from foundations/index.html`);
@@ -299,7 +295,6 @@ const requiredProofsTcbCitations = [
   'checkShardedCert_sound',
   'checkPrimalityCert_sound',
   'checkCompositenessWitness_sound',
-  'checkSidecarResolutionBundle_sound',
   'CertTree.shardRef',
 ];
 for (const token of requiredProofsTcbCitations) {

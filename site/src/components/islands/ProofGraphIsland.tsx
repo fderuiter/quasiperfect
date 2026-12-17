@@ -23,7 +23,6 @@ export interface ProofGraphProps {
   witnessSoundnessUrl: string;
   primalityCertTheoremName: string;
   compositenessWitnessTheoremName: string;
-  sidecarBundleTheoremName: string;
   schemaUrl: string;
   checkerUrl: string;
 }
@@ -160,7 +159,6 @@ export default function ProofGraphIsland({
   witnessSoundnessUrl,
   primalityCertTheoremName,
   compositenessWitnessTheoremName,
-  sidecarBundleTheoremName,
   schemaUrl,
   checkerUrl,
 }: ProofGraphProps) {
@@ -654,8 +652,7 @@ export default function ProofGraphIsland({
             </a>{' '}
             (<span class="hash">{witnessSoundnessChecksum.slice(0, 12)}…</span>:{' '}
             <code>{primalityCertTheoremName.split('.').pop()}</code>,{' '}
-            <code>{compositenessWitnessTheoremName.split('.').pop()}</code>,{' '}
-            <code>{sidecarBundleTheoremName.split('.').pop()}</code>)
+            <code>{compositenessWitnessTheoremName.split('.').pop()}</code>)
           </span>
         </div>
         <div class="cert-grid">

@@ -191,7 +191,7 @@ def emit_proof_tree(
                 prefix=format_branch_prefix(exact_vals),
             )
 
-        # 1. Target-bound overflow (`UALBF.Engine.ruleA_safe`).
+        # 1. Target-bound overflow (`UALBF.Certificate.Soundness.checkLeaf_targetBound_sound`).
         forced_div = prefix_prod
         for hp, hk in higher_divs:
             forced_div *= hp**hk

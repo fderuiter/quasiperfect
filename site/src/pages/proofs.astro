@@ -77,8 +77,7 @@ const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sou
 const checkShardedCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkShardedCert_sound');
 const primalityCertThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound');
 const compositenessWitnessThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound');
-const sidecarBundleThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkSidecarResolutionBundle_sound');
-if (!checkCertThm || !checkShardedCertThm || !primalityCertThm || !compositenessWitnessThm || !sidecarBundleThm) {
+if (!checkCertThm || !checkShardedCertThm || !primalityCertThm || !compositenessWitnessThm) {
   throw new Error('Required certificate or witness soundness theorems missing from proof_manifest.json');
 }
 const schemaUrl = theoremSourceUrl('UALBF/Certificate/Schema.lean');
@@ -201,7 +200,6 @@ const compactFfiBindings = proofManifest.cross_language_bindings
     witnessSoundnessUrl={witnessSoundnessUrl}
     primalityCertTheoremName={primalityCertThm.name}
     compositenessWitnessTheoremName={compositenessWitnessThm.name}
-    sidecarBundleTheoremName={sidecarBundleThm.name}
     schemaUrl={schemaUrl}
     checkerUrl={checkerUrl}
   />
