@@ -5,6 +5,9 @@ import Quasiperfect.Fixed64
 import Quasiperfect.BasicProperties
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.BaselineLowerBound
+import Quasiperfect.ValuationConservation
+import Quasiperfect.Kernel.ValuationOrderCore
+import Quasiperfect.ValuationOrderCert
 import Quasiperfect.Constants
 import Mathlib.Data.Rat.Defs
 import Mathlib.Data.Nat.Totient
@@ -2996,5 +2999,514 @@ theorem abundancy_overflow_proper_extension_not_qpn (b : UALBF.Bipartition)
   have h_qpn_eq : sigma b.N = 2 * b.N + 1 := h_qpn.2
   rw [h_sigma_mul, b.h_mul] at h_qpn_eq
   omega
+
+/-! ### Mod-9 (`N % 9 ∈ {1, 7}`) 1-Exempt-Prime Head-Product Ceilings (`7 ≤ p ≤ 251`) -/
+
+/-- Pure-kernel helper: numerator product `∏_{p ∈ L} p^(expFn p + 1)`. -/
+private def headProdNum (expFn : ℕ → ℕ) : List ℕ → ℕ
+  | [] => 1
+  | p :: ps => p ^ (expFn p + 1) * headProdNum expFn ps
+
+/-- Pure-kernel helper: denominator product `∏_{p ∈ L} (p^(expFn p + 1) - 1)`. -/
+private def headProdDen (expFn : ℕ → ℕ) : List ℕ → ℕ
+  | [] => 1
+  | p :: ps => (p ^ (expFn p + 1) - 1) * headProdDen expFn ps
+
+private lemma headProd_eq_div (expFn : ℕ → ℕ) :
+    ∀ L : List ℕ, L.Nodup → (∀ p ∈ L, 2 ≤ p) →
+      ∏ p ∈ L.toFinset, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1)) =
+        (headProdNum expFn L : ℚ) / (headProdDen expFn L : ℚ)
+  | [], _, _ => by simp [headProdNum, headProdDen]
+  | p :: ps, hnodup, hge2 => by
+    rw [List.nodup_cons] at hnodup
+    have hp_not_mem : p ∉ ps.toFinset := by
+      simpa [List.mem_toFinset] using hnodup.1
+    have hps_ge2 : ∀ q ∈ ps, 2 ≤ q := fun q hq => hge2 q (List.mem_cons_of_mem p hq)
+    have hp_ge2 : 2 ≤ p := hge2 p (List.mem_cons_self ..)
+    have hpow_ge1 : 1 ≤ p ^ (expFn p + 1) := Nat.one_le_pow _ _ (by omega)
+    have hcast_sub : ((p ^ (expFn p + 1) - 1 : ℕ) : ℚ) = (p : ℚ) ^ (expFn p + 1) - 1 := by
+      rw [Nat.cast_sub hpow_ge1, Nat.cast_pow, Nat.cast_one]
+    rw [List.toFinset_cons, Finset.prod_insert hp_not_mem,
+      headProd_eq_div expFn ps hnodup.2 hps_ge2]
+    change (p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1) *
+        ((headProdNum expFn ps : ℚ) / (headProdDen expFn ps : ℚ)) =
+      ((p ^ (expFn p + 1) * headProdNum expFn ps : ℕ) : ℚ) /
+        (((p ^ (expFn p + 1) - 1) * headProdDen expFn ps : ℕ) : ℚ)
+    rw [Nat.cast_mul, Nat.cast_mul, Nat.cast_pow, hcast_sub]
+    simp only [div_eq_mul_inv, mul_inv]
+    ring
+
+private lemma headProdDen_pos (expFn : ℕ → ℕ) :
+    ∀ L : List ℕ, (∀ p ∈ L, 2 ≤ p) → 0 < headProdDen expFn L
+  | [], _ => by simp [headProdDen]
+  | p :: ps, hge2 => by
+    unfold headProdDen
+    have hp_ge2 : 2 ≤ p := hge2 p (List.mem_cons_self ..)
+    have hpow_gt1 : 1 < p ^ (expFn p + 1) :=
+      one_lt_pow₀ (by omega : 1 < p) (Nat.succ_ne_zero _)
+    have hsub_pos : 0 < p ^ (expFn p + 1) - 1 := by omega
+    exact Nat.mul_pos hsub_pos (headProdDen_pos expFn ps (fun q hq => hge2 q (List.mem_cons_of_mem p hq)))
+
+private lemma headProd_lt_of_nat (expFn : ℕ → ℕ) {L : List ℕ} {num den : ℕ}
+    (hnodup : L.Nodup) (hge2 : ∀ p ∈ L, 2 ≤ p) (hden : 0 < den)
+    (hnat : den * headProdNum expFn L < num * headProdDen expFn L) :
+    ∏ p ∈ L.toFinset, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1)) <
+      (num : ℚ) / (den : ℚ) := by
+  rw [headProd_eq_div expFn L hnodup hge2]
+  have hden_q : (0 : ℚ) < (den : ℚ) := by exact_mod_cast hden
+  have hpd_q : (0 : ℚ) < (headProdDen expFn L : ℚ) := by
+    exact_mod_cast headProdDen_pos expFn L hge2
+  rw [div_lt_div_iff₀ hpd_q hden_q]
+  have hq : ((den * headProdNum expFn L : ℕ) : ℚ) < ((num * headProdDen expFn L : ℕ) : ℚ) := by
+    exact_mod_cast hnat
+  push_cast at hq
+  linarith
+
+/-- Lookup a certified unconditional valuation floor in `improvedPrimeFloorTable`, defaulting to `2`. -/
+private def headCertFloorAux (p : ℕ) : List UALBF.QPN.ValuationOrder.PrimeFloorEntry → ℕ
+  | [] => 2
+  | e :: rest => if e.p == p then e.floor else headCertFloorAux p rest
+
+/-- Certified valuation floor `max (headExpFloor div3 p) (certifiedFloor p)` using the
+    70-prime kernel-certified table `improvedPrimeFloorTable`. -/
+private def headExpFloorCert (div3 : Bool) (p : ℕ) : ℕ :=
+  Nat.max (headExpFloor div3 p)
+    (headCertFloorAux p UALBF.QPN.ValuationOrder.improvedPrimeFloorTable)
+
+/-- Certified upper-bound factor `p^(k(p)+1) / (p^(k(p)+1) - 1)` for a head prime `p`. -/
+private def headFactorCert (div3 : Bool) (p : ℕ) : ℚ :=
+  (p : ℚ) ^ (headExpFloorCert div3 p + 1) / ((p : ℚ) ^ (headExpFloorCert div3 p + 1) - 1)
+
+private lemma headCertFloorAux_le_factorization {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) :
+    ∀ table : List UALBF.QPN.ValuationOrder.PrimeFloorEntry,
+      (∀ e ∈ table, e.p ∈ N.primeFactors → e.floor ≤ N.factorization e.p) →
+      headCertFloorAux p table ≤ N.factorization p
+  | [], _ => qpn_factorization_ge_two h_qpn hp
+  | e :: rest, hsound => by
+    unfold headCertFloorAux
+    by_cases heq : (e.p == p) = true
+    · rw [if_pos heq]
+      have hep : e.p = p := beq_iff_eq.mp heq
+      rw [← hep]
+      exact hsound e (by simp) (hep.symm ▸ hp)
+    · rw [if_neg heq]
+      exact headCertFloorAux_le_factorization h_qpn hp rest
+        (fun e' he' => hsound e' (by simp [he']))
+
+private lemma headFactor_ge_one_of_exp (expFn : ℕ → ℕ) {p : ℕ} (hp : 2 ≤ p) :
+    (1 : ℚ) ≤ (p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1) := by
+  have hp_ge2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp
+  have h_gt1 : (1 : ℚ) < (p : ℚ) ^ (expFn p + 1) := by
+    calc (1 : ℚ) < (p : ℚ) := by linarith
+      _ = (p : ℚ) ^ 1 := (pow_one _).symm
+      _ ≤ (p : ℚ) ^ (expFn p + 1) := pow_le_pow_right₀ (by linarith) (by omega)
+  rw [le_div_iff₀ (by linarith)]
+  linarith
+
+private lemma headProd_mono_subset (expFn : ℕ → ℕ) {S T : Finset ℕ}
+    (hsub : S ⊆ T) (hT : ∀ p ∈ T, 2 ≤ p) :
+    ∏ p ∈ S, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1)) ≤
+      ∏ p ∈ T, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1)) := by
+  have h_eq :
+      ∏ p ∈ T, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1)) =
+      (∏ p ∈ T \ S, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1))) *
+      (∏ p ∈ S, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1))) :=
+    (Finset.prod_sdiff hsub).symm
+  have h_sdiff_ge1 :
+      (1 : ℚ) ≤ ∏ p ∈ T \ S, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1)) := by
+    calc (1 : ℚ) = ∏ _p ∈ T \ S, (1 : ℚ) := Finset.prod_const_one.symm
+      _ ≤ ∏ p ∈ T \ S, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1)) :=
+          Finset.prod_le_prod (fun _ _ => zero_le_one)
+            (fun p hp => headFactor_ge_one_of_exp expFn (hT p (Finset.mem_sdiff.mp hp).1))
+  have hS_pos :
+      (0 : ℚ) < ∏ p ∈ S, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1)) :=
+    Finset.prod_pos fun p hp =>
+      lt_of_lt_of_le zero_lt_one (headFactor_ge_one_of_exp expFn (hT p (hsub hp)))
+  calc ∏ p ∈ S, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1))
+      = 1 * ∏ p ∈ S, ((p : ℚ) ^ (expFn p + 1) / ((p : ℚ) ^ (expFn p + 1) - 1)) := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right h_sdiff_ge1 (le_of_lt hS_pos)
+    _ = _ := h_eq.symm
+
+/-- Explicit list of all 51 primes in `[7, 251]`. -/
+private def primes_7_251_list : List ℕ :=
+  [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, (42 + 1), 47, 53, 59, (60 + 1),
+   67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131,
+   137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199,
+   211, 223, 227, 229, 233, 239, 241, 251]
+
+private def checkPrimes7_251 : ℕ → Bool
+  | 0 => true
+  | n + 1 =>
+    (if decide (7 ≤ n) &&
+        (n == 7 || n == 11 || n == 13 ||
+          (n % 2 != 0 && n % 3 != 0 && n % 5 != 0 && n % 7 != 0 && n % 11 != 0 && n % 13 != 0))
+     then primes_7_251_list.contains n
+     else true) && checkPrimes7_251 n
+
+private lemma checkPrimes7_251_sound :
+    ∀ bound : ℕ, checkPrimes7_251 bound = true →
+      ∀ p < bound, 7 ≤ p →
+        (p = 7 ∨ p = 11 ∨ p = 13 ∨
+          (p % 2 ≠ 0 ∧ p % 3 ≠ 0 ∧ p % 5 ≠ 0 ∧ p % 7 ≠ 0 ∧ p % 11 ≠ 0 ∧ p % 13 ≠ 0)) →
+        p ∈ primes_7_251_list
+  | 0, _, p, hp, _, _ => by omega
+  | n + 1, hcheck, p, hp, hp7, hcond => by
+    unfold checkPrimes7_251 at hcheck
+    simp only [Bool.and_eq_true] at hcheck
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hp with hlt | rfl
+    · exact checkPrimes7_251_sound n hcheck.2 p hlt hp7 hcond
+    · have h1 := hcheck.1
+      have hcond_b :
+          (p == 7 || p == 11 || p == 13 ||
+            (p % 2 != 0 && p % 3 != 0 && p % 5 != 0 && p % 7 != 0 && p % 11 != 0 && p % 13 != 0)) = true := by
+        rcases hcond with rfl | rfl | rfl | ⟨h2, h3, h5, h7, h11, h13⟩
+        · decide
+        · decide
+        · decide
+        · simp [h3, h5, h7, h11, h13]; omega
+      simp only [hp7, decide_true, hcond_b, and_self, ↓reduceIte] at h1
+      exact List.contains_iff_mem.mp h1
+
+set_option maxRecDepth 2048 in
+private lemma checkPrimes7_251_ok : checkPrimes7_251 252 = true := by decide
+
+private lemma primes_7_251_sub :
+    Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 251) ⊆ primes_7_251_list.toFinset := by
+  intro p hp
+  rw [Finset.mem_filter] at hp
+  have hlo := (Finset.mem_Icc.mp hp.1).1
+  have hhi := (Finset.mem_Icc.mp hp.1).2
+  apply List.mem_toFinset.mpr
+  apply checkPrimes7_251_sound 252 checkPrimes7_251_ok p (by omega) hlo
+  by_cases h7 : p = 7
+  · exact Or.inl h7
+  by_cases h11 : p = 11
+  · exact Or.inr (Or.inl h11)
+  by_cases h13 : p = 13
+  · exact Or.inr (Or.inr (Or.inl h13))
+  have hge17 : 17 ≤ p := by
+    have hp_prime := hp.2
+    have hnot : p ≠ 8 ∧ p ≠ 9 ∧ p ≠ 10 ∧ p ≠ 12 ∧ p ≠ 14 ∧ p ≠ 15 ∧ p ≠ 16 := by
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+        (rintro rfl; exact absurd hp_prime (by decide))
+    omega
+  exact Or.inr (Or.inr (Or.inr (prime_ge17_not_dvd_small hp.2 hge17)))
+
+private lemma head_product_bound_div3_7_251_tight :
+    ∏ p ∈ primes_7_251_list.toFinset, headFactor true p < 1000381952 / 1000000000 := by
+  have h := headProd_lt_of_nat (headExpFloor true) (L := primes_7_251_list)
+    (num := 1000381952) (den := 1000000000) (by decide) (by decide) (by decide) (by decide)
+  exact h
+
+private lemma head_product_bound_div3_cert_7_251 :
+    ∏ p ∈ primes_7_251_list.toFinset, headFactorCert true p < 10002823281 / 10000000000 := by
+  have h := headProd_lt_of_nat (headExpFloorCert true) (L := primes_7_251_list)
+    (num := 10002823281) (den := 10000000000) (by decide) (by decide) (by decide) (by decide)
+  exact h
+
+/-- Worst-case 1-exempt-prime correction-factor ratio for `p ∈ [11, 251]` (excluding `p = 7`):
+    achieved at `p₀ = 31`, where `headFactor false 31 / headFactor true 31 = 954305 / 954273`. -/
+private lemma headFactor_exempt_ratio_le_31 {p : ℕ} (hp : p ∈ primes_7_251_list) (hp7 : p ≠ 7) :
+    headFactor false p ≤ (954305 / 954273 : ℚ) * headFactor true p := by
+  have hcheck :
+      ∀ q ∈ primes_7_251_list, q ≠ 7 →
+        954273 * q ^ (headExpFloor false q + 1) * (q ^ (headExpFloor true q + 1) - 1) ≤
+          954305 * q ^ (headExpFloor true q + 1) * (q ^ (headExpFloor false q + 1) - 1) := by
+    decide
+  have hnat := hcheck p hp hp7
+  have hp_ge2 : 2 ≤ p := (by decide : ∀ q ∈ primes_7_251_list, 2 ≤ q) p hp
+  have h1 : 1 < p ^ (headExpFloor false p + 1) :=
+    one_lt_pow₀ (by omega : 1 < p) (Nat.succ_ne_zero _)
+  have h2 : 1 < p ^ (headExpFloor true p + 1) :=
+    one_lt_pow₀ (by omega : 1 < p) (Nat.succ_ne_zero _)
+  have hden1 : (0 : ℚ) < (p : ℚ) ^ (headExpFloor false p + 1) - 1 := by
+    have : (1 : ℚ) < (p : ℚ) ^ (headExpFloor false p + 1) := by exact_mod_cast h1
+    linarith
+  have hden2 : (0 : ℚ) < (p : ℚ) ^ (headExpFloor true p + 1) - 1 := by
+    have : (1 : ℚ) < (p : ℚ) ^ (headExpFloor true p + 1) := by exact_mod_cast h2
+    linarith
+  have hq :
+      (954273 : ℚ) * (p : ℚ) ^ (headExpFloor false p + 1) *
+        ((p : ℚ) ^ (headExpFloor true p + 1) - 1) ≤
+      (954305 : ℚ) * (p : ℚ) ^ (headExpFloor true p + 1) *
+        ((p : ℚ) ^ (headExpFloor false p + 1) - 1) := by
+    have h' :
+        ((954273 * p ^ (headExpFloor false p + 1) * (p ^ (headExpFloor true p + 1) - 1) : ℕ) : ℚ) ≤
+        ((954305 * p ^ (headExpFloor true p + 1) * (p ^ (headExpFloor false p + 1) - 1) : ℕ) : ℚ) := by
+      exact_mod_cast hnat
+    have hsub1 : ((p ^ (headExpFloor false p + 1) - 1 : ℕ) : ℚ) =
+        (p : ℚ) ^ (headExpFloor false p + 1) - 1 := by
+      rw [Nat.cast_sub (by omega), Nat.cast_pow, Nat.cast_one]
+    have hsub2 : ((p ^ (headExpFloor true p + 1) - 1 : ℕ) : ℚ) =
+        (p : ℚ) ^ (headExpFloor true p + 1) - 1 := by
+      rw [Nat.cast_sub (by omega), Nat.cast_pow, Nat.cast_one]
+    simpa [Nat.cast_mul, Nat.cast_pow, hsub1, hsub2] using h'
+  unfold headFactor
+  rw [div_le_iff₀ hden1]
+  have hmul :
+      (954305 / 954273 : ℚ) *
+          ((p : ℚ) ^ (headExpFloor true p + 1) / ((p : ℚ) ^ (headExpFloor true p + 1) - 1)) *
+          ((p : ℚ) ^ (headExpFloor false p + 1) - 1) =
+        ((954305 : ℚ) * (p : ℚ) ^ (headExpFloor true p + 1) *
+            ((p : ℚ) ^ (headExpFloor false p + 1) - 1)) /
+          ((954273 : ℚ) * ((p : ℚ) ^ (headExpFloor true p + 1) - 1)) := by
+    field_simp [hden2.ne']
+  rw [hmul, le_div_iff₀ (mul_pos (by norm_num) hden2)]
+  linarith
+
+/-- Certified-floor worst-case 1-exempt-prime correction-factor ratio for `p ∈ [11, 251]`
+    (excluding `p = 7`): also achieved at `p₀ = 31` (`954305 / 954273`). -/
+private lemma headFactorCert_exempt_ratio_le_31 {p : ℕ} (hp : p ∈ primes_7_251_list) (hp7 : p ≠ 7) :
+    headFactorCert false p ≤ (954305 / 954273 : ℚ) * headFactorCert true p := by
+  have hcheck :
+      ∀ q ∈ primes_7_251_list, q ≠ 7 →
+        954273 * q ^ (headExpFloorCert false q + 1) * (q ^ (headExpFloorCert true q + 1) - 1) ≤
+          954305 * q ^ (headExpFloorCert true q + 1) * (q ^ (headExpFloorCert false q + 1) - 1) := by
+    decide
+  have hnat := hcheck p hp hp7
+  have hp_ge2 : 2 ≤ p := (by decide : ∀ q ∈ primes_7_251_list, 2 ≤ q) p hp
+  have h1 : 1 < p ^ (headExpFloorCert false p + 1) :=
+    one_lt_pow₀ (by omega : 1 < p) (Nat.succ_ne_zero _)
+  have h2 : 1 < p ^ (headExpFloorCert true p + 1) :=
+    one_lt_pow₀ (by omega : 1 < p) (Nat.succ_ne_zero _)
+  have hden1 : (0 : ℚ) < (p : ℚ) ^ (headExpFloorCert false p + 1) - 1 := by
+    have : (1 : ℚ) < (p : ℚ) ^ (headExpFloorCert false p + 1) := by exact_mod_cast h1
+    linarith
+  have hden2 : (0 : ℚ) < (p : ℚ) ^ (headExpFloorCert true p + 1) - 1 := by
+    have : (1 : ℚ) < (p : ℚ) ^ (headExpFloorCert true p + 1) := by exact_mod_cast h2
+    linarith
+  have hq :
+      (954273 : ℚ) * (p : ℚ) ^ (headExpFloorCert false p + 1) *
+        ((p : ℚ) ^ (headExpFloorCert true p + 1) - 1) ≤
+      (954305 : ℚ) * (p : ℚ) ^ (headExpFloorCert true p + 1) *
+        ((p : ℚ) ^ (headExpFloorCert false p + 1) - 1) := by
+    have h' :
+        ((954273 * p ^ (headExpFloorCert false p + 1) * (p ^ (headExpFloorCert true p + 1) - 1) : ℕ) : ℚ) ≤
+        ((954305 * p ^ (headExpFloorCert true p + 1) * (p ^ (headExpFloorCert false p + 1) - 1) : ℕ) : ℚ) := by
+      exact_mod_cast hnat
+    have hsub1 : ((p ^ (headExpFloorCert false p + 1) - 1 : ℕ) : ℚ) =
+        (p : ℚ) ^ (headExpFloorCert false p + 1) - 1 := by
+      rw [Nat.cast_sub (by omega), Nat.cast_pow, Nat.cast_one]
+    have hsub2 : ((p ^ (headExpFloorCert true p + 1) - 1 : ℕ) : ℚ) =
+        (p : ℚ) ^ (headExpFloorCert true p + 1) - 1 := by
+      rw [Nat.cast_sub (by omega), Nat.cast_pow, Nat.cast_one]
+    simpa [Nat.cast_mul, Nat.cast_pow, hsub1, hsub2] using h'
+  unfold headFactorCert
+  rw [div_le_iff₀ hden1]
+  have hmul :
+      (954305 / 954273 : ℚ) *
+          ((p : ℚ) ^ (headExpFloorCert true p + 1) / ((p : ℚ) ^ (headExpFloorCert true p + 1) - 1)) *
+          ((p : ℚ) ^ (headExpFloorCert false p + 1) - 1) =
+        ((954305 : ℚ) * (p : ℚ) ^ (headExpFloorCert true p + 1) *
+            ((p : ℚ) ^ (headExpFloorCert false p + 1) - 1)) /
+          ((954273 : ℚ) * ((p : ℚ) ^ (headExpFloorCert true p + 1) - 1)) := by
+    field_simp [hden2.ne']
+  rw [hmul, le_div_iff₀ (mul_pos (by norm_num) hden2)]
+  linarith
+
+/-- Generic 1-exempt-prime head-product inequality: if every `p ∈ S \ {p₀}` has
+    `f p ≤ g p` and `p₀` (when in `S`) has `f p₀ ≤ R * g p₀` with `1 ≤ R`, then
+    `∏ p ∈ S, f p ≤ R * ∏ p ∈ S, g p`. -/
+private lemma prod_le_one_exempt {S : Finset ℕ} {f g : ℕ → ℚ} {p₀ : ℕ} {R : ℚ}
+    (hR : 1 ≤ R)
+    (hf_nonneg : ∀ p ∈ S, 0 ≤ f p)
+    (hg_nonneg : ∀ p ∈ S, 0 ≤ g p)
+    (hnormal : ∀ p ∈ S, p ≠ p₀ → f p ≤ g p)
+    (hexempt : p₀ ∈ S → f p₀ ≤ R * g p₀) :
+    ∏ p ∈ S, f p ≤ R * ∏ p ∈ S, g p := by
+  by_cases hp₀ : p₀ ∈ S
+  · have hsplit_f : ∏ p ∈ S, f p = f p₀ * ∏ p ∈ S.erase p₀, f p :=
+      (Finset.mul_prod_erase S f hp₀).symm
+    have hsplit_g : ∏ p ∈ S, g p = g p₀ * ∏ p ∈ S.erase p₀, g p :=
+      (Finset.mul_prod_erase S g hp₀).symm
+    have hrest : ∏ p ∈ S.erase p₀, f p ≤ ∏ p ∈ S.erase p₀, g p :=
+      Finset.prod_le_prod
+        (fun p hp => hf_nonneg p (Finset.mem_erase.mp hp).2)
+        (fun p hp => hnormal p (Finset.mem_erase.mp hp).2 (Finset.mem_erase.mp hp).1)
+    have hrest_nonneg : 0 ≤ ∏ p ∈ S.erase p₀, f p :=
+      Finset.prod_nonneg (fun p hp => hf_nonneg p (Finset.mem_erase.mp hp).2)
+    have hRg_nonneg : 0 ≤ R * g p₀ :=
+      mul_nonneg (le_trans zero_le_one hR) (hg_nonneg p₀ hp₀)
+    rw [hsplit_f, hsplit_g, ← mul_assoc]
+    exact mul_le_mul (hexempt hp₀) hrest hrest_nonneg hRg_nonneg
+  · have hall : ∏ p ∈ S, f p ≤ ∏ p ∈ S, g p :=
+      Finset.prod_le_prod hf_nonneg (fun p hp => hnormal p hp (fun h => hp₀ (h ▸ hp)))
+    have hg_prod_nonneg : 0 ≤ ∏ p ∈ S, g p := Finset.prod_nonneg hg_nonneg
+    calc ∏ p ∈ S, f p
+        ≤ 1 * ∏ p ∈ S, g p := by simpa only [one_mul] using hall
+      _ ≤ R * ∏ p ∈ S, g p := mul_le_mul_of_nonneg_right hR hg_prod_nonneg
+
+private lemma qpn_head_exp_floor_true_of_mod3 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) (hmod3 : p % 3 = 1 → 4 ≤ N.factorization p) :
+    headExpFloor true p ≤ N.factorization p := by
+  unfold headExpFloor
+  split_ifs with h85 h83 h31
+  · exact val_ge_6_of_mod8_5 h_qpn hp h85
+  · have hge2 := qpn_factorization_ge_two h_qpn hp
+    have h4 := qpn_exp_mod8_3 h_qpn hp h83
+    omega
+  · simp only [Bool.true_and, decide_eq_true_eq] at h31
+    exact hmod3 h31
+  · exact qpn_factorization_ge_two h_qpn hp
+
+/-- **Mod-9 (`N % 9 ∈ {1, 7}`) 1-exempt-prime head-product ceiling (`7 ≤ p ≤ 251`, base floors)**:
+    wires `qpn_mod_nine_one_or_seven_unique_prime` into the `7 ≤ p ≤ 251` correction-factor
+    product. Whenever `7 ∈ S → 4 ≤ v_7(N)` (covering `p₀ ≠ 7`, `7 ∤ N`, and `19 ∣ N` via
+    `val_7_ge_4_of_div_19`), the head-product excess drops from `3,288.83 ppm` to at most
+    `415.50 ppm` (`< 100041550 / 100000000`). -/
+@[ualbf_core_theorem]
+theorem head_product_bound_mod_nine_one_or_seven_ge7_251 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7)
+    (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
+    (hS_range : ∀ p ∈ S, 7 ≤ p ∧ p ≤ 251)
+    (h7 : 7 ∈ S → 4 ≤ N.factorization 7) :
+    ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      100041550 / 100000000 := by
+  obtain ⟨p₀, _, _, _, hother, _⟩ :=
+    UALBF.QPN.ValuationConservation.qpn_mod_nine_one_or_seven_unique_prime h_qpn hmod
+  have hS_primes : S ⊆ primes_7_251_list.toFinset := by
+    intro p hp
+    apply primes_7_251_sub
+    rw [Finset.mem_filter]
+    exact ⟨Finset.mem_Icc.mpr (hS_range p hp), (Nat.mem_primeFactors.mp (hS_sub hp)).1⟩
+  have h1 :
+      ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) ≤
+        (954305 / 954273 : ℚ) * ∏ p ∈ S, headFactor true p := by
+    apply prod_le_one_exempt (p₀ := p₀) (by norm_num)
+    · intro p hp
+      exact le_of_lt (correction_factor_pos (Nat.mem_primeFactors.mp (hS_sub hp)).1)
+    · intro p hp
+      exact le_of_lt (headFactor_pos true (Nat.mem_primeFactors.mp (hS_sub hp)).1)
+    · intro p hp hne
+      exact correction_factor_le_pow_factor (Nat.mem_primeFactors.mp (hS_sub hp)).1
+        (qpn_head_exp_floor_true_of_mod3 h_qpn (hS_sub hp) (fun h31 => hother p (hS_sub hp) hne h31))
+    · intro hp₀S
+      by_cases hp7 : p₀ = 7
+      · subst hp7
+        have hle := correction_factor_le_pow_factor (Nat.mem_primeFactors.mp (hS_sub hp₀S)).1
+          (qpn_head_exp_floor_true_of_mod3 h_qpn (hS_sub hp₀S) (fun _ => h7 hp₀S))
+        have hpos := le_of_lt (headFactor_pos true (Nat.mem_primeFactors.mp (hS_sub hp₀S)).1)
+        calc ((7 ^ (N.factorization 7 + 1) : ℚ) / (7 ^ (N.factorization 7 + 1) - 1))
+            ≤ headFactor true 7 := hle
+          _ = 1 * headFactor true 7 := (one_mul _).symm
+          _ ≤ (954305 / 954273 : ℚ) * headFactor true 7 :=
+              mul_le_mul_of_nonneg_right (by norm_num) hpos
+      · have hle_false := correction_factor_le_pow_factor (Nat.mem_primeFactors.mp (hS_sub hp₀S)).1
+          (qpn_head_exp_floor_coprime3 h_qpn (hS_sub hp₀S))
+        exact le_trans hle_false
+          (headFactor_exempt_ratio_le_31 (List.mem_toFinset.mp (hS_primes hp₀S)) hp7)
+  have h2 : ∏ p ∈ S, headFactor true p ≤ ∏ p ∈ primes_7_251_list.toFinset, headFactor true p :=
+    headProd_mono_subset (headExpFloor true) hS_primes (by decide)
+  have h3 := head_product_bound_div3_7_251_tight
+  calc ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+      ≤ (954305 / 954273 : ℚ) * ∏ p ∈ S, headFactor true p := h1
+    _ ≤ (954305 / 954273 : ℚ) * ∏ p ∈ primes_7_251_list.toFinset, headFactor true p :=
+        mul_le_mul_of_nonneg_left h2 (by norm_num)
+    _ < (954305 / 954273 : ℚ) * (1000381952 / 1000000000) :=
+        mul_lt_mul_of_pos_left h3 (by norm_num)
+    _ < 100041550 / 100000000 := by norm_num
+
+/-- **Mod-9 (`N % 9 ∈ {1, 7}`) 1-exempt-prime head-product ceiling (`7 ≤ p ≤ 251`, certified floors)**:
+    combines `qpn_mod_nine_one_or_seven_unique_prime` with the 70-prime certified floor table
+    `improvedPrimeFloorTable_sound`. Whenever `7 ∈ S → 4 ≤ v_7(N)` (covering `p₀ ≠ 7`, `7 ∤ N`,
+    and `19 ∣ N` via `val_7_ge_4_of_div_19`), the `7 ≤ p ≤ 251` excess drops from `3,288.83 ppm`
+    to `315.871 ppm` (`< 1000315871 / 1000000000`). -/
+@[ualbf_core_theorem]
+theorem head_product_bound_mod_nine_one_or_seven_cert_ge7_251 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7)
+    (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
+    (hS_range : ∀ p ∈ S, 7 ≤ p ∧ p ≤ 251)
+    (h7 : 7 ∈ S → 4 ≤ N.factorization 7) :
+    ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      1000315871 / 1000000000 := by
+  obtain ⟨p₀, _, _, _, hother, _⟩ :=
+    UALBF.QPN.ValuationConservation.qpn_mod_nine_one_or_seven_unique_prime h_qpn hmod
+  have hS_primes : S ⊆ primes_7_251_list.toFinset := by
+    intro p hp
+    apply primes_7_251_sub
+    rw [Finset.mem_filter]
+    exact ⟨Finset.mem_Icc.mpr (hS_range p hp), (Nat.mem_primeFactors.mp (hS_sub hp)).1⟩
+  have hcert_le : ∀ p ∈ N.primeFactors,
+      headCertFloorAux p UALBF.QPN.ValuationOrder.improvedPrimeFloorTable ≤ N.factorization p := by
+    intro p hp
+    exact headCertFloorAux_le_factorization h_qpn hp
+      UALBF.QPN.ValuationOrder.improvedPrimeFloorTable
+      (fun e he hmem => UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_sound e he h_qpn hmem)
+  have h1 :
+      ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) ≤
+        (954305 / 954273 : ℚ) * ∏ p ∈ S, headFactorCert true p := by
+    apply prod_le_one_exempt (p₀ := p₀) (by norm_num)
+    · intro p hp
+      exact le_of_lt (correction_factor_pos (Nat.mem_primeFactors.mp (hS_sub hp)).1)
+    · intro p hp
+      have hp2 := (Nat.mem_primeFactors.mp (hS_sub hp)).1.two_le
+      exact le_trans zero_le_one (headFactor_ge_one_of_exp (headExpFloorCert true) hp2)
+    · intro p hp hne
+      have hfloor : headExpFloorCert true p ≤ N.factorization p :=
+        Nat.max_le.mpr
+          ⟨qpn_head_exp_floor_true_of_mod3 h_qpn (hS_sub hp)
+              (fun h31 => hother p (hS_sub hp) hne h31),
+           hcert_le p (hS_sub hp)⟩
+      exact correction_factor_le_pow_factor (Nat.mem_primeFactors.mp (hS_sub hp)).1 hfloor
+    · intro hp₀S
+      by_cases hp7 : p₀ = 7
+      · subst hp7
+        have hfloor : headExpFloorCert true 7 ≤ N.factorization 7 :=
+          Nat.max_le.mpr
+            ⟨qpn_head_exp_floor_true_of_mod3 h_qpn (hS_sub hp₀S) (fun _ => h7 hp₀S),
+             hcert_le 7 (hS_sub hp₀S)⟩
+        have hle := correction_factor_le_pow_factor (Nat.mem_primeFactors.mp (hS_sub hp₀S)).1 hfloor
+        have hpos : (0 : ℚ) ≤ headFactorCert true 7 :=
+          le_trans zero_le_one
+            (headFactor_ge_one_of_exp (headExpFloorCert true) (by decide))
+        calc ((7 ^ (N.factorization 7 + 1) : ℚ) / (7 ^ (N.factorization 7 + 1) - 1))
+            ≤ headFactorCert true 7 := hle
+          _ = 1 * headFactorCert true 7 := (one_mul _).symm
+          _ ≤ (954305 / 954273 : ℚ) * headFactorCert true 7 :=
+              mul_le_mul_of_nonneg_right (by norm_num) hpos
+      · have hfloor_false : headExpFloorCert false p₀ ≤ N.factorization p₀ :=
+          Nat.max_le.mpr
+            ⟨qpn_head_exp_floor_coprime3 h_qpn (hS_sub hp₀S),
+             hcert_le p₀ (hS_sub hp₀S)⟩
+        have hle_false :=
+          correction_factor_le_pow_factor (Nat.mem_primeFactors.mp (hS_sub hp₀S)).1 hfloor_false
+        exact le_trans hle_false
+          (headFactorCert_exempt_ratio_le_31 (List.mem_toFinset.mp (hS_primes hp₀S)) hp7)
+  have h2 :
+      ∏ p ∈ S, headFactorCert true p ≤ ∏ p ∈ primes_7_251_list.toFinset, headFactorCert true p :=
+    headProd_mono_subset (headExpFloorCert true) hS_primes (by decide)
+  have h3 := head_product_bound_div3_cert_7_251
+  calc ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+      ≤ (954305 / 954273 : ℚ) * ∏ p ∈ S, headFactorCert true p := h1
+    _ ≤ (954305 / 954273 : ℚ) * ∏ p ∈ primes_7_251_list.toFinset, headFactorCert true p :=
+        mul_le_mul_of_nonneg_left h2 (by norm_num)
+    _ < (954305 / 954273 : ℚ) * (10002823281 / 10000000000) :=
+        mul_lt_mul_of_pos_left h3 (by norm_num)
+    _ < 1000315871 / 1000000000 := by norm_num
+
+/-- Corollary for `N % 9 ∈ {1, 7}` and `7 ∤ N` (so `p₀ ≠ 7`): the `7 ≤ p ≤ 251` head-product
+    excess is `< 415.50 ppm` (base) and `< 315.871 ppm` (certified floors). -/
+@[ualbf_core_theorem]
+theorem head_product_bound_mod_nine_not_div_7_ge7_251 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7) (h7 : ¬ (7 ∣ N))
+    (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
+    (hS_range : ∀ p ∈ S, 7 ≤ p ∧ p ≤ 251) :
+    ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      1000315871 / 1000000000 :=
+  head_product_bound_mod_nine_one_or_seven_cert_ge7_251 h_qpn hmod S hS_sub hS_range
+    (fun h7S => False.elim (h7 (Nat.dvd_of_mem_primeFactors (hS_sub h7S))))
+
+/-- Corollary for `N % 9 ∈ {1, 7}` and `19 ∣ N` (lifting `v_7(N) ≥ 4` via `val_7_ge_4_of_div_19`):
+    the `7 ≤ p ≤ 251` head-product excess is `< 315.871 ppm` (certified floors). -/
+@[ualbf_core_theorem]
+theorem head_product_bound_mod_nine_div_19_ge7_251 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7) (h19 : 19 ∣ N)
+    (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
+    (hS_range : ∀ p ∈ S, 7 ≤ p ∧ p ≤ 251) :
+    ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
+      1000315871 / 1000000000 :=
+  head_product_bound_mod_nine_one_or_seven_cert_ge7_251 h_qpn hmod S hS_sub hS_range
+    (fun h7S => val_7_ge_4_of_div_19 h_qpn (Nat.dvd_of_mem_primeFactors (hS_sub h7S)) h19)
 
 end UALBF.QPN.AbundancyBound

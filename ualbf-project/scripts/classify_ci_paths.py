@@ -211,6 +211,8 @@ ROUTING_RULES: tuple[PathRule, ...] = (
             {
                 ".github/workflows/pages.yml",
                 ".github/workflows/auto-merge.yml",
+                ".github/workflows/cancel-closed-pr-ci.yml",
+                ".github/workflows/cancel-closed-pr-auto-merge.yml",
                 ".github/workflows/readme-maintenance.yml",
                 "pyproject.toml",
                 "ualbf-project/reference_search.py",

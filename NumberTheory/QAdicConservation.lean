@@ -132,6 +132,16 @@ theorem finset_sum_ge_two_elim {α : Type*} [DecidableEq α] {s : Finset α} {f 
     obtain ⟨hne12, hx₂⟩ := Finset.mem_erase.mp hx₂_mem
     exact ⟨x₁, hx₁, x₂, hx₂, hne12.symm, hfx₁, hfx₂⟩
 
+/-- The number of elements in `s` with `1 ≤ f x` is at most `∑ x ∈ s, f x`. -/
+theorem finset_sum_card_pos_le {α : Type*} [DecidableEq α] {s : Finset α} {f : α → ℕ} :
+    (s.filter (fun x => 1 ≤ f x)).card ≤ ∑ x ∈ s, f x := by
+  calc (s.filter (fun x => 1 ≤ f x)).card
+      = ∑ _x ∈ s.filter (fun x => 1 ≤ f x), 1 := by simp
+    _ ≤ ∑ x ∈ s.filter (fun x => 1 ≤ f x), f x :=
+        Finset.sum_le_sum (fun x hx => (Finset.mem_filter.mp hx).2)
+    _ ≤ ∑ x ∈ s, f x :=
+        Finset.sum_le_sum_of_subset (Finset.filter_subset _ s)
+
 /-! ### Part 3: Generic Uniqueness and Multiplicity Templates -/
 
 /-- **General `q`-adic uniqueness template**:
@@ -270,6 +280,77 @@ theorem sigma_factorization_ge_two_dichotomy {n q : ℕ}
     exact ⟨p₁, hp₁, p₂, hp₂, hne, hd1, hd2⟩
   · exact Or.inr ⟨p, hp, hge2⟩
 
+/-- **General `q`-adic active-prime cardinality cap**:
+    if `n ≠ 0` and `v_q(σ(n)) = k`, then at most `k` prime factors `p ∈ n.primeFactors`
+    satisfy `1 ≤ v_q(σ(p^{v_p(n)}))`, while every other `p ∈ n.primeFactors` satisfies
+    `v_q(σ(p^{v_p(n)})) = 0`. -/
+@[ualbf_core_theorem]
+theorem sigma_active_primes_card_le {n q k : ℕ}
+    (hn : n ≠ 0) (hval : (sigma n).factorization q = k) :
+    (n.primeFactors.filter
+      (fun p => 1 ≤ (sigma (p ^ n.factorization p)).factorization q)).card ≤ k ∧
+    ∀ p ∈ n.primeFactors,
+      p ∉ n.primeFactors.filter
+        (fun p => 1 ≤ (sigma (p ^ n.factorization p)).factorization q) →
+      (sigma (p ^ n.factorization p)).factorization q = 0 := by
+  constructor
+  · calc (n.primeFactors.filter
+            (fun p => 1 ≤ (sigma (p ^ n.factorization p)).factorization q)).card
+        ≤ ∑ p ∈ n.primeFactors, (sigma (p ^ n.factorization p)).factorization q :=
+          finset_sum_card_pos_le
+      _ = (sigma n).factorization q := (factorization_sigma hn).symm
+      _ = k := hval
+  · intro p hp hnot
+    simp only [Finset.mem_filter, not_and, not_le] at hnot
+    have hlt := hnot hp
+    omega
+
+/-- **General odd-prime `v_q(σ(n)) = 0` exclusion template**:
+    if `n ≠ 0`, `q` is an odd prime, and `v_q(σ(n)) = 0`, then every prime factor
+    `p ∈ n.primeFactors` has `v_q(σ(p^{v_p(n)})) = 0`, ruling out both
+    `q ∣ p - 1 ∧ q ∣ v_p(n) + 1` and `¬ (q ∣ p - 1) ∧ orderOf (p : ZMod q) ∣ v_p(n) + 1`. -/
+@[ualbf_core_theorem]
+theorem sigma_exponent_exclusion_of_factorization_eq_zero {n q : ℕ}
+    (hn : n ≠ 0) (hq : q.Prime) (_hq_odd : q ≠ 2)
+    (hval : (sigma n).factorization q = 0) :
+    ∀ p ∈ n.primeFactors,
+      (sigma (p ^ n.factorization p)).factorization q = 0 ∧
+      (q ∣ p - 1 → ¬ (q ∣ n.factorization p + 1)) ∧
+      (¬ (q ∣ p - 1) → ¬ (orderOf (p : ZMod q) ∣ n.factorization p + 1)) := by
+  have hsum : ∑ p ∈ n.primeFactors, (sigma (p ^ n.factorization p)).factorization q = 0 := by
+    rw [← factorization_sigma hn, hval]
+  intro p hp
+  have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp
+  have hzero : (sigma (p ^ n.factorization p)).factorization q = 0 := by
+    have hle : (sigma (p ^ n.factorization p)).factorization q ≤
+        ∑ r ∈ n.primeFactors, (sigma (r ^ n.factorization r)).factorization q :=
+      Finset.single_le_sum (f := fun r => (sigma (r ^ n.factorization r)).factorization q)
+        (fun _ _ => Nat.zero_le _) hp
+    omega
+  have hq_ndvd_sp : ¬ (q ∣ sigma (p ^ n.factorization p)) := by
+    intro hdiv
+    have hge1 : 1 ≤ (sigma (p ^ n.factorization p)).factorization q :=
+      (hq.pow_dvd_iff_le_factorization (sigma_prime_pow_ne_zero hp_prime)).mp (by simpa using hdiv)
+    omega
+  refine ⟨hzero, ?_, ?_⟩
+  · intro hdvd hq_k
+    exact hq_ndvd_sp ((prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one hp_prime hq hdvd).mpr hq_k)
+  · intro hndvd hord
+    by_cases hqp : q = p
+    · subst hqp
+      haveI : Fact q.Prime := ⟨hq⟩
+      have hord0 : orderOf (q : ZMod q) = 0 := by
+        rw [ZMod.natCast_self]
+        refine orderOf_eq_zero_iff.mpr (fun hfin => ?_)
+        rw [isOfFinOrder_iff_pow_eq_one] at hfin
+        obtain ⟨m, hm, hpow⟩ := hfin
+        rw [zero_pow hm.ne'] at hpow
+        exact zero_ne_one hpow
+      rw [hord0, zero_dvd_iff] at hord
+      exact Nat.succ_ne_zero _ hord
+    · exact hq_ndvd_sp
+        ((prime_dvd_sigma_prime_pow_iff_orderOf_dvd hp_prime hq hqp hndvd).mpr hord)
+
 /-! ### Part 4: Pure Modular Valuation Criteria for `2 * N + 1` -/
 
 /-- Modular criterion for exact valuation `v_q(2N + 1) = 1`:
@@ -337,5 +418,44 @@ theorem factorization_two_mul_add_one_three_ge_two_of_mod_nine_four {N : ℕ} (h
     2 ≤ (2 * N + 1).factorization 3 := by
   have h9 : 3 ^ 2 ∣ 2 * N + 1 := by omega
   exact (Nat.prime_three.pow_dvd_iff_le_factorization (by omega)).mp h9
+
+/-- When `N % 27 ∈ {4, 22}`, exact 3-adic valuation is `v_3(2N + 1) = 2`. -/
+@[ualbf_core_theorem]
+theorem factorization_two_mul_add_one_three_eq_two_of_mod_27 {N : ℕ}
+    (hmod : N % 27 = 4 ∨ N % 27 = 22) :
+    (2 * N + 1).factorization 3 = 2 := by
+  have h9 : 3 ^ 2 ∣ 2 * N + 1 := by rcases hmod with h | h <;> omega
+  have h27 : ¬ (3 ^ 3 ∣ 2 * N + 1) := by rcases hmod with h | h <;> omega
+  have hge2 : 2 ≤ (2 * N + 1).factorization 3 :=
+    (Nat.prime_three.pow_dvd_iff_le_factorization (by omega)).mp h9
+  have hlt3 : ¬ (3 ≤ (2 * N + 1).factorization 3) := by
+    intro hge3
+    exact h27 ((Nat.prime_three.pow_dvd_iff_le_factorization (by omega)).mpr hge3)
+  omega
+
+/-- Modular criterion for zero valuation `v_q(2N + 1) = 0`:
+    for any odd prime `q`, if `N % q ≠ q / 2`, then `(2 * N + 1).factorization q = 0`. -/
+@[ualbf_core_theorem]
+theorem factorization_two_mul_add_one_eq_zero_of_mod {N q : ℕ}
+    (hq : q.Prime) (hq_odd : q ≠ 2) (hmod : N % q ≠ q / 2) :
+    (2 * N + 1).factorization q = 0 := by
+  have hndiv : ¬ (q ∣ 2 * N + 1) := by
+    intro hdvd
+    obtain ⟨k, hk⟩ := hq.odd_of_ne_two hq_odd
+    have hrem : (2 * N + 1) % q = 0 := Nat.mod_eq_zero_of_dvd hdvd
+    have hN_lt : N % q < q := Nat.mod_lt N hq.pos
+    have h2N : (2 * (N % q) + 1) % q = 0 := by
+      have h1 : 2 * N + 1 = q * (2 * (N / q)) + (2 * (N % q) + 1) := by
+        have hdm := Nat.div_add_mod N q
+        linarith
+      rw [h1, Nat.mul_add_mod] at hrem
+      exact hrem
+    obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h2N
+    have ht_pos : t ≠ 0 := by intro ht0; rw [ht0] at ht; omega
+    have ht_lt2 : t < 2 := by nlinarith
+    have ht1 : t = 1 := by omega
+    rw [ht1, mul_one] at ht
+    omega
+  exact Nat.factorization_eq_zero_of_not_dvd hndiv
 
 end NumberTheory.QAdicConservation
