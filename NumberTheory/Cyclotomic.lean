@@ -826,6 +826,146 @@ theorem lte_pow_sub_one {q a n : ℕ}
       ih hm_pos hm_val]
     omega
 
+/-- Helper for 2-adic LTE: when `4 ∣ (x - 1)`, `x + 1 ≡ 2 (mod 4)`, so `v_2(x + 1) = 1`. -/
+private lemma two_factorization_add_one_eq_one_of_four_dvd {x : ℕ} (h4 : 4 ∣ x - 1) (hx : 1 ≤ x) :
+    (x + 1).factorization 2 = 1 := by
+  have h2 : 2 ∣ x + 1 := by omega
+  have hnot4 : ¬ (2 ^ 2 ∣ x + 1) := by omega
+  have hge1 : 1 ≤ (x + 1).factorization 2 :=
+    (Nat.prime_two.pow_dvd_iff_le_factorization (by omega)).mp (by simpa using h2)
+  have hlt2 : ¬ (2 ≤ (x + 1).factorization 2) := by
+    intro hge2
+    exact hnot4 ((Nat.prime_two.pow_dvd_iff_le_factorization (by omega)).mpr hge2)
+  omega
+
+/-- **2-adic Lifting the Exponent Lemma (`a ≡ 1 (mod 4)`)**:
+    For `a > 1` with `4 ∣ (a - 1)` and `n > 0`:
+      `v_2(a^n - 1) = v_2(a - 1) + v_2(n)`. -/
+@[ualbf_core_theorem]
+theorem lte_pow_sub_one_two_of_four_dvd {a n : ℕ}
+    (ha : 1 < a) (hn : 0 < n) (h4 : 4 ∣ a - 1) :
+    (a ^ n - 1).factorization 2 = (a - 1).factorization 2 + n.factorization 2 := by
+  have h2_a : 2 ∣ a - 1 := dvd_trans (by decide : 2 ∣ 4) h4
+  generalize hv : n.factorization 2 = v
+  induction v generalizing n with
+  | zero =>
+    have hndvd : ¬ (2 ∣ n) := by
+      intro h2n
+      have hge1 : 1 ≤ n.factorization 2 :=
+        (Nat.prime_two.pow_dvd_iff_le_factorization hn.ne').mp (by simpa using h2n)
+      omega
+    have hmul : a ^ n - 1 = (a - 1) * ∑ i ∈ Finset.range n, a ^ i :=
+      (nat_geom_sum_sub_one (by omega)).symm
+    have h1_ne : a - 1 ≠ 0 := by omega
+    have h2_pos : 0 < ∑ i ∈ Finset.range n, a ^ i := by
+      have h0 : 0 ∈ Finset.range n := Finset.mem_range.mpr hn
+      have hle : a ^ 0 ≤ ∑ i ∈ Finset.range n, a ^ i :=
+        Finset.single_le_sum (f := fun i => a ^ i) (fun _ _ => Nat.zero_le _) h0
+      simpa using hle
+    rw [hmul, Nat.factorization_mul h1_ne h2_pos.ne', Finsupp.add_apply,
+      geom_sum_factorization_eq_zero_of_not_dvd (by omega) h2_a hndvd]
+  | succ v ih =>
+    have h2n : 2 ∣ n := by
+      have hge1 : 1 ≤ n.factorization 2 := by omega
+      simpa using (Nat.prime_two.pow_dvd_iff_le_factorization hn.ne').mpr hge1
+    obtain ⟨m, hm⟩ := h2n
+    have hm_pos : 0 < m := by
+      rcases Nat.eq_zero_or_pos m with rfl | hpos
+      · simp at hm; omega
+      · exact hpos
+    have hm_val : m.factorization 2 = v := by
+      have hfac : (2 * m).factorization 2 = (2 : ℕ).factorization 2 + m.factorization 2 := by
+        rw [Nat.factorization_mul (by decide) hm_pos.ne', Finsupp.add_apply]
+      rw [← hm, hv, Nat.prime_two.factorization_self] at hfac
+      omega
+    have ham_gt1 : 1 < a ^ m := one_lt_pow₀ ha hm_pos.ne'
+    have h4m : 4 ∣ a ^ m - 1 := by
+      have hdiv : a - 1 ∣ a ^ m - 1 :=
+        ⟨∑ i ∈ Finset.range m, a ^ i, (nat_geom_sum_sub_one (by omega)).symm⟩
+      exact dvd_trans h4 hdiv
+    have hsplit : a ^ n - 1 = (a ^ m - 1) * (a ^ m + 1) := by
+      have hpow : a ^ n = (a ^ m) ^ 2 := by rw [hm, mul_comm, pow_mul]
+      rw [hpow]
+      zify [Nat.one_le_pow m a (by omega), Nat.one_le_pow 2 (a ^ m) (by omega)]
+      ring
+    have h1_ne : a ^ m - 1 ≠ 0 := by omega
+    have h2_ne : a ^ m + 1 ≠ 0 := by omega
+    rw [hsplit, Nat.factorization_mul h1_ne h2_ne, Finsupp.add_apply,
+      two_factorization_add_one_eq_one_of_four_dvd h4m (by omega),
+      ih hm_pos hm_val]
+    omega
+
+/-- **2-adic Lifting the Exponent Lemma (odd exponent)**:
+    For any odd `a > 1` and odd `n`, `v_2(a^n - 1) = v_2(a - 1)`. -/
+@[ualbf_core_theorem]
+theorem lte_pow_sub_one_two_of_odd {a n : ℕ}
+    (ha : 1 < a) (ha_odd : Odd a) (hn_odd : Odd n) :
+    (a ^ n - 1).factorization 2 = (a - 1).factorization 2 := by
+  have h2_a : 2 ∣ a - 1 := by obtain ⟨k, hk⟩ := ha_odd; omega
+  have hndvd : ¬ (2 ∣ n) := by obtain ⟨k, hk⟩ := hn_odd; omega
+  have hn : 0 < n := by obtain ⟨k, hk⟩ := hn_odd; omega
+  have hmul : a ^ n - 1 = (a - 1) * ∑ i ∈ Finset.range n, a ^ i :=
+    (nat_geom_sum_sub_one (by omega)).symm
+  have h1_ne : a - 1 ≠ 0 := by omega
+  have h2_pos : 0 < ∑ i ∈ Finset.range n, a ^ i := by
+    have h0 : 0 ∈ Finset.range n := Finset.mem_range.mpr hn
+    have hle : a ^ 0 ≤ ∑ i ∈ Finset.range n, a ^ i :=
+      Finset.single_le_sum (f := fun i => a ^ i) (fun _ _ => Nat.zero_le _) h0
+    simpa using hle
+  rw [hmul, Nat.factorization_mul h1_ne h2_pos.ne', Finsupp.add_apply,
+    geom_sum_factorization_eq_zero_of_not_dvd (by omega) h2_a hndvd, add_zero]
+
+/-- **2-adic Lifting the Exponent Lemma (even exponent)**:
+    For any odd `a > 1` and even `n > 0`,
+      `v_2(a^n - 1) = v_2(a - 1) + v_2(a + 1) + v_2(n) - 1`. -/
+@[ualbf_core_theorem]
+theorem lte_pow_sub_one_two_of_even {a n : ℕ}
+    (ha : 1 < a) (ha_odd : Odd a) (hn : 0 < n) (hn_even : Even n) :
+    (a ^ n - 1).factorization 2 =
+      (a - 1).factorization 2 + (a + 1).factorization 2 + n.factorization 2 - 1 := by
+  obtain ⟨m, hm⟩ := hn_even
+  have hm_eq : n = 2 * m := by omega
+  have hm_pos : 0 < m := by omega
+  have ha2_gt1 : 1 < a ^ 2 := one_lt_pow₀ ha (by decide)
+  have h4_a2 : 4 ∣ a ^ 2 - 1 := by
+    obtain ⟨k, hk⟩ := ha_odd
+    refine ⟨k * (k + 1), ?_⟩
+    zify [Nat.one_le_pow 2 a (by omega)]
+    rw [hk]
+    push_cast
+    ring
+  have hpow : a ^ n = (a ^ 2) ^ m := by rw [hm_eq, pow_mul]
+  have hlte := lte_pow_sub_one_two_of_four_dvd ha2_gt1 hm_pos h4_a2
+  have ha2_split : a ^ 2 - 1 = (a - 1) * (a + 1) := by
+    zify [Nat.one_le_pow 2 a (by omega), (by omega : 1 ≤ a)]
+    ring
+  have ha2_val : (a ^ 2 - 1).factorization 2 =
+      (a - 1).factorization 2 + (a + 1).factorization 2 := by
+    rw [ha2_split, Nat.factorization_mul (by omega) (by omega), Finsupp.add_apply]
+  have hn_val : n.factorization 2 = 1 + m.factorization 2 := by
+    rw [hm_eq, Nat.factorization_mul (by decide) hm_pos.ne', Finsupp.add_apply,
+      Nat.prime_two.factorization_self]
+  rw [hpow, hlte, ha2_val]
+  omega
+
+/-- **Full 2-adic Lifting the Exponent Lemma (parity split)**:
+    For any odd `a > 1` and `n > 0`:
+    - if `n` is even, `v_2(a^n - 1) = v_2(a - 1) + v_2(a + 1) + v_2(n) - 1`;
+    - if `n` is odd, `v_2(a^n - 1) = v_2(a - 1)`. -/
+@[ualbf_core_theorem]
+theorem lte_pow_sub_one_two {a n : ℕ}
+    (ha : 1 < a) (ha_odd : Odd a) (hn : 0 < n) :
+    (a ^ n - 1).factorization 2 =
+      if Even n then
+        (a - 1).factorization 2 + (a + 1).factorization 2 + n.factorization 2 - 1
+      else
+        (a - 1).factorization 2 := by
+  by_cases heven : Even n
+  · simp only [heven, ↓reduceIte]
+    exact lte_pow_sub_one_two_of_even ha ha_odd hn heven
+  · simp only [heven, ↓reduceIte]
+    exact lte_pow_sub_one_two_of_odd ha ha_odd (Nat.not_even_iff_odd.mp heven)
+
 /--
   Product-ratio identity for cyclotomic evaluations.
 
