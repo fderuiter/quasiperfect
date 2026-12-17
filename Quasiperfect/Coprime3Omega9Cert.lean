@@ -1,7 +1,7 @@
 import Quasiperfect.Kernel.HagisCohenVerifier
 import Quasiperfect.AbundancyBound
 import Quasiperfect.PrasadSunitha
-import NumberTheory.Constants
+import Quasiperfect.Constants
 /-!
 # Pure-Kernel 9-Factor Bound for Quasiperfect Numbers Coprime to 3
 

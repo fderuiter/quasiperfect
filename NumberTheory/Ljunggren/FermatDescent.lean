@@ -12,9 +12,7 @@ Pure Layer 1 formalization of Fermat's infinite descent showing that `u^4 - v^4 
 has no positive integer solutions, and the immediate corollary `X^4 + 1 = 2 Z^2 → X = 1`.
 -/
 
-namespace UALBF.Pure.Ljunggren
-
-open UALBF
+namespace NumberTheory.Ljunggren
 
 lemma isSquare_of_mul_coprime_right {A B : ℕ} (hcop : Nat.Coprime A B)
     (hsq : IsSquare (A * B)) : IsSquare B := by
@@ -340,4 +338,4 @@ theorem pow_four_add_one_eq_two_sq_imp_one {X Z : ℕ} (hX : 1 ≤ X) (hZ : 1 �
     exact_mod_cast h3
   exact fermat_pow_four_sub_pow_four_ne_sq A B (Z * X) hA_pos hB_pos (Nat.mul_pos hZ hX) hA4_eq
 
-end UALBF.Pure.Ljunggren
+end NumberTheory.Ljunggren

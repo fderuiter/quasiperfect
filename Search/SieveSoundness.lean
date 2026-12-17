@@ -205,6 +205,36 @@ theorem verified_passes_raycast_sieve (z pe pe1 : ℕ) (hpe : 0 < pe) (hpe1 : 0 
     ¬ (z % pe = 0 ∧ z % pe1 ≠ 0) ↔ (z % pe ≠ 0 ∨ z % pe1 = 0) :=
   passes_raycast_sieve_spec z pe pe1 hpe hpe1
 
+/-- Along a progression `z_k = z_0 + k * m * s_l`, the remainder of `2 * n_l * z_k^2 + 1`
+    modulo `s_l` is invariant in `k`. -/
+theorem raycast_numerator_mod_invariant (n_l s_l z_0 m k : ℕ) :
+    (2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1) % s_l = (2 * n_l * z_0 ^ 2 + 1) % s_l := by
+  have h_expand :
+      2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1 =
+        (2 * n_l * z_0 ^ 2 + 1) + s_l * (4 * n_l * m * z_0 * k + 2 * n_l * m ^ 2 * s_l * k ^ 2) := by
+    ring
+  rw [h_expand, Nat.add_mul_mod_self_left]
+
+/-- Exact closed-form quadratic formula for the quotient `(2 * n_l * (z_0 + k * m * s_l)^2 + 1) / s_l`. -/
+theorem raycast_quotient_closed_form (n_l s_l z_0 m k : ℕ) (hs : 0 < s_l) :
+    (2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1) / s_l =
+      (2 * n_l * z_0 ^ 2 + 1) / s_l + 4 * n_l * m * z_0 * k + 2 * n_l * m ^ 2 * s_l * k ^ 2 := by
+  have h_expand :
+      2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1 =
+        (2 * n_l * z_0 ^ 2 + 1) + s_l * (4 * n_l * m * z_0 * k + 2 * n_l * m ^ 2 * s_l * k ^ 2) := by
+    ring
+  rw [h_expand, Nat.add_mul_div_left _ _ hs]
+  ring
+
+/-- Exact one-step finite-difference recurrence for the quotient `(2 * n_l * (z_0 + k * m * s_l)^2 + 1) / s_l`. -/
+theorem raycast_quotient_step (n_l s_l z_0 m k : ℕ) (hs : 0 < s_l) :
+    (2 * n_l * (z_0 + (k + 1) * m * s_l) ^ 2 + 1) / s_l =
+      (2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1) / s_l +
+        (4 * n_l * m * z_0 + 2 * n_l * m ^ 2 * s_l + 4 * n_l * m ^ 2 * s_l * k) := by
+  rw [raycast_quotient_closed_form n_l s_l z_0 m (k + 1) hs,
+    raycast_quotient_closed_form n_l s_l z_0 m k hs]
+  ring
+
 /-- Recursive finite-difference step for Phase 4 quotient evaluation along `z_k = z_0 + k * m * s_l`. -/
 def raycastQuotientState (n_l s_l z_0 m : ℕ) : ℕ → ℕ × ℕ
   | 0 => ((2 * n_l * z_0 ^ 2 + 1) / s_l, 4 * n_l * m * z_0 + 2 * n_l * m ^ 2 * s_l)
@@ -217,7 +247,7 @@ def raycastQuotientState (n_l s_l z_0 m : ℕ) : ℕ → ℕ × ℕ
 theorem raycast_remainder_invariant_sound (n_l s_l z_0 m k : ℕ)
     (h_ne : (2 * n_l * z_0 ^ 2 + 1) % s_l ≠ 0) :
     (2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1) % s_l ≠ 0 := by
-  rw [UALBF.Pure.Arithmetic.raycast_numerator_mod_invariant n_l s_l z_0 m k]
+  rw [raycast_numerator_mod_invariant n_l s_l z_0 m k]
   exact h_ne
 
 /-- Soundness of the Phase 4 finite-difference recurrence: at every offset `k`, the first component
@@ -234,7 +264,7 @@ theorem raycast_quotient_recurrence_sound (n_l s_l z_0 m k : ℕ) (hs : 0 < s_l)
     rcases ih with ⟨hq, hd⟩
     simp only [raycastQuotientState]
     constructor
-    · rw [hq, hd, UALBF.Pure.Arithmetic.raycast_quotient_step n_l s_l z_0 m k hs]
+    · rw [hq, hd, raycast_quotient_step n_l s_l z_0 m k hs]
     · rw [hd]
       ring
 
@@ -257,7 +287,7 @@ theorem raycast_sigma_sq_lower_bound_sound {n_l z : ℕ}
   have h_div : (2 * n_l * z ^ 2 + 1) / sigma n_l = sigma (z ^ 2) := by
     rw [← h_eq, Nat.mul_div_cancel_left _ hs_pos]
   rw [h_div]
-  exact UALBF.Pure.Arithmetic.sigma_sq_ge_sq_add_self_add_one z hz
+  exact NumberTheory.Arithmetic.sigma_sq_ge_sq_add_self_add_one z hz
 
 /-- Soundness of the Phase 4 prime fast-path: for `z > 1`, when `required_s_r = z^2 + z + 1`,
     the exact candidate check `sigma (z^2) = required_s_r` is equivalent to `Nat.Prime z`. -/
@@ -266,7 +296,7 @@ theorem raycast_prime_fast_path_sound {z required_s_r : ℕ}
     (h_req : required_s_r = z ^ 2 + z + 1) :
     sigma (z ^ 2) = required_s_r ↔ Nat.Prime z := by
   rw [h_req]
-  exact UALBF.Pure.Arithmetic.sigma_sq_eq_sq_add_self_add_one_iff_prime z hz
+  exact NumberTheory.Arithmetic.sigma_sq_eq_sq_add_self_add_one_iff_prime z hz
 
 /-!
 ## Persistent Stride Cursor, Tile-Drain, and Narrow-Width Soundness

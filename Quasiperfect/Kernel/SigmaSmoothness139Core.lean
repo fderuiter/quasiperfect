@@ -15,9 +15,9 @@ for which `σ(p^(r - 1))` is `D_r`-smooth.
 
 namespace UALBF.QPN.SigmaSmoothness139
 
-abbrev isComposite := UALBF.Pure.ReflectivePrimitives.isComposite
-abbrev modPow := UALBF.Pure.ReflectivePrimitives.modPow
-abbrev sigmaPP := UALBF.Pure.ReflectivePrimitives.sigmaPP
+abbrev isComposite := NumberTheory.ReflectivePrimitives.isComposite
+abbrev modPow := NumberTheory.ReflectivePrimitives.modPow
+abbrev sigmaPP := NumberTheory.ReflectivePrimitives.sigmaPP
 
 /-- The 9 odd primes `r` dividing `q - 1` for some `q ∈ Q_{<139}`
     (`q < 139` prime with `q ≡ 1 or 3 (mod 8)`). -/

@@ -11,7 +11,7 @@ We prove **Carmichael's Theorem (1913)** unconditionally (zero custom axioms, ze
 - `carmichael_index_twelve`: for `D > 0` and `n = 12`, `(±1, -1)` are the ONLY defective pairs.
 -/
 
-namespace UALBF.Pure.BHV
+namespace NumberTheory.BHV
 
 open Polynomial
 
@@ -459,4 +459,4 @@ theorem carmichael_index_twelve {P Q : ℤ}
       rw [hphi12] at hge; omega
   exact exists_primitive_of_natAbs_lucasCyclotomic_gt_rad hcop (ne_of_gt hD) (by decide) (by decide) hgt
 
-end UALBF.Pure.BHV
+end NumberTheory.BHV

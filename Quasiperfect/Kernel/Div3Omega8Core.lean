@@ -1,4 +1,4 @@
-import NumberTheory.Constants
+import Quasiperfect.Constants
 import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.ReflectiveCertCore
 /-!
@@ -24,17 +24,17 @@ namespace UALBF.QPN.Div3Omega8
 
 /-! ### Part 1: Pure-Kernel Primality and Compositeness Checks -/
 
-abbrev checkDiv6 := UALBF.Pure.ReflectivePrimitives.checkDiv6
-abbrev hasDivTree := UALBF.Pure.ReflectivePrimitives.hasDivTree
-abbrev isComposite := UALBF.Pure.ReflectivePrimitives.isComposite
-abbrev isSmallComp := UALBF.Pure.ReflectivePrimitives.isSmallComp
-abbrev noDivRange := UALBF.Pure.ReflectivePrimitives.noDivRange
-abbrev noDivisorFrom := UALBF.Pure.ReflectivePrimitives.noDivisorFrom
-abbrev isPrimeBool := UALBF.Pure.ReflectivePrimitives.isPrimeBool
+abbrev checkDiv6 := NumberTheory.ReflectivePrimitives.checkDiv6
+abbrev hasDivTree := NumberTheory.ReflectivePrimitives.hasDivTree
+abbrev isComposite := NumberTheory.ReflectivePrimitives.isComposite
+abbrev isSmallComp := NumberTheory.ReflectivePrimitives.isSmallComp
+abbrev noDivRange := NumberTheory.ReflectivePrimitives.noDivRange
+abbrev noDivisorFrom := NumberTheory.ReflectivePrimitives.noDivisorFrom
+abbrev isPrimeBool := NumberTheory.ReflectivePrimitives.isPrimeBool
 
 /-! ### Part 2: Pure-Kernel Arithmetic and Partition State -/
 
-abbrev sigmaPP := UALBF.Pure.ReflectivePrimitives.sigmaPP
+abbrev sigmaPP := NumberTheory.ReflectivePrimitives.sigmaPP
 
 abbrev Entry := UALBF.QPN.ReflectiveCertCore.Entry
 
@@ -99,8 +99,8 @@ def minExpForDiv3 (p : Nat) : Nat :=
     (cond (Nat.beq (Nat.mod p 8) 3 || Nat.beq (Nat.mod p 3) 1) 4 2)
 
 abbrev isAbundantNat := UALBF.QPN.ReflectiveCertCore.isAbundantNat
-abbrev prodList := UALBF.Pure.ReflectivePrimitives.prodList
-abbrev prodPredList := UALBF.Pure.ReflectivePrimitives.prodPredList
+abbrev prodList := NumberTheory.ReflectivePrimitives.prodList
+abbrev prodPredList := NumberTheory.ReflectivePrimitives.prodPredList
 abbrev eNumOf := UALBF.QPN.ReflectiveCertCore.eNumOf
 abbrev eDenOf := UALBF.QPN.ReflectiveCertCore.eDenOf
 
@@ -116,7 +116,7 @@ def hasEntryGe (p eMin : Nat) : List Entry → Bool
   | x :: xs =>
     cond (Nat.beq x.p p && Nat.ble eMin x.e) true (hasEntryGe p eMin xs)
 
-abbrev memNat := UALBF.Pure.ReflectivePrimitives.memNat
+abbrev memNat := NumberTheory.ReflectivePrimitives.memNat
 abbrev allInRange := UALBF.QPN.ReflectiveCertCore.allInRange
 abbrev checkCompOutside := UALBF.QPN.ReflectiveCertCore.checkCompOutside
 
@@ -128,11 +128,11 @@ def checkTouchardResidues (s : Nat) : Nat → Bool
 
 /-! ### Part 3: Witnesses, Leaf Refutations, and Sharded Certificate Tree -/
 
-abbrev BTree := UALBF.Pure.ReflectivePrimitives.BTree
-abbrev BTree.empty {α : Type} : BTree α := UALBF.Pure.ReflectivePrimitives.BTree.empty
+abbrev BTree := NumberTheory.ReflectivePrimitives.BTree
+abbrev BTree.empty {α : Type} : BTree α := NumberTheory.ReflectivePrimitives.BTree.empty
 abbrev BTree.node {α : Type} (k : Nat) (v : α) (l r : BTree α) : BTree α :=
-  UALBF.Pure.ReflectivePrimitives.BTree.node k v l r
-abbrev lookupBTree := @UALBF.Pure.ReflectivePrimitives.lookupBTree
+  NumberTheory.ReflectivePrimitives.BTree.node k v l r
+abbrev lookupBTree := @NumberTheory.ReflectivePrimitives.lookupBTree
 
 def memBTree {α : Type} (x : Nat) : BTree α → Bool
   | .empty => false
@@ -178,7 +178,7 @@ inductive Div3Cert where
   | branchNext (ps : List (Nat × Nat × List (Nat × ExpWitness) × Div3Cert)) (T : Nat) (cTail : Div3Cert) : Div3Cert
   | lastPrimeRange (lo hi : Nat) (wits : List (Nat × P7Witness)) : Div3Cert
   | twoPrimeSweep (ln ld un ud lo hi depth : Nat)
-      (exceptions : UALBF.Pure.ReflectivePrimitives.BTree (Nat × List (Nat × ExpWitness) × Div3Cert)) : Div3Cert
+      (exceptions : NumberTheory.ReflectivePrimitives.BTree (Nat × List (Nat × ExpWitness) × Div3Cert)) : Div3Cert
   | multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : Div3Cert
   | assumeNotFermatHighExp : Div3Cert
 deriving Repr

@@ -14,7 +14,7 @@ Proves soundness of the pure-kernel `Nat`/`Bool` certificate verifier defined in
 namespace UALBF.QPN.HagisCohen
 
 open UALBF
-open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite
+open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.Valuation
@@ -23,17 +23,17 @@ open UALBF.Engine.SieveSoundness
 /-! ### Part 1: Soundness of Kernel Primality and Compositeness Checks -/
 
 lemma not_prime_of_checkDiv6 {n d : ℕ} (hd : 2 ≤ d) (h : checkDiv6 n d = true) : ¬ n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.not_prime_of_checkDiv6 hd h
+  NumberTheory.ReflectivePrimitives.not_prime_of_checkDiv6 hd h
 
 lemma not_prime_of_hasDivTree {n k d : ℕ} (hd : 2 ≤ d) (h : hasDivTree n k d = true) :
     ¬ n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.not_prime_of_hasDivTree hd h
+  NumberTheory.ReflectivePrimitives.not_prime_of_hasDivTree hd h
 
 lemma not_prime_of_isComposite {n : ℕ} (h : isComposite n = true) : ¬ n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.not_prime_of_isComposite h
+  NumberTheory.ReflectivePrimitives.not_prime_of_isComposite h
 
 lemma not_prime_of_isSmallComp {n : ℕ} (h : isSmallComp n = true) : ¬ n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.not_prime_of_isSmallComp h
+  NumberTheory.ReflectivePrimitives.not_prime_of_isSmallComp h
 
 lemma not_prime_of_isSmallCompWheel {n : ℕ} (h : isSmallCompWheel n = true) : ¬ n.Prime := by
   unfold isSmallCompWheel at h
@@ -56,7 +56,7 @@ lemma noDivRange_sound {n k d x : ℕ}
     (h : noDivRange n k d = true)
     (hx_lo : d ≤ x) (hx_hi : x < d + 2 ^ k) (hx_sq : x * x ≤ n) :
     n % x ≠ 0 :=
-  UALBF.Pure.ReflectivePrimitives.noDivRange_sound h hx_lo hx_hi hx_sq
+  NumberTheory.ReflectivePrimitives.noDivRange_sound h hx_lo hx_hi hx_sq
 
 lemma prime_of_isPrimeCheck {q : ℕ} (h : isPrimeCheck q = true) : q.Prime := by
   unfold isPrimeCheck at h
@@ -88,7 +88,7 @@ lemma prime_of_isPrimeCheck {q : ℕ} (h : isPrimeCheck q = true) : q.Prime := b
 /-! ### Part 2: Soundness of Executable Arithmetic Helpers -/
 
 lemma sigmaPP_eq_sigma {p e : ℕ} (hp : p.Prime) : sigmaPP p e = sigma (p ^ e) :=
-  UALBF.Pure.ReflectivePrimitives.sigmaPP_eq_sigma hp
+  NumberTheory.ReflectivePrimitives.sigmaPP_eq_sigma hp
 
 /-! ### Part 3: ValidEntries and Automatic Product Bounds -/
 
@@ -232,7 +232,7 @@ lemma isAbundantNat_sound {lNum lDen pMin : ℕ} (h : isAbundantNat lNum lDen pM
   UALBF.QPN.ReflectiveCertSoundness.isAbundantNat_sound h
 
 lemma memNat_iff {x : ℕ} {l : List ℕ} : memNat x l = true ↔ x ∈ l :=
-  UALBF.Pure.ReflectivePrimitives.memNat_iff
+  NumberTheory.ReflectivePrimitives.memNat_iff
 
 lemma checkCompOutside_sound {allowed : List ℕ} :
     ∀ steps start, checkCompOutside allowed steps start = true →
@@ -244,7 +244,7 @@ lemma allInRange_sound {lo hi : ℕ} {qs : List ℕ} (h : allInRange lo hi qs = 
   UALBF.QPN.ReflectiveCertSoundness.allInRange_sound h
 
 lemma prodPredList_pos {qs : List ℕ} (hqs : ∀ q ∈ qs, 2 ≤ q) : 0 < prodPredList qs :=
-  UALBF.Pure.ReflectivePrimitives.prodPredList_pos hqs
+  NumberTheory.ReflectivePrimitives.prodPredList_pos hqs
 
 lemma nat_euler_head_tail_bound (S : Finset ℕ) (qs : List ℕ) (T : ℕ)
     (hT : 2 ≤ T)
@@ -515,7 +515,7 @@ private lemma allFixed_prod_eq {N : ℕ} {es : List Entry}
       exact congrArg (x.p ^ x.e * ·) hPxs
     · simp only [List.map_cons, List.toFinset_cons, prodSigma, Finset.prod_insert hx_not,
         ReflectiveCertCore.lNumOf, nat_mul_eq]
-      rw [hx_eq, Pure.ReflectivePrimitives.sigmaPP_eq_sigma hx_prime]
+      rw [hx_eq, NumberTheory.ReflectivePrimitives.sigmaPP_eq_sigma hx_prime]
       exact congrArg (sigma (x.p ^ x.e) * ·) hSxs
 
 lemma checkP6Wit_sound {N lNum lDen uNum uDen pMin x : ℕ} {es : List Entry} {w : P6Witness}
@@ -1084,8 +1084,8 @@ lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
             | nil => simp at hq
             | cons a as iha =>
               rcases List.mem_cons.mp hq with rfl | hq'
-              · simp [Pure.ReflectivePrimitives.prodPredList, hq1]
-              · simp [Pure.ReflectivePrimitives.prodPredList, iha hq']
+              · simp [NumberTheory.ReflectivePrimitives.prodPredList, hq1]
+              · simp [NumberTheory.ReflectivePrimitives.prodPredList, iha hq']
           rw [hpred0] at hbound
           have hu_pos : 0 < uNumOf es := by
             by_contra h0
@@ -1100,7 +1100,7 @@ lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
           have hpl_pos : 0 < prodList qs := by
             clear hlen hcomp hbound hq hq2 hq1 hpred0 hrange
             induction qs with
-            | nil => simp [Pure.ReflectivePrimitives.prodList]
+            | nil => simp [NumberTheory.ReflectivePrimitives.prodList]
             | cons a as iha =>
               have ha := hqs_range a (List.mem_cons_self ..)
               exact Nat.mul_pos (by omega) (iha (fun x hx => hqs_range x (List.mem_cons_of_mem _ hx)))
@@ -1114,7 +1114,7 @@ lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
             | nil => rfl
             | cons a as => have := hqs_range a (List.mem_cons_self ..); omega
           subst hqs_nil
-          simp [Pure.ReflectivePrimitives.prodList, Pure.ReflectivePrimitives.prodPredList] at hlen hbound
+          simp [NumberTheory.ReflectivePrimitives.prodList, NumberTheory.ReflectivePrimitives.prodPredList] at hlen hbound
           have hrem0 : Stail.card = 0 := by
             have hrem_st : Stail.card ≤ rem := hs.rem_bound
             omega

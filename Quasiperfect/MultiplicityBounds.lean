@@ -86,9 +86,9 @@ namespace UALBF.QPN.MultiplicityBounds
 open Finset Nat
 open UALBF
 open UALBF.Engine.SieveSoundness
-open UALBF.Pure.Arithmetic
-open UALBF.Pure.EulerProduct
-open UALBF.Pure.Zsigmondy
+open NumberTheory.Arithmetic
+open NumberTheory.EulerProduct
+open NumberTheory.Zsigmondy
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Div3Omega8.Div3Omega8Cert
 open UALBF.QPN.LagrangianMultiplicity

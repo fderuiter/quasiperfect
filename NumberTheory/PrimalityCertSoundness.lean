@@ -15,10 +15,10 @@ Strictly Layer 1: zero `IsQuasiperfect` hypotheses, zero `Quasiperfect.*` import
 zero `sorry`, zero `admit`, zero custom axioms, and zero `native_decide`.
 -/
 
-namespace UALBF.Pure.PrimalityCert
+namespace NumberTheory.PrimalityCert
 
-open UALBF.Pure.Arithmetic
-open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite
+open NumberTheory.Arithmetic
+open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
 
 private lemma cond_false_true {b t : Bool} (h : cond b t false = true) :
     b = true ∧ t = true := by
@@ -495,4 +495,4 @@ theorem checkCompositenessWitness_sound (w : CompositenessWitness)
     exact lemma_miller_rabin_composite w.candidate w.witness sd.1 sd.2
       hn2 hs1 hsd h1w hwn hx0_ne1 hno_neg1
 
-end UALBF.Pure.PrimalityCert
+end NumberTheory.PrimalityCert

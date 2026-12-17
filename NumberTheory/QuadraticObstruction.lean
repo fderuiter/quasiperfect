@@ -24,7 +24,7 @@ and ZERO imports from `UALBF.QPN.*`:
   for joint coprime modular survival sets on `Finset.range (a * b)`.
 -/
 
-namespace UALBF.Pure.QuadraticObstruction
+namespace NumberTheory.QuadraticObstruction
 
 /-! ### Part 1: Image of `m ↦ 2 * m^2 + 1` in `ZMod q` -/
 
@@ -482,4 +482,4 @@ theorem card_crt_disjoint_union_survival {a b : ℕ}
           exact Eq.trans crt.property.2 (Nat.mod_eq_of_lt hp_lt.2)
   rw [hbij, Finset.card_union_of_disjoint hSdisj, Finset.card_product, Finset.card_product]
 
-end UALBF.Pure.QuadraticObstruction
+end NumberTheory.QuadraticObstruction

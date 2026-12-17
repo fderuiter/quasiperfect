@@ -9,7 +9,7 @@ with ZERO Mathlib imports and ZERO `Lean.Data.Json` imports.
 
 namespace UALBF.QPN.ReflectiveCertCore
 
-open UALBF.Pure.ReflectivePrimitives
+open NumberTheory.ReflectivePrimitives
 
 /-! ### Part 1: Partition-State Entry and Product Helpers -/
 

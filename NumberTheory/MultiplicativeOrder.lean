@@ -24,11 +24,10 @@ General number-theoretic equivalences and exact `q`-adic valuation formulas for
   if `p ≡ 2 (mod 3)` and `2 ∣ e`, then `v_3(σ(p^e)) = 0`.
 -/
 
-namespace UALBF.Pure.MultiplicativeOrder
+namespace NumberTheory.MultiplicativeOrder
 
-open UALBF
-open UALBF.Pure.Arithmetic
-open UALBF.Pure.Cyclotomic
+open NumberTheory.Arithmetic
+open NumberTheory.Cyclotomic
 
 /-- When `q ∣ (p - 1)`, `p ≡ 1 (mod q)`, so `σ(p^k) = ∑_{i=0}^k p^i ≡ k + 1 (mod q)`,
     and therefore `q ∣ σ(p^k) ↔ q ∣ (k + 1)`. -/
@@ -328,4 +327,4 @@ theorem factorization_sigma_prime_pow_three_eq_zero_of_mod_three_eq_two
   exact factorization_sigma_prime_pow_eq_zero_of_not_orderOf_dvd
     hp Nat.prime_three hne hndvd hnord
 
-end UALBF.Pure.MultiplicativeOrder
+end NumberTheory.MultiplicativeOrder

@@ -9,7 +9,7 @@ Auxiliary Pell-Lucas sequence `(pellH, pellP)` for the negative Pell equation
 used in the elementary proof of Ljunggren's `n = 4` theorem.
 -/
 
-namespace UALBF.Pure.Ljunggren
+namespace NumberTheory.Ljunggren
 
 /-- Half-Pell-Lucas sequence `H_n`: `H_0 = 1, H_1 = 1, H_{n+1} = H_n + 2 P_n`. -/
 def pellH : ℕ → ℕ
@@ -220,4 +220,4 @@ lemma pellH_even_not_isSquare {k : ℕ} (hk : 1 ≤ k) : ¬ IsSquare (pellH (2 *
     have hu_cases : u % 4 = 0 ∨ u % 4 = 1 ∨ u % 4 = 2 ∨ u % 4 = 3 := by omega
     rcases hu_cases with h | h | h | h <;> (rw [sq, Nat.mul_mod, h] at hmod4; norm_num at hmod4)
 
-end UALBF.Pure.Ljunggren
+end NumberTheory.Ljunggren

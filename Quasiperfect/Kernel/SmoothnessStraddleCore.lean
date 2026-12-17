@@ -1,4 +1,4 @@
-import NumberTheory.Constants
+import Quasiperfect.Constants
 import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.ValuationOrderCore
@@ -32,16 +32,16 @@ namespace UALBF.QPN.SmoothnessStraddle
 
 /-! ### Part 1: Pure-Kernel Primality and Compositeness Checks -/
 
-abbrev checkDiv6 := UALBF.Pure.ReflectivePrimitives.checkDiv6
-abbrev hasDivTree := UALBF.Pure.ReflectivePrimitives.hasDivTree
-abbrev isComposite := UALBF.Pure.ReflectivePrimitives.isComposite
-abbrev noDivRange := UALBF.Pure.ReflectivePrimitives.noDivRange
-abbrev noDivisorFrom := UALBF.Pure.ReflectivePrimitives.noDivisorFrom
-abbrev isPrimeBool := UALBF.Pure.ReflectivePrimitives.isPrimeBool
+abbrev checkDiv6 := NumberTheory.ReflectivePrimitives.checkDiv6
+abbrev hasDivTree := NumberTheory.ReflectivePrimitives.hasDivTree
+abbrev isComposite := NumberTheory.ReflectivePrimitives.isComposite
+abbrev noDivRange := NumberTheory.ReflectivePrimitives.noDivRange
+abbrev noDivisorFrom := NumberTheory.ReflectivePrimitives.noDivisorFrom
+abbrev isPrimeBool := NumberTheory.ReflectivePrimitives.isPrimeBool
 
 /-! ### Part 2: List & Pool Completeness Primitives -/
 
-abbrev memNat := UALBF.Pure.ReflectivePrimitives.memNat
+abbrev memNat := NumberTheory.ReflectivePrimitives.memNat
 
 def isStrictlyIncreasingFrom (lo : Nat) : List Nat → Bool
   | [] => true
@@ -68,9 +68,9 @@ def checkOddPrimePool (B : Nat) (primes : List Nat) : Bool :=
 
 /-! ### Part 3: Exact Arithmetic, Certified Floors, and Fast Prime-Power Sums -/
 
-abbrev sigmaPP := UALBF.Pure.ReflectivePrimitives.sigmaPP
-abbrev prodList := UALBF.Pure.ReflectivePrimitives.prodList
-abbrev prodPredList := UALBF.Pure.ReflectivePrimitives.prodPredList
+abbrev sigmaPP := NumberTheory.ReflectivePrimitives.sigmaPP
+abbrev prodList := NumberTheory.ReflectivePrimitives.prodList
+abbrev prodPredList := NumberTheory.ReflectivePrimitives.prodPredList
 
 /-- Kernel-primitive formula `σ(p^e) = (p^(e+1) - 1) / (p - 1)` for `p ≥ 2`,
     using 3 GMP primitives instead of an `e`-step recursive loop. -/
@@ -268,11 +268,11 @@ def checkSubsetStraddle (has3 v3Fixed4 v7Fixed2 : Bool) (chosen : List Nat) (fue
   | none => false
   | some entries => checkStraddle has3 chosen entries fuel sc.tree
 
-abbrev BTree := UALBF.Pure.ReflectivePrimitives.BTree
-abbrev BTree.empty {α : Type} : BTree α := UALBF.Pure.ReflectivePrimitives.BTree.empty
+abbrev BTree := NumberTheory.ReflectivePrimitives.BTree
+abbrev BTree.empty {α : Type} : BTree α := NumberTheory.ReflectivePrimitives.BTree.empty
 abbrev BTree.node {α : Type} (k : Nat) (v : α) (l r : BTree α) : BTree α :=
-  UALBF.Pure.ReflectivePrimitives.BTree.node k v l r
-abbrev lookupBTree := @UALBF.Pure.ReflectivePrimitives.lookupBTree
+  NumberTheory.ReflectivePrimitives.BTree.node k v l r
+abbrev lookupBTree := @NumberTheory.ReflectivePrimitives.lookupBTree
 
 /-- Unique BTree key combining the prime subset bitmask with the mutually exclusive
     internal straddle mode (`v3Fixed4` or `v7Fixed2`). -/

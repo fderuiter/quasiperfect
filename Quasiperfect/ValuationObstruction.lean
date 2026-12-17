@@ -18,7 +18,7 @@ Main results:
 namespace UALBF.QPN.ValuationObstruction
 
 open UALBF
-open UALBF.Pure.QuadraticObstruction
+open NumberTheory.QuadraticObstruction
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.Valuation

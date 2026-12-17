@@ -22,7 +22,7 @@ for every quasiperfect number `N`:
    `∃ q ∈ (sigma N).primeFactors, 139 ≤ q` (`qpn_sigma_largest_prime_factor_ge_139`)
    and `∃ q ∈ (2 * N + 1).primeFactors, 139 ≤ q` (`qpn_two_mul_add_one_prime_factor_ge_139`)
    via prime-`minFac` reduction, the `3 ∣ N` coprimality split, multi-variable
-   geometric-series bounds (`UALBF.Pure.RationalBounds`), exact rational Rankin
+   geometric-series bounds (`NumberTheory.RationalBounds`), exact rational Rankin
    tail inequalities, and the 32-shard zero-Mathlib pure-kernel `rfl` verifier
    (`UALBF.QPN.SigmaSmoothness139Verifier`) covering all 6,542 odd primes `≤ 65538`.
 4. Preserves `qpn_sigma_not_42_smooth`, `qpn_sigma_largest_prime_factor_ge_43`, and
@@ -32,8 +32,8 @@ for every quasiperfect number `N`:
 namespace UALBF.QPN.SmoothnessBound
 
 open UALBF
-open UALBF.Pure.RationalBounds
-open UALBF.Pure.Zsigmondy
+open NumberTheory.RationalBounds
+open NumberTheory.Zsigmondy
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.SigmaSmoothness139

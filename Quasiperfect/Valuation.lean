@@ -24,8 +24,8 @@ Consolidated algebraic valuation constraints for quasiperfect numbers:
 namespace UALBF.QPN.Valuation
 
 open UALBF
-open UALBF.Pure.Cyclotomic
-open UALBF.Pure.MultiplicativeOrder
+open NumberTheory.Cyclotomic
+open NumberTheory.MultiplicativeOrder
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.Engine.SieveSoundness

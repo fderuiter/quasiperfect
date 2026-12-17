@@ -29,9 +29,9 @@ Zero `sorry`, zero `admit`, zero custom axioms, and zero `native_decide`.
 namespace UALBF.Certificate.QuadFormNeg2Cert
 
 open UALBF
-open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite
-open UALBF.Pure.PrimalityCert
-open UALBF.Pure.QuadFormNeg2
+open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
+open NumberTheory.PrimalityCert
+open NumberTheory.QuadFormNeg2
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.QuadFormNeg2Bridge

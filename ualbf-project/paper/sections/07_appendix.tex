@@ -20,7 +20,7 @@ This appendix provides technical evidence of the formal verification methodology
 \subsection{Pocklington Primality Testing Verification}
 \label{app:subsec:miller_rabin}
 
-Deterministic primality certification is formally verified in Lean~4 + Mathlib without \texttt{sorry} or unwhitelisted axioms via \texttt{UALBF.\allowbreak{}Pure.\allowbreak{}Arithmetic.\allowbreak{}lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} in \texttt{NumberTheory/\allowbreak{}Arithmetic.\allowbreak{}lean}. Every supporting number-theoretic step is mechanically discharged in Mathlib:
+Deterministic primality certification is formally verified in Lean~4 + Mathlib without \texttt{sorry} or unwhitelisted axioms via \texttt{NumberTheory.\allowbreak{}Arithmetic.\allowbreak{}lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} in \texttt{NumberTheory/\allowbreak{}Arithmetic/\allowbreak{}Order.\allowbreak{}lean}. Every supporting number-theoretic step is mechanically discharged in Mathlib:
 \begin{enumerate}
     \item \texttt{lemma\_\allowbreak{}composite\_\allowbreak{}has\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}le\_\allowbreak{}sqrt}: every composite $n > 1$ has a prime factor $p \le \sqrt{n}$ via \texttt{Nat.minFac\_sq\_le\_self}.
     \item \texttt{lemma\_\allowbreak{}modpow\_\allowbreak{}mod\_\allowbreak{}divisibility} and \texttt{lemma\_\allowbreak{}modpow\_\allowbreak{}add\_\allowbreak{}mul}: modular exponentiation reduction across divisors and periodicity modulo~$p$.

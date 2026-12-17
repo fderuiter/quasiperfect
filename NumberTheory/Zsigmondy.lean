@@ -3,14 +3,14 @@ import NumberTheory.Cyclotomic
 # Zsigmondy's Theorem
 
 The classical theorem proving existence of primitive prime divisors
-for p^n - 1, assembled from the cyclotomic machinery in Pure.Cyclotomic.
+for p^n - 1, assembled from the cyclotomic machinery in NumberTheory.Cyclotomic.
 
 No QPN hypothesis — pure, upstreamable mathematics.
 -/
 
-namespace UALBF.Pure.Zsigmondy
+namespace NumberTheory.Zsigmondy
 
-open UALBF UALBF.Pure.Cyclotomic UALBF.Pure.Arithmetic
+open NumberTheory.Cyclotomic NumberTheory.Arithmetic
 open Finset Nat Polynomial
 
 /--
@@ -412,4 +412,4 @@ theorem sigma_prime_pow_eq_prime_pow_imp_prime (p e q a : ℕ)
   simpa only [Finset.mem_insert, Finset.mem_singleton] using hm_mem
 
 
-end UALBF.Pure.Zsigmondy
+end NumberTheory.Zsigmondy

@@ -10,7 +10,7 @@ import Mathlib.Tactic.NormNum
 /-!
 # ABC-to-QPN Bridge (Layer 2)
 
-Connects `IsQuasiperfect N` to `UALBF.Pure.ABCConjecture`:
+Connects `IsQuasiperfect N` to `NumberTheory.ABCConjecture`:
 
 - **Unconditional Layer 2 theorems** (`status: "proven"`):
   - `qpn_four_full_radical_sq_le_sqrt`: every 4-full quasiperfect number `N = m^2` satisfies
@@ -33,7 +33,7 @@ Connects `IsQuasiperfect N` to `UALBF.Pure.ABCConjecture`:
 namespace UALBF.QPN.ABCBridge
 
 open UALBF
-open UALBF.Pure.ABCConjecture
+open NumberTheory.ABCConjecture
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Valuation
 open UALBF.QPN.LargestPrimeFactor

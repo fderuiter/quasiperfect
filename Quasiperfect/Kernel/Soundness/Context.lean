@@ -48,15 +48,15 @@ attribute [local simp] nat_add_eq nat_sub_eq nat_mul_eq nat_div_eq nat_mod_eq na
 
 /-- Soundness of the computable primality test `isPrimeBool`. -/
 theorem isPrimeBool_sound {n : Nat} (h : isPrimeBool n = true) : n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.prime_of_isPrimeBool h
+  NumberTheory.ReflectivePrimitives.prime_of_isPrimeBool h
 
 /-- Completeness of `isPrimeBool` for prime inputs. -/
 theorem isPrimeBool_complete {p : Nat} (hp : p.Prime) : isPrimeBool p = true :=
-  UALBF.Pure.ReflectivePrimitives.isPrimeBool_complete hp
+  NumberTheory.ReflectivePrimitives.isPrimeBool_complete hp
 
 /-- Exactness of pure-Init `natSqrt`: `natSqrt n = Nat.sqrt n` for all `n`. -/
 theorem natSqrt_eq_sqrt (n : Nat) : natSqrt n = Nat.sqrt n :=
-  UALBF.Pure.PrimalityCert.natSqrt_eq_sqrt n
+  NumberTheory.PrimalityCert.natSqrt_eq_sqrt n
 
 /-- Exactness of `sigmaPrimePow`: `sigmaPrimePow p k = sigma (p ^ k)` for prime `p`. -/
 theorem sigmaPrimePow_eq_sigma {p : Nat} (hp : p.Prime) (k : Nat) :

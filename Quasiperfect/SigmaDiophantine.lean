@@ -35,8 +35,8 @@ prime-power obstructions for every quasiperfect number `N`:
 namespace UALBF.QPN.SigmaDiophantine
 
 open UALBF
-open UALBF.Pure.DiophantinePower
-open UALBF.Pure.Zsigmondy
+open NumberTheory.DiophantinePower
+open NumberTheory.Zsigmondy
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
