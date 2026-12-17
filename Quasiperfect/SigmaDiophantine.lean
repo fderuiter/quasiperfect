@@ -5,7 +5,9 @@ import Mathlib.Tactic
 import Quasiperfect.Basic
 import NumberTheory.DiophantinePower
 import NumberTheory.Zsigmondy
+import Quasiperfect.BHVBridge
 import Quasiperfect.BasicProperties
+import Quasiperfect.LjunggrenBridge
 import Quasiperfect.Obstruction
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.SmoothnessBound
@@ -30,6 +32,11 @@ prime-power obstructions for every quasiperfect number `N`:
   `((q % 48 = 19 ∧ k % 4 = 1) ∨ (q % 48 = 43 ∧ k % 4 = 3)) ∧ 7 ≤ k`.
 - `qpn_sigma_prime_power_exp_dvd`: if `σ(N) = q ^ k` with `q` prime, then for every
   `p ∈ N.primeFactors` and prime `r ∣ N.factorization p + 1`, `r ∣ q - 1`.
+- `qpn_component_sigma_not_square`: per-component non-squareness for every `(p, v_p(N)) ≠ (3, 4)`
+  via `Quasiperfect.LjunggrenBridge`.
+- `qpn_two_mul_add_one_omega_ge_three_of_tau_ge_four` and
+  `qpn_two_mul_add_one_omega_ge_three_of_two_prime_factors_val_succ`:
+  composite-index `ω(2N + 1) ≥ 3` corollaries via `Quasiperfect.BHVBridge`.
 -/
 
 namespace UALBF.QPN.SigmaDiophantine
@@ -37,7 +44,9 @@ namespace UALBF.QPN.SigmaDiophantine
 open UALBF
 open NumberTheory.DiophantinePower
 open NumberTheory.Zsigmondy
+open UALBF.QPN.BHVBridge
 open UALBF.QPN.BasicProperties
+open UALBF.QPN.LjunggrenBridge
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.SmoothnessBound
@@ -486,5 +495,62 @@ theorem qpn_sigma_prime_power_exp_dvd {N q k p r : ℕ} (h_qpn : IsQuasiperfect 
   have hdiv := Nat.div_add_mod q r
   rw [hq'_mod] at hdiv
   exact ⟨q / r, by omega⟩
+
+/-! ### Per-Component Ljunggren and Composite-Index BHV Corollaries -/
+
+/-- Per-component non-squareness via `Quasiperfect.LjunggrenBridge`: for every prime factor
+    `p ∈ N.primeFactors` with `(p, v_p(N)) ≠ (3, 4)`, `σ(p ^ v_p(N))` is not a perfect square. -/
+@[ualbf_core_theorem]
+theorem qpn_component_sigma_not_square {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) (hne : ¬ (p = 3 ∧ N.factorization p = 4)) :
+    ¬ IsSquare (sigma (p ^ (N.factorization p))) :=
+  fun hsq => hne ((qpn_sigma_prime_pow_isSquare_iff h_qpn hp).mp hsq)
+
+/-- Composite-index `ω(2 * N + 1) ≥ 3` corollary via `Quasiperfect.BHVBridge`:
+    if some prime factor `p ∈ N.primeFactors` has `τ(v_p(N) + 1) ≥ 4`, then
+    `2 * N + 1` has at least `3` distinct prime factors. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_omega_ge_three_of_tau_ge_four {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) (htau : 4 ≤ (N.factorization p + 1).divisors.card) :
+    3 ≤ (2 * N + 1).primeFactors.card := by
+  have h := qpn_two_mul_add_one_omega_ge_tau_sub_one h_qpn hp
+  omega
+
+/-- Composite-index `ω(2 * N + 1) ≥ 3` corollary when `v_p(N) + 1` has at least two
+    distinct prime factors: `2 * N + 1` has at least `3` distinct prime factors. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_omega_ge_three_of_two_prime_factors_val_succ {N p : ℕ}
+    (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors)
+    (hpf : 2 ≤ (N.factorization p + 1).primeFactors.card) :
+    3 ≤ (2 * N + 1).primeFactors.card := by
+  set n := N.factorization p + 1
+  obtain ⟨r₁, hr₁, r₂, hr₂, hr_ne⟩ := Finset.one_lt_card.mp (by omega : 1 < n.primeFactors.card)
+  have hr₁_prime : r₁.Prime := Nat.prime_of_mem_primeFactors hr₁
+  have hr₂_prime : r₂.Prime := Nat.prime_of_mem_primeFactors hr₂
+  have hr₁_dvd : r₁ ∣ n := Nat.dvd_of_mem_primeFactors hr₁
+  have hr₂_dvd : r₂ ∣ n := Nat.dvd_of_mem_primeFactors hr₂
+  have hcop : Nat.Coprime r₁ r₂ := (Nat.coprime_primes hr₁_prime hr₂_prime).mpr hr_ne
+  have hmul_dvd : r₁ * r₂ ∣ n := hcop.mul_dvd_of_dvd_of_dvd hr₁_dvd hr₂_dvd
+  have hn_ne0 : n ≠ 0 := by omega
+  have hsub : ({1, r₁, r₂, r₁ * r₂} : Finset ℕ) ⊆ n.divisors := by
+    intro d hd
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hd
+    rcases hd with rfl | rfl | rfl | rfl
+    · exact Nat.one_mem_divisors.mpr hn_ne0
+    · exact Nat.mem_divisors.mpr ⟨hr₁_dvd, hn_ne0⟩
+    · exact Nat.mem_divisors.mpr ⟨hr₂_dvd, hn_ne0⟩
+    · exact Nat.mem_divisors.mpr ⟨hmul_dvd, hn_ne0⟩
+  have hcard4 : ({1, r₁, r₂, r₁ * r₂} : Finset ℕ).card = 4 := by
+    have h1 : 1 < r₁ := hr₁_prime.one_lt
+    have h2 : 1 < r₂ := hr₂_prime.one_lt
+    have h12 : r₁ < r₁ * r₂ := lt_mul_of_one_lt_right hr₁_prime.pos h2
+    have h21 : r₂ < r₁ * r₂ := lt_mul_of_one_lt_left hr₂_prime.pos h1
+    rw [Finset.card_insert_of_notMem, Finset.card_insert_of_notMem,
+        Finset.card_insert_of_notMem, Finset.card_singleton] <;>
+      simp only [Finset.mem_insert, Finset.mem_singleton] <;> omega
+  have htau : 4 ≤ n.divisors.card := by
+    rw [← hcard4]
+    exact Finset.card_le_card hsub
+  exact qpn_two_mul_add_one_omega_ge_three_of_tau_ge_four h_qpn hp htau
 
 end UALBF.QPN.SigmaDiophantine
