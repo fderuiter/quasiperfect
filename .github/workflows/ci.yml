@@ -384,7 +384,7 @@ jobs:
         with:
           name: static-site
           path: ${{ runner.temp }}/static-site
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
   frontend-full:

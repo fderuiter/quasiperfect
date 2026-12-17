@@ -1,5 +1,6 @@
 """Contract tests for GitHub Actions workflow security, checksums, and provenance."""
 
+import json
 import re
 import subprocess
 import textwrap
@@ -457,14 +458,29 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "pages: write" not in build_perm_block
     assert "actions: write" not in build_perm_block
 
-    # workflow_run path checks upstream artifacts, downloads static-site and compiled-paper via SHA-pinned action, and verifies checksums
+    # workflow_run path checks upstream artifacts, resolves counterpart artifacts on single-surface pushes,
+    # downloads static-site and compiled-paper via SHA-pinned action using resolved run IDs, and verifies checksums
     assert "outputs:\n      should_deploy:" in build_block
     assert "- name: Check Upstream CI Artifacts\n" in build_block
     assert "id: check-artifacts\n" in build_block
+    assert "RUN_SHA: ${{ github.event.workflow_run.head_sha }}" in build_block
+    assert "WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}" in build_block
     assert 'select(.name == "static-site" and .expired == false)' in build_block
     assert 'select(.name == "compiled-paper" and .expired == false)' in build_block
     assert 'echo "has_artifacts=false" >> "$GITHUB_OUTPUT"' in build_block
+    assert 'echo "site_run_id=${SITE_RUN_ID}"' in build_block
+    assert 'echo "paper_run_id=${PAPER_RUN_ID}"' in build_block
+    assert (
+        "actions/workflows/${WORKFLOW_ID}/runs?branch=main&status=success&per_page=100"
+        in build_block
+    )
+    assert 'and .name == "Unified Publication & Verification Build"' in build_block
+    assert 'and .conclusion == "success"' in build_block
+    assert 'and .event != "pull_request"' in build_block
+    assert 'and .head_branch == "main"' in build_block
+    assert 'and (.head_repository.full_name // "") == $repo' in build_block
     assert "GITHUB_STEP_SUMMARY" in build_block
+    assert "workflow_dispatch" in build_block
     assert (
         len(re.findall(r"uses: actions/download-artifact@[0-9a-f]{40}", build_block))
         == 2
@@ -475,7 +491,8 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     )
     assert "name: static-site" in build_block
     assert "name: compiled-paper" in build_block
-    assert "run-id: ${{ github.event.workflow_run.id }}" in build_block
+    assert "run-id: ${{ steps.check-artifacts.outputs.site_run_id }}" in build_block
+    assert "run-id: ${{ steps.check-artifacts.outputs.paper_run_id }}" in build_block
     assert "sha256sum -c main.pdf.sha256" in build_block
     assert "sha256sum -c --quiet ../site.sha256" in build_block
     assert "cp artifacts/compiled-paper/main.pdf _site/main.pdf" in build_block
@@ -540,6 +557,290 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "id-token: write" in deploy_block
     assert "contents: write" not in deploy_block
     assert "actions/deploy-pages@" in deploy_block
+
+
+def _extract_pages_check_artifacts_script() -> str:
+    """Extract the embedded bash script from pages.yml's Check Upstream CI Artifacts step."""
+    doc = _load_workflow_yaml(WORKFLOWS_DIR / "pages.yml")
+    steps = doc["jobs"]["build"]["steps"]
+    for step in steps:
+        if isinstance(step, dict) and step.get("id") == "check-artifacts":
+            run_script = step.get("run")
+            assert isinstance(run_script, str)
+            return run_script
+    raise AssertionError("Could not locate check-artifacts step in pages.yml")
+
+
+def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
+    """Verify Check Upstream CI Artifacts handles dual-artifact, single-surface fallback, zero-artifact skip, and missing-counterpart failure."""
+    script = _extract_pages_check_artifacts_script()
+    repo = "fderuiter/quasiperfect"
+    workflow_id = "424242"
+
+    def run_check(
+        *,
+        case_name: str,
+        run_id: str,
+        run_sha: str,
+        artifacts_by_run: dict[str, list[dict[str, Any]]],
+        workflow_runs_pages: dict[int, list[dict[str, Any]]] | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], dict[str, str], str, list[str]]:
+        case_dir = tmp_path / case_name
+        case_dir.mkdir(parents=True, exist_ok=True)
+        bin_dir = case_dir / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        gh_log = case_dir / "gh_calls.log"
+        gh_state = case_dir / "gh_state.json"
+        github_output = case_dir / "github_output.txt"
+        github_summary = case_dir / "github_summary.md"
+        github_output.write_text("", encoding="utf-8")
+        github_summary.write_text("", encoding="utf-8")
+
+        gh_state.write_text(
+            json.dumps(
+                {
+                    "artifacts_by_run": artifacts_by_run,
+                    "workflow_runs_pages": {
+                        str(k): v for k, v in (workflow_runs_pages or {}).items()
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        mock_gh = bin_dir / "gh"
+        mock_gh.write_text(
+            textwrap.dedent(
+                """\
+                #!/usr/bin/env python3
+                import json
+                import os
+                import re
+                import sys
+                from pathlib import Path
+                from urllib.parse import parse_qs, urlparse
+
+                args = sys.argv[1:]
+                log_path = Path(os.environ["MOCK_GH_LOG"])
+                with log_path.open("a", encoding="utf-8") as fh:
+                    fh.write(" ".join(args) + "\\n")
+
+                state = json.loads(Path(os.environ["MOCK_GH_STATE"]).read_text(encoding="utf-8"))
+                endpoint = args[-1]
+                slurp = "--slurp" in args
+                parsed = urlparse(endpoint)
+                qs = parse_qs(parsed.query)
+
+                m_art = re.fullmatch(r"repos/[^/]+/[^/]+/actions/runs/([^/]+)/artifacts", parsed.path)
+                if m_art:
+                    rid = m_art.group(1)
+                    payload = {"artifacts": state["artifacts_by_run"].get(rid, [])}
+                    print(json.dumps([payload] if slurp else payload))
+                    sys.exit(0)
+
+                m_runs = re.fullmatch(r"repos/[^/]+/[^/]+/actions/workflows/([^/]+)/runs", parsed.path)
+                if m_runs:
+                    page = qs.get("page", ["1"])[0]
+                    assert qs.get("branch") == ["main"], f"unexpected branch filter: {qs}"
+                    assert qs.get("status") == ["success"], f"unexpected status filter: {qs}"
+                    payload = {"workflow_runs": state["workflow_runs_pages"].get(page, [])}
+                    print(json.dumps(payload))
+                    sys.exit(0)
+
+                print(f"Unexpected mock gh invocation: {args}", file=sys.stderr)
+                sys.exit(2)
+                """
+            ),
+            encoding="utf-8",
+        )
+        mock_gh.chmod(0o755)
+
+        env = {
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "GH_TOKEN": "test-token",
+            "REPO": repo,
+            "RUN_ID": run_id,
+            "RUN_SHA": run_sha,
+            "WORKFLOW_ID": workflow_id,
+            "GITHUB_OUTPUT": str(github_output),
+            "GITHUB_STEP_SUMMARY": str(github_summary),
+            "MOCK_GH_LOG": str(gh_log),
+            "MOCK_GH_STATE": str(gh_state),
+        }
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        outputs: dict[str, str] = {}
+        for line in github_output.read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                outputs[k] = v
+        summary = github_summary.read_text(encoding="utf-8")
+        calls = (
+            gh_log.read_text(encoding="utf-8").splitlines() if gh_log.exists() else []
+        )
+        return proc, outputs, summary, calls
+
+    def make_run(
+        run_id: int,
+        sha: str,
+        *,
+        name: str = "Unified Publication & Verification Build",
+        conclusion: str = "success",
+        event: str = "push",
+        head_branch: str = "main",
+        full_name: str = repo,
+    ) -> dict[str, Any]:
+        return {
+            "id": run_id,
+            "name": name,
+            "conclusion": conclusion,
+            "event": event,
+            "head_branch": head_branch,
+            "head_sha": sha,
+            "head_repository": {"full_name": full_name},
+        }
+
+    # 1. Dual-artifact triggering run: uses triggering run for both surfaces, no prior run lookup
+    proc, outputs, summary, calls = run_check(
+        case_name="dual_artifact",
+        run_id="200",
+        run_sha="aaaa200",
+        artifacts_by_run={
+            "200": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": False},
+            ]
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {
+        "has_artifacts": "true",
+        "site_run_id": "200",
+        "paper_run_id": "200",
+    }
+    assert "200" in summary and "aaaa200" in summary
+    assert all("/workflows/" not in c for c in calls)
+
+    # 2. Single-surface site-only push: ignores untrusted/expired/unrelated runs and reuses newest valid compiled-paper
+    proc, outputs, summary, calls = run_check(
+        case_name="site_only_fallback",
+        run_id="300",
+        run_sha="bbbb300",
+        artifacts_by_run={
+            "300": [{"name": "static-site", "expired": False}],
+            "299": [{"name": "compiled-paper", "expired": False}],  # fork
+            "298": [{"name": "compiled-paper", "expired": False}],  # PR event
+            "297": [
+                {"name": "compiled-paper", "expired": False}
+            ],  # pull_request_target
+            "296": [{"name": "compiled-paper", "expired": False}],  # non-main
+            "295": [{"name": "compiled-paper", "expired": False}],  # failed
+            "294": [{"name": "compiled-paper", "expired": True}],  # expired
+            "293": [{"name": "static-site", "expired": False}],  # site only
+            "292": [{"name": "compiled-paper", "expired": False}],  # valid newest prior
+            "291": [{"name": "compiled-paper", "expired": False}],  # older valid prior
+        },
+        workflow_runs_pages={
+            1: [
+                make_run(300, "bbbb300"),
+                make_run(299, "fork299", full_name="attacker/quasiperfect"),
+                make_run(298, "pr298", event="pull_request"),
+                make_run(297, "prt297", event="pull_request_target"),
+                make_run(296, "feat296", head_branch="feature"),
+                make_run(295, "fail295", conclusion="failure"),
+                make_run(294, "exp294"),
+                make_run(293, "site293"),
+                make_run(292, "paper292"),
+                make_run(291, "paper291"),
+            ]
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {
+        "has_artifacts": "true",
+        "site_run_id": "300",
+        "paper_run_id": "292",
+    }
+    assert "300" in summary and "bbbb300" in summary
+    assert "292" in summary and "paper292" in summary
+    # Untrusted runs (299..295) must never have their artifacts queried
+    for blocked_id in ("299", "298", "297", "296", "295"):
+        assert all(f"/runs/{blocked_id}/artifacts" not in c for c in calls)
+
+    # 3. Single-surface paper-only push: reuses newest valid static-site from prior passing main run
+    proc, outputs, summary, _ = run_check(
+        case_name="paper_only_fallback",
+        run_id="400",
+        run_sha="cccc400",
+        artifacts_by_run={
+            "400": [{"name": "compiled-paper", "expired": False}],
+            "399": [{"name": "compiled-paper", "expired": False}],
+            "398": [{"name": "static-site", "expired": False}],
+        },
+        workflow_runs_pages={
+            1: [
+                make_run(400, "cccc400"),
+                make_run(399, "paper399"),
+                make_run(398, "site398"),
+            ]
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {
+        "has_artifacts": "true",
+        "site_run_id": "398",
+        "paper_run_id": "400",
+    }
+    assert "398" in summary and "site398" in summary
+    assert "400" in summary and "cccc400" in summary
+
+    # 4. Zero-artifact push (e.g. docs/assets/*.png): skips deployment cleanly with exit 0
+    proc, outputs, summary, calls = run_check(
+        case_name="zero_artifacts_skip",
+        run_id="500",
+        run_sha="dddd500",
+        artifacts_by_run={"500": [{"name": "lean-manifest", "expired": False}]},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {"has_artifacts": "false"}
+    assert "GitHub Pages Deployment Skipped" in summary
+    assert all("/workflows/" not in c for c in calls)
+
+    # 5a. Missing/expired counterpart on site-only push: fails closed with recovery guidance
+    proc, outputs, summary, _ = run_check(
+        case_name="missing_paper_counterpart",
+        run_id="600",
+        run_sha="eeee600",
+        artifacts_by_run={
+            "600": [{"name": "static-site", "expired": False}],
+            "599": [{"name": "compiled-paper", "expired": True}],
+        },
+        workflow_runs_pages={1: [make_run(600, "eeee600"), make_run(599, "exp599")]},
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "workflow_dispatch" in summary
+
+    # 5b. Missing/expired counterpart on paper-only push: fails closed with recovery guidance
+    proc, outputs, summary, _ = run_check(
+        case_name="missing_site_counterpart",
+        run_id="700",
+        run_sha="ffff700",
+        artifacts_by_run={
+            "700": [{"name": "compiled-paper", "expired": False}],
+        },
+        workflow_runs_pages={1: [make_run(700, "ffff700")]},
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "workflow_dispatch" in summary
 
 
 def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
@@ -818,6 +1119,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "LC_ALL=C sort -z" in fe_static_block
     assert "../site.sha256" in fe_static_block
     assert "name: static-site" in fe_static_block
+    assert "retention-days: 7" in fe_static_block
 
     # frontend-full runs Playwright WCAG and Lighthouse CI when frontend_full == 'true'
     fe_full_block = content[fe_full_idx:py_idx]
