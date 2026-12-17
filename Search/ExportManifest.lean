@@ -14,8 +14,9 @@ compile-time `@[ualbf_core_theorem]` and `@[ualbf_conjectural_theorem]` tags,
 checks `Lean.Environment` metadata for TCB escapes (`@[extern]`,
 `@[implemented_by]`, `@[csimp]`, `unsafe`, `partial`), derives published bounds
 and verified certificate milestones directly from compiled Lean constants and
-theorems, computes FIPS 180-4 SHA-256 digests for all Lean source files, and
-emits a single authoritative `manifest.json`.
+theorems, audits elaborated expressions across user declarations for forbidden
+hardcoded manifest literals, computes FIPS 180-4 SHA-256 digests for all Lean
+source files, and emits a single authoritative `manifest.json`.
 -/
 
 namespace Search.ExportManifest
@@ -1169,6 +1170,195 @@ private def boundsJson (modNames : Array Name) (records : Array TheoremRecord)
     ("verified_bounds", deriveVerifiedBoundsJson modNames records fileChecksums verified)
   ]
 
+/-! ### MetaM Hardcoded Manifest Literal Audit -/
+
+private structure LiteralViolation where
+  name : String
+  module : String
+  target : String
+  file : String
+  declKind : String
+  literal : Nat
+  deriving Inhabited
+
+private def excludedLiteralBoundSections : Array String := #[
+  "verified_bounds",
+  "analytical_lower_bounds",
+  "prime_factor_bounds",
+  "multiplicity_bounds",
+  "divisor_count_bounds",
+  "omega_upper_bounds",
+  "lattice_target_penalty_base",
+  "lattice_precision_tolerance"
+]
+
+private def ignoredLiteralBounds : Std.HashSet Nat :=
+  #[0, 1, 3, 4, 5, 7, 8, 9, 11, 16, 19, 24, 30, 35, 37, 46, 59, 61, 67, 69, 128, 1155, 2973, 100000].foldl
+    (fun s n => s.insert n) {}
+
+private def collectBoundsIntsAux : Nat → Json → Std.HashSet Nat → Std.HashSet Nat
+  | 0, _, acc => acc
+  | fuel + 1, j, acc =>
+    match j with
+    | .obj kvs =>
+      kvs.foldl (init := acc) fun s k v =>
+        if excludedLiteralBoundSections.contains k then s
+        else collectBoundsIntsAux fuel v s
+    | .num n =>
+      if n.exponent == 0 && n.mantissa >= 0 then
+        acc.insert n.mantissa.toNat
+      else
+        acc
+    | _ => acc
+
+private def collectForbiddenLiterals (boundsVal : Json) : Std.HashSet Nat :=
+  let raw := collectBoundsIntsAux 64 boundsVal {}
+  raw.fold (init := {}) fun acc n =>
+    if ignoredLiteralBounds.contains n then acc else acc.insert n
+
+private def moduleLeafName (modName : Name) : String :=
+  match modName with
+  | .str _ s => s
+  | _ => modName.toString
+
+private def isGeneratedCertModuleLeaf (leaf : String) : Bool :=
+  let prefixes : Array String := #[
+    "Bound", "Div3Omega", "SecondLargest", "Smoothness", "SigmaSmoothness"
+  ]
+  prefixes.any fun pfx =>
+    if leaf.startsWith pfx then
+      let rest := (leaf.drop pfx.length).toString
+      match rest.splitOn "Cert" with
+      | [digits, suffix] =>
+        digits.toNat?.isSome &&
+          (suffix.isEmpty ||
+           suffix == "Assembly" ||
+           (suffix.startsWith "Shard" && ((suffix.drop 5).toString).toNat?.isSome))
+      | _ => false
+    else
+      false
+
+private def isLiteralAuditExemptModule (modName : Name) : Bool :=
+  let leaf := moduleLeafName modName
+  leaf == "ManifestConstants" ||
+  leaf == "Constants" ||
+  leaf == "ExportManifest" ||
+  isGeneratedCertModuleLeaf leaf
+
+private def extractNatLit? (e : Expr) : Option Nat :=
+  match e with
+  | .lit (.natVal n) => some n
+  | _ =>
+    let fn := e.getAppFn
+    let args := e.getAppArgs
+    if fn.isConstOf ``OfNat.ofNat && args.size >= 2 then
+      match args[1]! with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else if (fn.isConstOf ``Nat.cast || fn.isConstOf ``Int.ofNat) && args.size >= 1 then
+      match args.back! with
+      | .lit (.natVal n) => some n
+      | inner =>
+        let ifn := inner.getAppFn
+        let iargs := inner.getAppArgs
+        if ifn.isConstOf ``OfNat.ofNat && iargs.size >= 2 then
+          match iargs[1]! with
+          | .lit (.natVal n) => some n
+          | _ => none
+        else
+          none
+    else
+      none
+
+/-- Return the subexpressions to continue auditing when `e` is a scoped contextual
+    mathematical expression whose literal argument (such as `10000` in a ratio denominator,
+    or `15` / `43` in divisibility, gcd, coprimality, or primality lemmas) is explicitly
+    permitted. Returns `none` when `e` is not a scoped exemption. -/
+private def contextualAllowedSubexprs? (e : Expr) : Option (Array Expr) :=
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  -- Ratio denominator `lhs / 10000` (e.g., `10048 / (10000 : ℚ)` or `20018 / 10000`)
+  if fn.isConstOf ``HDiv.hDiv && args.size == 6 then
+    if extractNatLit? args[5]! == some 10000 then some #[args[4]!]
+    else if extractNatLit? args[4]! == some 16 && extractNatLit? args[5]! == some 15 then some #[]
+    else none
+  else if fn.isConstOf ``Div.div && args.size == 4 then
+    if extractNatLit? args[3]! == some 10000 then some #[args[2]!]
+    else if extractNatLit? args[2]! == some 16 && extractNatLit? args[3]! == some 15 then some #[]
+    else none
+  else if fn.isConstOf ``Nat.div && args.size == 2 then
+    if extractNatLit? args[1]! == some 10000 then some #[args[0]!] else none
+  else if (fn.isConstOf ``Nat.gcd || fn.isConstOf `Nat.Coprime) && args.size == 2 then
+    if extractNatLit? args[1]! == some 15 then some #[args[0]!]
+    else if extractNatLit? args[0]! == some 15 then some #[args[1]!]
+    else none
+  else if fn.isConstOf ``Dvd.dvd && args.size == 4 then
+    if extractNatLit? args[3]! == some 15 then some #[args[2]!]
+    else if extractNatLit? args[2]! == some 15 then some #[args[3]!]
+    else none
+  else if fn.isConstOf ``LE.le && args.size == 4 then
+    if extractNatLit? args[2]! == some 43 then some #[args[3]!] else none
+  else if fn.isConstOf ``LT.lt && args.size == 4 then
+    if extractNatLit? args[3]! == some 43 then some #[args[2]!] else none
+  else
+    none
+
+private def collectDisallowedExprLiteralsAux (forbidden : Std.HashSet Nat)
+    (foundRef : IO.Ref (Std.HashSet Nat)) : Nat → Array Expr → CoreM Unit
+  | 0, _ => pure ()
+  | fuel + 1, worklist => do
+    if worklist.isEmpty then
+      pure ()
+    else
+      let nextRef ← IO.mkRef (#[] : Array Expr)
+      for root in worklist do
+        root.forEach' fun sub => do
+          if let some kept := contextualAllowedSubexprs? sub then
+            for k in kept do
+              nextRef.modify (·.push k)
+            return false
+          if let .lit (.natVal n) := sub then
+            if forbidden.contains n then
+              foundRef.modify (·.insert n)
+          return true
+      let next ← nextRef.get
+      collectDisallowedExprLiteralsAux forbidden foundRef fuel next
+
+private def isInternalLiteralDecl (n : Name) : Bool :=
+  let userName := (privateToUserName? n).getD n
+  isInternalDecl userName
+
+private def auditModuleLiterals (env : Environment) (modName : Name) (target : String)
+    (constNames : Array Name) (forbidden : Std.HashSet Nat) : CoreM (Array LiteralViolation) := do
+  if forbidden.isEmpty || isLiteralAuditExemptModule modName then
+    return #[]
+  let modStr := modName.toString
+  let file := moduleToFile modName
+  let mut violations : Array LiteralViolation := #[]
+  for declName in constNames do
+    if !isInternalLiteralDecl declName && !isDerivedReprOrBEqHelper env declName &&
+       !declName.toString.endsWith "._unsafe_rec" then
+      if let some ci := env.find? declName then
+        if let some declKind := declKindOf? ci then
+          let foundRef ← IO.mkRef ({} : Std.HashSet Nat)
+          let mut roots : Array Expr := #[ci.type]
+          if let some val := ci.value? then
+            roots := roots.push val
+          collectDisallowedExprLiteralsAux forbidden foundRef 64 roots
+          let found ← foundRef.get
+          let sortedFound := found.toArray.qsort (· < ·)
+          let displayName := ((privateToUserName? declName).getD declName).toString
+          for lit in sortedFound do
+            violations := violations.push {
+              name := displayName
+              module := modStr
+              target := target
+              file := file
+              declKind := declKind
+              literal := lit
+            }
+  return violations
+
 private def coreTargets : Array String :=
   #["NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"]
 
@@ -1393,6 +1583,51 @@ def run (args : List String) : IO UInt32 := do
   let boundsVal := boundsJson modNames records fileChecksums verifiedBounds
   let boundsHash := sha256Hex (boundsVal.pretty ++ "\n").toUTF8
 
+  -- Audit elaborated expressions across all non-exempt user declarations for forbidden manifest literals.
+  let forbiddenLiterals := collectForbiddenLiterals boundsVal
+  let mut literalTasks : Array (Task (Except IO.Error (Array LiteralViolation))) := #[]
+  for idx in [:modNames.size] do
+    let modName := modNames[idx]!
+    if let some target := moduleRootTarget modName then
+      if !isLiteralAuditExemptModule modName then
+        if h : idx < modData.size then
+          let constNames := modData[idx].constNames
+          let task ← IO.asTask (prio := .default) do
+            let (viols, _) ← (auditModuleLiterals env modName target constNames forbiddenLiterals).toIO
+              { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := env }
+            return viols
+          literalTasks := literalTasks.push task
+
+  let mut literalViolations : Array LiteralViolation := #[]
+  for task in literalTasks do
+    let viols ← IO.ofExcept task.get
+    literalViolations := literalViolations ++ viols
+
+  for execMod in standaloneSearchExecutables do
+    if !isLiteralAuditExemptModule execMod then
+      if ← moduleOleanExists execMod then
+        let execEnv ← importModules #[{ module := execMod }] {}
+        let execModNames := execEnv.header.moduleNames
+        let execModData := execEnv.header.moduleData
+        for idx in [:execModNames.size] do
+          if execModNames[idx]! == execMod then
+            if h : idx < execModData.size then
+              let (modLitViols, _) ←
+                (auditModuleLiterals execEnv execMod "Search" execModData[idx].constNames forbiddenLiterals).toIO
+                  { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := execEnv }
+              literalViolations := literalViolations ++ modLitViols
+
+  literalViolations := literalViolations.qsort fun a b =>
+    if a.module != b.module then a.module < b.module
+    else if a.name != b.name then a.name < b.name
+    else a.literal < b.literal
+
+  if !literalViolations.isEmpty then
+    IO.eprintln s!"ERROR: MetaM literal gate failed with {literalViolations.size} violation(s) across audited libraries:"
+    for v in literalViolations do
+      IO.eprintln s!"  - {v.name} [{v.declKind}] ({v.module}, {v.file}): forbidden manifest literal {v.literal}"
+    return 1
+
   let pureRecs := records.filter (·.pureKernel)
   let nonPureRecs := records.filter (!·.pureKernel)
   let provenCount := (records.filter (·.status == "proven")).size
@@ -1453,7 +1688,8 @@ def run (args : List String) : IO UInt32 := do
       ("partial_count", Json.num partialCount),
       ("tcb_escape_count", Json.num tcbViolations.size),
       ("tcb_violations", tcbViolationsJson),
-      ("tcb_gate_passed", Json.bool true)
+      ("tcb_gate_passed", Json.bool true),
+      ("literal_gate_passed", Json.bool true)
     ]),
     ("tcb_violations", tcbViolationsJson),
     ("opaque_declarations", Json.arr (opaqueRecords.map OpaqueRecord.toJson)),

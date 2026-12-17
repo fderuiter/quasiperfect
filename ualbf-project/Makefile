@@ -7,9 +7,8 @@ REF_PROOF_TREE_OUT ?= target/ref_proof_tree_$(REF_PROOF_TREE_BOUND).json
 # in an earlier stage or step. Local runs default to 0 (all guardrails enabled).
 SKIP_LEAN_FMT ?= 0
 SKIP_LEAN_CACHE ?= 0
-SKIP_LITERALS_CHECK ?= 0
 SKIP_STATIC_LINTERS ?= 0
-PYTHON_QUALITY_ARGS := $(strip $(if $(filter 1,$(SKIP_LITERALS_CHECK)),--skip-literals,) $(if $(filter 1,$(SKIP_STATIC_LINTERS)),--skip-static-linters,))
+PYTHON_QUALITY_ARGS := $(strip $(if $(filter 1,$(SKIP_STATIC_LINTERS)),--skip-static-linters,))
 
 # UALBF Project — Monorepo Build Script
 #
@@ -21,7 +20,7 @@ PYTHON_QUALITY_ARGS := $(strip $(if $(filter 1,$(SKIP_LITERALS_CHECK)),--skip-li
 #   make clean                — Clean Lean build artifacts
 #   make check                — Run check-core, check-python, check-paper, and site-check targets
 #   make check-core           — Run Lean formatting and code quality checks
-#   make check-python         — Run Python style checks, type-checking, literals check, and unit tests
+#   make check-python         — Run Python style checks, type-checking, and unit tests
 #   make sync-env-reference   — Regenerate ENV_REFERENCE.md from env_manifest.json
 #   make check-env-reference  — Verify env_manifest.json schema and ENV_REFERENCE.md sync
 #   make check-paper          — Verify paper unit tests and LaTeX macro synchronization
@@ -70,7 +69,7 @@ endif
 	./scripts/check-code-quality.sh
 
 .PHONY: check-python
-check-python: ## Run Python style checks, type-checking, literals check, and unit tests
+check-python: ## Run Python style checks, type-checking, and unit tests
 	python3 scripts/check_python_quality.py$(if $(PYTHON_QUALITY_ARGS), $(PYTHON_QUALITY_ARGS),)
 
 .PHONY: sync-env-reference

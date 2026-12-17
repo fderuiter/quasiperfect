@@ -31,7 +31,6 @@ The commit hooks run fast static checks:
 
 - **Lean formatting** (`lean-fmt`): runs `ualbf-project/scripts/check_lean_fmt.sh` on staged Lean files.
 - **Lean code quality** (`lean-quality`): runs `ualbf-project/scripts/check-code-quality.sh` on staged Lean files.
-- **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Lean files.
 - **Python formatting and linting** (`python-lint`): runs `ruff format --check` and `ruff check` on staged Python files.
 - **Python static type checking** (`python-mypy`): runs `mypy` inside `ualbf-project/` using `pyproject.toml`.
 - **Paper reference validation** (`validate-paper`): runs `ualbf-project/scripts/validate_paper.py` on staged LaTeX, BibTeX, and Lean files.
@@ -70,7 +69,7 @@ ualbf-project/scripts/check_lean_fmt.sh
 ualbf-project/scripts/check-code-quality.sh
 npm --prefix .github/tools/markdownlint ci --ignore-scripts
 .github/tools/markdownlint/node_modules/.bin/markdownlint-cli2 --config .markdownlint.json README.md CONTRIBUTING.md SECURITY.md AGENTS.md
-(cd ualbf-project && python3 scripts/check_literals.py && ruff format --check . && ruff check . && mypy . && python3 scripts/validate_paper.py && python3 scripts/check_readme_humanization.py)
+(cd ualbf-project && python3 scripts/sync_env_reference.py --check && ruff format --check . && ruff check . && mypy . && python3 scripts/validate_paper.py && python3 scripts/check_readme_humanization.py)
 ```
 
 ### Lean 4 Proof Library, Executables & Manifest Export (`ci.yml: lean`)
@@ -85,7 +84,7 @@ lake exe cert-emitter
 lake exe export-manifest --output manifest.json
 ```
 
-The compiled `export-manifest` executable inspects the Lean 4 environment directly and verifies that all theorems across `NumberTheory`, `Quasiperfect`, `QuasiperfectCerts`, and `Search` depend only on standard Lean logical axioms (zero `sorry`, zero `admit`, zero `native_decide`, zero `Lean.ofReduceBool`, and zero custom axioms). Both `zsqrt2-hunter` and `cert-emitter` are standalone non-TCB executables; verify that invalid flags exit with status `2`.
+The compiled `export-manifest` executable inspects the Lean 4 environment directly and verifies that all theorems across `NumberTheory`, `Quasiperfect`, `QuasiperfectCerts`, and `Search` depend only on standard Lean logical axioms (zero `sorry`, zero `admit`, zero `native_decide`, zero `Lean.ofReduceBool`, and zero custom axioms), checks `Lean.Environment` metadata for TCB escapes, and enforces the hardcoded manifest literal gate (`literal_gate_passed: true`) over elaborated expressions. Both `zsqrt2-hunter` and `cert-emitter` are standalone non-TCB executables; verify that invalid flags exit with status `2`.
 
 ### Makefile Quality Targets (`ualbf-project/Makefile`)
 

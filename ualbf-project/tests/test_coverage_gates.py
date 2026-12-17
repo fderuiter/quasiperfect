@@ -41,7 +41,6 @@ def _baseline_python_entries() -> list[tuple[str, int, int]]:
         ("scripts/auto_merge_policy.py", 92, 96),
         ("scripts/check_action_pins.py", 107, 116),
         ("scripts/check_coverage_gates.py", 95, 100),
-        ("scripts/check_literals.py", 67, 77),
         ("scripts/check_python_quality.py", 102, 114),
         ("scripts/check_readme_humanization.py", 125, 135),
         ("scripts/classify_ci_paths.py", 147, 150),
@@ -113,7 +112,7 @@ def test_python_tiered_gate_passes_at_baseline(tmp_path):
     ("target_file", "dropped_covered", "total"),
     [
         ("scripts/validate_paper.py", 40, 189),
-        ("scripts/check_literals.py", 20, 77),
+        ("scripts/check_python_quality.py", 20, 114),
     ],
 )
 def test_python_simulated_coverage_drop_fails_gate(

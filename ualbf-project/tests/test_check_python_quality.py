@@ -237,7 +237,6 @@ def test_pyproject_coverage_config_includes_production_and_omits_non_production(
         "scripts/auto_merge_policy.py",
         "scripts/check_action_pins.py",
         "scripts/check_coverage_gates.py",
-        "scripts/check_literals.py",
         "scripts/check_python_quality.py",
         "scripts/parse_latex_log.py",
         "scripts/sync_env_reference.py",
@@ -278,8 +277,8 @@ def test_run_mandatory_script_failure(capsys):
     mock_completed_proc = MagicMock(returncode=2)
     with patch("subprocess.run", return_value=mock_completed_proc):
         result = check_python_quality.run_mandatory_script(
-            [sys.executable, "scripts/check_literals.py"],
-            "Check Literals",
+            [sys.executable, "scripts/sync_env_reference.py", "--check"],
+            "Env Reference Sync",
             project_root,
         )
         assert result is False
@@ -362,7 +361,7 @@ def test_main_allow_missing_tools_rejected_in_ci(monkeypatch, capsys, ci_value):
         assert "--allow-missing-tools" in captured.err
 
 
-def test_main_default_runs_check_literals(monkeypatch):
+def test_main_default_runs_env_reference_sync(monkeypatch):
     monkeypatch.delenv("CI", raising=False)
     with (
         patch(
@@ -374,38 +373,15 @@ def test_main_default_runs_check_literals(monkeypatch):
         exit_code = check_python_quality.main([])
         assert exit_code == 0
         called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
-        assert [sys.executable, "scripts/check_literals.py"] in called_cmds
-        assert [
-            sys.executable,
-            "scripts/sync_env_reference.py",
-            "--check",
-        ] in called_cmds
-
-
-@pytest.mark.parametrize("ci_value", [None, "true"])
-def test_main_skip_literals_skips_check_literals(monkeypatch, capsys, ci_value):
-    if ci_value is None:
-        monkeypatch.delenv("CI", raising=False)
-    else:
-        monkeypatch.setenv("CI", ci_value)
-
-    with (
-        patch(
-            "check_python_quality.run_mandatory_script", return_value=True
-        ) as mock_mandatory,
-        patch("check_python_quality.run_optional_linter", return_value=True),
-        patch("check_python_quality.run_unit_tests", return_value=True),
-    ):
-        exit_code = check_python_quality.main(["--skip-literals"])
-        assert exit_code == 0
-        called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
-        assert [sys.executable, "scripts/check_literals.py"] not in called_cmds
         assert called_cmds == [
             [sys.executable, "scripts/sync_env_reference.py", "--check"]
         ]
-        captured = capsys.readouterr()
-        assert "[SKIPPED]" in captured.out
-        assert "Check Literals" in captured.out
+
+
+def test_parse_args_rejects_retired_skip_literals_flag():
+    with pytest.raises(SystemExit) as exc_info:
+        check_python_quality.parse_args(["--skip-literals"])
+    assert exc_info.value.code == 2
 
 
 @pytest.mark.parametrize("ci_value", [None, "true"])
@@ -426,9 +402,7 @@ def test_main_skip_static_linters_skips_linters_and_doc_validators(
         ) as mock_linter,
         patch("check_python_quality.run_unit_tests", return_value=True) as mock_tests,
     ):
-        exit_code = check_python_quality.main(
-            ["--skip-literals", "--skip-static-linters"]
-        )
+        exit_code = check_python_quality.main(["--skip-static-linters"])
         assert exit_code == 0
         called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
         assert called_cmds == []

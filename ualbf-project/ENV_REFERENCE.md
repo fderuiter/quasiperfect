@@ -13,7 +13,6 @@ To regenerate after updating `env_manifest.json`, run `make sync-env-reference` 
 | `SITE_DIST_DIR` | path | `"site/dist"` | Active | Path to the built Astro static site output directory used by static checks, audits, and asset capture |
 | `SKIP_LEAN_CACHE` | boolean | `false` | Active | Set to 1 to skip fetching the precompiled Mathlib4 .olean cache during make lean |
 | `SKIP_LEAN_FMT` | boolean | `false` | Active | Set to 1 to skip scripts/check_lean_fmt.sh during make check-core |
-| `SKIP_LITERALS_CHECK` | boolean | `false` | Active | Set to 1 to skip scripts/check_literals.py during make check-python when already verified in CI lint |
 | `SKIP_STATIC_LINTERS` | boolean | `false` | Active | Set to 1 to skip ruff, mypy, and env reference sync checks during make check-python when already verified in CI lint |
 | `UALBF_BOUNDS_MANIFEST_PATH` | path | `null` | Active | Optional custom path to the bounds manifest JSON file for site and verification tooling |
 | `UALBF_CERT_PATH` | path | `null` | Active | Custom path to the formal certificate JSON file for ingest and verification |
