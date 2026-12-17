@@ -43,8 +43,8 @@ def _sample_bounds(prime_split: int = 61) -> dict:
 
 
 def test_load_lean_toolchain_with_prefix_and_bare(tmp_path: Path):
-    tc_file = tmp_path / "ualbf-project" / "lean4-proofs" / "lean-toolchain"
-    tc_file.parent.mkdir(parents=True)
+    tc_file = tmp_path / "lean-toolchain"
+    (tmp_path / "ualbf-project").mkdir(parents=True)
     tc_file.write_text("leanprover/lean4:v4.12.0\n", encoding="utf-8")
 
     assert manifest_util.load_lean_toolchain(tmp_path) == (
@@ -61,6 +61,13 @@ def test_load_lean_toolchain_with_prefix_and_bare(tmp_path: Path):
         "v4.13.0",
         "leanprover/lean4:v4.13.0",
     )
+
+    # Also verify resolution against the live repository root and ualbf-project/
+    live_project = Path(__file__).resolve().parent.parent
+    live_root = live_project.parent
+    expected_live = manifest_util.load_lean_toolchain(live_root)
+    assert expected_live is not None
+    assert manifest_util.load_lean_toolchain(live_project) == expected_live
 
 
 def test_load_lean_toolchain_missing(tmp_path: Path):
@@ -128,18 +135,6 @@ def test_unpack_bounds_manifest_valid_and_invalid_threshold():
         manifest_util.unpack_bounds_manifest(_sample_bounds(59))
 
 
-def test_render_rust_manifest_constants():
-    cfg = manifest_util.unpack_bounds_manifest(_sample_bounds(61))
-    rendered = manifest_util.render_rust_manifest_constants(cfg, "deadbeef")
-
-    assert "// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT." in rendered
-    assert "pub const PRIME_SPLIT_THRESHOLD: u64 = 61;" in rendered
-    assert 'pub const CONJECTURE_NAME: &str = "ABC";' in rendered
-    assert "pub const TOUCHARD_MOD_24_RESIDUES: [u32; 2] = [1, 13];" in rendered
-    assert 'pub const MANIFEST_HASH: &str = "deadbeef";' in rendered
-    assert "verus! {" not in rendered
-
-
 def test_render_env_reference_format_and_ordering():
     manifest = {
         "Z_DEPRECATED": {
@@ -157,10 +152,13 @@ def test_render_env_reference_format_and_ordering():
     }
     rendered = manifest_util.render_env_reference(manifest)
     assert "<!-- AUTO-GENERATED from env_manifest.json. DO NOT EDIT. -->" in rendered
+    assert "make sync-env-reference" in rendered
+    assert "make verify-sync" not in rendered
     assert "| Variable | Type | Default | Status | Description |" in rendered
     assert "| `A_ACTIVE` | integer | `42` | Active | Primary setting |" in rendered
     assert "| `Z_DEPRECATED` | boolean | `null` | Deprecated | Old flag |" in rendered
     assert rendered.index("A_ACTIVE") < rendered.index("Z_DEPRECATED")
+    assert not hasattr(manifest_util, "render_rust_manifest_constants")
 
 
 def test_docs_manifest_prefix_rules_and_precedence(tmp_path: Path):

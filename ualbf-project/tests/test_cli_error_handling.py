@@ -39,11 +39,11 @@ class TestCliUtil:
     def test_get_env_var_wraps_value_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("UALBF_MIN_RIGOR", "not-a-float")
+        monkeypatch.setenv("UALBF_MAX_CERT_SIZE_MB", "not-a-float")
         with pytest.raises(cli_util.CLIInputError) as exc_info:
-            cli_util.get_env_var("UALBF_MIN_RIGOR", 0.0)
+            cli_util.get_env_var("UALBF_MAX_CERT_SIZE_MB", 10.0)
         message = str(exc_info.value)
-        assert "UALBF_MIN_RIGOR" in message
+        assert "UALBF_MAX_CERT_SIZE_MB" in message
         assert "not-a-float" in message
 
     def test_load_json_file_missing_file(self, tmp_path: Path) -> None:

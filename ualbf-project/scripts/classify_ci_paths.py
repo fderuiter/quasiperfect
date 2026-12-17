@@ -220,6 +220,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 "ualbf-project/scripts/check_action_pins.py",
                 "ualbf-project/scripts/check_python_quality.py",
                 "ualbf-project/scripts/check_readme_humanization.py",
+                "ualbf-project/scripts/sync_env_reference.py",
             }
         ),
         prefixes=(

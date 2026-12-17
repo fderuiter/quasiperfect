@@ -3,8 +3,8 @@ UALBF Manifest & Toolchain Parsing Utility Module
 ==================================================
 
 Pure helpers for loading `lean-toolchain`, `docs_manifest.json`,
-`env_manifest.json`, unpacking `bounds_manifest.json`, and emitting
-table-driven Rust manifest constant declarations.
+`env_manifest.json`, rendering `ENV_REFERENCE.md`, and unpacking
+`bounds_manifest.json`.
 """
 
 import importlib
@@ -211,14 +211,21 @@ def classify_doc_path(file_path: str, docs_manifest: DocsManifest) -> str | None
 
 def _resolve_repo_layout(repo_root: str | Path) -> tuple[str, str]:
     """Return `(monorepo_root, ualbf_project_dir)` given either root path."""
-    root_str = os.fspath(repo_root)
-    if os.path.exists(
-        os.path.join(root_str, "ualbf-project", "lean4-proofs", "lean-toolchain")
+    root_path = os.path.normpath(os.fspath(repo_root))
+    if os.path.exists(os.path.join(root_path, "lean-toolchain")) and os.path.isdir(
+        os.path.join(root_path, "ualbf-project")
     ):
-        return root_str, os.path.join(root_str, "ualbf-project")
-    if os.path.exists(os.path.join(root_str, "lean4-proofs", "lean-toolchain")):
-        return os.path.dirname(root_str), root_str
-    return root_str, os.path.join(root_str, "ualbf-project")
+        return root_path, os.path.join(root_path, "ualbf-project")
+    parent_dir = os.path.dirname(root_path)
+    if os.path.basename(root_path) == "ualbf-project" and os.path.exists(
+        os.path.join(parent_dir, "lean-toolchain")
+    ):
+        return parent_dir, root_path
+    if os.path.exists(os.path.join(root_path, "lean-toolchain")):
+        return root_path, os.path.join(root_path, "ualbf-project")
+    if os.path.basename(root_path) == "ualbf-project":
+        return parent_dir, root_path
+    return root_path, os.path.join(root_path, "ualbf-project")
 
 
 def load_proof_manifest_counts(repo_root: str | Path) -> ProofManifestCounts:
@@ -295,11 +302,11 @@ def load_proof_manifest_counts(repo_root: str | Path) -> ProofManifestCounts:
 
 def load_lean_toolchain(repo_root: str | Path) -> tuple[str, str] | None:
     """
-    Locate and parse `lean4-proofs/lean-toolchain` relative to `repo_root`.
+    Locate and parse the root `lean-toolchain` file relative to `repo_root`.
     Returns `(version_str, env_str)` or `None` if the toolchain file does not exist.
     """
-    _, ualbf_project_dir = _resolve_repo_layout(repo_root)
-    toolchain_path = os.path.join(ualbf_project_dir, "lean4-proofs", "lean-toolchain")
+    monorepo_root, _ = _resolve_repo_layout(repo_root)
+    toolchain_path = os.path.join(monorepo_root, "lean-toolchain")
     if not os.path.exists(toolchain_path):
         return None
 
@@ -400,7 +407,7 @@ def render_env_reference(manifest: dict[str, Any]) -> str:
         "# Environment Variable Reference",
         "",
         "This reference is automatically generated from `env_manifest.json` (validated against `env_manifest.schema.json`).",
-        "To regenerate after updating `env_manifest.json`, run `make verify-sync` from the ualbf-project directory.",
+        "To regenerate after updating `env_manifest.json`, run `make sync-env-reference` from the ualbf-project directory.",
         "",
         "| Variable | Type | Default | Status | Description |",
         "|---|---|---|---|---|",
@@ -569,98 +576,6 @@ def unpack_bounds_manifest(bounds: dict[str, Any]) -> BoundsConfig:
             list(row) for row in bounds.get("static_suffix_bounds_offset", [])
         ],
     )
-
-
-def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
-    """
-    Emit `rust-engine/src/manifest_constants.rs` from a single table of
-    constant definitions.
-    """
-    touchard_residues_str = ", ".join(map(str, cfg.touchard_residues))
-    crt_moduli_str = ", ".join(map(str, cfg.crt_moduli))
-    conjectural_str = str(cfg.conjectural_active).lower()
-    offset_count = len(cfg.static_suffix_bounds_offset)
-    offset_len = (
-        len(cfg.static_suffix_bounds_offset[0])
-        if cfg.static_suffix_bounds_offset
-        else 0
-    )
-
-    # Tuple layout: (name, rust_type, value_expr)
-    const_table: list[tuple[str, str, str]] = [
-        ("PRIME_SPLIT_THRESHOLD", "u64", str(cfg.prime_split_threshold)),
-        ("PRASAD_SUNITHA_PROOF_BOUND", "u64", str(cfg.prasad_proof)),
-        ("PRASAD_SUNITHA_BOUND_NO_3_5", "u64", str(cfg.prasad_bound)),
-        ("DIV_5_COPRIME_3_PROOF_BOUND", "u64", str(cfg.div_5_coprime_3_proof)),
-        ("DIV_5_COPRIME_3_BOUND", "u64", str(cfg.div_5_coprime_3_bound)),
-        ("BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND", "u64", str(cfg.hagis1982_proof)),
-        ("BASELINE_MIN_PRIME_FACTORS", "u64", str(cfg.baseline_min)),
-        ("EULER_CEILING_NUM", "u64", str(cfg.euler_num)),
-        ("EULER_CEILING_DEN", "u64", str(cfg.euler_den)),
-        (
-            "EULER_CEILING_DIV_5_COPRIME_3_NUM",
-            "u64",
-            str(cfg.euler_div_5_coprime_3_num),
-        ),
-        (
-            "EULER_CEILING_DIV_5_COPRIME_3_DEN",
-            "u64",
-            str(cfg.euler_div_5_coprime_3_den),
-        ),
-        ("EULER_CEILING_DIV_3_NUM", "u64", str(cfg.euler_div_3_num)),
-        ("EULER_CEILING_DIV_3_DEN", "u64", str(cfg.euler_div_3_den)),
-        ("EULER_CEILING_DIV_33_NUM", "u64", str(cfg.euler_div_33_num)),
-        ("EULER_CEILING_DIV_33_DEN", "u64", str(cfg.euler_div_33_den)),
-        ("EULER_CEILING_COPRIME_105_NUM", "u64", str(cfg.euler_coprime_105_num)),
-        ("EULER_CEILING_COPRIME_105_DEN", "u64", str(cfg.euler_coprime_105_den)),
-        (
-            "EULER_CEILING_COPRIME_3_DIV_19_NUM",
-            "u64",
-            str(cfg.euler_coprime_3_div_19_num),
-        ),
-        (
-            "EULER_CEILING_COPRIME_3_DIV_19_DEN",
-            "u64",
-            str(cfg.euler_coprime_3_div_19_den),
-        ),
-        ("TARGET_MIN_LOG10", "u32", str(cfg.target_min_log10)),
-        ("TARGET_MAX_LOG10", "u32", str(cfg.target_max_log10)),
-        ("SIEVE_LIMIT", "usize", str(cfg.sieve_limit)),
-        ("TRIAL_DIVISION_LIMIT", "usize", str(cfg.trial_division_limit)),
-        ("MAX_EXPONENT", "u32", str(cfg.max_exponent)),
-        ("PREFIX_STOP_THRESHOLD", "u64", str(cfg.prefix_stop_threshold)),
-        ("POLLARD_RHO_ITERATION_LIMIT", "u32", str(cfg.pollard_rho_iteration_limit)),
-        ("POLLARD_RHO_BATCH_SIZE", "u32", str(cfg.pollard_rho_batch_size)),
-        ("OVERFLOW_THRESHOLD_NUM", "u64", str(cfg.overflow_num)),
-        ("OVERFLOW_THRESHOLD_DEN", "u64", str(cfg.overflow_den)),
-        ("RAYCAST_CHUNK_SIZE", "usize", str(cfg.raycast_chunk_size)),
-        ("CONJECTURAL_ACTIVE", "bool", conjectural_str),
-        ("CONJECTURE_NAME", "&str", f'"{cfg.conjecture_name}"'),
-        ("CONJECTURAL_MAX_LOG10_CEILING", "u32", str(cfg.conjectural_max_log10)),
-        ("TOUCHARD_MOD_24_MODULUS", "u32", str(cfg.touchard_mod)),
-        (
-            "TOUCHARD_MOD_24_RESIDUES",
-            f"[u32; {len(cfg.touchard_residues)}]",
-            f"[{touchard_residues_str}]",
-        ),
-        ("CRT_MODULUS_PRODUCT", "u32", str(cfg.crt_modulus_product)),
-        (
-            "CRT_MODULI",
-            f"[u32; {len(cfg.crt_moduli)}]",
-            f"[{crt_moduli_str}]",
-        ),
-        ("LATTICE_PRECISION_TOLERANCE", "f64", str(cfg.lattice_precision_tolerance)),
-        ("LATTICE_TARGET_PENALTY_BASE", "f64", str(cfg.lattice_target_penalty_base)),
-        ("STATIC_SUFFIX_BOUNDS_OFFSET_COUNT", "usize", str(offset_count)),
-        ("STATIC_SUFFIX_BOUNDS_OFFSET_LEN", "usize", str(offset_len)),
-        ("MANIFEST_HASH", "&str", f'"{bounds_hash}"'),
-    ]
-
-    lines = ["// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT."]
-    for name, rust_type, value_expr in const_table:
-        lines.append(f"pub const {name}: {rust_type} = {value_expr};")
-    lines.append("")
-    return "\n".join(lines)
 
 
 def __getattr__(name: str) -> Any:
