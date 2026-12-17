@@ -29,6 +29,9 @@ import Quasiperfect.Kernel.FarkasLP
 import Quasiperfect.Kernel.HagisCohenCore
 import Quasiperfect.Kernel.HagisCohenVerifier
 import Quasiperfect.Kernel.LRATBridge
+import Quasiperfect.Kernel.QuadFormNeg2CertCore
+import Quasiperfect.Kernel.QuadFormNeg2CertTests
+import Quasiperfect.Kernel.QuadFormNeg2CertVerifier
 import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.ReflectiveCertSoundness
 import Quasiperfect.Kernel.Schema

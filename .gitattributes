@@ -16,18 +16,22 @@
 *.js diff=javascript
 *.mjs diff=javascript
 
-# Unordered append-only Lean root import registries (lake build validates all imports)
+# Unordered append-only Lean root import registries (`lake build` validates all imports)
 NumberTheory.lean merge=union
 Quasiperfect.lean merge=union
 QuasiperfectCerts.lean merge=union
 Search.lean merge=union
 
-# Mark generated manifests, certificates, telemetry, and visual assets to reduce PR diff noise
-# (intentionally keep standard 3-way merge so stale hashes/counts are never silently union-merged)
+# Binary visual assets refreshed by readme-maintenance.yml
+docs/assets/*.png binary
+
+# Mark generated manifests, certificate shards, and lockfiles to reduce PR diff noise
+# (intentionally keep standard 3-way merge on social-preview.svg, manifests, and lockfiles
+# so stale counts or hashes are never silently merged)
 lake-manifest.json linguist-generated=true
-QuasiperfectCerts/*Cert*.lean linguist-generated=true
-docs/assets/*.png linguist-generated=true
-docs/assets/social-preview.svg linguist-generated=true
+QuasiperfectCerts/**/*.lean linguist-generated=true
+Quasiperfect/HagisCohenCert*.lean linguist-generated=true
+ualbf-project/ENV_REFERENCE.md linguist-generated=true
 ualbf-project/paper/telemetry.tex linguist-generated=true
 ualbf-project/paper/verification_manifest.tex linguist-generated=true
 site/package-lock.json linguist-generated=true
