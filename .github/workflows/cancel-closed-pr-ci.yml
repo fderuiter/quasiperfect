@@ -1,0 +1,34 @@
+# Cancels orphaned runs of `ci.yml` when a pull request closes or merges without
+# provisioning any runner (zero runner minutes).
+#
+# Why two sibling cancellation workflows are required:
+# 1. A GitHub Actions workflow file can declare only one top-level `concurrency`
+#    group, and pre-runner cancellation is only guaranteed for top-level
+#    `concurrency` (not job-level `concurrency` on a skipped `if: false` job).
+# 2. `${{ github.workflow }}` evaluates to this workflow's own `name:`, not the
+#    target workflow's name, so the target workflow name must be matched
+#    literally here. Keep `concurrency.group` synchronized with `ci.yml`.
+name: Cancel Closed PR CI Runs
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+concurrency:
+  group: Unified Publication & Verification Build-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  cancel:
+    name: Cancel Orphaned CI Run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # GitHub evaluates top-level `concurrency` before job `if:` conditions, so
+    # in-flight `ci.yml` runs for this PR are cancelled without starting a runner.
+    # Written as `false && ...` so it is unconditionally false while satisfying actionlint [if-cond].
+    if: false && github.event_name == 'pull_request'
+    steps:
+      - name: No-op placeholder (never executed)
+        run: ":"
