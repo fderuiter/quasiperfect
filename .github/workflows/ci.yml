@@ -209,15 +209,6 @@ jobs:
             --config "$TMP_DIR/.markdownlint.json" \
             README.md CONTRIBUTING.md SECURITY.md
 
-      - name: Verify Social Preview SVG Against Committed Manifest
-        run: |
-          set -euo pipefail
-          if [ -f manifest.json ]; then
-            node scripts/capture-readme-assets.ts --check-svg-only
-          else
-            echo "manifest.json is build-time generated; SVG ratio is verified in frontend-static against lean-manifest."
-          fi
-
   lean:
     name: Verify Lean 4 Proofs & Axioms
     runs-on: ubuntu-latest
@@ -332,6 +323,10 @@ jobs:
 
       - name: Run Site Biome Formatting & Linting
         working-directory: site
+        run: npm run lint
+
+      - name: Run Site-Audit & Capture Script Biome Formatting & Linting
+        working-directory: site-audit
         run: npm run lint
 
       - name: Run Astro & TypeScript Typecheck

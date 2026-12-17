@@ -16,8 +16,8 @@
 
 import fs from 'node:fs';
 import http from 'node:http';
-import path from 'node:path';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 interface CaptureTarget {
@@ -33,8 +33,7 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const DIST_DIR = process.env.SITE_DIST_DIR || path.join(REPO_ROOT, 'site', 'dist');
 const ASSETS_DIR = path.join(REPO_ROOT, 'docs', 'assets');
-const PROOF_MANIFEST_PATH =
-  process.env.UALBF_MANIFEST_PATH || path.join(REPO_ROOT, 'manifest.json');
+const PROOF_MANIFEST_PATH = process.env.UALBF_MANIFEST_PATH || path.join(REPO_ROOT, 'manifest.json');
 const BASE_PATH = (process.env.ASTRO_BASE || '/quasiperfect').replace(/\/$/, '');
 
 interface ProofManifestCounts {
@@ -91,31 +90,25 @@ function extractSvgTextById(svgContent: string, elementId: string, svgPath: stri
   const re = new RegExp(`<text\\b[^>]*\\bid="${escapedId}"[^>]*>([^<]*)</text>`, 'g');
   const matches = [...svgContent.matchAll(re)];
   if (matches.length !== 1) {
-    throw new Error(
-      `Expected exactly 1 <text id="${elementId}"> element in ${svgPath}, found ${matches.length}.`,
-    );
+    throw new Error(`Expected exactly 1 <text id="${elementId}"> element in ${svgPath}, found ${matches.length}.`);
   }
   return matches[0][1].trim();
 }
 
-function replaceSvgTextById(
-  svgContent: string,
-  elementId: string,
-  newValue: string,
-  svgPath: string,
-): string {
+function replaceSvgTextById(svgContent: string, elementId: string, newValue: string, svgPath: string): string {
   const escapedId = elementId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`(<text\\b[^>]*\\bid="${escapedId}"[^>]*>)([^<]*)(</text>)`, 'g');
   const matches = [...svgContent.matchAll(re)];
   if (matches.length !== 1) {
-    throw new Error(
-      `Expected exactly 1 <text id="${elementId}"> element in ${svgPath}, found ${matches.length}.`,
-    );
+    throw new Error(`Expected exactly 1 <text id="${elementId}"> element in ${svgPath}, found ${matches.length}.`);
   }
   return svgContent.replace(re, `$1${newValue}$3`);
 }
 
-function syncSocialPreviewWithManifest(svgPath: string, manifestPath: string): {
+function syncSocialPreviewWithManifest(
+  svgPath: string,
+  manifestPath: string,
+): {
   svgContent: string;
   changed: boolean;
   expectedRatio: string;
@@ -312,9 +305,7 @@ async function main(): Promise<void> {
   if (process.argv.includes('--sync-svg')) {
     const result = syncSocialPreviewWithManifest(socialSvgPath, PROOF_MANIFEST_PATH);
     const verb = result.changed ? 'Updated' : 'Already up-to-date';
-    console.log(
-      `${verb} docs/assets/social-preview.svg (${result.expectedRatio}, ${result.expectedFiles}).`,
-    );
+    console.log(`${verb} docs/assets/social-preview.svg (${result.expectedRatio}, ${result.expectedFiles}).`);
     return;
   }
   if (process.argv.includes('--check-svg-only')) {

@@ -52,6 +52,7 @@ NONE_FLAGS = PipelineFlags(
     core=False, python=False, paper=False, frontend_static=False, frontend_full=False
 )
 FRONTEND_ONLY_FLAGS = PipelineFlags(frontend_static=True, frontend_full=True)
+FRONTEND_STATIC_ONLY_FLAGS = PipelineFlags(frontend_static=True)
 CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS = PipelineFlags(
     core=True, python=True, paper=True, frontend_static=True, frontend_full=False
 )
@@ -125,6 +126,11 @@ ROUTING_RULES: tuple[PathRule, ...] = (
             "site/",
             "site-audit/",
         ),
+    ),
+    PathRule(
+        name="frontend_static_only",
+        flags=FRONTEND_STATIC_ONLY_FLAGS,
+        exact=frozenset({"scripts/capture-readme-assets.ts"}),
     ),
     PathRule(
         name="lean_and_frontend_manifests",
@@ -234,7 +240,6 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         exact=frozenset(
             {
                 "LICENSE",
-                "scripts/capture-readme-assets.ts",
                 "ualbf.code-workspace",
                 "ualbf-project/.gitignore",
                 ".gitignore",

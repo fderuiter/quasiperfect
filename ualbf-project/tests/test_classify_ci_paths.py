@@ -21,6 +21,7 @@ UALBF_ROOT = REPO_ROOT / "ualbf-project"
 FULL = classify_ci_paths.FULL_FLAGS
 NONE = classify_ci_paths.NONE_FLAGS
 FRONTEND_ONLY = classify_ci_paths.FRONTEND_ONLY_FLAGS
+FRONTEND_STATIC_ONLY = classify_ci_paths.FRONTEND_STATIC_ONLY_FLAGS
 CORE_PYTHON_PAPER_FRONTEND_STATIC = (
     classify_ci_paths.CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS
 )
@@ -163,6 +164,26 @@ def test_frontend_paths_route_to_frontend_only() -> None:
     ):
         result = classify_ci_paths.classify_paths([path])
         assert result.flags == FRONTEND_ONLY, path
+
+
+def test_capture_readme_assets_routes_to_frontend_static_only() -> None:
+    match = classify_ci_paths.classify_path("scripts/capture-readme-assets.ts")
+    assert match.rule_name == "frontend_static_only"
+    assert match.flags == FRONTEND_STATIC_ONLY
+    assert match.flags.frontend_static is True
+    assert match.flags.frontend_full is False
+    assert match.flags.core is False
+    assert match.flags.python is False
+    assert match.flags.paper is False
+
+    result = classify_ci_paths.classify_paths(["scripts/capture-readme-assets.ts"])
+    assert result.to_github_outputs() == {
+        "core": "false",
+        "python": "false",
+        "paper": "false",
+        "frontend_static": "true",
+        "frontend_full": "false",
+    }
 
 
 def test_editor_config_docs_and_doc_allowlist_routing() -> None:
