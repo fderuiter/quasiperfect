@@ -4,19 +4,16 @@ UALBF Centralized Python Quality Verification Wrapper
 ===================================================
 
 Orchestrates Python code quality, style, typing, and verification passes:
-1. Mandatory code literal checks (scripts/check_literals.py)
-2. Static checks: ENV_REFERENCE.md sync (scripts/sync_env_reference.py --check) and
+1. Static checks: ENV_REFERENCE.md sync (scripts/sync_env_reference.py --check) and
    linter passes (ruff format --check, ruff check, mypy) resolved via importlib.util.find_spec
    with fallback to standalone binaries on PATH via shutil.which.
-3. Mandatory unit test execution with coverage enforcement (pytest tests paper)
+2. Mandatory unit test execution with coverage enforcement (pytest tests paper)
 
 By default, missing linters (ruff, mypy) or missing pytest_cov fail
 closed with exit code 1 and remediation instructions on stderr. Outside CI,
 passing --allow-missing-tools skips missing linters or coverage enforcement
-with warnings while still executing the unit test suite. Passing --skip-literals skips
-scripts/check_literals.py when it has already been verified in an earlier CI
-stage (e.g., the `lint` job). Passing --skip-static-linters skips
-ruff and mypy when they have already been verified in an earlier CI stage
+with warnings while still executing the unit test suite. Passing --skip-static-linters skips
+ruff, mypy, and env reference sync when they have already been verified in an earlier CI stage
 (e.g., the `lint` job).
 """
 
@@ -48,15 +45,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Local development escape hatch: warn and skip missing linters or "
             "pytest_cov instead of failing. Forbidden when CI is set."
-        ),
-    )
-    parser.add_argument(
-        "--skip-literals",
-        action="store_true",
-        default=False,
-        help=(
-            "Skip scripts/check_literals.py when it has already been verified "
-            "in an earlier CI stage (e.g., the lint job)."
         ),
     )
     parser.add_argument(
@@ -252,18 +240,7 @@ def main(argv: list[str] | None = None) -> int:
 
     failures = 0
 
-    # 1. Mandatory: Check hardcoded literals (opt-in skip when already verified in CI Stage 1)
-    if args.skip_literals:
-        print(
-            "==> [SKIPPED] Check Literals (--skip-literals specified; "
-            "already verified in earlier CI stage)"
-        )
-    elif not run_mandatory_script(
-        [sys.executable, "scripts/check_literals.py"], "Check Literals", project_root
-    ):
-        failures += 1
-
-    # 2. Static linters and env reference sync (opt-in skip when already verified in CI Stage 1)
+    # 1. Static linters and env reference sync (opt-in skip when already verified in CI Stage 1)
     if args.skip_static_linters:
         print(
             "==> [SKIPPED] Static Linters "

@@ -1168,7 +1168,6 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "shellcheck ualbf-project/scripts/*.sh",
         "actionlint",
         "yamllint",
-        "scripts/check_literals.py",
         "scripts/sync_env_reference.py --check",
         "ruff format --check .",
         "ruff check .",
@@ -1179,6 +1178,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "markdownlint-cli2",
     ):
         assert expected_check in lint_block
+    assert "check_literals.py" not in lint_block
     assert "capture-readme-assets.ts" not in lint_block
     assert "if [ -f manifest.json ]" not in lint_block
 
@@ -1191,7 +1191,8 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "uses: ./.github/actions/setup-lean" in lean_block
     assert "lake build NumberTheory Quasiperfect QuasiperfectCerts Search" in lean_block
     assert "lake build export-manifest" in lean_block
-    assert "lake exe export-manifest" in lean_block
+    assert "lake exe export-manifest --output manifest.json" in lean_block
+    assert "Literal Gates" in lean_block
 
     # frontend-static runs Biome, typecheck, Astro build, static checks, and uploads static-site on non-PR
     fe_static_block = content[fe_static_idx:fe_full_idx]
@@ -1228,7 +1229,10 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "needs: [detect-changes, lean]" in py_block
     assert "if: needs.detect-changes.outputs.python == 'true'" in py_block
     assert "uses: ./.github/actions/setup-python" in py_block
-    assert "make check-python SKIP_LITERALS_CHECK=1 SKIP_STATIC_LINTERS=1" in py_block
+    assert "make check-python SKIP_STATIC_LINTERS=1" in py_block
+    assert "SKIP_LITERALS_CHECK" not in py_block
+    assert "SKIP_LITERALS_CHECK" not in content
+    assert "check_literals.py" not in content
 
     # paper job runs check-paper + latex-action + parse_latex_log.py and uploads compiled-paper
     paper_block = content[paper_idx:gate_idx]

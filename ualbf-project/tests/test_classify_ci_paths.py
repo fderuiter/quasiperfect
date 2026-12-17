@@ -79,7 +79,6 @@ def test_shared_full_pipeline_paths() -> None:
 def test_every_script_in_ualbf_scripts_routes_to_exact_required_flags() -> None:
     expected_by_script = {
         "ualbf-project/scripts/classify_ci_paths.py": FULL,
-        "ualbf-project/scripts/check_literals.py": CORE_PYTHON,
         "ualbf-project/scripts/check_coverage_gates.py": CORE_PYTHON,
         "ualbf-project/scripts/check-code-quality.sh": CORE_PYTHON,
         "ualbf-project/scripts/check_lean_fmt.sh": CORE_PYTHON,
@@ -350,7 +349,7 @@ def test_cli_writes_github_output_from_stdin_and_file(
     gh_out = tmp_path / "github_output.txt"
     monkeypatch.setattr(
         "sys.stdin",
-        io.StringIO("ualbf-project/scripts/check_literals.py\n"),
+        io.StringIO("ualbf-project/scripts/check_coverage_gates.py\n"),
     )
     rc = classify_ci_paths.main(["--github-output", str(gh_out)])
     assert rc == 0

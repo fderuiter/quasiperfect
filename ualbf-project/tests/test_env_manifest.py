@@ -28,7 +28,6 @@ EXPECTED_ACTIVE_KEYS = frozenset(
         "SITE_DIST_DIR",
         "SKIP_LEAN_CACHE",
         "SKIP_LEAN_FMT",
-        "SKIP_LITERALS_CHECK",
         "SKIP_STATIC_LINTERS",
         "UALBF_BOUNDS_MANIFEST_PATH",
         "UALBF_CERT_PATH",
@@ -52,6 +51,7 @@ EXPECTED_DEPRECATED_KEYS = frozenset(
 RETIRED_KEYS = frozenset(
     {
         "MOCK_LEAN",
+        "SKIP_LITERALS_CHECK",
         "UALBF_ALLOW_UNVERIFIED_GPU",
         "UALBF_CLUSTER_TOKEN",
         "UALBF_ENABLE_DIAGNOSTICS",
@@ -124,7 +124,6 @@ class TestEnvManifestAndUtil(unittest.TestCase):
             self.assertEqual(env_util.get_env_var("SITE_DIST_DIR"), "site/dist")
             self.assertFalse(env_util.get_env_var("SKIP_LEAN_CACHE"))
             self.assertFalse(env_util.get_env_var("SKIP_LEAN_FMT"))
-            self.assertFalse(env_util.get_env_var("SKIP_LITERALS_CHECK"))
             self.assertFalse(env_util.get_env_var("SKIP_STATIC_LINTERS"))
             self.assertIsNone(env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY"))
             self.assertIsNone(env_util.get_env_var("UALBF_LEAN_PROOFS_DIR"))

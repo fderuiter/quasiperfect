@@ -185,11 +185,10 @@ jobs:
           actionlint
           yamllint .github/workflows/*.yml .github/actions/*/action.yml .github/dependabot.yml .pre-commit-config.yaml .yamllint.yml
 
-      - name: Run Python Static Linters, Literals & Paper Validators
+      - name: Run Python Static Linters & Paper Validators
         run: |
           set -euo pipefail
           cd ualbf-project
-          python3 scripts/check_literals.py
           python3 scripts/sync_env_reference.py --check
           ruff format --check .
           ruff check .
@@ -280,7 +279,7 @@ jobs:
             exit 1
           fi
 
-      - name: Export Build-Time Manifest & Enforce Pure-Kernel Axiom Gate
+      - name: Export Build-Time Manifest & Enforce Axiom, TCB, and Literal Gates
         run: |
           set -euo pipefail
           lake exe export-manifest --output manifest.json
@@ -508,7 +507,7 @@ jobs:
 
       - name: Run Python Quality Checks
         working-directory: ualbf-project
-        run: make check-python SKIP_LITERALS_CHECK=1 SKIP_STATIC_LINTERS=1
+        run: make check-python SKIP_STATIC_LINTERS=1
 
       - name: Upload Python Coverage Report
         if: always()

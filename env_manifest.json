@@ -61,16 +61,6 @@
     "status": "active",
     "description": "Set to 1 to skip scripts/check_lean_fmt.sh during make check-core."
   },
-  "SKIP_LITERALS_CHECK": {
-    "type": "boolean",
-    "default": false,
-    "allowed_values": [
-      "0",
-      "1"
-    ],
-    "status": "active",
-    "description": "Set to 1 to skip scripts/check_literals.py during make check-python when already verified in CI lint."
-  },
   "SKIP_STATIC_LINTERS": {
     "type": "boolean",
     "default": false,
