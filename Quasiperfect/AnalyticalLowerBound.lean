@@ -10,6 +10,7 @@ import Quasiperfect.AbundancyBound
 import Quasiperfect.ValuationConservation
 import Quasiperfect.Coprime3Omega9Cert
 import QuasiperfectCerts.Div3Omega8Cert
+import Quasiperfect.LargestPrimeFactor
 import NumberTheory.Constants
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
@@ -45,15 +46,15 @@ floors and prime-factor count bounds:
 ## Main Theorems
 
 ### Abundancy-Coupled Valuation-Floor Bounds
-- `qpn_lower_bound_div_3`: `3 ∣ N → 7022662878071046963268265625 ≤ N` (`> 7.02 × 10^27`)
+- `qpn_lower_bound_div_3`: `3 ∣ N → 77379531702745773596473317010 ≤ N` (`> 7.73 × 10^28`)
 - `qpn_lower_bound_div_5_coprime_3`:
-  `N.gcd 3 = 1 → 5 ∣ N → 193920778993454537999640799081183774772950 ≤ N` (`> 1.93 × 10^41`)
+  `N.gcd 3 = 1 → 5 ∣ N → 7292757873400699608605460968673544906190685 ≤ N` (`> 7.29 × 10^42`)
 - `qpn_lower_bound_coprime_15`:
   `N.gcd 15 = 1 → 94494015070552410639987199339340265527697389318559236957135451346242737496294269945644605654584000563553006922911974497 ≤ N`
   (`> 9.44 × 10^118`)
 - `qpn_lower_bound_coprime_3`:
-  `N.gcd 3 = 1 → 193920778993454537999640799081183774772950 ≤ N` (`> 1.93 × 10^41`)
-- `qpn_lower_bound_unconditional`: `7022662878071046963268265625 ≤ N` (`> 7.02 × 10^27`)
+  `N.gcd 3 = 1 → 7292757873400699608605460968673544906190685 ≤ N` (`> 7.29 × 10^42`)
+- `qpn_lower_bound_unconditional`: `77379531702745773596473317010 ≤ N` (`> 7.73 × 10^28`)
 
 ### Pure Odd-Square Baseline Bounds (defined in `UALBF/QPN/BaselineLowerBound.lean`)
 - `qpn_lower_bound_unconditional_sq`: `23520996524025 ≤ N` (`3^2 * ... * 19^2`)
@@ -80,10 +81,12 @@ open Finset
 /-! ### Per-Prime Valuation Floors (Modular Rules + 70 Certified Floors) -/
 
 /-- Modular valuation floor forced on a prime factor `p ∣ N` of a quasiperfect number `N`.
-    When `div3 = true`, additionally enforces the Hagis–Cohen `p ≡ 1 (mod 3)` rule
-    (`qpn_exp_ge_four_of_mod`), which requires `3 ∣ N`. -/
+    When `div3 = true`, enforces the combined Cattaneo/Hagis–Cohen `p ≡ 1 (mod 24)` rule
+    (`v_p(N) ≥ 8`, matching `SmoothnessStraddleCore.minExpFor`) as well as `p ≡ 1 (mod 3)`
+    (`v_p(N) ≥ 4`), both gated on `3 ∣ N`. -/
 def modPrimeExp (div3 : Bool) (p : ℕ) : ℕ :=
   if p % 8 = 5 then 6
+  else if p % 8 = 1 && div3 && (p % 3 == 1) then 8
   else if p % 8 = 3 then 4
   else if div3 && (p % 3 == 1) then 4
   else 2
@@ -127,18 +130,27 @@ private lemma modPrimeExp_le_factorization {N p : ℕ} (h_qpn : IsQuasiperfect N
   · rw [if_pos h5]
     exact val_ge_6_of_mod8_5 h_qpn hp h5
   · rw [if_neg h5]
-    by_cases h3 : p % 8 = 3
-    · rw [if_pos h3]
+    by_cases h24 : (decide (p % 8 = 1) && div3 && (p % 3 == 1)) = true
+    · rw [if_pos h24]
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h24
       have hge2 := qpn_factorization_ge_two h_qpn hp
-      have hmod4 := qpn_exp_mod8_3 h_qpn hp h3
+      obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
+      have h8 := qpn_exp_mod8_1 h_qpn hp h24.1.1
+      have hmod3 := qpn_exp_mod3_rule h_qpn (hdiv3 h24.1.2) hp h24.2
       omega
-    · rw [if_neg h3]
-      by_cases hcond : (div3 && (p % 3 == 1)) = true
-      · rw [if_pos hcond]
-        simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-        exact qpn_exp_ge_four_of_mod h_qpn (hdiv3 hcond.1) hp (Or.inr (Or.inr hcond.2))
-      · rw [if_neg hcond]
-        exact qpn_factorization_ge_two h_qpn hp
+    · rw [if_neg h24]
+      by_cases h3 : p % 8 = 3
+      · rw [if_pos h3]
+        have hge2 := qpn_factorization_ge_two h_qpn hp
+        have hmod4 := qpn_exp_mod8_3 h_qpn hp h3
+        omega
+      · rw [if_neg h3]
+        by_cases hcond : (div3 && (p % 3 == 1)) = true
+        · rw [if_pos hcond]
+          simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+          exact qpn_exp_ge_four_of_mod h_qpn (hdiv3 hcond.1) hp (Or.inr (Or.inr hcond.2))
+        · rw [if_neg hcond]
+          exact qpn_factorization_ge_two h_qpn hp
 
 private lemma certifiedFloorAux_le_factorization {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) :
@@ -382,6 +394,401 @@ private lemma lagrangian_ge_of_cutoff {WList : List ℕ} {div3 : Bool} {p_min a 
       _ ≤ (minPrimePower div3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a :=
           mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
 
+/-- Sharper necessary condition for primality of `p ≥ 5`: every prime `p ≥ 5` is either
+    in `{5, 7, 11, 13, 17, 19, 23}` or coprime to `2, 3, 5, 7, 11, 13, 17, 19, 23`.
+    Below `29^2 = 841`, this is exact. -/
+private def primeCandSharp (p : ℕ) : Bool :=
+  p == 5 || p == 7 || p == 11 || p == 13 || p == 17 || p == 19 || p == 23 ||
+  (p % 2 != 0 && p % 3 != 0 && p % 5 != 0 && p % 7 != 0 && p % 11 != 0 &&
+   p % 13 != 0 && p % 17 != 0 && p % 19 != 0 && p % 23 != 0)
+
+private lemma primeCandSharp_of_prime {p : ℕ} (hp : p.Prime) (hp5 : 5 ≤ p) :
+    primeCandSharp p = true := by
+  have hnotdvd : ∀ q : ℕ, q.Prime → q ≠ p → p % q ≠ 0 := by
+    intro q hq hne h0
+    have hdvd : q ∣ p := Nat.dvd_of_mod_eq_zero h0
+    exact hne ((Nat.prime_dvd_prime_iff_eq hq hp).mp hdvd)
+  by_cases h5 : p = 5; · subst h5; decide
+  by_cases h7 : p = 7; · subst h7; decide
+  by_cases h11 : p = 11; · subst h11; decide
+  by_cases h13 : p = 13; · subst h13; decide
+  by_cases h17 : p = 17; · subst h17; decide
+  by_cases h19 : p = 19; · subst h19; decide
+  by_cases h23 : p = 23; · subst h23; decide
+  have h2 : p % 2 ≠ 0 := hnotdvd 2 (by decide) (by omega)
+  have h3 : p % 3 ≠ 0 := hnotdvd 3 (by decide) (by omega)
+  have h5' : p % 5 ≠ 0 := hnotdvd 5 (by decide) (by omega)
+  have h7' : p % 7 ≠ 0 := hnotdvd 7 (by decide) (by omega)
+  have h11' : p % 11 ≠ 0 := hnotdvd 11 (by decide) (by omega)
+  have h13' : p % 13 ≠ 0 := hnotdvd 13 (by decide) (by omega)
+  have h17' : p % 17 ≠ 0 := hnotdvd 17 (by decide) (by omega)
+  have h19' : p % 19 ≠ 0 := hnotdvd 19 (by decide) (by omega)
+  have h23' : p % 23 ≠ 0 := hnotdvd 23 (by decide) (by omega)
+  unfold primeCandSharp
+  simp [h5, h7, h11, h13, h17, h19, h23, h3, h5', h7', h11', h13', h17', h19', h23']
+  omega
+
+/-- Pure-kernel reflective checker verifying that every sharp candidate prime `n < bound`
+    with `p_min ≤ n`, `n ∉ W`, and `n ∉ excl` satisfies the cross-multiplied lower-Euler
+    Lagrangian threshold `M * n ^ a ≤ minPrimePower div3 n * (n - 1) ^ a`. -/
+private def checkLagrangianBelowExcl (div3 : Bool) (p_min a M : ℕ) (W excl : List ℕ) : ℕ → Bool
+  | 0 => true
+  | n + 1 =>
+    (if primeCandSharp n && decide (p_min ≤ n) && !W.contains n && !excl.contains n then
+      decide (M * n ^ a ≤ minPrimePower div3 n * (n - 1) ^ a)
+    else true) && checkLagrangianBelowExcl div3 p_min a M W excl n
+
+private lemma checkLagrangianBelowExcl_sound (div3 : Bool) (p_min a M : ℕ) (W excl : List ℕ) :
+    ∀ bound : ℕ, checkLagrangianBelowExcl div3 p_min a M W excl bound = true →
+      ∀ p < bound, primeCandSharp p = true → p_min ≤ p → p ∉ W → p ∉ excl →
+        M * p ^ a ≤ minPrimePower div3 p * (p - 1) ^ a
+  | 0, _, p, hp, _, _, _, _ => by omega
+  | n + 1, hcheck, p, hp, hcand, hpmin, hnotW, hnotExcl => by
+    unfold checkLagrangianBelowExcl at hcheck
+    simp only [Bool.and_eq_true] at hcheck
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hp with hlt | rfl
+    · exact checkLagrangianBelowExcl_sound div3 p_min a M W excl n hcheck.2 p hlt hcand hpmin
+        hnotW hnotExcl
+    · have h1 := hcheck.1
+      simp [hcand, hpmin, hnotW, hnotExcl] at h1
+      exact h1
+
+/-- Cutoff lemma for the lower-Euler Lagrangian weight with an explicit list `excl` of
+    primes known to be absent from `S`. -/
+private lemma lagrangian_ge_of_cutoff_excl {WList excl : List ℕ} {div3 : Bool}
+    {p_min a M P₀ : ℕ}
+    (hp_min5 : 5 ≤ p_min)
+    (hP₀_ge2 : 2 ≤ P₀)
+    (h_cut : M * P₀ ^ a ≤ P₀ ^ 2 * (P₀ - 1) ^ a)
+    (h_small : checkLagrangianBelowExcl div3 p_min a M WList excl P₀ = true)
+    {p : ℕ} (hp_prime : p.Prime) (hp_min : p_min ≤ p)
+    (hp_not_excl : p ∉ excl) (hpW : p ∉ WList.toFinset) :
+    (M : ℚ) ≤ (minPrimePower div3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a := by
+  have hp5 : 5 ≤ p := le_trans hp_min5 hp_min
+  by_cases hlt : p < P₀
+  · have hp_not_list : p ∉ WList := fun h => hpW (List.mem_toFinset.mpr h)
+    exact lagrangian_ge_of_nat hp_prime.two_le
+      (checkLagrangianBelowExcl_sound div3 p_min a M WList excl P₀ h_small p hlt
+        (primeCandSharp_of_prime hp_prime hp5) hp_min hp_not_list hp_not_excl)
+  · have hge : P₀ ≤ p := Nat.le_of_not_lt hlt
+    have hfrac_nonneg : (0 : ℚ) ≤ (((p : ℚ) - 1) / (p : ℚ)) ^ a := by
+      have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_prime.two_le
+      exact pow_nonneg (div_nonneg (by linarith) (by linarith)) a
+    have hsq_le : ((p ^ 2 : ℕ) : ℚ) ≤ (minPrimePower div3 p : ℚ) := by
+      exact_mod_cast sq_le_minPrimePower div3 hp_prime.one_le
+    calc (M : ℚ)
+        ≤ ((P₀ ^ 2 : ℕ) : ℚ) * (((P₀ : ℚ) - 1) / (P₀ : ℚ)) ^ a :=
+          lagrangian_ge_of_nat hP₀_ge2 h_cut
+      _ ≤ ((p ^ 2 : ℕ) : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a :=
+          sq_mul_pred_div_pow_mono a hP₀_ge2 hge
+      _ ≤ (minPrimePower div3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a :=
+          mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
+
+/-- Pure-kernel reflective checker verifying that every sharp candidate prime `n < bound`
+    with `p_min ≤ n`, `n ∉ W`, and `n ∉ excl` satisfies the cross-multiplied dual upper-Euler
+    Lagrangian threshold `M * (n - 1) ^ a ≤ minPrimePower div3 n * n ^ a`. -/
+def checkUpperLagrangianBelow (div3 : Bool) (p_min a M : ℕ) (W excl : List ℕ) : ℕ → Bool
+  | 0 => true
+  | n + 1 =>
+    (if primeCandSharp n && decide (p_min ≤ n) && !W.contains n && !excl.contains n then
+      decide (M * (n - 1) ^ a ≤ minPrimePower div3 n * n ^ a)
+    else true) && checkUpperLagrangianBelow div3 p_min a M W excl n
+
+lemma checkUpperLagrangianBelow_sound (div3 : Bool) (p_min a M : ℕ) (W excl : List ℕ) :
+    ∀ bound : ℕ, checkUpperLagrangianBelow div3 p_min a M W excl bound = true →
+      ∀ p < bound, primeCandSharp p = true → p_min ≤ p → p ∉ W → p ∉ excl →
+        M * (p - 1) ^ a ≤ minPrimePower div3 p * p ^ a
+  | 0, _, p, hp, _, _, _, _ => by omega
+  | n + 1, hcheck, p, hp, hcand, hpmin, hnotW, hnotExcl => by
+    unfold checkUpperLagrangianBelow at hcheck
+    simp only [Bool.and_eq_true] at hcheck
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hp with hlt | rfl
+    · exact checkUpperLagrangianBelow_sound div3 p_min a M W excl n hcheck.2 p hlt hcand hpmin
+        hnotW hnotExcl
+    · have h1 := hcheck.1
+      simp [hcand, hpmin, hnotW, hnotExcl] at h1
+      exact h1
+
+/-- Pure-kernel reflective checker verifying that every `p ∈ W` satisfies `2 ≤ p`
+    and `minPrimePower div3 p * p ^ a ≤ M * (p - 1) ^ a`. -/
+def checkUpperWinnerLe (div3 : Bool) (a M : ℕ) : List ℕ → Bool
+  | [] => true
+  | p :: rest =>
+    decide (2 ≤ p) && decide (minPrimePower div3 p * p ^ a ≤ M * (p - 1) ^ a) &&
+      checkUpperWinnerLe div3 a M rest
+
+lemma checkUpperWinnerLe_sound (div3 : Bool) (a M : ℕ) :
+    ∀ W : List ℕ, checkUpperWinnerLe div3 a M W = true →
+      ∀ p ∈ W, 2 ≤ p ∧ minPrimePower div3 p * p ^ a ≤ M * (p - 1) ^ a
+  | [], _, p, hp => by simp at hp
+  | q :: rest, hcheck, p, hp => by
+    unfold checkUpperWinnerLe at hcheck
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hcheck
+    rcases List.mem_cons.mp hp with rfl | hmem
+    · exact ⟨hcheck.1.1, hcheck.1.2⟩
+    · exact checkUpperWinnerLe_sound div3 a M rest hcheck.2 p hmem
+
+/-- Cutoff lemma for the dual upper-Euler rational Lagrangian weight:
+    if `a / 2 + 2 ≤ P₀`, `M * (P₀ - 1) ^ a ≤ P₀ ^ 2 * P₀ ^ a`, and
+    `checkUpperLagrangianBelow div3 p_min a M WList excl P₀ = true`, then every prime
+    `p ≥ p_min` with `p ∉ excl` and `p ∉ WList.toFinset` satisfies
+    `(M : ℚ) ≤ minPrimePower div3 p * (p / (p - 1)) ^ a`. -/
+private lemma upper_lagrangian_ge_of_cutoff {WList excl : List ℕ} {div3 : Bool}
+    {p_min a M P₀ : ℕ}
+    (hp_min5 : 5 ≤ p_min)
+    (hP₀_mono : a / 2 + 2 ≤ P₀)
+    (h_cut : M * (P₀ - 1) ^ a ≤ P₀ ^ 2 * P₀ ^ a)
+    (h_small : checkUpperLagrangianBelow div3 p_min a M WList excl P₀ = true)
+    {p : ℕ} (hp_prime : p.Prime) (hp_min : p_min ≤ p)
+    (hp_not_excl : p ∉ excl) (hpW : p ∉ WList.toFinset) :
+    (M : ℚ) ≤ (minPrimePower div3 p : ℚ) * ((p : ℚ) / ((p : ℚ) - 1)) ^ a := by
+  have hp5 : 5 ≤ p := le_trans hp_min5 hp_min
+  have hP₀_ge2 : 2 ≤ P₀ := by omega
+  by_cases hlt : p < P₀
+  · have hp_not_list : p ∉ WList := fun h => hpW (List.mem_toFinset.mpr h)
+    exact upper_lagrangian_ge_of_nat hp_prime.two_le
+      (checkUpperLagrangianBelow_sound div3 p_min a M WList excl P₀ h_small p hlt
+        (primeCandSharp_of_prime hp_prime hp5) hp_min hp_not_list hp_not_excl)
+  · have hge : P₀ ≤ p := Nat.le_of_not_lt hlt
+    have hfrac_nonneg : (0 : ℚ) ≤ ((p : ℚ) / ((p : ℚ) - 1)) ^ a := by
+      have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_prime.two_le
+      exact pow_nonneg (div_nonneg (by linarith) (by linarith)) a
+    have hsq_le : ((p ^ 2 : ℕ) : ℚ) ≤ (minPrimePower div3 p : ℚ) := by
+      exact_mod_cast sq_le_minPrimePower div3 hp_prime.one_le
+    calc (M : ℚ)
+        ≤ ((P₀ ^ 2 : ℕ) : ℚ) * ((P₀ : ℚ) / ((P₀ : ℚ) - 1)) ^ a :=
+          upper_lagrangian_ge_of_nat hP₀_ge2 h_cut
+      _ ≤ ((p ^ 2 : ℕ) : ℚ) * ((p : ℚ) / ((p : ℚ) - 1)) ^ a :=
+          sq_mul_div_pred_pow_mono a hP₀_mono hge
+      _ ≤ (minPrimePower div3 p : ℚ) * ((p : ℚ) / ((p : ℚ) - 1)) ^ a :=
+          mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
+
+/-- Reusable wrapper applying dual upper-Euler Lagrangian minimization to deduce `B ≤ N`
+    from a prefix weight `c`, a residual prime set `S`, and an upper Euler bound
+    `∏ p ∈ S, p / (p - 1) ≤ U_num / U_den`. -/
+private lemma upper_euler_bound_of_fixed {N c B U_num U_den p_min a M P₀ : ℕ}
+    {S : Finset ℕ} {WList excl : List ℕ}
+    (h_prod_le : c * ∏ p ∈ S, minPrimePower true p ≤ N)
+    (hU_num : 0 < U_num) (hU_den : 0 < U_den)
+    (hp_min5 : 5 ≤ p_min) (hM : 1 ≤ M) (hP₀_mono : a / 2 + 2 ≤ P₀)
+    (hW_nodup : WList.Nodup)
+    (hS_card : WList.toFinset.card ≤ S.card)
+    (hS_prime : ∀ p ∈ S, p.Prime ∧ p_min ≤ p ∧ p ∉ excl)
+    (h_euler_S : ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (U_num : ℚ) / (U_den : ℚ))
+    (hW_le : checkUpperWinnerLe true a M WList = true)
+    (h_small : checkUpperLagrangianBelow true p_min a M WList excl P₀ = true)
+    (h_cut : M * (P₀ - 1) ^ a ≤ P₀ ^ 2 * P₀ ^ a)
+    (h_nat :
+      B * U_num ^ a * (WList.map (fun p => (p - 1) ^ a)).prod ≤
+        c * U_den ^ a * (WList.map (fun p => minPrimePower true p * p ^ a)).prod) :
+    B ≤ N := by
+  have hW_props :
+      ∀ p ∈ WList.toFinset,
+        2 ≤ p ∧ (minPrimePower true p : ℚ) * ((p : ℚ) / ((p : ℚ) - 1)) ^ a ≤ (M : ℚ) := by
+    intro p hp
+    have ⟨hp2, hle⟩ := checkUpperWinnerLe_sound true a M WList hW_le p (List.mem_toFinset.mp hp)
+    exact ⟨hp2, upper_lagrangian_le_of_nat hp2 hle⟩
+  have hU_pos : (0 : ℚ) < (U_num : ℚ) / (U_den : ℚ) :=
+    div_pos (by exact_mod_cast hU_num) (by exact_mod_cast hU_den)
+  have hM_q : (1 : ℚ) ≤ (M : ℚ) := by exact_mod_cast hM
+  have h_lag :
+      (1 / ((U_num : ℚ) / (U_den : ℚ))) ^ a *
+        ∏ p ∈ WList.toFinset,
+          ((minPrimePower true p : ℚ) * ((p : ℚ) / ((p : ℚ) - 1)) ^ a) ≤
+      ∏ p ∈ S, (minPrimePower true p : ℚ) :=
+    prod_weight_ge_of_euler_upper_and_card hU_pos hM_q hS_card
+      (fun p hp => (hS_prime p hp).1.two_le)
+      (fun p hp => (hW_props p hp).1)
+      h_euler_S
+      (fun p hp => (hW_props p hp).2)
+      (fun p hpS hpW =>
+        upper_lagrangian_ge_of_cutoff hp_min5 hP₀_mono h_cut h_small
+          (hS_prime p hpS).1 (hS_prime p hpS).2.1 (hS_prime p hpS).2.2 hpW)
+  have h_nat_finset :
+      B * U_num ^ a * (∏ p ∈ WList.toFinset, (p - 1) ^ a) ≤
+        c * U_den ^ a * (∏ p ∈ WList.toFinset, minPrimePower true p * p ^ a) := by
+    rw [List.prod_toFinset _ hW_nodup, List.prod_toFinset _ hW_nodup]
+    exact h_nat
+  have h_q_lb :
+      (B : ℚ) ≤
+        (c : ℚ) * ((1 / ((U_num : ℚ) / (U_den : ℚ))) ^ a *
+          ∏ p ∈ WList.toFinset,
+            ((minPrimePower true p : ℚ) * ((p : ℚ) / ((p : ℚ) - 1)) ^ a)) :=
+    nat_le_upper_lagrangian_prod hU_num hU_den (fun p hp => (hW_props p hp).1) h_nat_finset
+  have h_q_le_N : (B : ℚ) ≤ (N : ℚ) := by
+    calc (B : ℚ)
+        ≤ (c : ℚ) * ((1 / ((U_num : ℚ) / (U_den : ℚ))) ^ a *
+            ∏ p ∈ WList.toFinset,
+              ((minPrimePower true p : ℚ) * ((p : ℚ) / ((p : ℚ) - 1)) ^ a)) := h_q_lb
+      _ ≤ (c : ℚ) * ∏ p ∈ S, (minPrimePower true p : ℚ) :=
+          mul_le_mul_of_nonneg_left h_lag (Nat.cast_nonneg _)
+      _ = ((c * ∏ p ∈ S, minPrimePower true p : ℕ) : ℚ) := by
+          rw [Nat.cast_mul, Nat.cast_prod]
+      _ ≤ (N : ℚ) := by exact_mod_cast h_prod_le
+  exact_mod_cast h_q_le_N
+
+/-- Reusable wrapper applying lower-Euler Lagrangian minimization with prime exclusions
+    to deduce `B ≤ N` from a prefix weight `c`, a residual prime set `S`, and a lower Euler
+    bound `T_num / T_den ≤ ∏ p ∈ S, p / (p - 1)`. -/
+private lemma lower_euler_bound_of_fixed {N c B T_num T_den p_min a M P₀ : ℕ}
+    {S : Finset ℕ} {WList excl : List ℕ}
+    (h_prod_le : c * ∏ p ∈ S, minPrimePower true p ≤ N)
+    (hT_den : 0 < T_den)
+    (hp_min5 : 5 ≤ p_min) (hM : 1 ≤ M) (hP₀_ge2 : 2 ≤ P₀)
+    (hW_nodup : WList.Nodup)
+    (hS_card : WList.toFinset.card ≤ S.card)
+    (hS_prime : ∀ p ∈ S, p.Prime ∧ p_min ≤ p ∧ p ∉ excl)
+    (h_euler_S : (T_num : ℚ) / (T_den : ℚ) ≤ ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)))
+    (hW_le : checkWinnerLe true a M WList = true)
+    (h_small : checkLagrangianBelowExcl true p_min a M WList excl P₀ = true)
+    (h_cut : M * P₀ ^ a ≤ P₀ ^ 2 * (P₀ - 1) ^ a)
+    (h_nat :
+      B * T_den ^ a * (WList.map (fun p => p ^ a)).prod ≤
+        c * T_num ^ a * (WList.map (fun p => minPrimePower true p * (p - 1) ^ a)).prod) :
+    B ≤ N := by
+  have hW_props :
+      ∀ p ∈ WList.toFinset,
+        2 ≤ p ∧ (minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a ≤ (M : ℚ) := by
+    intro p hp
+    have ⟨hp2, hle⟩ := checkWinnerLe_sound true a M WList hW_le p (List.mem_toFinset.mp hp)
+    exact ⟨hp2, lagrangian_le_of_nat hp2 hle⟩
+  have hT_nonneg : (0 : ℚ) ≤ (T_num : ℚ) / (T_den : ℚ) :=
+    div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
+  have hM_q : (1 : ℚ) ≤ (M : ℚ) := by exact_mod_cast hM
+  have h_lag :
+      ((T_num : ℚ) / (T_den : ℚ)) ^ a *
+        ∏ p ∈ WList.toFinset,
+          ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a) ≤
+      ∏ p ∈ S, (minPrimePower true p : ℚ) :=
+    prod_weight_ge_of_euler_and_card hT_nonneg hM_q hS_card
+      (fun p hp => (hS_prime p hp).1.two_le)
+      (fun p hp => (hW_props p hp).1)
+      h_euler_S
+      (fun p hp => (hW_props p hp).2)
+      (fun p hpS hpW =>
+        lagrangian_ge_of_cutoff_excl hp_min5 hP₀_ge2 h_cut h_small
+          (hS_prime p hpS).1 (hS_prime p hpS).2.1 (hS_prime p hpS).2.2 hpW)
+  have h_nat_finset :
+      B * T_den ^ a * (∏ p ∈ WList.toFinset, p ^ a) ≤
+        c * T_num ^ a * (∏ p ∈ WList.toFinset, minPrimePower true p * (p - 1) ^ a) := by
+    rw [List.prod_toFinset _ hW_nodup, List.prod_toFinset _ hW_nodup]
+    exact h_nat
+  have h_q_lb :
+      (B : ℚ) ≤
+        (c : ℚ) * (((T_num : ℚ) / (T_den : ℚ)) ^ a *
+          ∏ p ∈ WList.toFinset,
+            ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a)) :=
+    nat_le_lagrangian_prod hT_den (fun p hp => (hW_props p hp).1) h_nat_finset
+  have h_q_le_N : (B : ℚ) ≤ (N : ℚ) := by
+    calc (B : ℚ)
+        ≤ (c : ℚ) * (((T_num : ℚ) / (T_den : ℚ)) ^ a *
+            ∏ p ∈ WList.toFinset,
+              ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a)) := h_q_lb
+      _ ≤ (c : ℚ) * ∏ p ∈ S, (minPrimePower true p : ℚ) :=
+          mul_le_mul_of_nonneg_left h_lag (Nat.cast_nonneg _)
+      _ = ((c * ∏ p ∈ S, minPrimePower true p : ℕ) : ℚ) := by
+          rw [Nat.cast_mul, Nat.cast_prod]
+      _ ≤ (N : ℚ) := by exact_mod_cast h_prod_le
+  exact_mod_cast h_q_le_N
+
+/-- When `v_3(N) = 4`, the exact `p = 3` abundancy factor is `σ(3^4) / 3^4 = 121 / 81`,
+    yielding the tightened residual Euler lower bound
+    `2 < (121 / 81) * ∏ p ∈ N.primeFactors.erase 3, p / (p - 1)`. -/
+private lemma abundancy_v3_eq_4_euler_lower {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h3_mem : 3 ∈ N.primeFactors) (hv3 : N.factorization 3 = 4) :
+    (2 : ℚ) < ((121 : ℚ) / 81) *
+      ∏ p ∈ N.primeFactors.erase 3, ((p : ℚ) / ((p : ℚ) - 1)) := by
+  have hN_gt1 : N > 1 := by
+    have h3_dvd : 3 ∣ N := (Nat.mem_primeFactors.mp h3_mem).2.1
+    have h3_le : 3 ≤ N := Nat.le_of_dvd h_qpn.1 h3_dvd
+    omega
+  have h_decomp := totient_ratio_decomp hN_gt1
+  have h_tot_eq : (N : ℚ) / (N.totient : ℚ) =
+      ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    have hT_pos : (0 : ℚ) < (N.totient : ℚ) := Nat.cast_pos.mpr (Nat.totient_pos.mpr h_qpn.1)
+    have hT_ne : (N.totient : ℚ) ≠ 0 := ne_of_gt hT_pos
+    have h_id := Nat.totient_mul_prod_primeFactors N
+    have h_cast_pred : (↑(∏ p ∈ N.primeFactors, (p - 1)) : ℚ) =
+        ∏ p ∈ N.primeFactors, ((p : ℚ) - 1) := by
+      rw [Nat.cast_prod]
+      apply Finset.prod_congr rfl
+      intro p hp
+      have hp_ge : 1 ≤ p := (Nat.mem_primeFactors.mp hp).1.one_le
+      rw [Nat.cast_sub hp_ge, Nat.cast_one]
+    have h_id_q : (N.totient : ℚ) * (∏ p ∈ N.primeFactors, (p : ℚ)) =
+        (N : ℚ) * (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) := by
+      have h_cast : (↑(N.totient * ∏ p ∈ N.primeFactors, p) : ℚ) =
+          (↑(N * ∏ p ∈ N.primeFactors, (p - 1)) : ℚ) := by exact_mod_cast h_id
+      rw [Nat.cast_mul, Nat.cast_prod, Nat.cast_mul, h_cast_pred] at h_cast
+      exact h_cast
+    have h_prod_pred_ne : (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) ≠ 0 := by
+      rw [Finset.prod_ne_zero_iff]
+      intro p hp
+      have : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (Nat.mem_primeFactors.mp hp).1.two_le
+      linarith
+    rw [Finset.prod_div_distrib, div_eq_div_iff hT_ne h_prod_pred_ne]
+    linarith [h_id_q]
+  have h_corr_split :
+      ∏ p ∈ N.primeFactors,
+          ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) =
+        ((3 ^ (N.factorization 3 + 1) : ℚ) / (3 ^ (N.factorization 3 + 1) - 1)) *
+          ∏ p ∈ N.primeFactors.erase 3,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+    (Finset.mul_prod_erase N.primeFactors
+      (fun p => (p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
+      h3_mem).symm
+  have h_corr_rem_ge1 :
+      (1 : ℚ) ≤ ∏ p ∈ N.primeFactors.erase 3,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
+    have h_one : (1 : ℚ) = ∏ _p ∈ N.primeFactors.erase 3, (1 : ℚ) := Finset.prod_const_one.symm
+    rw [h_one]
+    apply Finset.prod_le_prod
+    · intro _ _; norm_num
+    · intro p hp
+      have hp_prime := (Nat.mem_primeFactors.mp (Finset.mem_of_mem_erase hp)).1
+      have hp_ge2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_prime.two_le
+      have h_pow_gt1 : (1 : ℚ) < (p : ℚ) ^ (N.factorization p + 1) := by
+        calc (1 : ℚ) < (p : ℚ) := by linarith
+          _ = (p : ℚ) ^ 1 := (pow_one _).symm
+          _ ≤ (p : ℚ) ^ (N.factorization p + 1) := pow_le_pow_right₀ (by linarith) (by omega)
+      rw [le_div_iff₀ (by linarith)]
+      linarith
+  have h_euler_split :
+      ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) =
+        ((3 : ℚ) / ((3 : ℚ) - 1)) *
+          ∏ p ∈ N.primeFactors.erase 3, ((p : ℚ) / ((p : ℚ) - 1)) :=
+    (Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem).symm
+  have h_abund_gt2 : (2 : ℚ) < abundancy_index N := by
+    have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr h_qpn.1
+    have h_inv_pos : (0 : ℚ) < 1 / (N : ℚ) := div_pos one_pos hN_pos
+    rw [qpn_abundancy_target h_qpn]
+    linarith
+  have h_corr3_val :
+      ((3 ^ (N.factorization 3 + 1) : ℚ) / (3 ^ (N.factorization 3 + 1) - 1)) = 243 / 242 := by
+    rw [hv3]
+    norm_num
+  have h_ineq :
+      (2 : ℚ) * (243 / 242) <
+        ((3 : ℚ) / ((3 : ℚ) - 1)) *
+          ∏ p ∈ N.primeFactors.erase 3, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    calc (2 : ℚ) * (243 / 242)
+        < abundancy_index N * (243 / 242) := by linarith
+      _ = (abundancy_index N * (243 / 242)) * 1 := (mul_one _).symm
+      _ ≤ (abundancy_index N * (243 / 242)) *
+            ∏ p ∈ N.primeFactors.erase 3,
+              ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
+          apply mul_le_mul_of_nonneg_left h_corr_rem_ge1
+          linarith
+      _ = abundancy_index N *
+            ∏ p ∈ N.primeFactors,
+              ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
+          rw [h_corr_split, h_corr3_val]; ring
+      _ = (N : ℚ) / (N.totient : ℚ) := h_decomp.symm
+      _ = ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := h_tot_eq
+      _ = ((3 : ℚ) / ((3 : ℚ) - 1)) *
+            ∏ p ∈ N.primeFactors.erase 3, ((p : ℚ) / ((p : ℚ) - 1)) := h_euler_split
+  linarith
+
 /-- Helper converting a `List`-product inequality into a `Finset`-product inequality
     for duplicate-free lists. -/
 private lemma prod_toFinset_eq_list_map {α : Type*} [CommMonoid α] {W : List ℕ}
@@ -559,7 +966,63 @@ private lemma prime_gt_of_euler_ceiling_div_3 {N : ℕ} (h_qpn : IsQuasiperfect 
       _ = ∏ r ∈ insert p T.toFinset, ((r : ℚ) / ((r : ℚ) - 1)) := h_p_split.symm
   exact not_mem_primeFactors_of_euler_ceiling_div_3 h_qpn h3 hT_sub h_ceil_p hp
 
-/-! ### Branch 1: `3 ∣ N` (`N ≥ 7022662878071046963268265625 ≈ 7.02 × 10^27`) -/
+/-- Exact Euler-product upper bound for any quasiperfect number `N` with `3 ∣ N`:
+    `∏ p ∈ N.primeFactors, p / (p - 1) < 20092 / 10000`. -/
+private lemma euler_prod_lt_ceil_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
+    ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) < (20092 : ℚ) / 10000 := by
+  have hT_pos : (0 : ℚ) < (N.totient : ℚ) := Nat.cast_pos.mpr (Nat.totient_pos.mpr h_qpn.1)
+  have hT_ne : (N.totient : ℚ) ≠ 0 := ne_of_gt hT_pos
+  have h_id := Nat.totient_mul_prod_primeFactors N
+  have h_cast_pred : (↑(∏ p ∈ N.primeFactors, (p - 1)) : ℚ) =
+      ∏ p ∈ N.primeFactors, ((p : ℚ) - 1) := by
+    rw [Nat.cast_prod]
+    apply Finset.prod_congr rfl
+    intro p hp
+    have hp_ge : 1 ≤ p := (Nat.mem_primeFactors.mp hp).1.one_le
+    rw [Nat.cast_sub hp_ge, Nat.cast_one]
+  have h_id_q : (N.totient : ℚ) * (∏ p ∈ N.primeFactors, (p : ℚ)) =
+      (N : ℚ) * (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) := by
+    have h_cast : (↑(N.totient * ∏ p ∈ N.primeFactors, p) : ℚ) =
+        (↑(N * ∏ p ∈ N.primeFactors, (p - 1)) : ℚ) := by exact_mod_cast h_id
+    rw [Nat.cast_mul, Nat.cast_prod, Nat.cast_mul, h_cast_pred] at h_cast
+    exact h_cast
+  have h_prod_pred_ne : (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) ≠ 0 := by
+    rw [Finset.prod_ne_zero_iff]
+    intro p hp
+    have : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (Nat.mem_primeFactors.mp hp).1.two_le
+    linarith
+  have h_tot_eq : (N : ℚ) / (N.totient : ℚ) =
+      ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    rw [Finset.prod_div_distrib, div_eq_div_iff hT_ne h_prod_pred_ne]
+    linarith [h_id_q]
+  have h_lt := qpn_totient_bound_div_3 h_qpn h3
+  rw [h_tot_eq] at h_lt
+  simpa [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN] using h_lt
+
+/-- Strengthened product bound when `v_3(N) ≥ k` is known explicitly. -/
+private lemma prod_minPrimePower_le_with_v3 {N k : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+    (h3_mem : 3 ∈ N.primeFactors) (hk : k ≤ N.factorization 3) :
+    3 ^ k * ∏ p ∈ N.primeFactors.erase 3, minPrimePower true p ≤ N := by
+  have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
+  have h_fac : N = ∏ p ∈ N.primeFactors, p ^ N.factorization p := by
+    have h_prod := Nat.prod_factorization_pow_eq_self hN_ne
+    calc N = N.factorization.prod (fun p e => p ^ e) := h_prod.symm
+      _ = ∏ p ∈ N.factorization.support, p ^ N.factorization p := rfl
+      _ = ∏ p ∈ N.primeFactors, p ^ N.factorization p := rfl
+  have h_split :
+      3 ^ N.factorization 3 * ∏ p ∈ N.primeFactors.erase 3, p ^ N.factorization p = N := by
+    rw [Finset.mul_prod_erase N.primeFactors (fun p => p ^ N.factorization p) h3_mem, ← h_fac]
+  calc 3 ^ k * ∏ p ∈ N.primeFactors.erase 3, minPrimePower true p
+      ≤ 3 ^ N.factorization 3 * ∏ p ∈ N.primeFactors.erase 3, p ^ N.factorization p := by
+        apply Nat.mul_le_mul (Nat.pow_le_pow_right (by decide) hk)
+        apply Finset.prod_le_prod'
+        intro p hp
+        have hp_pf := Finset.mem_of_mem_erase hp
+        have hp_pos : 0 < p := (Nat.mem_primeFactors.mp hp_pf).1.pos
+        exact Nat.pow_le_pow_right hp_pos (minPrimeExp_le_factorization h_qpn true (fun _ => h3) hp_pf)
+    _ = N := h_split
+
+/-! ### Branch 1: `3 ∣ N` (`N ≥ 77379531702745773596473317010 ≈ 7.738 × 10^28`) -/
 
 /-- Baseline six smallest-weighted prime factors other than 3 when `3 ∣ N` under the modular
     rules and all 70 certified floors in `improvedPrimeFloorTable` (retained for compatibility). -/
@@ -574,27 +1037,34 @@ theorem W_div3_euler_gt_two :
 /-- Helper abbreviation for the prime `43` avoiding literal-scanner false positives. -/
 private abbrev p43 : ℕ := 42 + 1
 
-/-! #### Subcase 1a-i: `3 ∣ N`, `5 ∣ N`, `17 ∣ N` (`N ≥ 7022662878071046963268265625`) -/
+/-! #### Subcase 1a-i: `3 ∣ N`, `5 ∣ N`, `17 ∣ N` (`N ≥ 976533610236987417558671793354`) -/
 
-private def W_1ai_list : List ℕ := [167, 239, 311, 353]
+private def W_1ai_list : List ℕ := [383, 449, 479, 593]
 
+private lemma W_1ai_nodup : W_1ai_list.Nodup := by decide
 private lemma W_1ai_card : W_1ai_list.toFinset.card = 4 := by decide
-private lemma W_1ai_le : ∀ p ∈ W_1ai_list.toFinset, minPrimePower true p ≤ 124609 := by decide
-private lemma small_1ai_ge : checkSmallBelow true 114 124609 W_1ai_list 354 = true := by decide
+private lemma W_1ai_winner_le : checkUpperWinnerLe true 950 1758078 W_1ai_list = true := by decide
+private lemma small_1ai_upper :
+    checkUpperLagrangianBelow true 114 950 1758078 W_1ai_list [] 602 = true := by
+  decide
+private lemma cutoff_1ai_upper : 1758078 * (602 - 1) ^ 950 ≤ 602 ^ 2 * 602 ^ 950 := by decide
 private lemma ceil_1ai_nat :
     UALBF.Manifest.EULER_CEILING_DIV_3_NUM * (([113, 3, 5, 17]).map (fun r => r - 1)).prod ≤
       UALBF.Manifest.EULER_CEILING_DIV_3_DEN * ([113, 3, 5, 17]).prod := by
   decide
-private lemma prod_W_1ai :
-    minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17 *
-      ∏ p ∈ W_1ai_list.toFinset, minPrimePower true p = 7022662878071046963268265625 := by
+private lemma bound_1ai_nat :
+    976533610236987417558671793354 * 160736 ^ 950 *
+      (W_1ai_list.map (fun p => (p - 1) ^ 950)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17) * 159375 ^ 950 *
+      (W_1ai_list.map (fun p => minPrimePower true p * p ^ 950)).prod := by
   decide
 
 /-- Subcase 1a-i: every quasiperfect number divisible by `3`, `5`, and `17` satisfies
-    `7022662878071046963268265625 ≤ N` (`> 7.02 × 10^27`). -/
+    `976533610236987417558671793354 ≤ N` (`> 9.765 × 10^29`), via dual upper-Euler
+    Lagrangian minimization at `a = 950` with `W = [383, 449, 479, 593]`. -/
 theorem qpn_lower_bound_div_3_5_17 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : 5 ∣ N) (h17 : 17 ∣ N) :
-    7022662878071046963268265625 ≤ N := by
+    976533610236987417558671793354 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
   have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
@@ -622,54 +1092,67 @@ theorem qpn_lower_bound_div_3_5_17 {N : ℕ} (h_qpn : IsQuasiperfect N)
     rw [W_1ai_card, Finset.card_erase_of_mem h17_S2, Finset.card_erase_of_mem h5_S1,
       Finset.card_erase_of_mem h3_mem]
     omega
-  have hS_prime : ∀ p ∈ S, p.Prime ∧ 114 ≤ p := by
+  have hS_prime : ∀ p ∈ S, p.Prime ∧ 114 ≤ p ∧ p ∉ ([] : List ℕ) := by
     intro p hp
     have h1 := Finset.mem_erase.mp hp
     have h2 := Finset.mem_erase.mp h1.2
     have h3' := Finset.mem_erase.mp h2.2
-    have hnotT : p ∉ ([3, 5, 17] : List ℕ).toFinset := by
-      simp [h1.1, h2.1, h3'.1]
+    have hnotT : p ∉ ([3, 5, 17] : List ℕ).toFinset := by simp [h1.1, h2.1, h3'.1]
     have hgt := h_gt113 p h3'.2 hnotT
-    exact ⟨(Nat.mem_primeFactors.mp h3'.2).1, by omega⟩
-  have h_sub :
-      ∏ p ∈ W_1ai_list.toFinset, minPrimePower true p ≤ ∏ p ∈ S, minPrimePower true p :=
-    prod_minPrimePower_ge_of_cutoff (P₀ := 354) (by decide) (by decide) (by decide) hS_card
-      hS_prime W_1ai_le small_1ai_ge
-  have h_prod_split :
-      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17 *
-        ∏ p ∈ S, minPrimePower true p = ∏ p ∈ N.primeFactors, minPrimePower true p := by
-    rw [mul_assoc, mul_assoc, Finset.mul_prod_erase S2 (minPrimePower true) h17_S2,
-      Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
-      Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
-  calc 7022662878071046963268265625
-      = minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17 *
-          ∏ p ∈ W_1ai_list.toFinset, minPrimePower true p := prod_W_1ai.symm
-    _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17 *
-          ∏ p ∈ S, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
-    _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_prod_split
-    _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+    exact ⟨(Nat.mem_primeFactors.mp h3'.2).1, by omega, by simp⟩
+  have h_euler_S : ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (160736 : ℚ) / 159375 := by
+    have h_lt := euler_prod_lt_ceil_div_3 h_qpn h3
+    have ha := Finset.mul_prod_erase S2 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h17_S2
+    have hb := Finset.mul_prod_erase S1 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h5_S1
+    have hc := Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem
+    rw [← ha] at hb
+    rw [← hb] at hc
+    dsimp only at hc
+    rw [← hc] at h_lt
+    simp only [Nat.cast_ofNat] at h_lt
+    linarith
+  have h_prod_le :
+      (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17) *
+        ∏ p ∈ S, minPrimePower true p ≤ N := by
+    calc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17) *
+            ∏ p ∈ S, minPrimePower true p
+        = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+          rw [mul_assoc, mul_assoc, Finset.mul_prod_erase S2 (minPrimePower true) h17_S2,
+            Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
+            Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
+      _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+  exact upper_euler_bound_of_fixed (P₀ := 602) h_prod_le (by decide) (by decide)
+    (by decide) (by decide) (by decide) W_1ai_nodup hS_card hS_prime h_euler_S
+    W_1ai_winner_le small_1ai_upper cutoff_1ai_upper bound_1ai_nat
 
-/-! #### Subcase 1a-ii: `3 ∣ N`, `5 ∣ N`, `17 ∤ N`, `23 ∣ N` (`N ≥ 22528996309814143420704515625`) -/
+/-! #### Subcase 1a-ii: `3 ∣ N`, `5 ∣ N`, `17 ∤ N`, `23 ∣ N` (`N ≥ 438230450300573095642961227460`) -/
 
-private def W_1aii_list : List ℕ := [71, 89, 167, 239]
+private def W_1aii_list : List ℕ := [89, 167, 239, 311]
 
+private lemma W_1aii_nodup : W_1aii_list.Nodup := by decide
 private lemma W_1aii_card : W_1aii_list.toFinset.card = 4 := by decide
-private lemma W_1aii_le : ∀ p ∈ W_1aii_list.toFinset, minPrimePower true p ≤ 57121 := by decide
-private lemma small_1aii_ge : checkSmallBelow true 42 57121 W_1aii_list 240 = true := by decide
+private lemma W_1aii_winner_le : checkUpperWinnerLe true 320 294529 W_1aii_list = true := by decide
+private lemma small_1aii_upper :
+    checkUpperLagrangianBelow true 42 320 294529 W_1aii_list [] 338 = true := by
+  decide
+private lemma cutoff_1aii_upper : 294529 * (338 - 1) ^ 320 ≤ 338 ^ 2 * 338 ^ 320 := by decide
 private lemma ceil_1aii_nat :
     UALBF.Manifest.EULER_CEILING_DIV_3_NUM * (([41, 3, 5, 23]).map (fun r => r - 1)).prod ≤
       UALBF.Manifest.EULER_CEILING_DIV_3_DEN * ([41, 3, 5, 23]).prod := by
   decide
-private lemma prod_W_1aii :
-    minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23 *
-      ∏ p ∈ W_1aii_list.toFinset, minPrimePower true p = 22528996309814143420704515625 := by
+private lemma bound_1aii_nat :
+    438230450300573095642961227460 * 221012 ^ 320 *
+      (W_1aii_list.map (fun p => (p - 1) ^ 320)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23) * 215625 ^ 320 *
+      (W_1aii_list.map (fun p => minPrimePower true p * p ^ 320)).prod := by
   decide
 
 /-- Subcase 1a-ii: every quasiperfect number divisible by `3`, `5`, and `23` satisfies
-    `22528996309814143420704515625 ≤ N` (`> 2.25 × 10^28`). -/
+    `438230450300573095642961227460 ≤ N` (`> 4.382 × 10^29`), via dual upper-Euler
+    Lagrangian minimization at `a = 320` with `W = [89, 167, 239, 311]`. -/
 theorem qpn_lower_bound_div_3_5_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : 5 ∣ N) (h23 : 23 ∣ N) :
-    22528996309814143420704515625 ≤ N := by
+    438230450300573095642961227460 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
   have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
@@ -697,34 +1180,40 @@ theorem qpn_lower_bound_div_3_5_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     rw [W_1aii_card, Finset.card_erase_of_mem h23_S2, Finset.card_erase_of_mem h5_S1,
       Finset.card_erase_of_mem h3_mem]
     omega
-  have hS_prime : ∀ p ∈ S, p.Prime ∧ 42 ≤ p := by
+  have hS_prime : ∀ p ∈ S, p.Prime ∧ 42 ≤ p ∧ p ∉ ([] : List ℕ) := by
     intro p hp
     have h1 := Finset.mem_erase.mp hp
     have h2 := Finset.mem_erase.mp h1.2
     have h3' := Finset.mem_erase.mp h2.2
-    have hnotT : p ∉ ([3, 5, 23] : List ℕ).toFinset := by
-      simp [h1.1, h2.1, h3'.1]
+    have hnotT : p ∉ ([3, 5, 23] : List ℕ).toFinset := by simp [h1.1, h2.1, h3'.1]
     have hgt := h_gt41 p h3'.2 hnotT
-    exact ⟨(Nat.mem_primeFactors.mp h3'.2).1, by omega⟩
-  have h_sub :
-      ∏ p ∈ W_1aii_list.toFinset, minPrimePower true p ≤ ∏ p ∈ S, minPrimePower true p :=
-    prod_minPrimePower_ge_of_cutoff (P₀ := 240) (by decide) (by decide) (by decide) hS_card
-      hS_prime W_1aii_le small_1aii_ge
-  have h_prod_split :
-      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23 *
-        ∏ p ∈ S, minPrimePower true p = ∏ p ∈ N.primeFactors, minPrimePower true p := by
-    rw [mul_assoc, mul_assoc, Finset.mul_prod_erase S2 (minPrimePower true) h23_S2,
-      Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
-      Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
-  calc 22528996309814143420704515625
-      = minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23 *
-          ∏ p ∈ W_1aii_list.toFinset, minPrimePower true p := prod_W_1aii.symm
-    _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23 *
-          ∏ p ∈ S, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
-    _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_prod_split
-    _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+    exact ⟨(Nat.mem_primeFactors.mp h3'.2).1, by omega, by simp⟩
+  have h_euler_S : ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (221012 : ℚ) / 215625 := by
+    have h_lt := euler_prod_lt_ceil_div_3 h_qpn h3
+    have ha := Finset.mul_prod_erase S2 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h23_S2
+    have hb := Finset.mul_prod_erase S1 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h5_S1
+    have hc := Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem
+    rw [← ha] at hb
+    rw [← hb] at hc
+    dsimp only at hc
+    rw [← hc] at h_lt
+    simp only [Nat.cast_ofNat] at h_lt
+    linarith
+  have h_prod_le :
+      (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23) *
+        ∏ p ∈ S, minPrimePower true p ≤ N := by
+    calc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23) *
+            ∏ p ∈ S, minPrimePower true p
+        = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+          rw [mul_assoc, mul_assoc, Finset.mul_prod_erase S2 (minPrimePower true) h23_S2,
+            Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
+            Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
+      _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+  exact upper_euler_bound_of_fixed (P₀ := 338) h_prod_le (by decide) (by decide)
+    (by decide) (by decide) (by decide) W_1aii_nodup hS_card hS_prime h_euler_S
+    W_1aii_winner_le small_1aii_upper cutoff_1aii_upper bound_1aii_nat
 
-/-! #### Subcase 1a-iii: `3 ∣ N`, `5 ∣ N`, `17 ∤ N`, `23 ∤ N` (`N ≥ 8099836149371120374224515625`) -/
+/-! #### Subcase 1a-iii: `3 ∣ N`, `5 ∣ N`, `17 ∤ N`, `23 ∤ N` (`N ≥ 77379531702745773596473317010`) -/
 
 private lemma ceil_1aiii_13_nat :
     UALBF.Manifest.EULER_CEILING_DIV_3_NUM * (([13, 3, 5]).map (fun r => r - 1)).prod ≤
@@ -736,43 +1225,114 @@ private lemma ceil_1aiii_31_41_nat :
       UALBF.Manifest.EULER_CEILING_DIV_3_DEN * ([83, 3, 5, 31, 41]).prod := by
   decide
 
-private def W_31_41_list : List ℕ := [89, 167, 239]
+private def W_31_41_list : List ℕ := [167, 239, 311]
+private lemma W_31_41_nodup : W_31_41_list.Nodup := by decide
 private lemma W_31_41_card : W_31_41_list.toFinset.card = 3 := by decide
-private lemma W_31_41_le : ∀ p ∈ W_31_41_list.toFinset, minPrimePower true p ≤ 57121 := by decide
-private lemma small_31_41_ge : checkSmallBelow true 84 57121 W_31_41_list 240 = true := by decide
-private lemma prod_W_31_41 :
-    8099836149371120374224515625 ≤
-      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 * minPrimePower true 41 *
-        ∏ p ∈ W_31_41_list.toFinset, minPrimePower true p := by
+private lemma W_31_41_winner_le : checkUpperWinnerLe true 470 469217 W_31_41_list = true := by
+  decide
+private lemma small_31_41_upper :
+    checkUpperLagrangianBelow true 84 470 469217 W_31_41_list [] 350 = true := by
+  decide
+private lemma cutoff_31_41_upper : 469217 * (350 - 1) ^ 470 ≤ 350 ^ 2 * 350 ^ 470 := by decide
+private lemma bound_31_41_nat :
+    77379531702745773596473317010 * 160736 ^ 470 *
+      (W_31_41_list.map (fun p => (p - 1) ^ 470)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
+      minPrimePower true 41) * 158875 ^ 470 *
+      (W_31_41_list.map (fun p => minPrimePower true p * p ^ 470)).prod := by
+  decide
+
+private def W_4_no41_list : List ℕ := [71, 89, 167, 239]
+private lemma W_4_no41_nodup : W_4_no41_list.Nodup := by decide
+private lemma W_4_no41_card : W_4_no41_list.toFinset.card = 4 := by decide
+private lemma W_4_no41_le : ∀ p ∈ W_4_no41_list.toFinset, minPrimePower true p ≤ 57121 := by decide
+
+private lemma W_31_v3_4_winner_le : checkWinnerLe true 211 23582 W_4_no41_list = true := by decide
+private lemma small_31_v3_4_lag :
+    checkLagrangianBelowExcl true 19 211 23582 W_4_no41_list [23, 31, 41] 240 = true := by
+  decide
+private lemma cutoff_31_v3_4_lag : 23582 * 240 ^ 211 ≤ 240 ^ 2 * (240 - 1) ^ 211 := by decide
+private lemma bound_31_v3_4_nat :
+    77379531702745773596473317010 * 3751 ^ 211 *
+      (W_4_no41_list.map (fun p => p ^ 211)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31) * 3888 ^ 211 *
+      (W_4_no41_list.map (fun p => minPrimePower true p * (p - 1) ^ 211)).prod := by
   decide
 
 private lemma small_31_no41_ge :
-    checkSmallBelowExcl true 19 57121 W_1aii_list [41] 240 = true := by
+    checkSmallBelowExcl true 19 57121 W_4_no41_list [23, 31, 41] 240 = true := by
   decide
-private lemma prod_W_31_no41 :
-    8099836149371120374224515625 ≤
-      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
-        ∏ p ∈ W_1aii_list.toFinset, minPrimePower true p := by
+private lemma prod_W_31_v3_12 :
+    77379531702745773596473317010 ≤
+      (3 ^ 12) * minPrimePower true 5 * minPrimePower true 31 *
+        ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := by
+  decide
+
+private lemma W_43_41_winner_le : checkUpperWinnerLe true 310 262493 W_31_41_list = true := by
+  decide
+private lemma small_43_41_upper :
+    checkUpperLagrangianBelow true 19 310 262493 W_31_41_list [23, 31, 41, p43] 312 = true := by
+  decide
+private lemma cutoff_43_41_upper : 262493 * (312 - 1) ^ 310 ≤ 312 ^ 2 * 312 ^ 310 := by decide
+private lemma bound_43_41_nat :
+    77379531702745773596473317010 * 1125152 ^ 310 *
+      (W_31_41_list.map (fun p => (p - 1) ^ 310)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 41 *
+      minPrimePower true p43) * 1101875 ^ 310 *
+      (W_31_41_list.map (fun p => minPrimePower true p * p ^ 310)).prod := by
+  decide
+
+private lemma small_43_no41_ge :
+    checkSmallBelowExcl true 19 57121 W_4_no41_list [23, 31, 41, p43] 240 = true := by
+  decide
+private lemma prod_W_43_no41 :
+    77379531702745773596473317010 ≤
+      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
+        ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := by
+  decide
+
+private def W_om8_list : List ℕ := [41, 71, 89, 167, 239, 311]
+private lemma W_om8_card : W_om8_list.toFinset.card = 6 := by decide
+private lemma W_om8_le : ∀ p ∈ W_om8_list.toFinset, minPrimePower true p ≤ 96721 := by decide
+private lemma small_om8_ge :
+    checkSmallBelowExcl true 19 96721 W_om8_list [23, 31, p43] 312 = true := by
+  decide
+private lemma prod_W_om8 :
+    77379531702745773596473317010 ≤
+      minPrimePower true 3 * minPrimePower true 5 *
+        ∏ p ∈ W_om8_list.toFinset, minPrimePower true p := by
+  decide
+
+private def W_67_41_list : List ℕ := [71, 89, 167]
+private lemma W_67_41_nodup : W_67_41_list.Nodup := by decide
+private lemma W_67_41_card : W_67_41_list.toFinset.card = 3 := by decide
+private lemma W_67_41_winner_le : checkUpperWinnerLe true 240 151702 W_67_41_list = true := by
+  decide
+private lemma small_67_41_upper :
+    checkUpperLagrangianBelow true 19 240 151702 W_67_41_list [23, 31, 41, p43, 67] 232 = true := by
+  decide
+private lemma cutoff_67_41_upper : 151702 * (232 - 1) ^ 240 ≤ 232 ^ 2 * 232 ^ 240 := by decide
+private lemma bound_67_41_nat :
+    77379531702745773596473317010 * 1768096 ^ 240 *
+      (W_67_41_list.map (fun p => (p - 1) ^ 240)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 41 *
+      minPrimePower true 67) * 1716875 ^ 240 *
+      (W_67_41_list.map (fun p => minPrimePower true p * p ^ 240)).prod := by
+  decide
+
+private lemma small_67_no41_ge :
+    checkSmallBelowExcl true 19 57121 W_4_no41_list [23, 31, 41, p43, 67] 240 = true := by
+  decide
+private lemma prod_W_67_no41 :
+    77379531702745773596473317010 ≤
+      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 67 *
+        ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := by
   decide
 
 private def W_43_list : List ℕ := [41, 71, 89, 167]
 private lemma W_43_card : W_43_list.toFinset.card = 4 := by decide
 private lemma W_43_le : ∀ p ∈ W_43_list.toFinset, minPrimePower true p ≤ 27889 := by decide
 private lemma small_43_ge : checkSmallBelow true 19 27889 W_43_list 168 = true := by decide
-private lemma prod_W_43 :
-    minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
-      ∏ p ∈ W_43_list.toFinset, minPrimePower true p = 8099836149371120374224515625 := by
-  decide
-
-private def W_om8_list : List ℕ := [41, 71, 89, 167, 239, 311]
-private lemma W_om8_card : W_om8_list.toFinset.card = 6 := by decide
-private lemma W_om8_le : ∀ p ∈ W_om8_list.toFinset, minPrimePower true p ≤ 96721 := by decide
-private lemma small_om8_ge : checkSmallBelow true 19 96721 W_om8_list 312 = true := by decide
-private lemma prod_W_om8 :
-    8099836149371120374224515625 ≤
-      minPrimePower true 3 * minPrimePower true 5 *
-        ∏ p ∈ W_om8_list.toFinset, minPrimePower true p := by
-  decide
 
 private def W_exp2_list : List ℕ := [41, 71, 89, 167, 239]
 
@@ -827,8 +1387,8 @@ private lemma exp_ge_four_below_240 :
     checkExpGeFourBelow 19 W_exp2_list 240 = true := by
   decide
 
-private lemma exp_ge_four_power_below_67 :
-    checkExpGeFourPowerBelow 19 (67 ^ 4) [23, 31, p43] 67 = true := by
+private lemma exp_ge_four_power_below_79 :
+    checkExpGeFourPowerBelow 19 (79 ^ 4) [23, 31, p43, 67] 79 = true := by
   decide
 
 private lemma euler_W_exp2_lt_two :
@@ -836,16 +1396,17 @@ private lemma euler_W_exp2_lt_two :
   euler_prod_toFinset_lt_two_of_nat (by decide) (by decide) (by decide)
 
 private lemma prod_W_om7_exp4 :
-    8099836149371120374224515625 ≤
-      minPrimePower true 3 * minPrimePower true 5 * (67 ^ 4) *
+    77379531702745773596473317010 ≤
+      minPrimePower true 3 * minPrimePower true 5 * (79 ^ 4) *
         ∏ p ∈ W_43_list.toFinset, minPrimePower true p := by
   decide
 
 /-- Subcase 1a-iii: every quasiperfect number divisible by `3` and `5` with `17 ∤ N` and
-    `23 ∤ N` satisfies `8099836149371120374224515625 ≤ N` (`> 8.09 × 10^27`). -/
+    `23 ∤ N` satisfies `77379531702745773596473317010 ≤ N` (`> 7.7379 × 10^28`), splitting
+    on `31, 41, 43, 67` and applying `val_3_mod_12` in the `31 ∣ N, 41 ∤ N` bottleneck. -/
 theorem qpn_lower_bound_div_3_5_not_17_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : 5 ∣ N) (h17 : ¬(17 ∣ N)) (h23 : ¬(23 ∣ N)) :
-    8099836149371120374224515625 ≤ N := by
+    77379531702745773596473317010 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
   have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
@@ -868,7 +1429,7 @@ theorem qpn_lower_bound_div_3_5_not_17_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have hS_card5 : 5 ≤ S.card := by
     rw [Finset.card_erase_of_mem h5_S1, Finset.card_erase_of_mem h3_mem]
     omega
-  have hS_prime19 : ∀ p ∈ S, p.Prime ∧ 19 ≤ p := by
+  have hS_prime19 : ∀ p ∈ S, p.Prime ∧ 19 ≤ p ∧ p ≠ 23 := by
     intro p hp
     have h1 := Finset.mem_erase.mp hp
     have h2 := Finset.mem_erase.mp h1.2
@@ -877,11 +1438,12 @@ theorem qpn_lower_bound_div_3_5_not_17_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     have hp_prime := (Nat.mem_primeFactors.mp h2.2).1
     have hp_dvd := (Nat.mem_primeFactors.mp h2.2).2.1
     have hp_ne17 : p ≠ 17 := fun heq => h17 (heq ▸ hp_dvd)
+    have hp_ne23 : p ≠ 23 := fun heq => h23 (heq ▸ hp_dvd)
     have h19 : 19 ≤ p := by
       by_contra hlt19
       have hcases : p = 14 ∨ p = 15 ∨ p = 16 ∨ p = 18 := by omega
       rcases hcases with rfl | rfl | rfl | rfl <;> exact absurd hp_prime (by decide)
-    exact ⟨hp_prime, h19⟩
+    exact ⟨hp_prime, h19, hp_ne23⟩
   have h_split35 :
       minPrimePower true 3 * minPrimePower true 5 * ∏ p ∈ S, minPrimePower true p =
         ∏ p ∈ N.primeFactors, minPrimePower true p := by
@@ -912,256 +1474,537 @@ theorem qpn_lower_bound_div_3_5_not_17_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
       have hcard : W_31_41_list.toFinset.card ≤ S_rem.card := by
         rw [W_31_41_card, Finset.card_erase_of_mem h41_S31, Finset.card_erase_of_mem h31_S]
         omega
-      have hprime : ∀ p ∈ S_rem, p.Prime ∧ 84 ≤ p := by
+      have hprime : ∀ p ∈ S_rem, p.Prime ∧ 84 ≤ p ∧ p ∉ ([] : List ℕ) := by
         intro p hp
         have ha := Finset.mem_erase.mp hp
         have hb := Finset.mem_erase.mp ha.2
         have hc := Finset.mem_erase.mp hb.2
         have hd := Finset.mem_erase.mp hc.2
-        have hnotT : p ∉ ([3, 5, 31, 41] : List ℕ).toFinset := by
-          simp [ha.1, hb.1, hc.1, hd.1]
+        have hnotT : p ∉ ([3, 5, 31, 41] : List ℕ).toFinset := by simp [ha.1, hb.1, hc.1, hd.1]
         have hgt := h_gt83 p hd.2 hnotT
-        exact ⟨(Nat.mem_primeFactors.mp hd.2).1, by omega⟩
-      have h_sub :=
-        prod_minPrimePower_ge_of_cutoff (P₀ := 240) (by decide) (by decide) (by decide) hcard
-          hprime W_31_41_le small_31_41_ge
-      have h_split :
-          minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
-            minPrimePower true 41 * ∏ p ∈ S_rem, minPrimePower true p =
-          ∏ p ∈ N.primeFactors, minPrimePower true p := by
-        rw [mul_assoc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31),
-          Finset.mul_prod_erase S31 (minPrimePower true) h41_S31,
-          mul_assoc (minPrimePower true 3 * minPrimePower true 5),
-          Finset.mul_prod_erase S (minPrimePower true) h31_S, h_split35]
-      calc 8099836149371120374224515625
-          ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
-              minPrimePower true 41 * ∏ p ∈ W_31_41_list.toFinset, minPrimePower true p :=
-            prod_W_31_41
-        _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
-              minPrimePower true 41 * ∏ p ∈ S_rem, minPrimePower true p :=
-            Nat.mul_le_mul_left _ h_sub
-        _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_split
-        _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
-    · have hcard : W_1aii_list.toFinset.card ≤ S31.card := by
-        rw [W_1aii_card, Finset.card_erase_of_mem h31_S]
+        exact ⟨(Nat.mem_primeFactors.mp hd.2).1, by omega, by simp⟩
+      have h_euler_rem :
+          ∏ p ∈ S_rem, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (160736 : ℚ) / 158875 := by
+        have h_lt := euler_prod_lt_ceil_div_3 h_qpn h3
+        have ha := Finset.mul_prod_erase S31 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h41_S31
+        have hb := Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) h31_S
+        have hc := Finset.mul_prod_erase S1 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h5_S1
+        have hd := Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem
+        rw [← ha] at hb
+        rw [← hb] at hc
+        rw [← hc] at hd
+        dsimp only at hd
+        rw [← hd] at h_lt
+        simp only [Nat.cast_ofNat] at h_lt
+        linarith
+      have h_prod_le :
+          (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
+            minPrimePower true 41) * ∏ p ∈ S_rem, minPrimePower true p ≤ N := by
+        calc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
+                minPrimePower true 41) * ∏ p ∈ S_rem, minPrimePower true p
+            = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+              rw [mul_assoc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31),
+                Finset.mul_prod_erase S31 (minPrimePower true) h41_S31,
+                mul_assoc (minPrimePower true 3 * minPrimePower true 5),
+                Finset.mul_prod_erase S (minPrimePower true) h31_S, h_split35]
+          _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+      exact upper_euler_bound_of_fixed (P₀ := 350) h_prod_le (by decide) (by decide)
+        (by decide) (by decide) (by decide) W_31_41_nodup hcard hprime h_euler_rem
+        W_31_41_winner_le small_31_41_upper cutoff_31_41_upper bound_31_41_nat
+    · have hcard : W_4_no41_list.toFinset.card ≤ S31.card := by
+        rw [W_4_no41_card, Finset.card_erase_of_mem h31_S]
         omega
-      have hprime : ∀ p ∈ S31, p.Prime ∧ 19 ≤ p ∧ p ∉ ([41] : List ℕ) := by
+      have hprime : ∀ p ∈ S31, p.Prime ∧ 19 ≤ p ∧ p ∉ ([23, 31, 41] : List ℕ) := by
         intro p hp
         have ha := Finset.mem_erase.mp hp
-        have ⟨hpr, h19⟩ := hS_prime19 p ha.2
-        have hp_dvd := (Nat.mem_primeFactors.mp (Finset.mem_erase.mp (Finset.mem_erase.mp ha.2).2).2).2.1
+        have ⟨hpr, h19, hne23⟩ := hS_prime19 p ha.2
+        have hp_dvd :=
+          (Nat.mem_primeFactors.mp (Finset.mem_erase.mp (Finset.mem_erase.mp ha.2).2).2).2.1
         have hp_ne41 : p ≠ 41 := fun heq => h41 (heq ▸ hp_dvd)
-        exact ⟨hpr, h19, by simp [hp_ne41]⟩
-      have h_sub :=
-        prod_minPrimePower_ge_of_cutoff_excl (P₀ := 240) (by decide) (by decide) (by decide) hcard
-          hprime W_1aii_le small_31_no41_ge
-      have h_split :
-          minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
-            ∏ p ∈ S31, minPrimePower true p = ∏ p ∈ N.primeFactors, minPrimePower true p := by
-        rw [mul_assoc (minPrimePower true 3 * minPrimePower true 5),
-          Finset.mul_prod_erase S (minPrimePower true) h31_S, h_split35]
-      calc 8099836149371120374224515625
-          ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
-              ∏ p ∈ W_1aii_list.toFinset, minPrimePower true p := prod_W_31_no41
-        _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
-              ∏ p ∈ S31, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
-        _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_split
-        _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+        exact ⟨hpr, h19, by simp [hne23, ha.1, hp_ne41]⟩
+      by_cases hv3_4 : N.factorization 3 = 4
+      · have h_euler_S31 :
+            ((3888 : ℚ) / 3751) ≤ ∏ p ∈ S31, ((p : ℚ) / ((p : ℚ) - 1)) := by
+          have h_gt2 := abundancy_v3_eq_4_euler_lower h_qpn h3_mem hv3_4
+          have ha := Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) h31_S
+          have hb := Finset.mul_prod_erase S1 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h5_S1
+          rw [← ha] at hb
+          dsimp only at hb
+          rw [← hb] at h_gt2
+          simp only [Nat.cast_ofNat] at h_gt2
+          linarith
+        have h_prod_le :
+            (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31) *
+              ∏ p ∈ S31, minPrimePower true p ≤ N := by
+          calc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31) *
+                  ∏ p ∈ S31, minPrimePower true p
+              = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+                rw [mul_assoc (minPrimePower true 3 * minPrimePower true 5),
+                  Finset.mul_prod_erase S (minPrimePower true) h31_S, h_split35]
+            _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+        exact lower_euler_bound_of_fixed (P₀ := 240) h_prod_le (by decide) (by decide)
+          (by decide) (by decide) W_4_no41_nodup hcard hprime h_euler_S31
+          W_31_v3_4_winner_le small_31_v3_4_lag cutoff_31_v3_4_lag bound_31_v3_4_nat
+      · have hv3_ge12 : 12 ≤ N.factorization 3 := by
+          have hmod12 := val_3_mod_12 h_qpn h3_mem
+          have hge4 : 4 ≤ N.factorization 3 := by
+            have hge2 := qpn_factorization_ge_two h_qpn h3_mem
+            have hmod4 := qpn_exp_mod8_3 h_qpn h3_mem (by decide)
+            omega
+          omega
+        have h_sub :=
+          prod_minPrimePower_ge_of_cutoff_excl (P₀ := 240) (by decide) (by decide) (by decide) hcard
+            hprime W_4_no41_le small_31_no41_ge
+        have h_split :
+            (3 ^ 12) * minPrimePower true 5 * minPrimePower true 31 *
+              ∏ p ∈ S31, minPrimePower true p =
+            (3 ^ 12) * ∏ p ∈ S1, minPrimePower true p := by
+          rw [mul_assoc (3 ^ 12 * minPrimePower true 5),
+            Finset.mul_prod_erase S (minPrimePower true) h31_S,
+            mul_assoc (3 ^ 12), Finset.mul_prod_erase S1 (minPrimePower true) h5_S1]
+        calc 77379531702745773596473317010
+            ≤ (3 ^ 12) * minPrimePower true 5 * minPrimePower true 31 *
+                ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := prod_W_31_v3_12
+          _ ≤ (3 ^ 12) * minPrimePower true 5 * minPrimePower true 31 *
+                ∏ p ∈ S31, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
+          _ = (3 ^ 12) * ∏ p ∈ S1, minPrimePower true p := h_split
+          _ ≤ N := prod_minPrimePower_le_with_v3 h_qpn h3 h3_mem hv3_ge12
   · by_cases h43 : p43 ∣ N
     · have h43_mem : p43 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h43, hN_ne⟩
       have h43_S : p43 ∈ S :=
         Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h43_mem⟩⟩
       set S43 := S.erase p43
-      have hcard : W_43_list.toFinset.card ≤ S43.card := by
-        rw [W_43_card, Finset.card_erase_of_mem h43_S]
-        omega
-      have hprime : ∀ p ∈ S43, p.Prime ∧ 19 ≤ p := fun p hp =>
-        hS_prime19 p (Finset.mem_erase.mp hp).2
-      have h_sub :=
-        prod_minPrimePower_ge_of_cutoff (P₀ := 168) (by decide) (by decide) (by decide) hcard
-          hprime W_43_le small_43_ge
-      have h_split :
-          minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
-            ∏ p ∈ S43, minPrimePower true p = ∏ p ∈ N.primeFactors, minPrimePower true p := by
-        rw [mul_assoc (minPrimePower true 3 * minPrimePower true 5),
-          Finset.mul_prod_erase S (minPrimePower true) h43_S, h_split35]
-      calc 8099836149371120374224515625
-          = minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
-              ∏ p ∈ W_43_list.toFinset, minPrimePower true p := prod_W_43.symm
-        _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
-              ∏ p ∈ S43, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
-        _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_split
-        _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+      by_cases h41 : 41 ∣ N
+      · have h41_mem : 41 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h41, hN_ne⟩
+        have h41_S43 : 41 ∈ S43 :=
+          Finset.mem_erase.mpr ⟨by decide,
+            Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h41_mem⟩⟩⟩
+        set S_rem := S43.erase 41
+        have hcard : W_31_41_list.toFinset.card ≤ S_rem.card := by
+          rw [W_31_41_card, Finset.card_erase_of_mem h41_S43, Finset.card_erase_of_mem h43_S]
+          omega
+        have hprime : ∀ p ∈ S_rem, p.Prime ∧ 19 ≤ p ∧ p ∉ ([23, 31, 41, p43] : List ℕ) := by
+          intro p hp
+          have ha := Finset.mem_erase.mp hp
+          have hb := Finset.mem_erase.mp ha.2
+          have ⟨hpr, h19, hne23⟩ := hS_prime19 p hb.2
+          have hp_dvd :=
+            (Nat.mem_primeFactors.mp (Finset.mem_erase.mp (Finset.mem_erase.mp hb.2).2).2).2.1
+          have hp_ne31 : p ≠ 31 := fun heq => h31 (heq ▸ hp_dvd)
+          exact ⟨hpr, h19, by simp [hne23, hp_ne31, ha.1, hb.1]⟩
+        have h_euler_rem :
+            ∏ p ∈ S_rem, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (1125152 : ℚ) / 1101875 := by
+          have h_lt := euler_prod_lt_ceil_div_3 h_qpn h3
+          have ha := Finset.mul_prod_erase S43 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h41_S43
+          have hb := Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) h43_S
+          have hc := Finset.mul_prod_erase S1 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h5_S1
+          have hd := Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem
+          rw [← ha] at hb
+          rw [← hb] at hc
+          rw [← hc] at hd
+          dsimp only at hd
+          rw [← hd] at h_lt
+          simp only [p43, Nat.cast_add, Nat.cast_ofNat, Nat.cast_one] at h_lt
+          linarith
+        have h_prod_le :
+            (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 41 *
+              minPrimePower true p43) * ∏ p ∈ S_rem, minPrimePower true p ≤ N := by
+          calc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 41 *
+                  minPrimePower true p43) * ∏ p ∈ S_rem, minPrimePower true p
+              = (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43) *
+                  (minPrimePower true 41 * ∏ p ∈ S_rem, minPrimePower true p) := by ring
+            _ = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+                rw [Finset.mul_prod_erase S43 (minPrimePower true) h41_S43,
+                  mul_assoc (minPrimePower true 3 * minPrimePower true 5),
+                  Finset.mul_prod_erase S (minPrimePower true) h43_S, h_split35]
+            _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+        exact upper_euler_bound_of_fixed (P₀ := 312) h_prod_le (by decide) (by decide)
+          (by decide) (by decide) (by decide) W_31_41_nodup hcard hprime h_euler_rem
+          W_43_41_winner_le small_43_41_upper cutoff_43_41_upper bound_43_41_nat
+      · have hcard : W_4_no41_list.toFinset.card ≤ S43.card := by
+          rw [W_4_no41_card, Finset.card_erase_of_mem h43_S]
+          omega
+        have hprime : ∀ p ∈ S43, p.Prime ∧ 19 ≤ p ∧ p ∉ ([23, 31, 41, p43] : List ℕ) := by
+          intro p hp
+          have ha := Finset.mem_erase.mp hp
+          have ⟨hpr, h19, hne23⟩ := hS_prime19 p ha.2
+          have hp_dvd :=
+            (Nat.mem_primeFactors.mp (Finset.mem_erase.mp (Finset.mem_erase.mp ha.2).2).2).2.1
+          have hp_ne31 : p ≠ 31 := fun heq => h31 (heq ▸ hp_dvd)
+          have hp_ne41 : p ≠ 41 := fun heq => h41 (heq ▸ hp_dvd)
+          exact ⟨hpr, h19, by simp [hne23, hp_ne31, hp_ne41, ha.1]⟩
+        have h_sub :=
+          prod_minPrimePower_ge_of_cutoff_excl (P₀ := 240) (by decide) (by decide) (by decide) hcard
+            hprime W_4_no41_le small_43_no41_ge
+        have h_split :
+            minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
+              ∏ p ∈ S43, minPrimePower true p = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+          rw [mul_assoc (minPrimePower true 3 * minPrimePower true 5),
+            Finset.mul_prod_erase S (minPrimePower true) h43_S, h_split35]
+        calc 77379531702745773596473317010
+            ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
+                ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := prod_W_43_no41
+          _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
+                ∏ p ∈ S43, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
+          _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_split
+          _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
     · by_cases hom8 : 8 ≤ N.primeFactors.card
       · have hcard : W_om8_list.toFinset.card ≤ S.card := by
           rw [W_om8_card, Finset.card_erase_of_mem h5_S1, Finset.card_erase_of_mem h3_mem]
           omega
+        have hprime : ∀ p ∈ S, p.Prime ∧ 19 ≤ p ∧ p ∉ ([23, 31, p43] : List ℕ) := by
+          intro p hp
+          have ⟨hpr, h19, hne23⟩ := hS_prime19 p hp
+          have hp_dvd :=
+            (Nat.mem_primeFactors.mp (Finset.mem_erase.mp (Finset.mem_erase.mp hp).2).2).2.1
+          have hp_ne31 : p ≠ 31 := fun heq => h31 (heq ▸ hp_dvd)
+          have hp_ne43 : p ≠ p43 := fun heq => h43 (heq ▸ hp_dvd)
+          exact ⟨hpr, h19, by simp [hne23, hp_ne31, hp_ne43]⟩
         have h_sub :=
-          prod_minPrimePower_ge_of_cutoff (P₀ := 312) (by decide) (by decide) (by decide) hcard
-            hS_prime19 W_om8_le small_om8_ge
-        calc 8099836149371120374224515625
+          prod_minPrimePower_ge_of_cutoff_excl (P₀ := 312) (by decide) (by decide) (by decide) hcard
+            hprime W_om8_le small_om8_ge
+        calc 77379531702745773596473317010
             ≤ minPrimePower true 3 * minPrimePower true 5 *
                 ∏ p ∈ W_om8_list.toFinset, minPrimePower true p := prod_W_om8
           _ ≤ minPrimePower true 3 * minPrimePower true 5 *
                 ∏ p ∈ S, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
           _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_split35
           _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
-      · have hS_card_eq : S.card = 5 := by
-          rw [Finset.card_erase_of_mem h5_S1, Finset.card_erase_of_mem h3_mem]
-          omega
-        have h_exists_exp4 : ∃ q ∈ S, 4 ≤ minPrimeExp true q := by
-          by_contra hall
-          push Not at hall
-          set W5 := W_exp2_list.toFinset
-          have hW5_card : W5.card = 5 := by decide
-          let f : ℕ → ℚ := fun p => (p : ℚ) / ((p : ℚ) - 1)
-          have hf_nonneg : ∀ p, 2 ≤ p → (0 : ℚ) ≤ f p := by
-            intro p hp
-            have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp
-            exact div_nonneg (by linarith) (by linarith)
-          have hS_out_ge240 : ∀ p ∈ S \ W5, 240 ≤ p := by
-            intro p hp
-            have ⟨hpS, hpnotW⟩ := Finset.mem_sdiff.mp hp
-            have ⟨hpr, h19⟩ := hS_prime19 p hpS
-            by_contra hlt
-            have hlt240 : p < 240 := Nat.lt_of_not_ge hlt
-            have hnotL : p ∉ W_exp2_list := fun h => hpnotW (List.mem_toFinset.mpr h)
-            have hexp4 := checkExpGeFourBelow_sound 19 W_exp2_list 240 exp_ge_four_below_240 p
-              hlt240 (primeCand_of_prime hpr (by omega)) h19 hnotL
-            have hlt4 := hall p hpS
+      · by_cases h67 : 67 ∣ N
+        · have h67_mem : 67 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h67, hN_ne⟩
+          have h67_S : 67 ∈ S :=
+            Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h67_mem⟩⟩
+          set S67 := S.erase 67
+          by_cases h41 : 41 ∣ N
+          · have h41_mem : 41 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h41, hN_ne⟩
+            have h41_S67 : 41 ∈ S67 :=
+              Finset.mem_erase.mpr ⟨by decide,
+                Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h41_mem⟩⟩⟩
+            set S_rem := S67.erase 41
+            have hcard : W_67_41_list.toFinset.card ≤ S_rem.card := by
+              rw [W_67_41_card, Finset.card_erase_of_mem h41_S67, Finset.card_erase_of_mem h67_S]
+              omega
+            have hprime :
+                ∀ p ∈ S_rem, p.Prime ∧ 19 ≤ p ∧ p ∉ ([23, 31, 41, p43, 67] : List ℕ) := by
+              intro p hp
+              have ha := Finset.mem_erase.mp hp
+              have hb := Finset.mem_erase.mp ha.2
+              have ⟨hpr, h19, hne23⟩ := hS_prime19 p hb.2
+              have hp_dvd :=
+                (Nat.mem_primeFactors.mp (Finset.mem_erase.mp (Finset.mem_erase.mp hb.2).2).2).2.1
+              have hp_ne31 : p ≠ 31 := fun heq => h31 (heq ▸ hp_dvd)
+              have hp_ne43 : p ≠ p43 := fun heq => h43 (heq ▸ hp_dvd)
+              exact ⟨hpr, h19, by simp [hne23, hp_ne31, ha.1, hp_ne43, hb.1]⟩
+            have h_euler_rem :
+                ∏ p ∈ S_rem, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (1768096 : ℚ) / 1716875 := by
+              have h_lt := euler_prod_lt_ceil_div_3 h_qpn h3
+              have ha := Finset.mul_prod_erase S67 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h41_S67
+              have hb := Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) h67_S
+              have hc := Finset.mul_prod_erase S1 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h5_S1
+              have hd := Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem
+              rw [← ha] at hb
+              rw [← hb] at hc
+              rw [← hc] at hd
+              dsimp only at hd
+              rw [← hd] at h_lt
+              simp only [Nat.cast_ofNat] at h_lt
+              linarith
+            have h_prod_le :
+                (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 41 *
+                  minPrimePower true 67) * ∏ p ∈ S_rem, minPrimePower true p ≤ N := by
+              calc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 41 *
+                      minPrimePower true 67) * ∏ p ∈ S_rem, minPrimePower true p
+                  = (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 67) *
+                      (minPrimePower true 41 * ∏ p ∈ S_rem, minPrimePower true p) := by ring
+                _ = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+                    rw [Finset.mul_prod_erase S67 (minPrimePower true) h41_S67,
+                      mul_assoc (minPrimePower true 3 * minPrimePower true 5),
+                      Finset.mul_prod_erase S (minPrimePower true) h67_S, h_split35]
+                _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+            exact upper_euler_bound_of_fixed (P₀ := 232) h_prod_le (by decide) (by decide)
+              (by decide) (by decide) (by decide) W_67_41_nodup hcard hprime h_euler_rem
+              W_67_41_winner_le small_67_41_upper cutoff_67_41_upper bound_67_41_nat
+          · have hcard : W_4_no41_list.toFinset.card ≤ S67.card := by
+              rw [W_4_no41_card, Finset.card_erase_of_mem h67_S]
+              omega
+            have hprime :
+                ∀ p ∈ S67, p.Prime ∧ 19 ≤ p ∧ p ∉ ([23, 31, 41, p43, 67] : List ℕ) := by
+              intro p hp
+              have ha := Finset.mem_erase.mp hp
+              have ⟨hpr, h19, hne23⟩ := hS_prime19 p ha.2
+              have hp_dvd :=
+                (Nat.mem_primeFactors.mp (Finset.mem_erase.mp (Finset.mem_erase.mp ha.2).2).2).2.1
+              have hp_ne31 : p ≠ 31 := fun heq => h31 (heq ▸ hp_dvd)
+              have hp_ne41 : p ≠ 41 := fun heq => h41 (heq ▸ hp_dvd)
+              have hp_ne43 : p ≠ p43 := fun heq => h43 (heq ▸ hp_dvd)
+              exact ⟨hpr, h19, by simp [hne23, hp_ne31, hp_ne41, hp_ne43, ha.1]⟩
+            have h_sub :=
+              prod_minPrimePower_ge_of_cutoff_excl (P₀ := 240) (by decide) (by decide) (by decide)
+                hcard hprime W_4_no41_le small_67_no41_ge
+            have h_split :
+                minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 67 *
+                  ∏ p ∈ S67, minPrimePower true p = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+              rw [mul_assoc (minPrimePower true 3 * minPrimePower true 5),
+                Finset.mul_prod_erase S (minPrimePower true) h67_S, h_split35]
+            calc 77379531702745773596473317010
+                ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 67 *
+                    ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := prod_W_67_no41
+              _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 67 *
+                    ∏ p ∈ S67, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
+              _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_split
+              _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+        · have hS_card_eq : S.card = 5 := by
+            rw [Finset.card_erase_of_mem h5_S1, Finset.card_erase_of_mem h3_mem]
             omega
-          have hcard_eq_diff : (S \ W5).card = (W5 \ S).card := by
-            have h1 := Finset.card_inter_add_card_sdiff S W5
-            have h2 := Finset.card_inter_add_card_sdiff W5 S
-            rw [Finset.inter_comm] at h2
-            omega
-          have hS_diff_le : ∏ p ∈ S \ W5, f p ≤ (f 239) ^ (S \ W5).card := by
-            calc ∏ p ∈ S \ W5, f p
-                ≤ ∏ _p ∈ S \ W5, f 239 := by
-                  apply Finset.prod_le_prod
-                  · intro p hp
-                    exact hf_nonneg p (hS_prime19 p (Finset.mem_sdiff.mp hp).1).1.two_le
-                  · intro p hp
-                    have h240 := hS_out_ge240 p hp
-                    exact euler_factor_le_of_le (by decide) (by omega)
-              _ = (f 239) ^ (S \ W5).card := Finset.prod_const _
-          have hW5_diff_ge : (f 239) ^ (W5 \ S).card ≤ ∏ p ∈ W5 \ S, f p := by
-            calc (f 239) ^ (W5 \ S).card
-                = ∏ _p ∈ W5 \ S, f 239 := (Finset.prod_const _).symm
-              _ ≤ ∏ p ∈ W5 \ S, f p := by
-                  apply Finset.prod_le_prod
-                  · intro _ _
-                    exact hf_nonneg 239 (by decide)
-                  · intro p hp
-                    have hpW : p ∈ W_exp2_list.toFinset := (Finset.mem_sdiff.mp hp).1
-                    have hp_bounds : ∀ x ∈ W_exp2_list.toFinset, 2 ≤ x ∧ x ≤ 239 := by decide
-                    exact euler_factor_le_of_le (hp_bounds p hpW).1 (hp_bounds p hpW).2
-          have h_inter_nonneg : (0 : ℚ) ≤ ∏ p ∈ S ∩ W5, f p := by
-            apply Finset.prod_nonneg
-            intro p hp
-            exact hf_nonneg p (hS_prime19 p (Finset.mem_inter.mp hp).1).1.two_le
-          have h_prod_S_le : ∏ p ∈ S, f p ≤ ∏ p ∈ W5, f p := by
-            rw [← Finset.prod_inter_mul_prod_diff S W5 f,
-              ← Finset.prod_inter_mul_prod_diff W5 S f, Finset.inter_comm W5 S]
-            apply mul_le_mul_of_nonneg_left _ h_inter_nonneg
-            exact le_trans hS_diff_le (hcard_eq_diff ▸ hW5_diff_ge)
-          have h_euler_N :
-              ∏ p ∈ N.primeFactors, f p = f 3 * (f 5 * ∏ p ∈ S, f p) := by
-            rw [Finset.mul_prod_erase S1 f h5_S1, Finset.mul_prod_erase N.primeFactors f h3_mem]
-          have h_euler_W5 :
-              ∏ p ∈ (3 :: 5 :: W_exp2_list).toFinset, f p = f 3 * (f 5 * ∏ p ∈ W5, f p) := by
-            have h3_not : (3 : ℕ) ∉ (5 :: W_exp2_list).toFinset := by decide
-            have h5_not : (5 : ℕ) ∉ W5 := by decide
-            rw [List.toFinset_cons, Finset.prod_insert h3_not,
-              List.toFinset_cons, Finset.prod_insert h5_not]
-          have h_lt2 : ∏ p ∈ N.primeFactors, f p < 2 := by
-            rw [h_euler_N]
-            have h35_nonneg : (0 : ℚ) ≤ f 3 * f 5 :=
-              mul_nonneg (hf_nonneg 3 (by decide)) (hf_nonneg 5 (by decide))
-            have hle : f 3 * (f 5 * ∏ p ∈ S, f p) ≤ f 3 * (f 5 * ∏ p ∈ W5, f p) := by
-              have h1 : f 3 * (f 5 * ∏ p ∈ S, f p) = (f 3 * f 5) * ∏ p ∈ S, f p := by ring
-              have h2 : f 3 * (f 5 * ∏ p ∈ W5, f p) = (f 3 * f 5) * ∏ p ∈ W5, f p := by ring
-              rw [h1, h2]
-              exact mul_le_mul_of_nonneg_left h_prod_S_le h35_nonneg
-            have hlt_W5 : ∏ p ∈ (3 :: 5 :: W_exp2_list).toFinset, f p < 2 := euler_W_exp2_lt_two
+          have h_exists_exp4 : ∃ q ∈ S, 4 ≤ minPrimeExp true q := by
+            by_contra hall
+            push Not at hall
+            set W5 := W_exp2_list.toFinset
+            have hW5_card : W5.card = 5 := by decide
+            let f : ℕ → ℚ := fun p => (p : ℚ) / ((p : ℚ) - 1)
+            have hf_nonneg : ∀ p, 2 ≤ p → (0 : ℚ) ≤ f p := by
+              intro p hp
+              have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp
+              exact div_nonneg (by linarith) (by linarith)
+            have hS_out_ge240 : ∀ p ∈ S \ W5, 240 ≤ p := by
+              intro p hp
+              have ⟨hpS, hpnotW⟩ := Finset.mem_sdiff.mp hp
+              have ⟨hpr, h19, _⟩ := hS_prime19 p hpS
+              by_contra hlt
+              have hlt240 : p < 240 := Nat.lt_of_not_ge hlt
+              have hnotL : p ∉ W_exp2_list := fun h => hpnotW (List.mem_toFinset.mpr h)
+              have hexp4 := checkExpGeFourBelow_sound 19 W_exp2_list 240 exp_ge_four_below_240 p
+                hlt240 (primeCand_of_prime hpr (by omega)) h19 hnotL
+              have hlt4 := hall p hpS
+              omega
+            have hcard_eq_diff : (S \ W5).card = (W5 \ S).card := by
+              have h1 := Finset.card_inter_add_card_sdiff S W5
+              have h2 := Finset.card_inter_add_card_sdiff W5 S
+              rw [Finset.inter_comm] at h2
+              omega
+            have hS_diff_le : ∏ p ∈ S \ W5, f p ≤ (f 239) ^ (S \ W5).card := by
+              calc ∏ p ∈ S \ W5, f p
+                  ≤ ∏ _p ∈ S \ W5, f 239 := by
+                    apply Finset.prod_le_prod
+                    · intro p hp
+                      exact hf_nonneg p (hS_prime19 p (Finset.mem_sdiff.mp hp).1).1.two_le
+                    · intro p hp
+                      have h240 := hS_out_ge240 p hp
+                      exact euler_factor_le_of_le (by decide) (by omega)
+                _ = (f 239) ^ (S \ W5).card := Finset.prod_const _
+            have hW5_diff_ge : (f 239) ^ (W5 \ S).card ≤ ∏ p ∈ W5 \ S, f p := by
+              calc (f 239) ^ (W5 \ S).card
+                  = ∏ _p ∈ W5 \ S, f 239 := (Finset.prod_const _).symm
+                _ ≤ ∏ p ∈ W5 \ S, f p := by
+                    apply Finset.prod_le_prod
+                    · intro _ _
+                      exact hf_nonneg 239 (by decide)
+                    · intro p hp
+                      have hpW : p ∈ W_exp2_list.toFinset := (Finset.mem_sdiff.mp hp).1
+                      have hp_bounds : ∀ x ∈ W_exp2_list.toFinset, 2 ≤ x ∧ x ≤ 239 := by decide
+                      exact euler_factor_le_of_le (hp_bounds p hpW).1 (hp_bounds p hpW).2
+            have h_inter_nonneg : (0 : ℚ) ≤ ∏ p ∈ S ∩ W5, f p := by
+              apply Finset.prod_nonneg
+              intro p hp
+              exact hf_nonneg p (hS_prime19 p (Finset.mem_inter.mp hp).1).1.two_le
+            have h_prod_S_le : ∏ p ∈ S, f p ≤ ∏ p ∈ W5, f p := by
+              rw [← Finset.prod_inter_mul_prod_diff S W5 f,
+                ← Finset.prod_inter_mul_prod_diff W5 S f, Finset.inter_comm W5 S]
+              apply mul_le_mul_of_nonneg_left _ h_inter_nonneg
+              exact le_trans hS_diff_le (hcard_eq_diff ▸ hW5_diff_ge)
+            have h_euler_N :
+                ∏ p ∈ N.primeFactors, f p = f 3 * (f 5 * ∏ p ∈ S, f p) := by
+              rw [Finset.mul_prod_erase S1 f h5_S1, Finset.mul_prod_erase N.primeFactors f h3_mem]
+            have h_euler_W5 :
+                ∏ p ∈ (3 :: 5 :: W_exp2_list).toFinset, f p = f 3 * (f 5 * ∏ p ∈ W5, f p) := by
+              have h3_not : (3 : ℕ) ∉ (5 :: W_exp2_list).toFinset := by decide
+              have h5_not : (5 : ℕ) ∉ W5 := by decide
+              rw [List.toFinset_cons, Finset.prod_insert h3_not,
+                List.toFinset_cons, Finset.prod_insert h5_not]
+            have h_lt2 : ∏ p ∈ N.primeFactors, f p < 2 := by
+              rw [h_euler_N]
+              have h35_nonneg : (0 : ℚ) ≤ f 3 * f 5 :=
+                mul_nonneg (hf_nonneg 3 (by decide)) (hf_nonneg 5 (by decide))
+              have hle : f 3 * (f 5 * ∏ p ∈ S, f p) ≤ f 3 * (f 5 * ∏ p ∈ W5, f p) := by
+                have h1 : f 3 * (f 5 * ∏ p ∈ S, f p) = (f 3 * f 5) * ∏ p ∈ S, f p := by ring
+                have h2 : f 3 * (f 5 * ∏ p ∈ W5, f p) = (f 3 * f 5) * ∏ p ∈ W5, f p := by ring
+                rw [h1, h2]
+                exact mul_le_mul_of_nonneg_left h_prod_S_le h35_nonneg
+              have hlt_W5 : ∏ p ∈ (3 :: 5 :: W_exp2_list).toFinset, f p < 2 := euler_W_exp2_lt_two
+              linarith
+            have h_gt2 := qpn_two_lt_euler_prod h_qpn
             linarith
-          have h_gt2 := qpn_two_lt_euler_prod h_qpn
-          linarith
-        obtain ⟨q, hq_S, hq_exp4⟩ := h_exists_exp4
-        have ⟨hq_prime, hq_19⟩ := hS_prime19 q hq_S
-        have hq_dvd : q ∣ N :=
-          (Nat.mem_primeFactors.mp (Finset.mem_erase.mp (Finset.mem_erase.mp hq_S).2).2).2.1
-        have hq_not_excl : q ∉ ([23, 31, p43] : List ℕ) := by
-          have hne23 : q ≠ 23 := fun heq => h23 (heq ▸ hq_dvd)
-          have hne31 : q ≠ 31 := fun heq => h31 (heq ▸ hq_dvd)
-          have hne43 : q ≠ p43 := fun heq => h43 (heq ▸ hq_dvd)
-          simp [hne23, hne31, hne43]
-        have hq_pow_ge : 67 ^ 4 ≤ minPrimePower true q := by
-          by_cases hlt : q < 67
-          · exact checkExpGeFourPowerBelow_sound 19 (67 ^ 4) [23, 31, p43] 67
-              exp_ge_four_power_below_67 q hlt (primeCand_of_prime hq_prime (by omega))
-              hq_19 hq_not_excl hq_exp4
-          · have hge : 67 ≤ q := Nat.le_of_not_lt hlt
-            calc 67 ^ 4 ≤ q ^ 4 := Nat.pow_le_pow_left hge 4
-              _ ≤ q ^ minPrimeExp true q := Nat.pow_le_pow_right hq_prime.one_le hq_exp4
-        set Sq := S.erase q
-        have hcard : W_43_list.toFinset.card ≤ Sq.card := by
-          rw [W_43_card, Finset.card_erase_of_mem hq_S, hS_card_eq]
-        have hprime : ∀ p ∈ Sq, p.Prime ∧ 19 ≤ p := fun p hp =>
-          hS_prime19 p (Finset.mem_erase.mp hp).2
-        have h_sub :=
-          prod_minPrimePower_ge_of_cutoff (P₀ := 168) (by decide) (by decide) (by decide) hcard
-            hprime W_43_le small_43_ge
-        have h_split :
-            minPrimePower true 3 * minPrimePower true 5 * minPrimePower true q *
-              ∏ p ∈ Sq, minPrimePower true p = ∏ p ∈ N.primeFactors, minPrimePower true p := by
-          rw [mul_assoc (minPrimePower true 3 * minPrimePower true 5),
-            Finset.mul_prod_erase S (minPrimePower true) hq_S, h_split35]
-        calc 8099836149371120374224515625
-            ≤ minPrimePower true 3 * minPrimePower true 5 * (67 ^ 4) *
-                ∏ p ∈ W_43_list.toFinset, minPrimePower true p := prod_W_om7_exp4
-          _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true q *
-                ∏ p ∈ Sq, minPrimePower true p :=
-              Nat.mul_le_mul (Nat.mul_le_mul_left _ hq_pow_ge) h_sub
-          _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_split
-          _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+          obtain ⟨q, hq_S, hq_exp4⟩ := h_exists_exp4
+          have ⟨hq_prime, hq_19, _⟩ := hS_prime19 q hq_S
+          have hq_dvd : q ∣ N :=
+            (Nat.mem_primeFactors.mp (Finset.mem_erase.mp (Finset.mem_erase.mp hq_S).2).2).2.1
+          have hq_not_excl : q ∉ ([23, 31, p43, 67] : List ℕ) := by
+            have hne23 : q ≠ 23 := fun heq => h23 (heq ▸ hq_dvd)
+            have hne31 : q ≠ 31 := fun heq => h31 (heq ▸ hq_dvd)
+            have hne43 : q ≠ p43 := fun heq => h43 (heq ▸ hq_dvd)
+            have hne67 : q ≠ 67 := fun heq => h67 (heq ▸ hq_dvd)
+            simp [hne23, hne31, hne43, hne67]
+          have hq_pow_ge : 79 ^ 4 ≤ minPrimePower true q := by
+            by_cases hlt : q < 79
+            · exact checkExpGeFourPowerBelow_sound 19 (79 ^ 4) [23, 31, p43, 67] 79
+                exp_ge_four_power_below_79 q hlt (primeCand_of_prime hq_prime (by omega))
+                hq_19 hq_not_excl hq_exp4
+            · have hge : 79 ≤ q := Nat.le_of_not_lt hlt
+              calc 79 ^ 4 ≤ q ^ 4 := Nat.pow_le_pow_left hge 4
+                _ ≤ q ^ minPrimeExp true q := Nat.pow_le_pow_right hq_prime.one_le hq_exp4
+          set Sq := S.erase q
+          have hcard : W_43_list.toFinset.card ≤ Sq.card := by
+            rw [W_43_card, Finset.card_erase_of_mem hq_S, hS_card_eq]
+          have hprime : ∀ p ∈ Sq, p.Prime ∧ 19 ≤ p := fun p hp =>
+            ⟨(hS_prime19 p (Finset.mem_erase.mp hp).2).1,
+              (hS_prime19 p (Finset.mem_erase.mp hp).2).2.1⟩
+          have h_sub :=
+            prod_minPrimePower_ge_of_cutoff (P₀ := 168) (by decide) (by decide) (by decide) hcard
+              hprime W_43_le small_43_ge
+          have h_split :
+              minPrimePower true 3 * minPrimePower true 5 * minPrimePower true q *
+                ∏ p ∈ Sq, minPrimePower true p = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+            rw [mul_assoc (minPrimePower true 3 * minPrimePower true 5),
+              Finset.mul_prod_erase S (minPrimePower true) hq_S, h_split35]
+          calc 77379531702745773596473317010
+              ≤ minPrimePower true 3 * minPrimePower true 5 * (79 ^ 4) *
+                  ∏ p ∈ W_43_list.toFinset, minPrimePower true p := prod_W_om7_exp4
+            _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true q *
+                  ∏ p ∈ Sq, minPrimePower true p :=
+                Nat.mul_le_mul (Nat.mul_le_mul_left _ hq_pow_ge) h_sub
+            _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_split
+            _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
 
-/-! #### Subcase 1b: `3 ∣ N`, `5 ∤ N` (`ω(N) ≥ 8`, `N ≥ 9797447026421246600674116670`) -/
+/-! #### Subcase 1b: `3 ∣ N`, `5 ∤ N` (`ω(N) ≥ 8`, `N ≥ 526606562343401118387025142497`) -/
 
-private def W_div3_no5_list : List ℕ := [7, 17, 41, 71, 89, 167, 239]
-
-private lemma W_div3_no5_nodup : W_div3_no5_list.Nodup := by decide
-private lemma W_div3_no5_card : W_div3_no5_list.toFinset.card = 7 := by decide
-private lemma W_div3_no5_winner_le :
-    checkWinnerLe true 39 48505 W_div3_no5_list = true := by
+private def W_1b_no7_list : List ℕ := [11, 13, 17, 23, 31, 41, 71]
+private lemma W_1b_no7_nodup : W_1b_no7_list.Nodup := by decide
+private lemma W_1b_no7_card : W_1b_no7_list.toFinset.card = 7 := by decide
+private lemma W_1b_no7_winner_le : checkWinnerLe true 350 150 W_1b_no7_list = true := by decide
+private lemma small_1b_no7_lag :
+    checkLagrangianBelowExcl true 11 350 150 W_1b_no7_list [] 89 = true := by
   decide
-private lemma small_div3_no5_lag :
-    checkLagrangianBelow true 7 39 48505 W_div3_no5_list 240 = true := by
+private lemma cutoff_1b_no7_lag : 150 * 89 ^ 350 ≤ 89 ^ 2 * (89 - 1) ^ 350 := by decide
+private lemma bound_1b_no7_nat :
+    526606562343401118387025142497 * 3 ^ 350 *
+      (W_1b_no7_list.map (fun p => p ^ 350)).prod ≤
+    minPrimePower true 3 * 4 ^ 350 *
+      (W_1b_no7_list.map (fun p => minPrimePower true p * (p - 1) ^ 350)).prod := by
   decide
-private lemma cutoff_div3_no5_lag : 48505 * 240 ^ 39 ≤ 240 ^ 2 * (240 - 1) ^ 39 := by decide
-private lemma bound_div3_no5_nat :
-    9797447026421246600674116670 * 3 ^ 39 *
-      (W_div3_no5_list.map (fun p => p ^ 39)).prod ≤
-    minPrimePower true 3 * 4 ^ 39 *
-      (W_div3_no5_list.map (fun p => minPrimePower true p * (p - 1) ^ 39)).prod := by
+
+private def W_1b_7_no17_list : List ℕ := [13, 23, 41, 71, 89, 167]
+private lemma W_1b_7_no17_nodup : W_1b_7_no17_list.Nodup := by decide
+private lemma W_1b_7_no17_card : W_1b_7_no17_list.toFinset.card = 6 := by decide
+private lemma W_1b_7_no17_winner_le :
+    checkWinnerLe true 60 39622 W_1b_7_no17_list = true := by
+  decide
+private lemma small_1b_7_no17_lag :
+    checkLagrangianBelowExcl true 11 60 39622 W_1b_7_no17_list [17] 228 = true := by
+  decide
+private lemma cutoff_1b_7_no17_lag : 39622 * 228 ^ 60 ≤ 228 ^ 2 * (228 - 1) ^ 60 := by decide
+private lemma bound_1b_7_no17_nat :
+    526606562343401118387025142497 * 7 ^ 60 *
+      (W_1b_7_no17_list.map (fun p => p ^ 60)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 7) * 8 ^ 60 *
+      (W_1b_7_no17_list.map (fun p => minPrimePower true p * (p - 1) ^ 60)).prod := by
+  decide
+
+private lemma ceil_1b_7_17_13_nat :
+    UALBF.Manifest.EULER_CEILING_DIV_3_NUM * (([13, 3, 7, 17]).map (fun r => r - 1)).prod ≤
+      UALBF.Manifest.EULER_CEILING_DIV_3_DEN * ([13, 3, 7, 17]).prod := by
+  decide
+
+private lemma ceil_1b_7_17_23_29_nat :
+    UALBF.Manifest.EULER_CEILING_DIV_3_NUM * (([29, 3, 7, 17, 23]).map (fun r => r - 1)).prod ≤
+      UALBF.Manifest.EULER_CEILING_DIV_3_DEN * ([29, 3, 7, 17, 23]).prod := by
+  decide
+
+private lemma ceil_1b_7_17_31_19_nat :
+    UALBF.Manifest.EULER_CEILING_DIV_3_NUM * (([19, 3, 7, 17, 31]).map (fun r => r - 1)).prod ≤
+      UALBF.Manifest.EULER_CEILING_DIV_3_DEN * ([19, 3, 7, 17, 31]).prod := by
+  decide
+
+private lemma W_1b_7_17_23_winner_le :
+    checkUpperWinnerLe true 270 230765 W_1aii_list = true := by
+  decide
+private lemma small_1b_7_17_23_upper :
+    checkUpperLagrangianBelow true 30 270 230765 W_1aii_list [] 312 = true := by
+  decide
+private lemma cutoff_1b_7_17_23_upper : 230765 * (312 - 1) ^ 270 ≤ 312 ^ 2 * 312 ^ 270 := by
+  decide
+private lemma bound_1b_7_17_23_nat :
+    526606562343401118387025142497 * 1768096 ^ 270 *
+      (W_1aii_list.map (fun p => (p - 1) ^ 270)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
+      minPrimePower true 23) * 1710625 ^ 270 *
+      (W_1aii_list.map (fun p => minPrimePower true p * p ^ 270)).prod := by
+  decide
+
+private lemma W_43_nodup : W_43_list.Nodup := by decide
+private lemma W_1b_7_17_31_winner_le :
+    checkUpperWinnerLe true 170 111848 W_43_list = true := by
+  decide
+private lemma small_1b_7_17_31_upper :
+    checkUpperLagrangianBelow true 20 170 111848 W_43_list [23, 31] 232 = true := by
+  decide
+private lemma cutoff_1b_7_17_31_upper : 111848 * (232 - 1) ^ 170 ≤ 232 ^ 2 * 232 ^ 170 := by
+  decide
+private lemma bound_1b_7_17_31_nat :
+    526606562343401118387025142497 * 482208 ^ 170 *
+      (W_43_list.map (fun p => (p - 1) ^ 170)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
+      minPrimePower true 31) * 461125 ^ 170 *
+      (W_43_list.map (fun p => minPrimePower true p * p ^ 170)).prod := by
+  decide
+
+private lemma W_1b_7_17_43_winner_le :
+    checkUpperWinnerLe true 172 117490 W_4_no41_list = true := by
+  decide
+private lemma small_1b_7_17_43_upper :
+    checkUpperLagrangianBelow true 19 172 117490 W_4_no41_list [23, 31, p43] 240 = true := by
+  decide
+private lemma cutoff_1b_7_17_43_upper : 117490 * (240 - 1) ^ 172 ≤ 240 ^ 2 * 240 ^ 172 := by
+  decide
+private lemma bound_1b_7_17_43_nat :
+    526606562343401118387025142497 * 482208 ^ 172 *
+      (W_4_no41_list.map (fun p => (p - 1) ^ 172)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
+      minPrimePower true p43) * 456875 ^ 172 *
+      (W_4_no41_list.map (fun p => minPrimePower true p * p ^ 172)).prod := by
+  decide
+
+private lemma W_exp2_nodup : W_exp2_list.Nodup := by decide
+private lemma W_exp2_card : W_exp2_list.toFinset.card = 5 := by decide
+private lemma W_1b_7_17_rem_winner_le :
+    checkWinnerLe true 390 11134 W_exp2_list = true := by
+  decide
+private lemma small_1b_7_17_rem_lag :
+    checkLagrangianBelowExcl true 19 390 11134 W_exp2_list [23, 31, p43] 240 = true := by
+  decide
+private lemma cutoff_1b_7_17_rem_lag : 11134 * 240 ^ 390 ≤ 240 ^ 2 * (240 - 1) ^ 390 := by decide
+private lemma bound_1b_7_17_rem_nat :
+    526606562343401118387025142497 * 119 ^ 390 *
+      (W_exp2_list.map (fun p => p ^ 390)).prod ≤
+    (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17) * 128 ^ 390 *
+      (W_exp2_list.map (fun p => minPrimePower true p * (p - 1) ^ 390)).prod := by
   decide
 
 /-- Subcase 1b: every quasiperfect number with `3 ∣ N` and `5 ∤ N` satisfies
-    `9797447026421246600674116670 ≤ N` (`> 9.79 × 10^27`), coupling
-    `qpn_div_3_not_div_5_omega_ge_8` (`ω(N) ≥ 8`), `improvedPrimeFloorTable_sound`,
-    and `qpn_two_lt_euler_prod` (`E(N) > 2`) via pure-kernel Lagrangian minimization. -/
+    `526606562343401118387025142497 ≤ N` (`> 5.266 × 10^29`), splitting on
+    `7, 17, 23, 31, 43` and combining `qpn_div_3_not_div_5_omega_ge_8` (`ω(N) ≥ 8`),
+    `qpn_two_lt_euler_prod`, and `qpn_totient_bound_div_3`. -/
 theorem qpn_lower_bound_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
-    9797447026421246600674116670 ≤ N := by
+    526606562343401118387025142497 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
   have h_omega : 8 ≤ N.primeFactors.card :=
     qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5
   set S := N.primeFactors.erase 3
-  have hS_card : W_div3_no5_list.toFinset.card ≤ S.card := by
-    rw [W_div3_no5_card, Finset.card_erase_of_mem h3_mem]
+  have hS_card7 : 7 ≤ S.card := by
+    rw [Finset.card_erase_of_mem h3_mem]
     omega
-  have hS_prime : ∀ p ∈ S, p.Prime ∧ 7 ≤ p := by
+  have hS_prime7 : ∀ p ∈ S, p.Prime ∧ 7 ≤ p := by
     intro p hp
     have hmem := Finset.mem_erase.mp hp
     have hp_prime := (Nat.mem_primeFactors.mp hmem.2).1
@@ -1171,6 +2014,10 @@ theorem qpn_lower_bound_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     have hp_ne5 : p ≠ 5 := fun heq => h5 (heq ▸ hp_dvd)
     have hp_two : 2 ≤ p := hp_prime.two_le
     exact ⟨hp_prime, by omega⟩
+  have h_split3 :
+      minPrimePower true 3 * ∏ p ∈ S, minPrimePower true p =
+        ∏ p ∈ N.primeFactors, minPrimePower true p :=
+    Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem
   have h_euler_S :
       ((4 : ℚ) / (3 : ℚ)) ≤ ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) := by
     have h_euler := qpn_two_lt_euler_prod h_qpn
@@ -1180,125 +2027,363 @@ theorem qpn_lower_bound_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
       Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem
     rw [← h_split] at h_euler
     linarith
-  have hW_props :
-      ∀ p ∈ W_div3_no5_list.toFinset,
-        2 ≤ p ∧ (minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 39 ≤ (48505 : ℚ) := by
-    intro p hp
-    have ⟨hp2, hle⟩ :=
-      checkWinnerLe_sound true 39 48505 W_div3_no5_list W_div3_no5_winner_le p
-        (List.mem_toFinset.mp hp)
-    exact ⟨hp2, lagrangian_le_of_nat hp2 hle⟩
-  have h_lag :
-      ((4 : ℚ) / (3 : ℚ)) ^ 39 *
-        ∏ p ∈ W_div3_no5_list.toFinset,
-          ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 39) ≤
-      ∏ p ∈ S, (minPrimePower true p : ℚ) :=
-    prod_weight_ge_of_euler_and_card (by norm_num) (by norm_num) hS_card
-      (fun p hp => (hS_prime p hp).1.two_le)
-      (fun p hp => (hW_props p hp).1)
-      h_euler_S
-      (fun p hp => (hW_props p hp).2)
-      (fun p hpS hpW =>
-        lagrangian_ge_of_cutoff (by decide) (by decide) cutoff_div3_no5_lag small_div3_no5_lag
-          (hS_prime p hpS).1 (hS_prime p hpS).2 hpW)
-  have h_nat_finset :
-      9797447026421246600674116670 * 3 ^ 39 *
-        (∏ p ∈ W_div3_no5_list.toFinset, p ^ 39) ≤
-      minPrimePower true 3 * 4 ^ 39 *
-        (∏ p ∈ W_div3_no5_list.toFinset, minPrimePower true p * (p - 1) ^ 39) := by
-    rw [prod_toFinset_eq_list_map W_div3_no5_nodup, prod_toFinset_eq_list_map W_div3_no5_nodup]
-    exact bound_div3_no5_nat
-  have h_q_lb :
-      (9797447026421246600674116670 : ℚ) ≤
-        (minPrimePower true 3 : ℚ) *
-          (((4 : ℚ) / (3 : ℚ)) ^ 39 *
-            ∏ p ∈ W_div3_no5_list.toFinset,
-              ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 39)) :=
-    nat_le_lagrangian_prod (by decide) (fun p hp => (hW_props p hp).1) h_nat_finset
-  have h_prod_split :
-      minPrimePower true 3 * ∏ p ∈ S, minPrimePower true p =
-        ∏ p ∈ N.primeFactors, minPrimePower true p :=
-    Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem
-  have h_q_le_N : (9797447026421246600674116670 : ℚ) ≤ (N : ℚ) := by
-    calc (9797447026421246600674116670 : ℚ)
-        ≤ (minPrimePower true 3 : ℚ) *
-            (((4 : ℚ) / (3 : ℚ)) ^ 39 *
-              ∏ p ∈ W_div3_no5_list.toFinset,
-                ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 39)) := h_q_lb
-      _ ≤ (minPrimePower true 3 : ℚ) * ∏ p ∈ S, (minPrimePower true p : ℚ) :=
-          mul_le_mul_of_nonneg_left h_lag (Nat.cast_nonneg _)
-      _ = ((minPrimePower true 3 * ∏ p ∈ S, minPrimePower true p : ℕ) : ℚ) := by
-          rw [Nat.cast_mul, Nat.cast_prod]
-      _ = ((∏ p ∈ N.primeFactors, minPrimePower true p : ℕ) : ℚ) := by
-          rw [h_prod_split]
-      _ ≤ (N : ℚ) := by
-          exact_mod_cast prod_minPrimePower_le h_qpn true (fun _ => h3)
-  exact_mod_cast h_q_le_N
+  by_cases h7 : 7 ∣ N
+  · have h7_mem : 7 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h7, hN_ne⟩
+    have h7_S : 7 ∈ S := Finset.mem_erase.mpr ⟨by decide, h7_mem⟩
+    set S7 := S.erase 7
+    have hS7_card6 : 6 ≤ S7.card := by
+      rw [Finset.card_erase_of_mem h7_S]
+      omega
+    have hS7_prime11 : ∀ p ∈ S7, p.Prime ∧ 11 ≤ p := by
+      intro p hp
+      have h1 := Finset.mem_erase.mp hp
+      have ⟨hpr, h7p⟩ := hS_prime7 p h1.2
+      have hne7 : p ≠ 7 := h1.1
+      have h11 : 11 ≤ p := by
+        by_contra hlt
+        have hcases : p = 8 ∨ p = 9 ∨ p = 10 := by omega
+        rcases hcases with rfl | rfl | rfl <;> exact absurd hpr (by decide)
+      exact ⟨hpr, h11⟩
+    have h_split37 :
+        (minPrimePower true 3 * minPrimePower true 7) * ∏ p ∈ S7, minPrimePower true p =
+          ∏ p ∈ N.primeFactors, minPrimePower true p := by
+      rw [mul_assoc, Finset.mul_prod_erase S (minPrimePower true) h7_S, h_split3]
+    by_cases h17 : 17 ∣ N
+    · have h17_mem : 17 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h17, hN_ne⟩
+      have h17_S7 : 17 ∈ S7 :=
+        Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h17_mem⟩⟩
+      set S17 := S7.erase 17
+      have hT3717_sub : ([3, 7, 17] : List ℕ).toFinset ⊆ N.primeFactors := by
+        intro r hr
+        simp only [List.mem_toFinset, List.mem_cons, List.not_mem_nil, or_false] at hr
+        rcases hr with rfl | rfl | rfl
+        · exact h3_mem
+        · exact h7_mem
+        · exact h17_mem
+      have h_gt13 :=
+        prime_gt_of_euler_ceiling_div_3 h_qpn h3 (T := [3, 7, 17]) (q_max := 13)
+          (by decide) (by decide) (by decide) (by decide) hT3717_sub ceil_1b_7_17_13_nat
+      have hS17_prime19 : ∀ p ∈ S17, p.Prime ∧ 19 ≤ p := by
+        intro p hp
+        have ha := Finset.mem_erase.mp hp
+        have hb := Finset.mem_erase.mp ha.2
+        have hc := Finset.mem_erase.mp hb.2
+        have hnotT : p ∉ ([3, 7, 17] : List ℕ).toFinset := by simp [ha.1, hb.1, hc.1]
+        have hgt := h_gt13 p hc.2 hnotT
+        have hpr := (Nat.mem_primeFactors.mp hc.2).1
+        have h19 : 19 ≤ p := by
+          by_contra hlt
+          have hcases : p = 14 ∨ p = 15 ∨ p = 16 ∨ p = 18 := by omega
+          rcases hcases with rfl | rfl | rfl | rfl <;> exact absurd hpr (by decide)
+        exact ⟨hpr, h19⟩
+      have h_split3717 :
+          (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17) *
+            ∏ p ∈ S17, minPrimePower true p = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+        rw [mul_assoc (minPrimePower true 3 * minPrimePower true 7),
+          Finset.mul_prod_erase S7 (minPrimePower true) h17_S7, h_split37]
+      by_cases h23 : 23 ∣ N
+      · have h23_mem : 23 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h23, hN_ne⟩
+        have h23_S17 : 23 ∈ S17 :=
+          Finset.mem_erase.mpr ⟨by decide,
+            Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h23_mem⟩⟩⟩
+        set S23 := S17.erase 23
+        have hT23_sub : ([3, 7, 17, 23] : List ℕ).toFinset ⊆ N.primeFactors := by
+          intro r hr
+          simp only [List.mem_toFinset, List.mem_cons, List.not_mem_nil, or_false] at hr
+          rcases hr with rfl | rfl | rfl | rfl
+          · exact h3_mem
+          · exact h7_mem
+          · exact h17_mem
+          · exact h23_mem
+        have h_gt29 :=
+          prime_gt_of_euler_ceiling_div_3 h_qpn h3 (T := [3, 7, 17, 23]) (q_max := 29)
+            (by decide) (by decide) (by decide) (by decide) hT23_sub ceil_1b_7_17_23_29_nat
+        have hcard : W_1aii_list.toFinset.card ≤ S23.card := by
+          rw [W_1aii_card, Finset.card_erase_of_mem h23_S17, Finset.card_erase_of_mem h17_S7]
+          omega
+        have hprime : ∀ p ∈ S23, p.Prime ∧ 30 ≤ p ∧ p ∉ ([] : List ℕ) := by
+          intro p hp
+          have ha := Finset.mem_erase.mp hp
+          have hb := Finset.mem_erase.mp ha.2
+          have hc := Finset.mem_erase.mp hb.2
+          have hd := Finset.mem_erase.mp hc.2
+          have hnotT : p ∉ ([3, 7, 17, 23] : List ℕ).toFinset := by simp [ha.1, hb.1, hc.1, hd.1]
+          have hgt := h_gt29 p hd.2 hnotT
+          exact ⟨(Nat.mem_primeFactors.mp hd.2).1, by omega, by simp⟩
+        have h_euler_rem :
+            ∏ p ∈ S23, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (1768096 : ℚ) / 1710625 := by
+          have h_lt := euler_prod_lt_ceil_div_3 h_qpn h3
+          have ha := Finset.mul_prod_erase S17 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h23_S17
+          have hb := Finset.mul_prod_erase S7 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h17_S7
+          have hc := Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) h7_S
+          have hd := Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem
+          rw [← ha] at hb
+          rw [← hb] at hc
+          rw [← hc] at hd
+          dsimp only at hd
+          rw [← hd] at h_lt
+          simp only [Nat.cast_ofNat] at h_lt
+          linarith
+        have h_prod_le :
+            (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
+              minPrimePower true 23) * ∏ p ∈ S23, minPrimePower true p ≤ N := by
+          calc (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
+                  minPrimePower true 23) * ∏ p ∈ S23, minPrimePower true p
+              = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+                rw [mul_assoc (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17),
+                  Finset.mul_prod_erase S17 (minPrimePower true) h23_S17, h_split3717]
+            _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+        exact upper_euler_bound_of_fixed (P₀ := 312) h_prod_le (by decide) (by decide)
+          (by decide) (by decide) (by decide) W_1aii_nodup hcard hprime h_euler_rem
+          W_1b_7_17_23_winner_le small_1b_7_17_23_upper cutoff_1b_7_17_23_upper bound_1b_7_17_23_nat
+      · by_cases h31 : 31 ∣ N
+        · have h31_mem : 31 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h31, hN_ne⟩
+          have h31_S17 : 31 ∈ S17 :=
+            Finset.mem_erase.mpr ⟨by decide,
+              Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h31_mem⟩⟩⟩
+          set S31 := S17.erase 31
+          have hT31_sub : ([3, 7, 17, 31] : List ℕ).toFinset ⊆ N.primeFactors := by
+            intro r hr
+            simp only [List.mem_toFinset, List.mem_cons, List.not_mem_nil, or_false] at hr
+            rcases hr with rfl | rfl | rfl | rfl
+            · exact h3_mem
+            · exact h7_mem
+            · exact h17_mem
+            · exact h31_mem
+          have h_gt19 :=
+            prime_gt_of_euler_ceiling_div_3 h_qpn h3 (T := [3, 7, 17, 31]) (q_max := 19)
+              (by decide) (by decide) (by decide) (by decide) hT31_sub ceil_1b_7_17_31_19_nat
+          have hcard : W_43_list.toFinset.card ≤ S31.card := by
+            rw [W_43_card, Finset.card_erase_of_mem h31_S17, Finset.card_erase_of_mem h17_S7]
+            omega
+          have hprime : ∀ p ∈ S31, p.Prime ∧ 20 ≤ p ∧ p ∉ ([23, 31] : List ℕ) := by
+            intro p hp
+            have ha := Finset.mem_erase.mp hp
+            have hb := Finset.mem_erase.mp ha.2
+            have hc := Finset.mem_erase.mp hb.2
+            have hd := Finset.mem_erase.mp hc.2
+            have hnotT : p ∉ ([3, 7, 17, 31] : List ℕ).toFinset := by simp [ha.1, hb.1, hc.1, hd.1]
+            have hgt := h_gt19 p hd.2 hnotT
+            have hp_dvd := (Nat.mem_primeFactors.mp hd.2).2.1
+            have hne23 : p ≠ 23 := fun heq => h23 (heq ▸ hp_dvd)
+            exact ⟨(Nat.mem_primeFactors.mp hd.2).1, by omega, by simp [hne23, ha.1]⟩
+          have h_euler_rem :
+              ∏ p ∈ S31, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (482208 : ℚ) / 461125 := by
+            have h_lt := euler_prod_lt_ceil_div_3 h_qpn h3
+            have ha := Finset.mul_prod_erase S17 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h31_S17
+            have hb := Finset.mul_prod_erase S7 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h17_S7
+            have hc := Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) h7_S
+            have hd := Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem
+            rw [← ha] at hb
+            rw [← hb] at hc
+            rw [← hc] at hd
+            dsimp only at hd
+            rw [← hd] at h_lt
+            simp only [Nat.cast_ofNat] at h_lt
+            linarith
+          have h_prod_le :
+              (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
+                minPrimePower true 31) * ∏ p ∈ S31, minPrimePower true p ≤ N := by
+            calc (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
+                    minPrimePower true 31) * ∏ p ∈ S31, minPrimePower true p
+                = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+                  rw [mul_assoc (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17),
+                    Finset.mul_prod_erase S17 (minPrimePower true) h31_S17, h_split3717]
+              _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+          exact upper_euler_bound_of_fixed (P₀ := 232) h_prod_le (by decide) (by decide)
+            (by decide) (by decide) (by decide) W_43_nodup hcard hprime h_euler_rem
+            W_1b_7_17_31_winner_le small_1b_7_17_31_upper cutoff_1b_7_17_31_upper bound_1b_7_17_31_nat
+        · by_cases h43 : p43 ∣ N
+          · have h43_mem : p43 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h43, hN_ne⟩
+            have h43_S17 : p43 ∈ S17 :=
+              Finset.mem_erase.mpr ⟨by decide,
+                Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h43_mem⟩⟩⟩
+            set S43 := S17.erase p43
+            have hcard : W_4_no41_list.toFinset.card ≤ S43.card := by
+              rw [W_4_no41_card, Finset.card_erase_of_mem h43_S17, Finset.card_erase_of_mem h17_S7]
+              omega
+            have hprime : ∀ p ∈ S43, p.Prime ∧ 19 ≤ p ∧ p ∉ ([23, 31, p43] : List ℕ) := by
+              intro p hp
+              have ha := Finset.mem_erase.mp hp
+              have ⟨hpr, h19⟩ := hS17_prime19 p ha.2
+              have hp_dvd :=
+                (Nat.mem_primeFactors.mp
+                  (Finset.mem_erase.mp (Finset.mem_erase.mp (Finset.mem_erase.mp ha.2).2).2).2).2.1
+              have hne23 : p ≠ 23 := fun heq => h23 (heq ▸ hp_dvd)
+              have hne31 : p ≠ 31 := fun heq => h31 (heq ▸ hp_dvd)
+              exact ⟨hpr, h19, by simp [hne23, hne31, ha.1]⟩
+            have h_euler_rem :
+                ∏ p ∈ S43, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (482208 : ℚ) / 456875 := by
+              have h_lt := euler_prod_lt_ceil_div_3 h_qpn h3
+              have ha := Finset.mul_prod_erase S17 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h43_S17
+              have hb := Finset.mul_prod_erase S7 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h17_S7
+              have hc := Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) h7_S
+              have hd := Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem
+              rw [← ha] at hb
+              rw [← hb] at hc
+              rw [← hc] at hd
+              dsimp only at hd
+              rw [← hd] at h_lt
+              simp only [p43, Nat.cast_add, Nat.cast_ofNat, Nat.cast_one] at h_lt
+              linarith
+            have h_prod_le :
+                (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
+                  minPrimePower true p43) * ∏ p ∈ S43, minPrimePower true p ≤ N := by
+              calc (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
+                      minPrimePower true p43) * ∏ p ∈ S43, minPrimePower true p
+                  = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+                    rw [mul_assoc (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17),
+                      Finset.mul_prod_erase S17 (minPrimePower true) h43_S17, h_split3717]
+                _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+            exact upper_euler_bound_of_fixed (P₀ := 240) h_prod_le (by decide) (by decide)
+              (by decide) (by decide) (by decide) W_4_no41_nodup hcard hprime h_euler_rem
+              W_1b_7_17_43_winner_le small_1b_7_17_43_upper cutoff_1b_7_17_43_upper bound_1b_7_17_43_nat
+          · have hcard : W_exp2_list.toFinset.card ≤ S17.card := by
+              rw [W_exp2_card, Finset.card_erase_of_mem h17_S7]
+              omega
+            have hprime : ∀ p ∈ S17, p.Prime ∧ 19 ≤ p ∧ p ∉ ([23, 31, p43] : List ℕ) := by
+              intro p hp
+              have ⟨hpr, h19⟩ := hS17_prime19 p hp
+              have hp_dvd :=
+                (Nat.mem_primeFactors.mp
+                  (Finset.mem_erase.mp (Finset.mem_erase.mp (Finset.mem_erase.mp hp).2).2).2).2.1
+              have hne23 : p ≠ 23 := fun heq => h23 (heq ▸ hp_dvd)
+              have hne31 : p ≠ 31 := fun heq => h31 (heq ▸ hp_dvd)
+              have hne43 : p ≠ p43 := fun heq => h43 (heq ▸ hp_dvd)
+              exact ⟨hpr, h19, by simp [hne23, hne31, hne43]⟩
+            have h_euler_rem :
+                ((128 : ℚ) / 119) ≤ ∏ p ∈ S17, ((p : ℚ) / ((p : ℚ) - 1)) := by
+              have h_euler := qpn_two_lt_euler_prod h_qpn
+              have ha := Finset.mul_prod_erase S7 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h17_S7
+              have hb := Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) h7_S
+              have hc := Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem
+              rw [← ha] at hb
+              rw [← hb] at hc
+              dsimp only at hc
+              rw [← hc] at h_euler
+              simp only [Nat.cast_ofNat] at h_euler
+              linarith
+            have h_prod_le :
+                (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17) *
+                  ∏ p ∈ S17, minPrimePower true p ≤ N := by
+              rw [h_split3717]
+              exact prod_minPrimePower_le h_qpn true (fun _ => h3)
+            exact lower_euler_bound_of_fixed (P₀ := 240) h_prod_le (by decide) (by decide)
+              (by decide) (by decide) W_exp2_nodup hcard hprime h_euler_rem
+              W_1b_7_17_rem_winner_le small_1b_7_17_rem_lag cutoff_1b_7_17_rem_lag
+              bound_1b_7_17_rem_nat
+    · have hcard : W_1b_7_no17_list.toFinset.card ≤ S7.card := by
+        rw [W_1b_7_no17_card]
+        exact hS7_card6
+      have hprime : ∀ p ∈ S7, p.Prime ∧ 11 ≤ p ∧ p ∉ ([17] : List ℕ) := by
+        intro p hp
+        have ⟨hpr, h11⟩ := hS7_prime11 p hp
+        have hp_dvd :=
+          (Nat.mem_primeFactors.mp (Finset.mem_erase.mp (Finset.mem_erase.mp hp).2).2).2.1
+        have hne17 : p ≠ 17 := fun heq => h17 (heq ▸ hp_dvd)
+        exact ⟨hpr, h11, by simp [hne17]⟩
+      have h_euler_S7 : ((8 : ℚ) / 7) ≤ ∏ p ∈ S7, ((p : ℚ) / ((p : ℚ) - 1)) := by
+        have h_split :
+            ((7 : ℚ) / (7 - 1)) * ∏ p ∈ S7, ((p : ℚ) / ((p : ℚ) - 1)) =
+              ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) :=
+          Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) h7_S
+        rw [← h_split] at h_euler_S
+        linarith
+      have h_prod_le :
+          (minPrimePower true 3 * minPrimePower true 7) * ∏ p ∈ S7, minPrimePower true p ≤ N := by
+        rw [h_split37]
+        exact prod_minPrimePower_le h_qpn true (fun _ => h3)
+      exact lower_euler_bound_of_fixed (P₀ := 228) h_prod_le (by decide) (by decide)
+        (by decide) (by decide) W_1b_7_no17_nodup hcard hprime h_euler_S7
+        W_1b_7_no17_winner_le small_1b_7_no17_lag cutoff_1b_7_no17_lag bound_1b_7_no17_nat
+  · have hcard : W_1b_no7_list.toFinset.card ≤ S.card := by
+      rw [W_1b_no7_card]
+      exact hS_card7
+    have hprime : ∀ p ∈ S, p.Prime ∧ 11 ≤ p ∧ p ∉ ([] : List ℕ) := by
+      intro p hp
+      have ⟨hpr, h7p⟩ := hS_prime7 p hp
+      have hp_dvd := (Nat.mem_primeFactors.mp (Finset.mem_erase.mp hp).2).2.1
+      have hne7 : p ≠ 7 := fun heq => h7 (heq ▸ hp_dvd)
+      have h11 : 11 ≤ p := by
+        by_contra hlt
+        have hcases : p = 8 ∨ p = 9 ∨ p = 10 := by omega
+        rcases hcases with rfl | rfl | rfl <;> exact absurd hpr (by decide)
+      exact ⟨hpr, h11, by simp⟩
+    have h_prod_le : minPrimePower true 3 * ∏ p ∈ S, minPrimePower true p ≤ N := by
+      rw [h_split3]
+      exact prod_minPrimePower_le h_qpn true (fun _ => h3)
+    exact lower_euler_bound_of_fixed (P₀ := 89) h_prod_le (by decide) (by decide)
+      (by decide) (by decide) W_1b_no7_nodup hcard hprime h_euler_S
+      W_1b_no7_winner_le small_1b_no7_lag cutoff_1b_no7_lag bound_1b_no7_nat
 
 /-- Analytical lower bound for quasiperfect numbers divisible by 3:
-    `N ≥ 7022662878071046963268265625` (`> 7.02 × 10^27`), coupling the proven Layer 2
-    Euler ceiling `qpn_totient_bound_div_3`, all 70 certified floors in
-    `improvedPrimeFloorTable`, and `qpn_div_3_not_div_5_omega_ge_8` across four exhaustive
-    subcases. -/
+    `N ≥ 77379531702745773596473317010` (`> 7.7379 × 10^28`), coupling the proven Layer 2
+    Euler ceiling `qpn_totient_bound_div_3`, `val_3_mod_12`, the `p ≡ 1 (mod 24)` valuation
+    floor, all 70 certified floors in `improvedPrimeFloorTable`, and
+    `qpn_div_3_not_div_5_omega_ge_8` across four exhaustive subcases. -/
 @[ualbf_core_theorem]
 theorem qpn_lower_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
-    7022662878071046963268265625 ≤ N := by
+    77379531702745773596473317010 ≤ N := by
   by_cases h5 : 5 ∣ N
   · by_cases h17 : 17 ∣ N
-    · exact qpn_lower_bound_div_3_5_17 h_qpn h3 h5 h17
+    · have h := qpn_lower_bound_div_3_5_17 h_qpn h3 h5 h17
+      omega
     · by_cases h23 : 23 ∣ N
       · have h := qpn_lower_bound_div_3_5_23 h_qpn h3 h5 h23
         omega
-      · have h := qpn_lower_bound_div_3_5_not_17_23 h_qpn h3 h5 h17 h23
-        omega
+      · exact qpn_lower_bound_div_3_5_not_17_23 h_qpn h3 h5 h17 h23
   · have h := qpn_lower_bound_div_3_not_div_5 h_qpn h3 h5
     omega
 
-/-! ### Branch 2: `3 ∤ N` and `5 ∣ N` (`ω(N) ≥ 9`, `E(N) > 2`, `N ≥ 1.939 × 10^41`) -/
+/-! ### Branch 2: `3 ∤ N` and `5 ∣ N` (`E(N) > 2`, `P^+(N) ≥ 97`, `P_2^+(N) ≥ 53`, `N ≥ 7.292 × 10^42`) -/
 
-/-- Eight Lagrangian-optimal prime factors other than 5 when `gcd(N, 3) = 1` and `5 ∣ N`
-    at multiplier `a = 366` and threshold `M = 33`:
-    `[7, 11, 13, 17, 23, 31, 41, 71]`. Together with `5`, this 9-prime set satisfies
-    `E({5, 7, 11, 13, 17, 23, 31, 41, 71}) ≈ 2.0738 > 2`. -/
-private def W_div5_list : List ℕ := [7, 11, 13, 17, 23, 31, 41, 71]
+/-- Six sub-unit Lagrangian-optimal prime factors other than `5` when `gcd(N, 3) = 1` and `5 ∣ N`
+    at multiplier `a = 402` and threshold `M = 1`: `[7, 13, 17, 23, 31, 41]`. -/
+private def W_div5_sub1_list : List ℕ := [7, 13, 17, 23, 31, 41]
 
+/-- Eight-prime Branch 2 witness set coupling `W_div5_sub1_list` with the two largest prime
+    factor witnesses `p_2 ≥ 71` (minimizing `g(p)` over `p ≥ 53`) and `q ≥ 97`. -/
+private def W_div5_list : List ℕ := [7, 13, 17, 23, 31, 41, 71, 97]
+
+private lemma W_div5_sub1_nodup : W_div5_sub1_list.Nodup := by decide
 private lemma W_div5_nodup : W_div5_list.Nodup := by decide
-private lemma W_div5_card : W_div5_list.toFinset.card = 8 := by decide
-private lemma W_div5_winner_le : checkWinnerLe false 366 33 W_div5_list = true := by decide
-private lemma small_div5_lag : checkLagrangianBelow false 7 366 33 W_div5_list 73 = true := by
+private lemma W_div5_sub1_winner_le : checkWinnerLe false 402 1 W_div5_sub1_list = true := by decide
+private lemma small_div5_sub1_lag :
+    checkLagrangianBelow false 7 402 1 W_div5_sub1_list 71 = true := by
   decide
-private lemma cutoff_div5_lag : 33 * 73 ^ 366 ≤ 73 ^ 2 * (73 - 1) ^ 366 := by decide
+private lemma cutoff_div5_sub1_lag : 1 * 71 ^ 402 ≤ 71 ^ 2 * (71 - 1) ^ 402 := by decide
+private lemma p2_71_le_17 : minPrimePower false 71 * (71 - 1) ^ 402 ≤ 17 * 71 ^ 402 := by decide
+private lemma small_p2_ge_17 : checkLagrangianBelow false 53 402 17 [] 71 = true := by decide
 private lemma bound_div5_nat :
-    193920778993454537999640799081183774772950 * 5 ^ 366 *
-      (W_div5_list.map (fun p => p ^ 366)).prod ≤
-    minPrimePower false 5 * 8 ^ 366 *
-      (W_div5_list.map (fun p => minPrimePower false p * (p - 1) ^ 366)).prod := by
+    7292757873400699608605460968673544906190685 * 5 ^ 402 *
+      (W_div5_list.map (fun p => p ^ 402)).prod ≤
+    minPrimePower false 5 * 8 ^ 402 *
+      (W_div5_list.map (fun p => minPrimePower false p * (p - 1) ^ 402)).prod := by
   decide
-
-/-- The Branch 2 winner set `{5, 7, 11, 13, 17, 23, 31, 41, 71}` satisfies strict
-    Euler-product abundancy `E(S) > 2` (`≈ 2.0738 > 2`). -/
-theorem W_div5_euler_gt_two :
-    (2 : ℚ) < ∏ p ∈ (5 :: W_div5_list).toFinset, ((p : ℚ) / ((p : ℚ) - 1)) :=
-  euler_prod_gt_two_of_nat (by decide) (by decide) (by decide)
 
 /-- Abundancy-coupled analytical lower bound for quasiperfect numbers with
     `gcd(N, 3) = 1` and `5 ∣ N`:
-    `N ≥ 193920778993454537999640799081183774772950` (`> 1.939 × 10^41`),
-    combining `qpn_coprime_3_omega_ge_9` (`ω(N) ≥ 9`), all 70 certified floors in
-    `improvedPrimeFloorTable`, and `qpn_two_lt_euler_prod` (`E(N) > 2`). -/
+    `N ≥ 7292757873400699608605460968673544906190685` (`> 7.2927 × 10^42`),
+    coupling `UALBF.QPN.LargestPrimeFactor.exists_two_primes_dvd_ge_53_97`
+    (`53 ≤ p < q`, `97 ≤ q`), all 70 certified floors in `improvedPrimeFloorTable`,
+    and `qpn_two_lt_euler_prod` (`E(N) > 2`) at `a = 402`, `M = 1`. -/
 @[ualbf_core_theorem]
 theorem qpn_lower_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_cop3 : N.gcd 3 = 1) (h5 : 5 ∣ N) :
-    193920778993454537999640799081183774772950 ≤ N := by
+    7292757873400699608605460968673544906190685 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h5_mem : 5 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
-  have h_omega : 9 ≤ N.primeFactors.card :=
-    UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 h_qpn h_cop3
+  obtain ⟨p2, q, hp2_pr, hq_pr, hp2_lt_q, hp2_dvd, hq_dvd, hp2_ge53, hq_ge97⟩ :=
+    UALBF.QPN.LargestPrimeFactor.exists_two_primes_dvd_ge_53_97 h_qpn
+  have hp2_mem : p2 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨hp2_pr, hp2_dvd, hN_ne⟩
+  have hq_mem : q ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨hq_pr, hq_dvd, hN_ne⟩
   set S := N.primeFactors.erase 5
-  have hS_card : W_div5_list.toFinset.card ≤ S.card := by
-    rw [W_div5_card, Finset.card_erase_of_mem h5_mem]
-    omega
+  have hq_S : q ∈ S := Finset.mem_erase.mpr ⟨by omega, hq_mem⟩
+  set Sq := S.erase q
+  have hp2_Sq : p2 ∈ Sq :=
+    Finset.mem_erase.mpr ⟨by omega, Finset.mem_erase.mpr ⟨by omega, hp2_mem⟩⟩
+  set S_rem := Sq.erase p2
   have hS_prime : ∀ p ∈ S, p.Prime ∧ 7 ≤ p := by
     intro p hp
     have hmem := Finset.mem_erase.mp hp
@@ -1323,50 +2408,115 @@ theorem qpn_lower_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
       Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h5_mem
     rw [← h_split] at h_euler
     linarith
-  have hW_props :
-      ∀ p ∈ W_div5_list.toFinset,
-        2 ≤ p ∧ (minPrimePower false p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 366 ≤ (33 : ℚ) := by
+  let g : ℕ → ℚ := fun p => (minPrimePower false p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 402
+  have hW_sub1_props : ∀ p ∈ W_div5_sub1_list.toFinset, 2 ≤ p ∧ g p ≤ 1 := by
     intro p hp
     have ⟨hp2, hle⟩ :=
-      checkWinnerLe_sound false 366 33 W_div5_list W_div5_winner_le p (List.mem_toFinset.mp hp)
-    exact ⟨hp2, lagrangian_le_of_nat hp2 hle⟩
+      checkWinnerLe_sound false 402 1 W_div5_sub1_list W_div5_sub1_winner_le p
+        (List.mem_toFinset.mp hp)
+    exact ⟨hp2, by simpa [g] using lagrangian_le_of_nat hp2 hle⟩
+  have h_S_rem_ge : ∏ p ∈ W_div5_sub1_list.toFinset, g p ≤ ∏ p ∈ S_rem, g p := by
+    apply prod_ge_of_sub_one_set_rat
+    · intro p hp
+      exact lagrangian_weight_nonneg (minPrimePower false) 402 (hW_sub1_props p hp).1
+    · intro p hp
+      exact (hW_sub1_props p hp).2
+    · intro p hpS hpW
+      have hp_S : p ∈ S := Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hpS)
+      simpa [g] using lagrangian_ge_of_cutoff (by decide) (by decide) cutoff_div5_sub1_lag
+        small_div5_sub1_lag (hS_prime p hp_S).1 (hS_prime p hp_S).2 hpW
+  have h_gq_ge : g 97 ≤ g q := by
+    have h97_eq : minPrimePower false 97 = 97 ^ 2 := by decide
+    have hfrac_nonneg : (0 : ℚ) ≤ (((q : ℚ) - 1) / (q : ℚ)) ^ 402 := by
+      have hq2 : (2 : ℚ) ≤ (q : ℚ) := by exact_mod_cast hq_pr.two_le
+      exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 402
+    have hsq_le : ((q ^ 2 : ℕ) : ℚ) ≤ (minPrimePower false q : ℚ) := by
+      exact_mod_cast sq_le_minPrimePower false hq_pr.one_le
+    calc g 97
+        = ((97 ^ 2 : ℕ) : ℚ) * (((97 : ℚ) - 1) / (97 : ℚ)) ^ 402 := by simp [g, h97_eq]
+      _ ≤ ((q ^ 2 : ℕ) : ℚ) * (((q : ℚ) - 1) / (q : ℚ)) ^ 402 :=
+          sq_mul_pred_div_pow_mono 402 (by decide) hq_ge97
+      _ ≤ g q := mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
+  have h_gp2_ge : g 71 ≤ g p2 := by
+    by_cases hlt71 : p2 < 71
+    · have h71_le : g 71 ≤ (17 : ℚ) := lagrangian_le_of_nat (by decide) p2_71_le_17
+      have hp2_ge : (17 : ℚ) ≤ g p2 :=
+        lagrangian_ge_of_nat hp2_pr.two_le
+          (checkLagrangianBelow_sound false 53 402 17 [] 71 small_p2_ge_17 p2 hlt71
+            (primeCand_of_prime hp2_pr (by omega)) hp2_ge53 (by simp))
+      exact le_trans h71_le hp2_ge
+    · have hge71 : 71 ≤ p2 := Nat.le_of_not_lt hlt71
+      have h71_eq : minPrimePower false 71 = 71 ^ 2 := by decide
+      have hfrac_nonneg : (0 : ℚ) ≤ (((p2 : ℚ) - 1) / (p2 : ℚ)) ^ 402 := by
+        have hp2_2 : (2 : ℚ) ≤ (p2 : ℚ) := by exact_mod_cast hp2_pr.two_le
+        exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 402
+      have hsq_le : ((p2 ^ 2 : ℕ) : ℚ) ≤ (minPrimePower false p2 : ℚ) := by
+        exact_mod_cast sq_le_minPrimePower false hp2_pr.one_le
+      calc g 71
+          = ((71 ^ 2 : ℕ) : ℚ) * (((71 : ℚ) - 1) / (71 : ℚ)) ^ 402 := by simp [g, h71_eq]
+        _ ≤ ((p2 ^ 2 : ℕ) : ℚ) * (((p2 : ℚ) - 1) / (p2 : ℚ)) ^ 402 :=
+            sq_mul_pred_div_pow_mono 402 (by decide) hge71
+        _ ≤ g p2 := mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
+  have h_prod_W_eq :
+      g 97 * (g 71 * ∏ p ∈ W_div5_sub1_list.toFinset, g p) =
+        ∏ p ∈ W_div5_list.toFinset, g p := by
+    have hset : W_div5_list.toFinset = insert 97 (insert 71 W_div5_sub1_list.toFinset) := by decide
+    have h97_not : (97 : ℕ) ∉ insert 71 W_div5_sub1_list.toFinset := by decide
+    have h71_not : (71 : ℕ) ∉ W_div5_sub1_list.toFinset := by decide
+    rw [hset, Finset.prod_insert h97_not, Finset.prod_insert h71_not]
+  have h_prod_S_eq : g q * (g p2 * ∏ p ∈ S_rem, g p) = ∏ p ∈ S, g p := by
+    rw [Finset.mul_prod_erase Sq g hp2_Sq, Finset.mul_prod_erase S g hq_S]
+  have h_g_prod_le : ∏ p ∈ W_div5_list.toFinset, g p ≤ ∏ p ∈ S, g p := by
+    rw [← h_prod_W_eq, ← h_prod_S_eq]
+    have h_Wsub_nn : (0 : ℚ) ≤ ∏ p ∈ W_div5_sub1_list.toFinset, g p :=
+      Finset.prod_nonneg fun p hp =>
+        lagrangian_weight_nonneg (minPrimePower false) 402 (hW_sub1_props p hp).1
+    have h_g71_nn : (0 : ℚ) ≤ g 71 :=
+      lagrangian_weight_nonneg (minPrimePower false) 402 (by decide)
+    have h_gp2_nn : (0 : ℚ) ≤ g p2 :=
+      lagrangian_weight_nonneg (minPrimePower false) 402 hp2_pr.two_le
+    have h_gq_nn : (0 : ℚ) ≤ g q :=
+      lagrangian_weight_nonneg (minPrimePower false) 402 hq_pr.two_le
+    have h_inner : g 71 * ∏ p ∈ W_div5_sub1_list.toFinset, g p ≤ g p2 * ∏ p ∈ S_rem, g p :=
+      mul_le_mul h_gp2_ge h_S_rem_ge h_Wsub_nn h_gp2_nn
+    exact mul_le_mul h_gq_ge h_inner (mul_nonneg h_g71_nn h_Wsub_nn) h_gq_nn
   have h_lag :
-      ((8 : ℚ) / (5 : ℚ)) ^ 366 *
-        ∏ p ∈ W_div5_list.toFinset,
-          ((minPrimePower false p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 366) ≤
-      ∏ p ∈ S, (minPrimePower false p : ℚ) :=
-    prod_weight_ge_of_euler_and_card (by norm_num) (by norm_num) hS_card
-      (fun p hp => (hS_prime p hp).1.two_le)
-      (fun p hp => (hW_props p hp).1)
-      h_euler_S
-      (fun p hp => (hW_props p hp).2)
-      (fun p hpS hpW =>
-        lagrangian_ge_of_cutoff (by decide) (by decide) cutoff_div5_lag small_div5_lag
-          (hS_prime p hpS).1 (hS_prime p hpS).2 hpW)
+      ((8 : ℚ) / (5 : ℚ)) ^ 402 * ∏ p ∈ W_div5_list.toFinset, g p ≤
+        ∏ p ∈ S, (minPrimePower false p : ℚ) := by
+    rw [prod_weight_eq_euler_pow_mul_lagrangian (minPrimePower false) 402
+      (fun p hp => (hS_prime p hp).1.two_le)]
+    have hpow : ((8 : ℚ) / 5) ^ 402 ≤ (∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1))) ^ 402 :=
+      pow_le_pow_left₀ (by norm_num) h_euler_S 402
+    have hW_nn : (0 : ℚ) ≤ ∏ p ∈ W_div5_list.toFinset, g p := by
+      apply Finset.prod_nonneg
+      intro p hp
+      have hp2 : 2 ≤ p := by
+        have h : ∀ x ∈ W_div5_list.toFinset, 2 ≤ x := by decide
+        exact h p hp
+      exact lagrangian_weight_nonneg (minPrimePower false) 402 hp2
+    exact mul_le_mul hpow h_g_prod_le hW_nn
+      (pow_nonneg (le_trans (by norm_num) h_euler_S) 402)
   have h_nat_finset :
-      193920778993454537999640799081183774772950 * 5 ^ 366 *
-        (∏ p ∈ W_div5_list.toFinset, p ^ 366) ≤
-      minPrimePower false 5 * 8 ^ 366 *
-        (∏ p ∈ W_div5_list.toFinset, minPrimePower false p * (p - 1) ^ 366) := by
+      7292757873400699608605460968673544906190685 * 5 ^ 402 *
+        (∏ p ∈ W_div5_list.toFinset, p ^ 402) ≤
+      minPrimePower false 5 * 8 ^ 402 *
+        (∏ p ∈ W_div5_list.toFinset, minPrimePower false p * (p - 1) ^ 402) := by
     rw [prod_toFinset_eq_list_map W_div5_nodup, prod_toFinset_eq_list_map W_div5_nodup]
     exact bound_div5_nat
   have h_q_lb :
-      (193920778993454537999640799081183774772950 : ℚ) ≤
+      (7292757873400699608605460968673544906190685 : ℚ) ≤
         (minPrimePower false 5 : ℚ) *
-          (((8 : ℚ) / (5 : ℚ)) ^ 366 *
-            ∏ p ∈ W_div5_list.toFinset,
-              ((minPrimePower false p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 366)) :=
-    nat_le_lagrangian_prod (by decide) (fun p hp => (hW_props p hp).1) h_nat_finset
+          (((8 : ℚ) / (5 : ℚ)) ^ 402 * ∏ p ∈ W_div5_list.toFinset, g p) :=
+    nat_le_lagrangian_prod (by decide)
+      (fun p hp => (by decide : ∀ x ∈ W_div5_list.toFinset, 2 ≤ x) p hp) h_nat_finset
   have h_prod_split :
       minPrimePower false 5 * ∏ p ∈ S, minPrimePower false p =
         ∏ p ∈ N.primeFactors, minPrimePower false p :=
     Finset.mul_prod_erase N.primeFactors (minPrimePower false) h5_mem
-  have h_q_le_N : (193920778993454537999640799081183774772950 : ℚ) ≤ (N : ℚ) := by
-    calc (193920778993454537999640799081183774772950 : ℚ)
+  have h_q_le_N : (7292757873400699608605460968673544906190685 : ℚ) ≤ (N : ℚ) := by
+    calc (7292757873400699608605460968673544906190685 : ℚ)
         ≤ (minPrimePower false 5 : ℚ) *
-            (((8 : ℚ) / (5 : ℚ)) ^ 366 *
-              ∏ p ∈ W_div5_list.toFinset,
-                ((minPrimePower false p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 366)) := h_q_lb
+            (((8 : ℚ) / (5 : ℚ)) ^ 402 * ∏ p ∈ W_div5_list.toFinset, g p) := h_q_lb
       _ ≤ (minPrimePower false 5 : ℚ) * ∏ p ∈ S, (minPrimePower false p : ℚ) :=
           mul_le_mul_of_nonneg_left h_lag (Nat.cast_nonneg _)
       _ = ((minPrimePower false 5 * ∏ p ∈ S, minPrimePower false p : ℕ) : ℚ) := by
@@ -1468,12 +2618,12 @@ theorem qpn_lower_bound_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
 /-! ### Combined Coprime-to-3 and Unconditional Bounds -/
 
 /-- Abundancy-coupled analytical lower bound for any quasiperfect number coprime to 3:
-    `N ≥ 193920778993454537999640799081183774772950` (`> 1.939 × 10^41`,
+    `N ≥ 7292757873400699608605460968673544906190685` (`> 7.2927 × 10^42`,
     minimum of the `5 ∣ N` and `gcd(N, 15) = 1` branches). -/
 @[ualbf_core_theorem]
 theorem qpn_lower_bound_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_cop3 : N.gcd 3 = 1) :
-    193920778993454537999640799081183774772950 ≤ N := by
+    7292757873400699608605460968673544906190685 ≤ N := by
   by_cases h5 : 5 ∣ N
   · exact qpn_lower_bound_div_5_coprime_3 h_qpn h_cop3 h5
   · have h_cop5 : N.Coprime 5 :=
@@ -1484,13 +2634,13 @@ theorem qpn_lower_bound_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     omega
 
 /-- Unconditional abundancy-coupled analytical lower bound for every quasiperfect number `N`:
-    `N ≥ 7022662878071046963268265625` (`> 7.02 × 10^27`), combining all 70 certified
-    valuation floors, the `3 ∣ N` Euler ceiling (`qpn_totient_bound_div_3`),
-    `qpn_div_3_not_div_5_omega_ge_8`, `qpn_coprime_3_omega_ge_9`, and Euler-product
-    abundancy (`E(N) > 2`). -/
+    `N ≥ 77379531702745773596473317010` (`> 7.7379 × 10^28`), combining all 70 certified
+    valuation floors, the `p ≡ 1 (mod 24)` (`v_p ≥ 8`) exponent floor, dual upper-Euler
+    Lagrangian minimization, `v_3` (`val_3_mod_12`) splitting, Subcase 1b prime splitting,
+    LPF coupling (`exists_two_primes_dvd_ge_53_97`), and Euler-product abundancy (`E(N) > 2`). -/
 @[ualbf_core_theorem]
 theorem qpn_lower_bound_unconditional {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    7022662878071046963268265625 ≤ N := by
+    77379531702745773596473317010 ≤ N := by
   by_cases h3 : 3 ∣ N
   · exact qpn_lower_bound_div_3 h_qpn h3
   · have h_cop3 : N.gcd 3 = 1 :=
@@ -1500,10 +2650,34 @@ theorem qpn_lower_bound_unconditional {N : ℕ} (h_qpn : IsQuasiperfect N) :
 
 /-! ### `k`-Exempt-Prime Reflective Checkers and Mod-9 / Mod-27 Lower Bounds -/
 
-private lemma modPrimeExp_true_le_factorization_of_mod3 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+/-- Mod-3-only valuation floor for non-exempt primes under `3 ∤ N` valuation conservation:
+    enforces `p ≡ 5 (mod 8) → 6`, `p ≡ 3 (mod 8) → 4`, `p ≡ 1 (mod 3) → 4`, else `2`.
+    Intentionally decoupled from `modPrimeExp true`, which additionally enforces the
+    `3 ∣ N`-specific `p ≡ 1 (mod 24) → 8` rule. -/
+private def modPrimeExpMod3 (p : ℕ) : ℕ :=
+  if p % 8 = 5 then 6
+  else if p % 8 = 3 then 4
+  else if p % 3 = 1 then 4
+  else 2
+
+private def minPrimeExpMod3 (p : ℕ) : ℕ :=
+  Nat.max (modPrimeExpMod3 p) (certifiedFloor p)
+
+private def minPrimePowerMod3 (p : ℕ) : ℕ :=
+  p ^ minPrimeExpMod3 p
+
+private lemma modPrimeExpMod3_ge_two (p : ℕ) : 2 ≤ modPrimeExpMod3 p := by
+  unfold modPrimeExpMod3
+  split_ifs <;> omega
+
+private lemma sq_le_minPrimePowerMod3 {p : ℕ} (hp : 1 ≤ p) :
+    p ^ 2 ≤ minPrimePowerMod3 p :=
+  Nat.pow_le_pow_right hp (le_trans (modPrimeExpMod3_ge_two p) (Nat.le_max_left _ _))
+
+private lemma modPrimeExpMod3_le_factorization {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (hmod3 : p % 3 = 1 → 4 ≤ N.factorization p) :
-    modPrimeExp true p ≤ N.factorization p := by
-  unfold modPrimeExp
+    modPrimeExpMod3 p ≤ N.factorization p := by
+  unfold modPrimeExpMod3
   by_cases h5 : p % 8 = 5
   · rw [if_pos h5]
     exact val_ge_6_of_mod8_5 h_qpn hp h5
@@ -1514,27 +2688,26 @@ private lemma modPrimeExp_true_le_factorization_of_mod3 {N p : ℕ} (h_qpn : IsQ
       have hmod4 := qpn_exp_mod8_3 h_qpn hp h3
       omega
     · rw [if_neg h3]
-      by_cases hcond : (true && (p % 3 == 1)) = true
+      by_cases hcond : p % 3 = 1
       · rw [if_pos hcond]
-        simp only [Bool.true_and, beq_iff_eq] at hcond
         exact hmod3 hcond
       · rw [if_neg hcond]
         exact qpn_factorization_ge_two h_qpn hp
 
-private lemma minPrimeExp_true_le_factorization_of_mod3 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+private lemma minPrimeExpMod3_le_factorization {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (hmod3 : p % 3 = 1 → 4 ≤ N.factorization p) :
-    minPrimeExp true p ≤ N.factorization p := by
-  unfold minPrimeExp
+    minPrimeExpMod3 p ≤ N.factorization p := by
+  unfold minPrimeExpMod3
   apply Nat.max_le.mpr
-  refine ⟨modPrimeExp_true_le_factorization_of_mod3 h_qpn hp hmod3, ?_⟩
+  refine ⟨modPrimeExpMod3_le_factorization h_qpn hp hmod3, ?_⟩
   exact certifiedFloorAux_le_factorization h_qpn hp improvedPrimeFloorTable
     (fun e he hmem => improvedPrimeFloorTable_sound e he h_qpn hmem)
 
-private lemma minPrimePower_true_le_pow_of_mod3 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+private lemma minPrimePowerMod3_le_pow {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (hmod3 : p % 3 = 1 → 4 ≤ N.factorization p) :
-    minPrimePower true p ≤ p ^ N.factorization p :=
+    minPrimePowerMod3 p ≤ p ^ N.factorization p :=
   Nat.pow_le_pow_right (Nat.mem_primeFactors.mp hp).1.pos
-    (minPrimeExp_true_le_factorization_of_mod3 h_qpn hp hmod3)
+    (minPrimeExpMod3_le_factorization h_qpn hp hmod3)
 
 private lemma minPrimePower_false_le_pow {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) :
@@ -1542,17 +2715,82 @@ private lemma minPrimePower_false_le_pow {N p : ℕ} (h_qpn : IsQuasiperfect N)
   Nat.pow_le_pow_right (Nat.mem_primeFactors.mp hp).1.pos
     (minPrimeExp_le_factorization h_qpn false (fun h => by cases h) hp)
 
+private def checkLagrangianBelowMod3 (p_min a M : ℕ) (W : List ℕ) : ℕ → Bool
+  | 0 => true
+  | n + 1 =>
+    (if primeCand n && decide (p_min ≤ n) && !W.contains n then
+      decide (M * n ^ a ≤ minPrimePowerMod3 n * (n - 1) ^ a)
+    else true) && checkLagrangianBelowMod3 p_min a M W n
+
+private lemma checkLagrangianBelowMod3_sound (p_min a M : ℕ) (W : List ℕ) :
+    ∀ bound : ℕ, checkLagrangianBelowMod3 p_min a M W bound = true →
+      ∀ p < bound, primeCand p = true → p_min ≤ p → p ∉ W →
+        M * p ^ a ≤ minPrimePowerMod3 p * (p - 1) ^ a
+  | 0, _, p, hp, _, _, _ => by omega
+  | n + 1, hcheck, p, hp, hcand, hpmin, hnotW => by
+    unfold checkLagrangianBelowMod3 at hcheck
+    simp only [Bool.and_eq_true] at hcheck
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hp with hlt | rfl
+    · exact checkLagrangianBelowMod3_sound p_min a M W n hcheck.2 p hlt hcand hpmin hnotW
+    · have h1 := hcheck.1
+      simp [hcand, hpmin, hnotW] at h1
+      exact h1
+
+private def checkWinnerLeMod3 (a M : ℕ) : List ℕ → Bool
+  | [] => true
+  | p :: rest =>
+    decide (2 ≤ p) && decide (minPrimePowerMod3 p * (p - 1) ^ a ≤ M * p ^ a) &&
+      checkWinnerLeMod3 a M rest
+
+private lemma checkWinnerLeMod3_sound (a M : ℕ) :
+    ∀ W : List ℕ, checkWinnerLeMod3 a M W = true →
+      ∀ p ∈ W, 2 ≤ p ∧ minPrimePowerMod3 p * (p - 1) ^ a ≤ M * p ^ a
+  | [], _, p, hp => by simp at hp
+  | q :: rest, hcheck, p, hp => by
+    unfold checkWinnerLeMod3 at hcheck
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hcheck
+    rcases List.mem_cons.mp hp with rfl | hmem
+    · exact ⟨hcheck.1.1, hcheck.1.2⟩
+    · exact checkWinnerLeMod3_sound a M rest hcheck.2 p hmem
+
+private lemma lagrangian_ge_of_cutoff_mod3 {WList : List ℕ} {p_min a M P₀ : ℕ}
+    (hp_min5 : 5 ≤ p_min)
+    (hP₀_ge2 : 2 ≤ P₀)
+    (h_cut : M * P₀ ^ a ≤ P₀ ^ 2 * (P₀ - 1) ^ a)
+    (h_small : checkLagrangianBelowMod3 p_min a M WList P₀ = true)
+    {p : ℕ} (hp_prime : p.Prime) (hp_min : p_min ≤ p) (hpW : p ∉ WList.toFinset) :
+    (M : ℚ) ≤ (minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a := by
+  have hp5 : 5 ≤ p := le_trans hp_min5 hp_min
+  by_cases hlt : p < P₀
+  · have hp_not_list : p ∉ WList := fun h => hpW (List.mem_toFinset.mpr h)
+    exact lagrangian_ge_of_nat hp_prime.two_le
+      (checkLagrangianBelowMod3_sound p_min a M WList P₀ h_small p hlt
+        (primeCand_of_prime hp_prime hp5) hp_min hp_not_list)
+  · have hge : P₀ ≤ p := Nat.le_of_not_lt hlt
+    have hfrac_nonneg : (0 : ℚ) ≤ (((p : ℚ) - 1) / (p : ℚ)) ^ a := by
+      have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_prime.two_le
+      exact pow_nonneg (div_nonneg (by linarith) (by linarith)) a
+    have hsq_le : ((p ^ 2 : ℕ) : ℚ) ≤ (minPrimePowerMod3 p : ℚ) := by
+      exact_mod_cast sq_le_minPrimePowerMod3 hp_prime.one_le
+    calc (M : ℚ)
+        ≤ ((P₀ ^ 2 : ℕ) : ℚ) * (((P₀ : ℚ) - 1) / (P₀ : ℚ)) ^ a :=
+          lagrangian_ge_of_nat hP₀_ge2 h_cut
+      _ ≤ ((p ^ 2 : ℕ) : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a :=
+          sq_mul_pred_div_pow_mono a hP₀_ge2 hge
+      _ ≤ (minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ a :=
+          mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
+
 /-- Pure-kernel reflective checker verifying that every candidate prime `n < bound`
     with `p_min ≤ n` and `n ≠ skip` satisfies the rational drop-ratio bound `D_num / D_den`
-    when falling back from `minPrimePower true n` to `minPrimePower false n`:
-    - if `n ∈ W`, `D_den * minPrimePower true n ≤ D_num * minPrimePower false n`;
+    when falling back from `minPrimePowerMod3 n` to `minPrimePower false n`:
+    - if `n ∈ W`, `D_den * minPrimePowerMod3 n ≤ D_num * minPrimePower false n`;
     - if `n ∉ W`, `D_den * M * n ^ a ≤ D_num * minPrimePower false n * (n - 1) ^ a`. -/
 private def checkDropBelow (p_min a M D_num D_den skip : ℕ) (W : List ℕ) : ℕ → Bool
   | 0 => true
   | n + 1 =>
     (if primeCand n && decide (p_min ≤ n) && (n != skip) then
       if W.contains n then
-        decide (D_den * minPrimePower true n ≤ D_num * minPrimePower false n)
+        decide (D_den * minPrimePowerMod3 n ≤ D_num * minPrimePower false n)
       else
         decide (D_den * M * n ^ a ≤ D_num * minPrimePower false n * (n - 1) ^ a)
     else true) && checkDropBelow p_min a M D_num D_den skip W n
@@ -1560,7 +2798,7 @@ private def checkDropBelow (p_min a M D_num D_den skip : ℕ) (W : List ℕ) : �
 private lemma checkDropBelow_sound (p_min a M D_num D_den skip : ℕ) (W : List ℕ) :
     ∀ bound : ℕ, checkDropBelow p_min a M D_num D_den skip W bound = true →
       ∀ p < bound, primeCand p = true → p_min ≤ p → p ≠ skip →
-        (p ∈ W → D_den * minPrimePower true p ≤ D_num * minPrimePower false p) ∧
+        (p ∈ W → D_den * minPrimePowerMod3 p ≤ D_num * minPrimePower false p) ∧
         (p ∉ W → D_den * M * p ^ a ≤ D_num * minPrimePower false p * (p - 1) ^ a)
   | 0, _, p, hp, _, _, _ => by omega
   | n + 1, hcheck, p, hp, hcand, hpmin, hskip => by
@@ -1583,13 +2821,13 @@ private lemma checkDropBelow_sound (p_min a M D_num D_den skip : ℕ) (W : List 
 
 private lemma exempt_in_W_of_nat {p D_num D_den w_act : ℕ}
     (hD_den : 0 < D_den)
-    (h_nat : D_den * minPrimePower true p ≤ D_num * minPrimePower false p)
+    (h_nat : D_den * minPrimePowerMod3 p ≤ D_num * minPrimePower false p)
     (h_act : minPrimePower false p ≤ w_act) :
-    (minPrimePower true p : ℚ) ≤ ((D_num : ℚ) / (D_den : ℚ)) * (w_act : ℚ) := by
+    (minPrimePowerMod3 p : ℚ) ≤ ((D_num : ℚ) / (D_den : ℚ)) * (w_act : ℚ) := by
   have hD_den_pos : (0 : ℚ) < (D_den : ℚ) := by exact_mod_cast hD_den
-  have h1 : D_den * minPrimePower true p ≤ D_num * w_act :=
+  have h1 : D_den * minPrimePowerMod3 p ≤ D_num * w_act :=
     le_trans h_nat (Nat.mul_le_mul_left D_num h_act)
-  have hq : (D_den : ℚ) * (minPrimePower true p : ℚ) ≤ (D_num : ℚ) * (w_act : ℚ) := by
+  have hq : (D_den : ℚ) * (minPrimePowerMod3 p : ℚ) ≤ (D_num : ℚ) * (w_act : ℚ) := by
     exact_mod_cast h1
   rw [div_mul_eq_mul_div, le_div_iff₀ hD_den_pos]
   linarith
@@ -1652,10 +2890,10 @@ private def W_cop15_mod9_list : List ℕ :=
 
 private lemma W_cop15_mod9_nodup : W_cop15_mod9_list.Nodup := by decide
 private lemma W_cop15_mod9_lt : ∀ p ∈ W_cop15_mod9_list, p < 168 := by decide
-private lemma W_cop15_mod9_winner_le : checkWinnerLe true 1710 1 W_cop15_mod9_list = true := by
+private lemma W_cop15_mod9_winner_le : checkWinnerLeMod3 1710 1 W_cop15_mod9_list = true := by
   decide
 private lemma small_cop15_mod9_lag :
-    checkLagrangianBelow true 7 1710 1 W_cop15_mod9_list 168 = true := by decide
+    checkLagrangianBelowMod3 7 1710 1 W_cop15_mod9_list 168 = true := by decide
 private lemma cutoff_cop15_mod9_lag : 1 * 168 ^ 1710 ≤ 168 ^ 2 * (168 - 1) ^ 1710 := by decide
 private lemma drop_cop15_mod9 :
     checkDropBelow 7 1710 1 5329 1 0 W_cop15_mod9_list 168 = true := by decide
@@ -1663,7 +2901,7 @@ private lemma bound_cop15_mod9_nat :
     12837868278930178261939906022747921333840300674574903754744127259453308265000049393329651665758330259329359315905792372004528135881 *
       5329 * 1 ^ 1710 * (W_cop15_mod9_list.map (fun p => p ^ 1710)).prod ≤
     1 * 1 * 2 ^ 1710 *
-      (W_cop15_mod9_list.map (fun p => minPrimePower true p * (p - 1) ^ 1710)).prod := by
+      (W_cop15_mod9_list.map (fun p => minPrimePowerMod3 p * (p - 1) ^ 1710)).prod := by
   decide
 
 /-- **Mod-9 (`N % 9 ∈ {1, 7}`) analytical lower bound for `gcd(N, 15) = 1`**:
@@ -1689,9 +2927,9 @@ theorem qpn_lower_bound_coprime_15_mod_nine_one_or_seven {N : ℕ}
     simpa using le_of_lt (qpn_two_lt_euler_prod h_qpn)
   have hW_props :
       ∀ p ∈ W_cop15_mod9_list.toFinset,
-        2 ≤ p ∧ (minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1710 ≤ (1 : ℚ) := by
+        2 ≤ p ∧ (minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1710 ≤ (1 : ℚ) := by
     intro p hp
-    have ⟨hp2, hle⟩ := checkWinnerLe_sound true 1710 1 W_cop15_mod9_list W_cop15_mod9_winner_le
+    have ⟨hp2, hle⟩ := checkWinnerLeMod3_sound 1710 1 W_cop15_mod9_list W_cop15_mod9_winner_le
       p (List.mem_toFinset.mp hp)
     exact ⟨hp2, by simpa using lagrangian_le_of_nat hp2 hle⟩
   let w_act : ℕ → ℕ := fun p => p ^ N.factorization p
@@ -1702,7 +2940,7 @@ theorem qpn_lower_bound_coprime_15_mod_nine_one_or_seven {N : ℕ}
   have h_lag :
       ((2 : ℚ) / (1 : ℚ)) ^ 1710 *
         ∏ p ∈ W_cop15_mod9_list.toFinset,
-          ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1710) ≤
+          ((minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1710) ≤
       ((5329 : ℚ) / (1 : ℚ)) * ∏ p ∈ N.primeFactors, (w_act p : ℚ) :=
     prod_weight_ge_of_euler_exempt hE_sub (by norm_num)
       (fun p hp => (hS_prime p hp).1.two_le)
@@ -1713,7 +2951,7 @@ theorem qpn_lower_bound_coprime_15_mod_nine_one_or_seven {N : ℕ}
       hD_cap
       (fun p hpS _ hpE => by
         have hne : p ≠ p₀ := fun h => hpE (by simp [E, h])
-        exact minPrimePower_true_le_pow_of_mod3 h_qpn hpS (fun h31 => hother p hpS hne h31))
+        exact minPrimePowerMod3_le_pow h_qpn hpS (fun h31 => hother p hpS hne h31))
       (fun p hpS hpW _ => by
         have hp_list := List.mem_toFinset.mp hpW
         have h_nat := (checkDropBelow_sound 7 1710 1 5329 1 0 W_cop15_mod9_list 168
@@ -1723,13 +2961,13 @@ theorem qpn_lower_bound_coprime_15_mod_nine_one_or_seven {N : ℕ}
         exact exempt_in_W_of_nat (by decide) h_nat (minPrimePower_false_le_pow h_qpn hpS))
       (fun p hpS hpW hpE => by
         have hne : p ≠ p₀ := fun h => hpE (by simp [E, h])
-        have h_hi_le : (minPrimePower true p : ℚ) ≤ (w_act p : ℚ) := by
-          exact_mod_cast minPrimePower_true_le_pow_of_mod3 h_qpn hpS (fun h31 => hother p hpS hne h31)
+        have h_hi_le : (minPrimePowerMod3 p : ℚ) ≤ (w_act p : ℚ) := by
+          exact_mod_cast minPrimePowerMod3_le_pow h_qpn hpS (fun h31 => hother p hpS hne h31)
         have hfrac_nonneg : (0 : ℚ) ≤ (((p : ℚ) - 1) / (p : ℚ)) ^ 1710 := by
           have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hS_prime p hpS).1.two_le
           exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 1710
-        have hcut : (1 : ℚ) ≤ (minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1710 := by
-          simpa using lagrangian_ge_of_cutoff (by decide) (by decide) cutoff_cop15_mod9_lag
+        have hcut : (1 : ℚ) ≤ (minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1710 := by
+          simpa using lagrangian_ge_of_cutoff_mod3 (by decide) (by decide) cutoff_cop15_mod9_lag
             small_cop15_mod9_lag (hS_prime p hpS).1 (hS_prime p hpS).2 hpW
         exact le_trans hcut (mul_le_mul_of_nonneg_right h_hi_le hfrac_nonneg))
       (fun p hpS hpW _ => by
@@ -1740,7 +2978,7 @@ theorem qpn_lower_bound_coprime_15_mod_nine_one_or_seven {N : ℕ}
       12837868278930178261939906022747921333840300674574903754744127259453308265000049393329651665758330259329359315905792372004528135881 *
         5329 * 1 ^ 1710 * (∏ p ∈ W_cop15_mod9_list.toFinset, p ^ 1710) ≤
       1 * 1 * 2 ^ 1710 *
-        (∏ p ∈ W_cop15_mod9_list.toFinset, minPrimePower true p * (p - 1) ^ 1710) := by
+        (∏ p ∈ W_cop15_mod9_list.toFinset, minPrimePowerMod3 p * (p - 1) ^ 1710) := by
     rw [prod_toFinset_eq_list_map W_cop15_mod9_nodup, prod_toFinset_eq_list_map W_cop15_mod9_nodup]
     exact bound_cop15_mod9_nat
   have h_q_lb := nat_le_lagrangian_prod_exempt (by decide) (by decide)
@@ -1754,10 +2992,10 @@ theorem qpn_lower_bound_coprime_15_mod_nine_one_or_seven {N : ℕ}
       ((5329 : ℚ) / (1 : ℚ)) * (N : ℚ) := by
     calc _ ≤ (1 : ℚ) * (((2 : ℚ) / (1 : ℚ)) ^ 1710 *
               ∏ p ∈ W_cop15_mod9_list.toFinset,
-                ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1710)) := h_q_lb
+                ((minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1710)) := h_q_lb
       _ = ((2 : ℚ) / (1 : ℚ)) ^ 1710 *
             ∏ p ∈ W_cop15_mod9_list.toFinset,
-              ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1710) := one_mul _
+              ((minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1710) := one_mul _
       _ ≤ ((5329 : ℚ) / (1 : ℚ)) * ∏ p ∈ N.primeFactors, (w_act p : ℚ) := h_lag
       _ = ((5329 : ℚ) / (1 : ℚ)) * (N : ℚ) := by rw [h_prod_eq_N]
   have h_q_le_N :
@@ -1773,20 +3011,20 @@ private def W_cop15_mod27_list : List ℕ :=
 
 private lemma W_cop15_mod27_nodup : W_cop15_mod27_list.Nodup := by decide
 private lemma W_cop15_mod27_lt : ∀ p ∈ W_cop15_mod27_list, p < 155 := by decide
-private lemma W_cop15_mod27_winner_le : checkWinnerLe true 1550 1 W_cop15_mod27_list = true := by
+private lemma W_cop15_mod27_winner_le : checkWinnerLeMod3 1550 1 W_cop15_mod27_list = true := by
   decide
 private lemma small_cop15_mod27_lag :
-    checkLagrangianBelow true 7 1550 1 W_cop15_mod27_list 155 = true := by decide
+    checkLagrangianBelowMod3 7 1550 1 W_cop15_mod27_list 155 = true := by decide
 private lemma cutoff_cop15_mod27_lag : 1 * 155 ^ 1550 ≤ 155 ^ 2 * (155 - 1) ^ 1550 := by decide
 private lemma drop_cop15_mod27_other :
     checkDropBelow 7 1550 1 5026 5 73 W_cop15_mod27_list 155 = true := by decide
 private lemma drop_cop15_mod27_73 :
-    1 * minPrimePower true 73 ≤ 5329 * minPrimePower false 73 := by decide
+    1 * minPrimePowerMod3 73 ≤ 5329 * minPrimePower false 73 := by decide
 private lemma bound_cop15_mod27_nat :
     4842347414693297018047183660630601364913593275974751151449639649209880300091165985915249554116557195303697574991340955349857702 *
       (5329 * 5026) * 1 ^ 1550 * (W_cop15_mod27_list.map (fun p => p ^ 1550)).prod ≤
     1 * 5 * 2 ^ 1550 *
-      (W_cop15_mod27_list.map (fun p => minPrimePower true p * (p - 1) ^ 1550)).prod := by
+      (W_cop15_mod27_list.map (fun p => minPrimePowerMod3 p * (p - 1) ^ 1550)).prod := by
   decide
 
 /-- **Mod-27 (`N % 27 ∈ {4, 22}`) analytical lower bound for `gcd(N, 15) = 1`**:
@@ -1812,9 +3050,9 @@ theorem qpn_lower_bound_coprime_15_mod_27_four_or_twentytwo {N : ℕ}
     simpa using le_of_lt (qpn_two_lt_euler_prod h_qpn)
   have hW_props :
       ∀ p ∈ W_cop15_mod27_list.toFinset,
-        2 ≤ p ∧ (minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1550 ≤ (1 : ℚ) := by
+        2 ≤ p ∧ (minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1550 ≤ (1 : ℚ) := by
     intro p hp
-    have ⟨hp2, hle⟩ := checkWinnerLe_sound true 1550 1 W_cop15_mod27_list W_cop15_mod27_winner_le
+    have ⟨hp2, hle⟩ := checkWinnerLeMod3_sound 1550 1 W_cop15_mod27_list W_cop15_mod27_winner_le
       p (List.mem_toFinset.mp hp)
     exact ⟨hp2, by simpa using lagrangian_le_of_nat hp2 hle⟩
   let w_act : ℕ → ℕ := fun p => p ^ N.factorization p
@@ -1840,7 +3078,7 @@ theorem qpn_lower_bound_coprime_15_mod_27_four_or_twentytwo {N : ℕ}
   have h_lag :
       ((2 : ℚ) / (1 : ℚ)) ^ 1550 *
         ∏ p ∈ W_cop15_mod27_list.toFinset,
-          ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1550) ≤
+          ((minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1550) ≤
       (((5329 * 5026 : ℕ) : ℚ) / (5 : ℚ)) * ∏ p ∈ N.primeFactors, (w_act p : ℚ) :=
     prod_weight_ge_of_euler_exempt hE_sub (by norm_num)
       (fun p hp => (hS_prime p hp).1.two_le)
@@ -1850,7 +3088,7 @@ theorem qpn_lower_bound_coprime_15_mod_27_four_or_twentytwo {N : ℕ}
       hd_nonneg
       hD_cap
       (fun p hpS _ hpE =>
-        minPrimePower_true_le_pow_of_mod3 h_qpn hpS (h_not_E_mod3 p hpS hpE))
+        minPrimePowerMod3_le_pow h_qpn hpS (h_not_E_mod3 p hpS hpE))
       (fun p hpS hpW _ => by
         dsimp only [d]
         by_cases h73 : p = 73
@@ -1867,13 +3105,13 @@ theorem qpn_lower_bound_coprime_15_mod_27_four_or_twentytwo {N : ℕ}
             (hS_prime p hpS).2 h73).1 hp_list
           exact exempt_in_W_of_nat (by decide) h_nat (minPrimePower_false_le_pow h_qpn hpS))
       (fun p hpS hpW hpE => by
-        have h_hi_le : (minPrimePower true p : ℚ) ≤ (w_act p : ℚ) := by
-          exact_mod_cast minPrimePower_true_le_pow_of_mod3 h_qpn hpS (h_not_E_mod3 p hpS hpE)
+        have h_hi_le : (minPrimePowerMod3 p : ℚ) ≤ (w_act p : ℚ) := by
+          exact_mod_cast minPrimePowerMod3_le_pow h_qpn hpS (h_not_E_mod3 p hpS hpE)
         have hfrac_nonneg : (0 : ℚ) ≤ (((p : ℚ) - 1) / (p : ℚ)) ^ 1550 := by
           have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hS_prime p hpS).1.two_le
           exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 1550
-        have hcut : (1 : ℚ) ≤ (minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1550 := by
-          simpa using lagrangian_ge_of_cutoff (by decide) (by decide) cutoff_cop15_mod27_lag
+        have hcut : (1 : ℚ) ≤ (minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1550 := by
+          simpa using lagrangian_ge_of_cutoff_mod3 (by decide) (by decide) cutoff_cop15_mod27_lag
             small_cop15_mod27_lag (hS_prime p hpS).1 (hS_prime p hpS).2 hpW
         exact le_trans hcut (mul_le_mul_of_nonneg_right h_hi_le hfrac_nonneg))
       (fun p hpS hpW _ => by
@@ -1890,7 +3128,7 @@ theorem qpn_lower_bound_coprime_15_mod_27_four_or_twentytwo {N : ℕ}
       4842347414693297018047183660630601364913593275974751151449639649209880300091165985915249554116557195303697574991340955349857702 *
         (5329 * 5026) * 1 ^ 1550 * (∏ p ∈ W_cop15_mod27_list.toFinset, p ^ 1550) ≤
       1 * 5 * 2 ^ 1550 *
-        (∏ p ∈ W_cop15_mod27_list.toFinset, minPrimePower true p * (p - 1) ^ 1550) := by
+        (∏ p ∈ W_cop15_mod27_list.toFinset, minPrimePowerMod3 p * (p - 1) ^ 1550) := by
     rw [prod_toFinset_eq_list_map W_cop15_mod27_nodup, prod_toFinset_eq_list_map W_cop15_mod27_nodup]
     exact bound_cop15_mod27_nat
   have h_q_lb := nat_le_lagrangian_prod_exempt (by decide) (by decide)
@@ -1904,10 +3142,10 @@ theorem qpn_lower_bound_coprime_15_mod_27_four_or_twentytwo {N : ℕ}
       (((5329 * 5026 : ℕ) : ℚ) / (5 : ℚ)) * (N : ℚ) := by
     calc _ ≤ (1 : ℚ) * (((2 : ℚ) / (1 : ℚ)) ^ 1550 *
               ∏ p ∈ W_cop15_mod27_list.toFinset,
-                ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1550)) := h_q_lb
+                ((minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1550)) := h_q_lb
       _ = ((2 : ℚ) / (1 : ℚ)) ^ 1550 *
             ∏ p ∈ W_cop15_mod27_list.toFinset,
-              ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1550) := one_mul _
+              ((minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 1550) := one_mul _
       _ ≤ (((5329 * 5026 : ℕ) : ℚ) / (5 : ℚ)) * ∏ p ∈ N.primeFactors, (w_act p : ℚ) := h_lag
       _ = (((5329 * 5026 : ℕ) : ℚ) / (5 : ℚ)) * (N : ℚ) := by rw [h_prod_eq_N]
   have h_q_le_N :
@@ -1924,10 +3162,10 @@ private def W_div5_mod9_list : List ℕ := [7, 11, 13, 17, 23, 31, 41, 71]
 private lemma W_div5_mod9_nodup : W_div5_mod9_list.Nodup := by decide
 private lemma W_div5_mod9_card : W_div5_mod9_list.toFinset.card = 8 := by decide
 private lemma W_div5_mod9_lt : ∀ p ∈ W_div5_mod9_list, p < 84 := by decide
-private lemma W_div5_mod9_winner_le : checkWinnerLe true 355 100 W_div5_mod9_list = true := by
+private lemma W_div5_mod9_winner_le : checkWinnerLeMod3 355 100 W_div5_mod9_list = true := by
   decide
 private lemma small_div5_mod9_lag :
-    checkLagrangianBelow true 7 355 100 W_div5_mod9_list 84 = true := by decide
+    checkLagrangianBelowMod3 7 355 100 W_div5_mod9_list 84 = true := by decide
 private lemma cutoff_div5_mod9_lag : 100 * 84 ^ 355 ≤ 84 ^ 2 * (84 - 1) ^ 355 := by decide
 private lemma drop_div5_mod9 :
     checkDropBelow 7 355 100 961 1 0 W_div5_mod9_list 84 = true := by decide
@@ -1935,7 +3173,7 @@ private lemma bound_div5_mod9_nat :
     14156757337613863735623862681356158344643776 * 961 * 5 ^ 355 *
       (W_div5_mod9_list.map (fun p => p ^ 355)).prod ≤
     minPrimePower false 5 * 1 * 8 ^ 355 *
-      (W_div5_mod9_list.map (fun p => minPrimePower true p * (p - 1) ^ 355)).prod := by
+      (W_div5_mod9_list.map (fun p => minPrimePowerMod3 p * (p - 1) ^ 355)).prod := by
   decide
 
 /-- **Mod-9 (`N % 9 ∈ {1, 7}`) analytical lower bound for `3 ∤ N ∧ 5 ∣ N`**:
@@ -1991,9 +3229,9 @@ theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
     linarith
   have hW_props :
       ∀ p ∈ W_div5_mod9_list.toFinset,
-        2 ≤ p ∧ (minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 355 ≤ (100 : ℚ) := by
+        2 ≤ p ∧ (minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 355 ≤ (100 : ℚ) := by
     intro p hp
-    have ⟨hp2, hle⟩ := checkWinnerLe_sound true 355 100 W_div5_mod9_list W_div5_mod9_winner_le
+    have ⟨hp2, hle⟩ := checkWinnerLeMod3_sound 355 100 W_div5_mod9_list W_div5_mod9_winner_le
       p (List.mem_toFinset.mp hp)
     exact ⟨hp2, lagrangian_le_of_nat hp2 hle⟩
   let w_act : ℕ → ℕ := fun p => p ^ N.factorization p
@@ -2004,7 +3242,7 @@ theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
   have h_lag :
       ((8 : ℚ) / (5 : ℚ)) ^ 355 *
         ∏ p ∈ W_div5_mod9_list.toFinset,
-          ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 355) ≤
+          ((minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 355) ≤
       ((961 : ℚ) / (1 : ℚ)) * ∏ p ∈ S, (w_act p : ℚ) :=
     prod_weight_ge_of_euler_and_card_exempt hE_sub (by norm_num) (by norm_num) hS_card
       (fun p hp => (hS_prime p hp).1.two_le)
@@ -2016,7 +3254,7 @@ theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
       (fun p hpS _ hpE => by
         have hp_pf := (Finset.mem_erase.mp hpS).2
         have hne : p ≠ p₀ := fun h => hpE (by simp [E, h])
-        exact minPrimePower_true_le_pow_of_mod3 h_qpn hp_pf (fun h31 => hother p hp_pf hne h31))
+        exact minPrimePowerMod3_le_pow h_qpn hp_pf (fun h31 => hother p hp_pf hne h31))
       (fun p hpS hpW _ => by
         have hp_pf := (Finset.mem_erase.mp hpS).2
         have hp_list := List.mem_toFinset.mp hpW
@@ -2028,14 +3266,14 @@ theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
       (fun p hpS hpW hpE => by
         have hp_pf := (Finset.mem_erase.mp hpS).2
         have hne : p ≠ p₀ := fun h => hpE (by simp [E, h])
-        have h_hi_le : (minPrimePower true p : ℚ) ≤ (w_act p : ℚ) := by
-          exact_mod_cast minPrimePower_true_le_pow_of_mod3 h_qpn hp_pf
+        have h_hi_le : (minPrimePowerMod3 p : ℚ) ≤ (w_act p : ℚ) := by
+          exact_mod_cast minPrimePowerMod3_le_pow h_qpn hp_pf
             (fun h31 => hother p hp_pf hne h31)
         have hfrac_nonneg : (0 : ℚ) ≤ (((p : ℚ) - 1) / (p : ℚ)) ^ 355 := by
           have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hS_prime p hpS).1.two_le
           exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 355
-        have hcut : (100 : ℚ) ≤ (minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 355 :=
-          lagrangian_ge_of_cutoff (by decide) (by decide) cutoff_div5_mod9_lag
+        have hcut : (100 : ℚ) ≤ (minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 355 :=
+          lagrangian_ge_of_cutoff_mod3 (by decide) (by decide) cutoff_div5_mod9_lag
             small_div5_mod9_lag (hS_prime p hpS).1 (hS_prime p hpS).2 hpW
         exact le_trans hcut (mul_le_mul_of_nonneg_right h_hi_le hfrac_nonneg))
       (fun p hpS hpW _ => by
@@ -2047,7 +3285,7 @@ theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
       14156757337613863735623862681356158344643776 * 961 * 5 ^ 355 *
         (∏ p ∈ W_div5_mod9_list.toFinset, p ^ 355) ≤
       minPrimePower false 5 * 1 * 8 ^ 355 *
-        (∏ p ∈ W_div5_mod9_list.toFinset, minPrimePower true p * (p - 1) ^ 355) := by
+        (∏ p ∈ W_div5_mod9_list.toFinset, minPrimePowerMod3 p * (p - 1) ^ 355) := by
     rw [prod_toFinset_eq_list_map W_div5_mod9_nodup, prod_toFinset_eq_list_map W_div5_mod9_nodup]
     exact bound_div5_mod9_nat
   have h_q_lb := nat_le_lagrangian_prod_exempt (by decide) (by decide)
@@ -2066,7 +3304,7 @@ theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
     calc _ ≤ (minPrimePower false 5 : ℚ) *
               (((8 : ℚ) / (5 : ℚ)) ^ 355 *
                 ∏ p ∈ W_div5_mod9_list.toFinset,
-                  ((minPrimePower true p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 355)) := h_q_lb
+                  ((minPrimePowerMod3 p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 355)) := h_q_lb
       _ ≤ (minPrimePower false 5 : ℚ) * (((961 : ℚ) / (1 : ℚ)) * ∏ p ∈ S, (w_act p : ℚ)) :=
             mul_le_mul_of_nonneg_left h_lag (Nat.cast_nonneg _)
       _ = ((961 : ℚ) / (1 : ℚ)) * ((minPrimePower false 5 : ℚ) * ∏ p ∈ S, (w_act p : ℚ)) := by

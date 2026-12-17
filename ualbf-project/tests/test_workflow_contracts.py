@@ -398,6 +398,14 @@ def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
     assert 'git push "$REMOTE" --delete "refs/heads/${BRANCH}"' in cleanup_block
     assert "exit 1" in cleanup_block
 
+    # Publish job skips stale workflow_run events whose head_sha is behind main
+    assert "- name: Skip Stale Workflow Run\n" in publish_block
+    assert (
+        "WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}" in publish_block
+    )
+    assert 'echo "is_fresh=false" >> "$GITHUB_OUTPUT"' in publish_block
+    assert "steps.check-freshness.outputs.is_fresh == 'true'" in publish_block
+
 
 def test_setup_python_action_uses_hash_locked_requirements_and_cache_glob() -> None:
     """Verify setup-python installs hash-verified lockfiles and keys uv cache to them."""

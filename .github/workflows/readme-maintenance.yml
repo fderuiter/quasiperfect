@@ -235,13 +235,35 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - name: Skip Stale Workflow Run
+        id: check-freshness
+        if: github.event_name == 'workflow_run'
+        env:
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          MAIN_SHA="$(git rev-parse HEAD)"
+          if [ "${MAIN_SHA}" != "${WORKFLOW_RUN_SHA}" ]; then
+            echo "Skipping publish: main (${MAIN_SHA}) has advanced past workflow_run head_sha (${WORKFLOW_RUN_SHA})."
+            {
+              echo "### Living README Asset Publish Skipped (Stale Run)"
+              echo ""
+              echo "Branch \`main\` (\`${MAIN_SHA}\`) has advanced past \`workflow_run.head_sha\` (\`${WORKFLOW_RUN_SHA}\`); skipping publish so newer \`docs/assets/social-preview.svg\` metrics are never reverted."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "is_fresh=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_fresh=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Download Generated README Assets
+        if: github.event_name == 'workflow_dispatch' || steps.check-freshness.outputs.is_fresh == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: readme-assets
           path: ${{ runner.temp }}/readme-assets
 
       - name: Verify and Stage Generated Assets
+        if: github.event_name == 'workflow_dispatch' || steps.check-freshness.outputs.is_fresh == 'true'
         run: |
           set -euo pipefail
           (
@@ -253,6 +275,7 @@ jobs:
           cp -a "${RUNNER_TEMP}/readme-assets/files/." docs/assets/
 
       - name: Open or Update Pull Request if Assets Changed
+        if: github.event_name == 'workflow_dispatch' || steps.check-freshness.outputs.is_fresh == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
