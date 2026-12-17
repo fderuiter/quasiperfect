@@ -436,13 +436,53 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     build_block = content[build_idx:deploy_idx]
     deploy_block = content[deploy_idx:]
 
-    # build job must gate workflow_run on successful non-PR main runs from this repo
+    # build job must gate workflow_dispatch on refs/heads/main and workflow_run on successful non-PR main runs from this repo
+    dispatch_main_guard = (
+        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    )
+    assert dispatch_main_guard in build_block
     assert "github.event.workflow_run.conclusion == 'success'" in build_block
     assert "github.event.workflow_run.event != 'pull_request'" in build_block
     assert "github.event.workflow_run.head_branch == 'main'" in build_block
     assert (
         "github.event.workflow_run.head_repository.full_name == github.repository"
         in build_block
+    )
+
+    # Semantically verify both build.if and deploy.if allow workflow_dispatch on main and reject non-main refs
+    pages_doc = _load_workflow_yaml(workflow_path)
+    build_if = str(pages_doc["jobs"]["build"]["if"])
+    deploy_if = str(pages_doc["jobs"]["deploy"]["if"])
+    base_dispatch_ctx: dict[str, Any] = {
+        "github.event_name": "workflow_dispatch",
+        "github.repository": "fderuiter/quasiperfect",
+        "github.event.workflow_run.conclusion": "",
+        "github.event.workflow_run.event": "",
+        "github.event.workflow_run.head_branch": "",
+        "github.event.workflow_run.head_repository.full_name": "",
+        "needs.build.outputs.should_deploy": "true",
+    }
+    assert (
+        _eval_gha_expr(build_if, {**base_dispatch_ctx, "github.ref": "refs/heads/main"})
+        is True
+    )
+    assert (
+        _eval_gha_expr(
+            build_if, {**base_dispatch_ctx, "github.ref": "refs/heads/feature-branch"}
+        )
+        is False
+    )
+    assert (
+        _eval_gha_expr(
+            deploy_if, {**base_dispatch_ctx, "github.ref": "refs/heads/main"}
+        )
+        is True
+    )
+    assert (
+        _eval_gha_expr(
+            deploy_if, {**base_dispatch_ctx, "github.ref": "refs/heads/feature-branch"}
+        )
+        is False
     )
 
     # build job must declare least-privilege job-scoped permissions for attestation and artifact download
@@ -498,25 +538,74 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "sha256sum -c --quiet ../site.sha256" in build_block
     assert "cp artifacts/compiled-paper/main.pdf _site/main.pdf" in build_block
 
-    # Native fallback build steps must be gated strictly on workflow_dispatch (never run on workflow_run)
+    # Native fallback build & verification steps must be gated strictly on workflow_dispatch (never run on workflow_run)
     for step_pattern in (
+        r"- name: Checkout Repository\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Run Lean Formatting & Code Quality Checks\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Setup Node\.js\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Setup Lean 4 & Export Build-Time Manifest\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Build Lean 4 Proof Libraries & Executables \(Warnings as Errors\)\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Smoke-Test Lean 4 CLI Executables\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Export Build-Time Manifest & Enforce Pure-Kernel Axiom Gate\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Verify Social Preview SVG Against Build-Time Manifest\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Install Biome\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Build and Check Static Site\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Setup Python\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Run Paper Sync & Compliance Checks\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Generate Publication-Mode Telemetry Macros\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Build Compiled LaTeX Paper\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Verify LaTeX Logs and Bundle main\.pdf\n        if: github\.event_name == 'workflow_dispatch'",
     ):
         assert re.search(step_pattern, build_block) is not None
+
+    # Lean 4 libraries, executables, smoke tests (including exit code 2 invalid-flag checks), formatting/quality, and pure-kernel axiom gate
+    assert "ualbf-project/scripts/check_lean_fmt.sh" in build_block
+    assert "ualbf-project/scripts/check-code-quality.sh" in build_block
+    assert (
+        "lake build NumberTheory Quasiperfect QuasiperfectCerts Search" in build_block
+    )
+    assert "lake build export-manifest zsqrt2-hunter cert-emitter" in build_block
+    assert "lake exe zsqrt2-hunter --help" in build_block
+    assert "lake exe zsqrt2-hunter --prefix 7 --bound 2 --json" in build_block
+    assert "lake exe cert-emitter --help" in build_block
+    assert "lake exe cert-emitter | python3 -I -c" in build_block
+    assert "lake exe zsqrt2-hunter --invalid-flag" in build_block
+    assert "lake exe cert-emitter --invalid-flag" in build_block
+    assert len(re.findall(r'if \[ "\$status" -ne 2 \]; then', build_block)) == 2
+    assert "lake exe export-manifest --output manifest.json" in build_block
+
+    # Frontend verification: social preview SVG check, SHA-pinned Biome, lint, typecheck, build, check, and check:static
     assert "uses: ./.github/actions/setup-node" in build_block
+    assert "node scripts/capture-readme-assets.ts --check-svg-only" in build_block
+    assert re.search(r"uses: taiki-e/install-action@[0-9a-f]{40}", build_block)
+    assert "tool: biome@2.5.0" in build_block
+    for site_cmd in (
+        "npm ci",
+        "npm run lint",
+        "npm run typecheck",
+        "npm run build",
+        "npm run check",
+        "npm run check:static",
+    ):
+        assert site_cmd in build_block
+
+    # Paper verification: Python dev dependencies, make check-paper, and validate_paper.py before ingest_cert.py and latex-action
     assert "uses: ./.github/actions/setup-python" in build_block
+    assert 'install-dev: "true"' in build_block
+    assert 'install-dev: "false"' not in build_block
+    assert "make check-paper" in build_block
+    assert "python3 scripts/validate_paper.py" in build_block
     assert "ingest_cert.py --publication-mode" in build_block
     assert re.search(r"uses: xu-cheng/latex-action@[0-9a-f]{40}", build_block)
+    assert "parse_latex_log.py" in build_block
 
-    # Publication-mode macros must be built before LaTeX compilation
+    # Paper sync/validation must run before publication-mode macros and LaTeX compilation
+    check_paper_idx = build_block.index("make check-paper")
+    validate_paper_idx = build_block.index("python3 scripts/validate_paper.py")
     ingest_idx = build_block.index("ingest_cert.py --publication-mode")
     latex_idx = build_block.index("uses: xu-cheng/latex-action@")
-    assert ingest_idx < latex_idx
+    assert check_paper_idx < ingest_idx < latex_idx
+    assert validate_paper_idx < ingest_idx < latex_idx
 
     # SHA256SUMS step must run after assembling/bundling main.pdf and before uploading Pages artifact
     assemble_idx = build_block.index(
@@ -546,9 +635,10 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "_site/data/verified-manifests.json" in attest_block
     assert "_site/SHA256SUMS" in attest_block
 
-    # deploy job preserves existing behavior with least-privilege permissions and skips cleanly when no artifacts exist
+    # deploy job preserves existing behavior with least-privilege permissions, main-only dispatch guard, and skips cleanly when no artifacts exist
     assert "needs: build" in deploy_block
     assert "needs.build.outputs.should_deploy == 'true'" in deploy_block
+    assert dispatch_main_guard in deploy_block
     assert "github.event.workflow_run.conclusion == 'success'" in deploy_block
     assert (
         "github.event.workflow_run.head_repository.full_name == github.repository"

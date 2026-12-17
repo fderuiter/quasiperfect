@@ -25,14 +25,14 @@ jobs:
     name: Build Static Site & Paper Bundle
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
       actions: read
       contents: read
       attestations: write
       id-token: write
     outputs:
-      should_deploy: ${{ github.event_name == 'workflow_dispatch' || steps.check-artifacts.outputs.has_artifacts == 'true' }}
+      should_deploy: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || steps.check-artifacts.outputs.has_artifacts == 'true' }}
     steps:
       - name: Check Upstream CI Artifacts
         id: check-artifacts
@@ -203,6 +203,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Run Lean Formatting & Code Quality Checks
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          ualbf-project/scripts/check_lean_fmt.sh
+          ualbf-project/scripts/check-code-quality.sh
+
       - name: Setup Node.js
         if: github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/setup-node
@@ -227,13 +234,66 @@ jobs:
           restore-keys: |
             lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
 
-      - name: Generate Build-Time Manifest for Site & Paper
+      - name: Build Lean 4 Proof Libraries & Executables (Warnings as Errors)
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
           lake build NumberTheory Quasiperfect QuasiperfectCerts Search
-          lake build export-manifest
+          lake build export-manifest zsqrt2-hunter cert-emitter
+
+      - name: Smoke-Test Lean 4 CLI Executables
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          lake exe zsqrt2-hunter --help
+          lake exe zsqrt2-hunter --prefix 7 --bound 2 --json | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data.get("tool") == "zsqrt2-hunter", f"unexpected tool: {data}"
+          assert isinstance(data.get("reports"), list) and len(data["reports"]) == 1, f"unexpected reports: {data}"
+          assert data["reports"][0].get("m0") == 7, f"unexpected prefix report: {data}"
+          '
+          lake exe cert-emitter --help
+          lake exe cert-emitter | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data.get("tool") == "cert-emitter", f"unexpected tool: {data}"
+          assert data.get("all_verified") is True, f"cert-emitter verification failed: {data}"
+          '
+          set +e
+          lake exe zsqrt2-hunter --invalid-flag >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "Expected exit code 2 from zsqrt2-hunter --invalid-flag, got $status" >&2
+            exit 1
+          fi
+          set +e
+          lake exe cert-emitter --invalid-flag >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "Expected exit code 2 from cert-emitter --invalid-flag, got $status" >&2
+            exit 1
+          fi
+
+      - name: Export Build-Time Manifest & Enforce Pure-Kernel Axiom Gate
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
           lake exe export-manifest --output manifest.json
+
+      - name: Verify Social Preview SVG Against Build-Time Manifest
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
+        run: node scripts/capture-readme-assets.ts --check-svg-only
+
+      - name: Install Biome
+        if: github.event_name == 'workflow_dispatch'
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: biome@2.5.0
 
       - name: Build and Check Static Site
         if: github.event_name == 'workflow_dispatch'
@@ -243,7 +303,15 @@ jobs:
           UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}
         run: |
           set -euo pipefail
-          (cd site && npm ci && npm run build && npm run check)
+          (
+            cd site
+            npm ci
+            npm run lint
+            npm run typecheck
+            npm run build
+            npm run check
+            npm run check:static
+          )
           rm -rf _site
           mkdir -p _site
           cp -a site/dist/. _site/
@@ -254,7 +322,15 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/setup-python
         with:
-          install-dev: "false"
+          install-dev: "true"
+
+      - name: Run Paper Sync & Compliance Checks
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: ualbf-project
+        run: |
+          set -euo pipefail
+          make check-paper
+          python3 scripts/validate_paper.py
 
       - name: Generate Publication-Mode Telemetry Macros
         if: github.event_name == 'workflow_dispatch'
@@ -315,7 +391,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: build
-    if: needs.build.outputs.should_deploy == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository))
+    if: needs.build.outputs.should_deploy == 'true' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository))
     permissions:
       pages: write
       id-token: write
