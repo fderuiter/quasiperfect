@@ -1098,82 +1098,68 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
 
 
 def test_dependabot_github_actions_cooldown_and_grouping_contract() -> None:
-    """Verify .github/dependabot.yml keeps monthly grouped updates with a >=7-day cooldown."""
-    repo_root = Path(__file__).resolve().parents[2]
-    dependabot_path = repo_root / ".github" / "dependabot.yml"
-    content = dependabot_path.read_text(encoding="utf-8")
+    """Verify .github/dependabot.yml covers all 4 ecosystems with monthly grouped updates and a >=7-day cooldown."""
+    dependabot_path = REPO_ROOT / ".github" / "dependabot.yml"
+    data = yaml.safe_load(dependabot_path.read_text(encoding="utf-8"))
 
-    assert (
-        re.search(r"^version:\s*2(?:\s+#.*)?$", content, flags=re.MULTILINE) is not None
+    assert isinstance(data, dict), "Expected top-level YAML mapping in dependabot.yml"
+    assert data.get("version") == 2
+
+    updates = data.get("updates")
+    assert isinstance(updates, list) and updates, (
+        "Expected non-empty `updates` list in dependabot.yml"
     )
-    assert re.search(r"^updates:\s*(?:#.*)?$", content, flags=re.MULTILINE) is not None
 
-    entry_match = re.search(
-        r'^  - package-ecosystem:\s*["\']?github-actions["\']?(?:\s+#.*)?\n((?:    [^\n]*(?:\n|$))+)',
-        content,
-        flags=re.MULTILINE,
-    )
-    assert entry_match is not None
-    entry_block = entry_match.group(1)
+    expected_targets = {
+        ("github-actions", "/"),
+        ("npm", "/site"),
+        ("npm", "/site-audit"),
+        ("pip", "/.github/actions/setup-python"),
+    }
+    found_targets: set[tuple[str, str]] = set()
 
-    assert (
-        re.search(
-            r'^    directory:\s*["\']?/["\']?(?:\s+#.*)?$',
-            entry_block,
-            flags=re.MULTILINE,
+    for entry in updates:
+        assert isinstance(entry, dict)
+        ecosystem = entry.get("package-ecosystem")
+        directory = entry.get("directory")
+        assert isinstance(ecosystem, str) and ecosystem
+        assert isinstance(directory, str) and directory
+
+        target = (ecosystem, directory)
+        assert target not in found_targets, f"Duplicate Dependabot entry for {target}"
+        found_targets.add(target)
+
+        schedule = entry.get("schedule")
+        assert isinstance(schedule, dict), f"Missing schedule mapping for {target}"
+        assert schedule.get("interval") == "monthly", (
+            f"Expected monthly schedule for {target}, got {schedule.get('interval')!r}"
         )
-        is not None
-    )
 
-    schedule_match = re.search(
-        r"^    schedule:\s*(?:#.*)?\n((?:      [^\n]*(?:\n|$))+)",
-        entry_block,
-        flags=re.MULTILINE,
-    )
-    assert schedule_match is not None
-    assert (
-        re.search(
-            r'^      interval:\s*["\']?monthly["\']?(?:\s+#.*)?$',
-            schedule_match.group(1),
-            flags=re.MULTILINE,
+        cooldown = entry.get("cooldown")
+        assert isinstance(cooldown, dict), f"Missing cooldown mapping for {target}"
+        default_days = cooldown.get("default-days")
+        assert isinstance(default_days, int) and not isinstance(default_days, bool), (
+            f"Expected integer cooldown.default-days for {target}, got {default_days!r}"
         )
-        is not None
-    )
-
-    groups_match = re.search(
-        r"^    groups:\s*(?:#.*)?\n((?:      [^\n]*(?:\n|$))+)",
-        entry_block,
-        flags=re.MULTILINE,
-    )
-    assert groups_match is not None
-    actions_match = re.search(
-        r"^      actions:\s*(?:#.*)?\n((?:        [^\n]*(?:\n|$))+)",
-        groups_match.group(1),
-        flags=re.MULTILINE,
-    )
-    assert actions_match is not None
-    assert (
-        re.search(
-            r'^        patterns:\s*\[\s*["\']\*["\']\s*\](?:\s+#.*)?$',
-            actions_match.group(1),
-            flags=re.MULTILINE,
+        assert default_days >= 7, (
+            f"Expected cooldown.default-days >= 7 for {target}, got {default_days}"
         )
-        is not None
-    )
 
-    cooldown_match = re.search(
-        r"^    cooldown:\s*(?:#.*)?\n((?:      [^\n]*(?:\n|$))+)",
-        entry_block,
-        flags=re.MULTILINE,
+        groups = entry.get("groups")
+        assert isinstance(groups, dict) and groups, (
+            f"Missing groups mapping for {target}"
+        )
+        has_wildcard_group = any(
+            isinstance(group_cfg, dict) and group_cfg.get("patterns") == ["*"]
+            for group_cfg in groups.values()
+        )
+        assert has_wildcard_group, (
+            f"Expected a wildcard ['*'] group for {target}, got {groups!r}"
+        )
+
+    assert expected_targets.issubset(found_targets), (
+        f"Missing Dependabot targets: {sorted(expected_targets - found_targets)}"
     )
-    assert cooldown_match is not None
-    default_days_match = re.search(
-        r"^      default-days:\s*(\d+)(?:\s+#.*)?$",
-        cooldown_match.group(1),
-        flags=re.MULTILINE,
-    )
-    assert default_days_match is not None
-    assert int(default_days_match.group(1)) >= 7
 
 
 def test_closed_pr_cancellation_workflows_match_target_concurrency_and_guardrails() -> (
