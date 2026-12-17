@@ -256,6 +256,58 @@ theorem factorization_sigma_prime_pow_self {p k : ℕ} (hp : p.Prime) :
   have h3 : p ∣ 1 := (Nat.dvd_add_right h1).mp h2
   exact hp.not_dvd_one h3
 
+/-! ### Exact 2-adic Valuation of `σ(p^k)` -/
+
+/-- Exact 2-adic valuation of `σ(2^k)`: since `σ(2^k) = 2^{k+1} - 1` is odd, `v_2(σ(2^k)) = 0`. -/
+@[ualbf_core_theorem]
+theorem factorization_sigma_two_pow {k : ℕ} :
+    (sigma (2 ^ k)).factorization 2 = 0 :=
+  factorization_sigma_prime_pow_self Nat.prime_two
+
+/-- Exact 2-adic valuation of `σ(p^k)` for any odd prime `p`:
+    - if `k + 1` is even (i.e. `k` is odd), `v_2(σ(p^k)) = v_2(p + 1) + v_2(k + 1) - 1`;
+    - if `k + 1` is odd (i.e. `k` is even), `v_2(σ(p^k)) = 0`. -/
+@[ualbf_core_theorem]
+theorem factorization_sigma_prime_pow_two_of_odd
+    {p k : ℕ} (hp : p.Prime) (hp_odd : p ≠ 2) :
+    (sigma (p ^ k)).factorization 2 =
+      if Even (k + 1) then
+        (p + 1).factorization 2 + (k + 1).factorization 2 - 1
+      else 0 := by
+  have hp1_ne : p - 1 ≠ 0 := by have := hp.two_le; omega
+  have hsig_ne : sigma (p ^ k) ≠ 0 := (sigma_prime_pow_pos hp).ne'
+  have hmul : (p ^ (k + 1) - 1).factorization 2 =
+      (p - 1).factorization 2 + (sigma (p ^ k)).factorization 2 := by
+    rw [← mul_sigma_prime_pow_eq_pow_sub_one hp, Nat.factorization_mul hp1_ne hsig_ne,
+      Finsupp.add_apply]
+  have hlte := lte_pow_sub_one_two hp.one_lt (hp.odd_of_ne_two hp_odd) (by omega : 0 < k + 1)
+  by_cases heven : Even (k + 1)
+  · simp only [heven, ↓reduceIte] at hlte ⊢
+    have h2dvd : 2 ∣ k + 1 := by obtain ⟨m, hm⟩ := heven; omega
+    have hk_ge1 : 1 ≤ (k + 1).factorization 2 :=
+      (Nat.prime_two.pow_dvd_iff_le_factorization (Nat.succ_ne_zero k)).mp (by simpa using h2dvd)
+    omega
+  · simp only [heven, ↓reduceIte] at hlte ⊢
+    omega
+
+/-- Unified Layer 1 2-adic valuation formula for `σ(p^k)` for every prime `p`:
+    - `v_2(σ(2^k)) = 0`;
+    - for odd prime `p`, `v_2(σ(p^k)) = v_2(p + 1) + v_2(k + 1) - 1` when `Even (k + 1)`
+      and `0` otherwise. -/
+@[ualbf_core_theorem]
+theorem factorization_sigma_prime_pow_two {p k : ℕ} (hp : p.Prime) :
+    (sigma (p ^ k)).factorization 2 =
+      if p = 2 then 0
+      else if Even (k + 1) then
+        (p + 1).factorization 2 + (k + 1).factorization 2 - 1
+      else 0 := by
+  by_cases hp2 : p = 2
+  · subst hp2
+    simp only [↓reduceIte]
+    exact factorization_sigma_two_pow
+  · simp only [hp2, ↓reduceIte]
+    exact factorization_sigma_prime_pow_two_of_odd hp hp2
+
 /-- For any prime `p ≡ 2 (mod 3)` and even exponent `e`, `v_3(σ(p^e)) = 0`. -/
 @[ualbf_core_theorem]
 theorem factorization_sigma_prime_pow_three_eq_zero_of_mod_three_eq_two
