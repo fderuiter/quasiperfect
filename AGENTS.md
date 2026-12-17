@@ -50,10 +50,14 @@ Every job in the CI workflow (`.github/workflows/ci.yml`) has a matching local c
 
 ### Changed-Path Gate Classification (`ci.yml: detect-changes`)
 
-Run from the repository root to preview how `ualbf-project/scripts/classify_ci_paths.py` classifies a newline-delimited list of changed files into the five `detect-changes` outputs (`core`, `python`, `paper`, `frontend_static`, `frontend_full`). Unrecognized, empty, or invalid paths fail closed with all five pipeline gates enabled:
+Run from the repository root to preview how `ualbf-project/scripts/classify_ci_paths.py` classifies a newline-delimited list of changed files into the five `detect-changes` outputs (`core`, `python`, `paper`, `frontend_static`, `frontend_full`). On `push` events to `main`, `detect-changes` resolves the diff base to the commit SHA of the last successful `push`-on-`main` `ci.yml` run (validated as a local ancestor of both `github.event.before` and `github.sha`), so surviving runs after merge bursts classify all commits across cancelled pending runs. API errors, force pushes, missing or non-ancestor base commits, unrecognized paths, and empty or invalid paths fail closed with all five pipeline gates enabled:
 
 ```bash
+# Preview PR branch changes against origin/main
 git diff --name-only origin/main...HEAD | python3 ualbf-project/scripts/classify_ci_paths.py
+
+# Preview cumulative main push range since the last successful main push CI commit
+git -c core.quotepath=false diff --no-renames --name-only <last-successful-main-sha> HEAD | python3 ualbf-project/scripts/classify_ci_paths.py
 ```
 
 ### Static Linters, Docs, Formatting & Action SHA Pins (`ci.yml: lint`)
