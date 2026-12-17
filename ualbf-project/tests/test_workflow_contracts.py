@@ -1142,6 +1142,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
             in detect_block
         )
     assert "site_lockfile_without_flake" not in detect_block
+    assert "actions: read" in detect_block
     assert "contents: read" in detect_block
     assert "pull-requests: read" in detect_block
     assert "write" not in detect_block
@@ -1149,9 +1150,29 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "ref: ${{ github.event.pull_request.base.ref }}" in detect_block
     assert "if: github.event_name == 'push'" in detect_block
     assert "fetch-depth: 0" in detect_block
+    assert "CURRENT_RUN_ID: ${{ github.run_id }}" in detect_block
     assert "PUSH_BEFORE: ${{ github.event.before }}" in detect_block
     assert "PUSH_SHA: ${{ github.sha }}" in detect_block
     assert "PUSH_FORCED: ${{ github.event.forced }}" in detect_block
+    assert (
+        "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=20"
+        in detect_block
+    )
+    assert '(.conclusion == "success")' in detect_block
+    assert '(.head_branch == "main")' in detect_block
+    assert "(.head_repository.full_name" in detect_block
+    assert "git cat-file -e" in detect_block
+    assert (
+        'git merge-base --is-ancestor "${candidate_sha}" "${PUSH_BEFORE}"'
+        in detect_block
+    )
+    assert (
+        'git merge-base --is-ancestor "${candidate_sha}" "${PUSH_SHA}"' in detect_block
+    )
+    assert (
+        'git -c core.quotepath=false diff --no-renames --name-only "${DIFF_BASE}" "${PUSH_SHA}"'
+        in detect_block
+    )
     assert "classify_ci_paths.py" in detect_block
     assert "enable_full_verification" in detect_block
 
@@ -1829,6 +1850,39 @@ def test_ci_workflow_concurrency_contract() -> None:
 
     # Distinct non-PR triggers on the same ref must not collide with each other.
     assert len(set(non_pr_keys.values())) == len(non_pr_events)
+
+    # cancel-in-progress must stay false on main push and merge_group so in-flight
+    # runs finish, while detect-changes resolves cumulative main push diff bases
+    # across any cancelled pending runs using read-only actions: read permissions.
+    cancel_expr = concurrency.get("cancel-in-progress")
+    assert cancel_expr == "${{ github.event_name == 'pull_request' }}"
+    for non_pr_event in ("push", "merge_group", "schedule", "workflow_dispatch"):
+        assert (non_pr_event == "pull_request") is False
+
+    detect_job = jobs.get("detect-changes")
+    assert isinstance(detect_job, dict)
+    detect_perms = detect_job.get("permissions")
+    assert detect_perms == {
+        "actions": "read",
+        "contents": "read",
+        "pull-requests": "read",
+    }
+    detect_steps = detect_job.get("steps", [])
+    assert isinstance(detect_steps, list)
+    classify_step = next(
+        step
+        for step in detect_steps
+        if isinstance(step, dict) and step.get("id") == "changes"
+    )
+    classify_env = classify_step.get("env", {})
+    assert classify_env.get("CURRENT_RUN_ID") == "${{ github.run_id }}"
+    classify_run = str(classify_step.get("run", ""))
+    assert (
+        "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=20"
+        in classify_run
+    )
+    assert "DIFF_BASE" in classify_run
+    assert "enable_full_verification" in classify_run
 
 
 def _extract_concurrency_group(concurrency: Any, label: str) -> str:
