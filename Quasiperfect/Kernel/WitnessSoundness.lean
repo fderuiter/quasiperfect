@@ -20,8 +20,8 @@ Zero `sorry`, zero `admit`, zero custom axioms, and zero `native_decide`.
 
 namespace UALBF.Certificate.WitnessSoundness
 
-open UALBF UALBF.Pure.Arithmetic UALBF.Certificate
-open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite
+open UALBF NumberTheory.Arithmetic UALBF.Certificate
+open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
 
 /-! ## Soundness of `checkPrimalityCert` and `checkCompositenessWitness` (Re-exported from Layer 1) -/
 
@@ -29,13 +29,13 @@ open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite
 @[ualbf_core_theorem]
 theorem checkPrimalityCert_sound (cert : PrimalityCert)
     (h : checkPrimalityCert cert = true) : cert.target.Prime :=
-  UALBF.Pure.PrimalityCert.checkPrimalityCert_sound cert h
+  NumberTheory.PrimalityCert.checkPrimalityCert_sound cert h
 
 /-- Global soundness theorem for the pure-Init arbitrary-precision compositeness witness checker. -/
 @[ualbf_core_theorem]
 theorem checkCompositenessWitness_sound (w : CompositenessWitness)
     (h : checkCompositenessWitness w = true) : ¬ w.candidate.Prime :=
-  UALBF.Pure.PrimalityCert.checkCompositenessWitness_sound w h
+  NumberTheory.PrimalityCert.checkCompositenessWitness_sound w h
 
 /-! ## Factorization & Divisor-Sum Soundness Helpers -/
 
@@ -75,16 +75,16 @@ private lemma factorsStrictlyIncreasing_spec (prev : Nat) (fs : List (Nat × Nat
 private lemma checkPrimeFactorCerts_sound (fs : List (Nat × Nat)) (cs : List PrimalityCert)
     (h : checkPrimeFactorCerts fs cs = true) :
     ∀ pe ∈ fs, pe.1.Prime :=
-  UALBF.Pure.PrimalityCert.checkPrimeFactorCerts_sound fs cs h
+  NumberTheory.PrimalityCert.checkPrimeFactorCerts_sound fs cs h
 
 private lemma coprime_pow_prodPrimePows_sq (p : Nat) (hp : p.Prime) (a : Nat)
     (fs : List (Nat × Nat)) (hgt : ∀ pe ∈ fs, p < pe.1) (hprime : ∀ pe ∈ fs, pe.1.Prime) :
     Nat.Coprime (p ^ a) ((prodPrimePows fs) ^ 2) := by
   induction fs with
-  | nil => simp [Pure.ReflectivePrimitives.prodPrimePows]
+  | nil => simp [NumberTheory.ReflectivePrimitives.prodPrimePows]
   | cons pe rest ih =>
     rcases pe with ⟨q, e⟩
-    simp only [Pure.ReflectivePrimitives.prodPrimePows, nat_mul_eq, nat_pow_eq, mul_pow]
+    simp only [NumberTheory.ReflectivePrimitives.prodPrimePows, nat_mul_eq, nat_pow_eq, mul_pow]
     have hq_prime : q.Prime := hprime (q, e) (by simp)
     have hpq_ne : p ≠ q := ne_of_lt (hgt (q, e) (by simp))
     have hcop_pq : Nat.Coprime p q := (hp.coprime_iff_not_dvd).mpr (fun hdvd =>
@@ -102,7 +102,7 @@ private lemma sigmaSquareFromFactors_eq_sigma (prev : Nat) (fs : List (Nat × Na
     sigmaSquareFromFactors fs = sigma ((prodPrimePows fs) ^ 2) := by
   induction fs generalizing prev with
   | nil =>
-    simp [sigmaSquareFromFactors, Pure.ReflectivePrimitives.prodPrimePows, sigma]
+    simp [sigmaSquareFromFactors, NumberTheory.ReflectivePrimitives.prodPrimePows, sigma]
   | cons pe rest ih =>
     rcases pe with ⟨p, e⟩
     unfold factorsStrictlyIncreasing at hinc
@@ -115,7 +115,7 @@ private lemma sigmaSquareFromFactors_eq_sigma (prev : Nat) (fs : List (Nat × Na
           (factorsStrictlyIncreasing_spec p rest hinc x hx).1
         have hcop : Nat.Coprime (p ^ (2 * e)) ((prodPrimePows rest) ^ 2) :=
           coprime_pow_prodPrimePows_sq p hp (2 * e) rest hrest_gt hrest_primes
-        simp only [sigmaSquareFromFactors, Pure.ReflectivePrimitives.prodPrimePows, nat_mul_eq, nat_pow_eq, mul_pow]
+        simp only [sigmaSquareFromFactors, NumberTheory.ReflectivePrimitives.prodPrimePows, nat_mul_eq, nat_pow_eq, mul_pow]
         have hpow_eq : (p ^ e) ^ 2 = p ^ (2 * e) := by rw [← pow_mul, mul_comm]
         rw [hpow_eq, sigmaPrimePow_eq_sigma_prime_pow p (2 * e) hp, ih p hinc hrest_primes]
         unfold sigma
@@ -127,7 +127,7 @@ private lemma sigmaSquareFromFactors_eq_sigma (prev : Nat) (fs : List (Nat × Na
 
 /-- Soundness of fast small-threshold trial division `isPrimeSmall`. -/
 theorem isPrimeSmall_sound (n : Nat) (h : isPrimeSmall n = true) : n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.isPrimeSmall_sound n h
+  NumberTheory.ReflectivePrimitives.isPrimeSmall_sound n h
 
 /-- Soundness of witness-checked primality verifier `isPrimeWithWitness`. -/
 theorem isPrimeWithWitness_sound (n : Nat) (cert : Option PrimalityCert)

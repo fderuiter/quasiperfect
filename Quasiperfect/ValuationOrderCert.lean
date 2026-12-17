@@ -23,9 +23,9 @@ the flagship unconditional prime floors (`val_11_ge_16`, `val_19_ge_16`,
 namespace UALBF.QPN.ValuationOrderCert
 
 open UALBF
-open UALBF.Pure.Arithmetic
-open UALBF.Pure.MultiplicativeOrder
-open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite
+open NumberTheory.Arithmetic
+open NumberTheory.MultiplicativeOrder
+open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.Valuation
@@ -44,7 +44,7 @@ private lemma checkExpWitness_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
     split at h
     · rename_i hcert
       have hq_prime : w.q.Prime := by
-        rw [← htarget]; exact UALBF.Pure.PrimalityCert.checkPrimalityCert_sound w.qCert hcert
+        rw [← htarget]; exact NumberTheory.PrimalityCert.checkPrimalityCert_sound w.qCert hcert
       split at h
       · rename_i hq_bad
         have hp_prime := Nat.prime_of_mem_primeFactors hp

@@ -1,7 +1,7 @@
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
 import Quasiperfect.PrasadSunitha
-import NumberTheory.Constants
+import Quasiperfect.Constants
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.Finset.Sort

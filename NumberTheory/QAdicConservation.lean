@@ -28,11 +28,10 @@ uniqueness and multiplicity templates, and modular valuation criteria for
   pure modular valuation criteria for `2 * N + 1`.
 -/
 
-namespace UALBF.Pure.QAdicConservation
+namespace NumberTheory.QAdicConservation
 
-open UALBF
-open UALBF.Pure.Cyclotomic
-open UALBF.Pure.MultiplicativeOrder
+open NumberTheory.Cyclotomic
+open NumberTheory.MultiplicativeOrder
 
 /-! ### Part 1: Global `q`-adic Valuation Conservation -/
 
@@ -339,4 +338,4 @@ theorem factorization_two_mul_add_one_three_ge_two_of_mod_nine_four {N : ℕ} (h
   have h9 : 3 ^ 2 ∣ 2 * N + 1 := by omega
   exact (Nat.prime_three.pow_dvd_iff_le_factorization (by omega)).mp h9
 
-end UALBF.Pure.QAdicConservation
+end NumberTheory.QAdicConservation

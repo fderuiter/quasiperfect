@@ -25,10 +25,9 @@ ZERO imports from `Quasiperfect.*`:
   has cardinality at most `2 ^ ω(D)`.
 -/
 
-namespace UALBF.Pure.QuadFormNeg2
+namespace NumberTheory.QuadFormNeg2
 
-open UALBF
-open UALBF.Pure.DiophantinePower
+open NumberTheory.DiophantinePower
 
 /-! ### Part 1: Factorization and Coprimality in `Zsqrtd (-2)` -/
 
@@ -489,4 +488,4 @@ theorem sq_mul_le_of_min_multiplier_residue {D m₀ m₁ rMin : ℕ}
   have hle : rMin ≤ m₁ := le_trans hle_mod (Nat.mod_le m₁ D)
   exact ⟨hle, Nat.mul_le_mul_left (m₀ ^ 2) (Nat.pow_le_pow_left hle 2)⟩
 
-end UALBF.Pure.QuadFormNeg2
+end NumberTheory.QuadFormNeg2

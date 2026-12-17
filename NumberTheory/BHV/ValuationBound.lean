@@ -14,7 +14,7 @@ For any coprime Lucas pair `(P, Q) ∈ ℤ²` with `D = P² - 4Q ≠ 0`, we prov
 4. `exists_primitive_of_natAbs_lucasCyclotomic_gt`: corollary for `(lucasCyclotomic n P Q).natAbs > n`.
 -/
 
-namespace UALBF.Pure.BHV
+namespace NumberTheory.BHV
 
 /-- Binomial expansion of `2^(q-1) * U_q(A, B)` for odd `q`:
     `2^(q-1) * U_q(A, B) = ∑ j ∈ range ((q+1)/2), C(q, 2j+1) * A^(q-1-2j) * (A^2 - 4B)^j`. -/
@@ -424,4 +424,4 @@ theorem exists_primitive_of_natAbs_lucasCyclotomic_gt {P Q : ℤ}
     Nat.le_of_dvd (by omega) (Nat.prod_primeFactors_dvd n)
   exact exists_primitive_of_natAbs_lucasCyclotomic_gt_rad hcop hD hn4 hn6 (by omega)
 
-end UALBF.Pure.BHV
+end NumberTheory.BHV

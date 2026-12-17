@@ -26,7 +26,7 @@ Lagrangian product-minimization lemmas over `ℕ` and `ℚ`. Contains ZERO
 - Exact `Nat`-to-`ℚ` cross-multiplication bridge lemmas for pure-kernel `decide` checkers.
 -/
 
-namespace UALBF.Pure.ProductMinimization
+namespace NumberTheory.ProductMinimization
 
 open Finset
 
@@ -344,4 +344,4 @@ lemma nat_le_lagrangian_prod {W : Finset ℕ} {w : ℕ → ℕ} {B c T_num T_den
   rw [hrhs, le_div_iff₀ hden_pos]
   exact hq
 
-end UALBF.Pure.ProductMinimization
+end NumberTheory.ProductMinimization

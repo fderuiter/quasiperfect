@@ -109,7 +109,7 @@ theorem qpn_minPrime_general_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     · exact hodd
   have h_ge : ∀ p ∈ N.primeFactors, minPrime h_qpn ≤ p :=
     fun p hp => Finset.min'_le N.primeFactors p hp
-  have h_sq_lt := UALBF.Pure.EulerProduct.odd_euler_prod_sq_lt
+  have h_sq_lt := NumberTheory.EulerProduct.odd_euler_prod_sq_lt
     N.primeFactors (minPrime h_qpn) h_m_ge3 h_ne h_odd h_ge
   have h_gt_2 := qpn_prod_ratio_gt_two h_qpn
   have h_four_lt : (4 : ℚ) < (∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1))) ^ 2 := by
@@ -295,7 +295,7 @@ theorem qpn_omega_eq_7_thirdPrime_le_67 {N : ℕ} (h_qpn : IsQuasiperfect N)
     · exact P5_ge_71_bounds
     · rw [P5_ge_71_card, h_S2_card]
   have h_p2_ratio_le : (secondPrime h_qpn : ℚ) / ((secondPrime h_qpn : ℚ) - 1) ≤ (5 : ℚ) / 4 := by
-    have h := UALBF.Pure.EulerProduct.euler_factor_le_of_le (by decide : 2 ≤ 5) h_p2_ge5
+    have h := NumberTheory.EulerProduct.euler_factor_le_of_le (by decide : 2 ≤ 5) h_p2_ge5
     norm_num at h
     exact h
   have h_p2_ratio_nonneg : (0 : ℚ) ≤ (secondPrime h_qpn : ℚ) / ((secondPrime h_qpn : ℚ) - 1) := by

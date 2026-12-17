@@ -1,4 +1,4 @@
-import NumberTheory.Constants
+import Quasiperfect.Constants
 import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.SmoothnessStraddleCore

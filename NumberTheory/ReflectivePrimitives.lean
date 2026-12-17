@@ -9,7 +9,7 @@ use direct `Nat` primitives (`Nat.add`, `Nat.sub`, `Nat.mul`, `Nat.div`, `Nat.mo
 deterministic pure-kernel reduction via `decide` and `rfl`.
 -/
 
-namespace UALBF.Pure.ReflectivePrimitives
+namespace NumberTheory.ReflectivePrimitives
 
 /-! ### Part 1: Pure-Kernel Primality and Compositeness Checks -/
 
@@ -160,4 +160,4 @@ theorem btreeAll_toList {α : Type} {f : α → Bool} {t : BTree α}
       Bool.and_eq_true]
     exact ⟨⟨ihl, hv⟩, ihr⟩
 
-end UALBF.Pure.ReflectivePrimitives
+end NumberTheory.ReflectivePrimitives

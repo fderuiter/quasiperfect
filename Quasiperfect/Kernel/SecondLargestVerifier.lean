@@ -32,7 +32,7 @@ Zero `sorry`, zero custom `axiom`, and zero `native_decide`.
 namespace UALBF.QPN.SecondLargest
 
 open UALBF
-open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite BTree prodList prodPredList lookupBTree
+open NumberTheory.ReflectivePrimitives hiding cond_eq_ite BTree prodList prodPredList lookupBTree
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.HagisCohen hiding BTree prodList prodPredList lookupBTree Entry ValidEntries updateEntry lDenOf lNumOf uDenOf uNumOf
@@ -578,7 +578,7 @@ private lemma sl_euler_floor_contra {N P uNum uDen : ℕ} {chosen rest : List �
       _ = prodPow N S * (uNum * prodList rest) := by rw [hS_pow]
   have htrap := (abundancy_trap_small_cofactor h_qpn hP hP_ge).1
   have hpos : 0 < uDen * prodPredList rest :=
-    Nat.mul_pos hu_pos (Pure.ReflectivePrimitives.prodPredList_pos (fun q hq => (hrest_pr q hq).two_le))
+    Nat.mul_pos hu_pos (NumberTheory.ReflectivePrimitives.prodPredList_pos (fun q hq => (hrest_pr q hq).two_le))
   have hle : 97 * prodSigma N S * (uDen * prodPredList rest) ≤
       192 * prodPow N S * (uDen * prodPredList rest) := by
     calc 97 * prodSigma N S * (uDen * prodPredList rest)
@@ -794,11 +794,11 @@ private lemma validSLState_exclude {N P p : ℕ}
     eDen_eq := hv.eDen_eq
     sufNum_eq := by
       rw [hv.sufNum_eq]
-      simp only [Pure.ReflectivePrimitives.prodList, nat_div_eq, nat_mul_eq]
+      simp only [NumberTheory.ReflectivePrimitives.prodList, nat_div_eq, nat_mul_eq]
       exact Nat.mul_div_cancel_left _ hp_pos
     sufDen_eq := by
       rw [hv.sufDen_eq]
-      simp only [Pure.ReflectivePrimitives.prodPredList, nat_div_eq, nat_mul_eq, nat_sub_eq]
+      simp only [NumberTheory.ReflectivePrimitives.prodPredList, nat_div_eq, nat_mul_eq, nat_sub_eq]
       exact Nat.mul_div_cancel_left _ hpm1_pos
     remLen_eq := by
       rw [hv.remLen_eq]
@@ -874,16 +874,16 @@ private lemma validSLState_include_gen {N P p uP uQ lP lQ : ℕ}
     v3f_has3 := hv3f'
     v7f_has7 := hv7f'
     count_eq := by simp [hv.count_eq]
-    eNum_eq := by simp only [Pure.ReflectivePrimitives.prodList, nat_mul_eq, hv.eNum_eq, mul_comm]
+    eNum_eq := by simp only [NumberTheory.ReflectivePrimitives.prodList, nat_mul_eq, hv.eNum_eq, mul_comm]
     eDen_eq := by
-      simp only [Pure.ReflectivePrimitives.prodPredList, nat_mul_eq, nat_sub_eq, hv.eDen_eq, mul_comm]
+      simp only [NumberTheory.ReflectivePrimitives.prodPredList, nat_mul_eq, nat_sub_eq, hv.eDen_eq, mul_comm]
     sufNum_eq := by
       rw [hv.sufNum_eq]
-      simp only [Pure.ReflectivePrimitives.prodList, nat_div_eq, nat_mul_eq]
+      simp only [NumberTheory.ReflectivePrimitives.prodList, nat_div_eq, nat_mul_eq]
       exact Nat.mul_div_cancel_left _ hp_pos
     sufDen_eq := by
       rw [hv.sufDen_eq]
-      simp only [Pure.ReflectivePrimitives.prodPredList, nat_div_eq, nat_mul_eq, nat_sub_eq]
+      simp only [NumberTheory.ReflectivePrimitives.prodPredList, nat_div_eq, nat_mul_eq, nat_sub_eq]
       exact Nat.mul_div_cancel_left _ hpm1_pos
     remLen_eq := by
       rw [hv.remLen_eq]

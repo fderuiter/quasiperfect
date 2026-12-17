@@ -34,7 +34,7 @@ quasiperfect number (QPN) impossibility.
 namespace UALBF.Certificate.FarkasLP
 
 open UALBF
-open UALBF.Pure.EulerProduct
+open NumberTheory.EulerProduct
 open UALBF.QPN.BasicProperties
 open Finset
 

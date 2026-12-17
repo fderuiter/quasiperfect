@@ -517,7 +517,7 @@ theorem positive_multi_witness_pocklington_193 :
 
 /-- Positive kernel theorem: `193` is prime via Layer 1 `checkPrimalityCert_sound`. -/
 theorem prime_193_via_multi_pocklington : Nat.Prime 193 :=
-  UALBF.Pure.PrimalityCert.checkPrimalityCert_sound sampleMultiWitnessPocklington193
+  NumberTheory.PrimalityCert.checkPrimalityCert_sound sampleMultiWitnessPocklington193
     positive_multi_witness_pocklington_193
 
 /-- Valid multi-witness BLS (`F^3 > n - 1`, `r > f`) certificate for `211` using distinct bases
@@ -532,7 +532,7 @@ theorem positive_multi_witness_bls_211 :
 
 /-- Positive kernel theorem: `211` is prime via Layer 1 `checkPrimalityCert_sound`. -/
 theorem prime_211_via_multi_bls : Nat.Prime 211 :=
-  UALBF.Pure.PrimalityCert.checkPrimalityCert_sound sampleMultiWitnessBls211
+  NumberTheory.PrimalityCert.checkPrimalityCert_sound sampleMultiWitnessBls211
     positive_multi_witness_bls_211
 
 /-- Negative kernel test: forged multi-witness Pocklington certificate for composite `195` is rejected. -/

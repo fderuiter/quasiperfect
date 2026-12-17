@@ -20,9 +20,9 @@ geometric-sum equation `(x^(2a+1) - 1) / (x - 1) = y^2` for ANY integer `x ≥ 2
   `ljunggren_sigma_prime_pow_exists_odd_val_prime`: backward-compatible prime-power corollaries.
 -/
 
-namespace UALBF.Pure.Ljunggren
+namespace NumberTheory.Ljunggren
 
-open UALBF UALBF.Pure.Arithmetic
+open NumberTheory.Arithmetic
 
 /-- Geometric sum `1 + x + x^2 + ... + x^(n - 1) = (x^n - 1) / (x - 1)` for `x ≥ 2`. -/
 def geomSum (x n : ℕ) : ℕ :=
@@ -474,4 +474,4 @@ theorem ljunggren_sigma_prime_pow_exists_odd_val_prime {p a : ℕ}
     rw [ht, show (t + t) / 2 = t by omega, ← pow_add]
   exact hne ((ljunggren_sigma_prime_pow_isSquare_iff hp ha).mp hsq)
 
-end UALBF.Pure.Ljunggren
+end NumberTheory.Ljunggren

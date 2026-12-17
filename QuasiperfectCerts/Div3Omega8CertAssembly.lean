@@ -86,7 +86,7 @@ import QuasiperfectCerts.Div3Omega8CertShard78
 namespace UALBF.QPN.Div3Omega8.Div3Omega8Cert
 
 open UALBF.QPN.Div3Omega8
-open UALBF.Pure.ReflectivePrimitives (btreeToList BTreeAll btreeAll_toList)
+open NumberTheory.ReflectivePrimitives (btreeToList BTreeAll btreeAll_toList)
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 4000000
@@ -220,12 +220,12 @@ private theorem findShardSpec_toList_of_lookup_aux (lo hi : Option Nat) (t : BTr
     (hid : (spec.shardId == id) = true) :
     findShardSpec (btreeToList t) id = some spec := by
   induction t generalizing lo hi with
-  | empty => simp [lookupBTree, UALBF.Pure.ReflectivePrimitives.lookupBTree] at hlook
+  | empty => simp [lookupBTree, NumberTheory.ReflectivePrimitives.lookupBTree] at hlook
   | node k s l r ihl ihr =>
     simp only [isValidSpecBSTAux, Bool.and_eq_true] at hvalid
     rcases hvalid with ⟨⟨⟨⟨hkey, hlo⟩, hhi⟩, hl⟩, hr⟩
     have hkey_eq : shardKey s.shardId = k := Nat.eq_of_beq_eq_true hkey
-    simp only [lookupBTree, UALBF.Pure.ReflectivePrimitives.lookupBTree, Bool.cond_eq_ite] at hlook
+    simp only [lookupBTree, NumberTheory.ReflectivePrimitives.lookupBTree, Bool.cond_eq_ite] at hlook
     split at hlook
     · rename_i heq_k
       injection hlook with hs
