@@ -1086,9 +1086,10 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "scripts/check_readme_humanization.py",
         "check_lean_fmt.sh",
         "markdownlint-cli2",
-        "node scripts/capture-readme-assets.ts --check-svg-only",
     ):
         assert expected_check in lint_block
+    assert "capture-readme-assets.ts" not in lint_block
+    assert "if [ -f manifest.json ]" not in lint_block
 
     # lean job runs when core == 'true' || paper == 'true' and enforces strict Lean 4 gates
     lean_block = content[lean_idx:fe_static_idx]
@@ -1110,6 +1111,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "uses: ./.github/actions/setup-node" in fe_static_block
     assert "node scripts/capture-readme-assets.ts --check-svg-only" in fe_static_block
     assert "tool: biome@2.5.0" in fe_static_block
+    assert "working-directory: site-audit" in fe_static_block
     assert "npm run lint" in fe_static_block
     assert "npm run typecheck" in fe_static_block
     assert "npm run build" in fe_static_block
