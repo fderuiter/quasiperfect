@@ -16,7 +16,11 @@
 *.js diff=javascript
 *.mjs diff=javascript
 
-# Unordered append-only Lean root import registry (lake build UALBF validates all imports)
+# Unordered append-only Lean root import registries (lake build validates all imports)
+NumberTheory.lean merge=union
+Quasiperfect.lean merge=union
+QuasiperfectCerts.lean merge=union
+Search.lean merge=union
 ualbf-project/lean4-proofs/UALBF.lean merge=union
 
 # Mark generated manifests, specifications, and telemetry artifacts to reduce PR diff noise
