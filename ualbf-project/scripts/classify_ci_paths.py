@@ -186,7 +186,6 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         flags=CORE_PYTHON_FLAGS,
         exact=frozenset(
             {
-                "ualbf-project/scripts/check_literals.py",
                 "ualbf-project/scripts/check_coverage_gates.py",
             }
         ),

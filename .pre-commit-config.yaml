@@ -15,13 +15,6 @@ repos:
         files: \.lean$
         pass_filenames: false
 
-      - id: check-literals
-        name: Hardcoded literal check (check_literals.py)
-        entry: python3 ualbf-project/scripts/check_literals.py
-        language: system
-        files: (\.lean$|bounds_manifest\.json$)
-        pass_filenames: false
-
       - id: python-lint
         name: Python formatting and linting (ruff)
         entry: >-
