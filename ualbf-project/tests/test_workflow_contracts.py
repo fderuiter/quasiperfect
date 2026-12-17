@@ -1226,6 +1226,14 @@ def test_ci_workflow_concurrency_contract() -> None:
         "ci.yml must define a top-level concurrency mapping"
     )
 
+    jobs = ci_doc.get("jobs")
+    assert isinstance(jobs, dict) and jobs
+    for job_id, job_cfg in jobs.items():
+        assert isinstance(job_cfg, dict)
+        assert "concurrency" not in job_cfg, (
+            f"ci.yml.{job_id} must not define a job-level concurrency override"
+        )
+
     group = concurrency.get("group")
     assert isinstance(group, str) and group.strip(), (
         "ci.yml concurrency.group must be a non-empty string"
