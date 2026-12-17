@@ -820,3 +820,40 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         ).returncode
         != 0
     )
+
+
+def test_ci_workflow_concurrency_event_and_ref_scoping() -> None:
+    """Verify ci.yml scopes concurrency by event and ref without github.run_id and only cancels PRs."""
+    repo_root = Path(__file__).resolve().parents[2]
+    workflow_path = repo_root / ".github" / "workflows" / "ci.yml"
+    content = workflow_path.read_text(encoding="utf-8")
+
+    # Only a single top-level concurrency block should exist and never fall back to github.run_id
+    all_concurrency_blocks = re.findall(
+        r"^[ \t]*concurrency:\n((?:[ \t]+[^\n]+\n)+)", content, flags=re.MULTILINE
+    )
+    assert len(all_concurrency_blocks) == 1
+    for block in all_concurrency_blocks:
+        assert "github.run_id" not in block
+
+    top_concurrency_match = re.search(
+        r"^concurrency:\n((?:  [^\n]+\n)+)", content, flags=re.MULTILINE
+    )
+    assert top_concurrency_match is not None
+    top_concurrency_block = top_concurrency_match.group(1)
+
+    expected_group = (
+        "  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' "
+        "&& format('pr-{0}', github.event.pull_request.number) "
+        "|| format('{0}-{1}', github.event_name, github.ref) }}\n"
+    )
+    assert expected_group in top_concurrency_block
+    assert "format('pr-{0}', github.event.pull_request.number)" in top_concurrency_block
+    assert "format('{0}-{1}', github.event_name, github.ref)" in top_concurrency_block
+    assert "github.run_id" not in top_concurrency_block
+
+    assert (
+        "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
+        in top_concurrency_block
+    )
+    assert "cancel-in-progress: true" not in top_concurrency_block
