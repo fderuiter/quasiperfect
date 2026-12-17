@@ -50,10 +50,10 @@ namespace UALBF.QPN.LargestPrimeFactor
 
 open UALBF
 open UALBF.Engine.SieveSoundness
-open UALBF.Pure.Arithmetic
-open UALBF.Pure.DiophantinePower
-open UALBF.Pure.RationalBounds
-open UALBF.Pure.Zsigmondy
+open NumberTheory.Arithmetic
+open NumberTheory.DiophantinePower
+open NumberTheory.RationalBounds
+open NumberTheory.Zsigmondy
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.HagisCohen

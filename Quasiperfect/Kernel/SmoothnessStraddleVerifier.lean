@@ -53,7 +53,7 @@ Zero `sorry`, zero custom `axiom`, and zero `native_decide`.
 namespace UALBF.QPN.SmoothnessStraddle
 
 open UALBF
-open UALBF.Pure.ReflectivePrimitives hiding cond_eq_ite
+open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.HagisCohen
@@ -67,10 +67,10 @@ open UALBF.QPN.ValuationOrderCert
 /-! ### Part 1: Soundness of Pure-Kernel Primality, Compositeness, and Fast Sigma -/
 
 lemma not_prime_of_isComposite {n : ℕ} (h : isComposite n = true) : ¬ n.Prime :=
-  UALBF.Pure.ReflectivePrimitives.not_prime_of_isComposite h
+  NumberTheory.ReflectivePrimitives.not_prime_of_isComposite h
 
 lemma prime_of_isPrimeBool {q : ℕ} (h : isPrimeBool q = true) : q.Prime :=
-  UALBF.Pure.ReflectivePrimitives.prime_of_isPrimeBool h
+  NumberTheory.ReflectivePrimitives.prime_of_isPrimeBool h
 
 private lemma sigma_prime_pow_mul_pred {p : ℕ} (hp : p.Prime) (e : ℕ) :
     sigma (p ^ e) * (p - 1) = p ^ (e + 1) - 1 := by
@@ -106,7 +106,7 @@ lemma sigmaPPFast_mul_eq_sigma {p e : ℕ} (hp : p.Prime) :
 /-! ### Part 2: Pool Completeness Soundness -/
 
 private lemma mem_of_memNat {x : ℕ} {xs : List ℕ} (h : memNat x xs = true) : x ∈ xs :=
-  UALBF.Pure.ReflectivePrimitives.memNat_iff.mp h
+  NumberTheory.ReflectivePrimitives.memNat_iff.mp h
 
 private lemma strictlyIncreasing_props {lo : ℕ} {xs : List ℕ}
     (h : isStrictlyIncreasingFrom lo xs = true) :
@@ -189,7 +189,7 @@ private lemma checkFloorTable_mem {table : List PrimeFloorEntry}
   | nil => simp
   | cons hd tl ih =>
     unfold checkFloorTable at h
-    rw [Pure.ReflectivePrimitives.cond_eq_ite] at h
+    rw [NumberTheory.ReflectivePrimitives.cond_eq_ite] at h
     split at h
     · rename_i hhd
       intro e he
@@ -306,22 +306,22 @@ lemma minExpFor_sound {N p : ℕ} {has3 : Bool}
 lemma prodList_eq_finset {xs : List ℕ} (hnodup : xs.Nodup) :
     prodList xs = ∏ p ∈ xs.toFinset, p := by
   induction xs with
-  | nil => simp [Pure.ReflectivePrimitives.prodList]
+  | nil => simp [NumberTheory.ReflectivePrimitives.prodList]
   | cons p ps ih =>
     have hnot : p ∉ ps := (List.nodup_cons.mp hnodup).1
     have hnd : ps.Nodup := (List.nodup_cons.mp hnodup).2
-    simp only [Pure.ReflectivePrimitives.prodList, nat_mul_eq, List.toFinset_cons]
+    simp only [NumberTheory.ReflectivePrimitives.prodList, nat_mul_eq, List.toFinset_cons]
     rw [Finset.prod_insert (by simpa using hnot)]
     exact congrArg (p * ·) (ih hnd)
 
 lemma prodPredList_eq_finset {xs : List ℕ} (hnodup : xs.Nodup) :
     prodPredList xs = ∏ p ∈ xs.toFinset, (p - 1) := by
   induction xs with
-  | nil => simp [Pure.ReflectivePrimitives.prodPredList]
+  | nil => simp [NumberTheory.ReflectivePrimitives.prodPredList]
   | cons p ps ih =>
     have hnot : p ∉ ps := (List.nodup_cons.mp hnodup).1
     have hnd : ps.Nodup := (List.nodup_cons.mp hnodup).2
-    simp only [Pure.ReflectivePrimitives.prodPredList, nat_mul_eq, nat_sub_eq, List.toFinset_cons]
+    simp only [NumberTheory.ReflectivePrimitives.prodPredList, nat_mul_eq, nat_sub_eq, List.toFinset_cons]
     rw [Finset.prod_insert (by simpa using hnot)]
     exact congrArg ((p - 1) * ·) (ih hnd)
 
@@ -364,7 +364,7 @@ lemma lNumOfFast_eq {N : ℕ} {entries : List Entry} (hv : ValidEntries N entrie
       exp_even := fun e he => hv.exp_even e (by simp [he])
     }
     simp only [lNumOfFast, lNumOf, UALBF.QPN.ReflectiveCertCore.lNumOf, nat_mul_eq,
-      sigmaPPFast_eq_sigma hp, UALBF.Pure.ReflectivePrimitives.sigmaPP_eq_sigma hp, ih hv']
+      sigmaPPFast_eq_sigma hp, NumberTheory.ReflectivePrimitives.sigmaPP_eq_sigma hp, ih hv']
 
 lemma uNumOfFast_eq {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
     uNumOfFast entries = uNumOf entries := by
@@ -380,7 +380,7 @@ lemma uNumOfFast_eq {N : ℕ} {entries : List Entry} (hv : ValidEntries N entrie
       exp_even := fun e he => hv.exp_even e (by simp [he])
     }
     simp only [uNumOfFast, uNumOf, UALBF.QPN.ReflectiveCertCore.uNumOf, nat_mul_eq,
-      sigmaPPFast_eq_sigma hp, UALBF.Pure.ReflectivePrimitives.sigmaPP_eq_sigma hp, ih hv']
+      sigmaPPFast_eq_sigma hp, NumberTheory.ReflectivePrimitives.sigmaPP_eq_sigma hp, ih hv']
 
 lemma lNumOf_lDenOf_le {N : ℕ} {entries : List Entry} (hv : ValidEntries N entries) :
     lNumOf entries * prodPow N (entries.map (·.p)).toFinset ≤
@@ -871,7 +871,7 @@ private lemma euler_floor_contra {N uNum uDen : ℕ} {chosen rest : List ℕ}
       _ = N * (uNum * prodList rest) := by rw [← hps]
   rw [h_qpn.2] at hcomb
   have hpos : 0 < uDen * prodPredList rest :=
-    Nat.mul_pos hu_pos (Pure.ReflectivePrimitives.prodPredList_pos (fun q hq => (hrest_pr q hq).two_le))
+    Nat.mul_pos hu_pos (NumberTheory.ReflectivePrimitives.prodPredList_pos (fun q hq => (hrest_pr q hq).two_le))
   have _ := hchosen_nd
   have _ := hdisj
   nlinarith
@@ -892,7 +892,7 @@ lemma euler_ceil_contra {N : ℕ} {chosen : List ℕ} {has3 : Bool}
   have hpref := prefix_euler_prod_le_totient_ratio hN_gt1 hsub
   rw [euler_prod_rat_eq hchosen_nd hpr] at hpref
   have hden_pos : (0 : ℚ) < (prodPredList chosen : ℚ) := by
-    exact_mod_cast Pure.ReflectivePrimitives.prodPredList_pos (fun q hq => (hpr q hq).two_le)
+    exact_mod_cast NumberTheory.ReflectivePrimitives.prodPredList_pos (fun q hq => (hpr q hq).two_le)
   cases has3 with
   | true =>
     have htot := qpn_totient_bound_div_3 h_qpn (h3 rfl)
@@ -1172,11 +1172,11 @@ private lemma validDFSState_exclude {N p : ℕ}
     eDen_eq := hv.eDen_eq
     sufNum_eq := by
       rw [hv.sufNum_eq]
-      simp only [Pure.ReflectivePrimitives.prodList, nat_div_eq, nat_mul_eq]
+      simp only [NumberTheory.ReflectivePrimitives.prodList, nat_div_eq, nat_mul_eq]
       exact Nat.mul_div_cancel_left _ hp_pos
     sufDen_eq := by
       rw [hv.sufDen_eq]
-      simp only [Pure.ReflectivePrimitives.prodPredList, nat_div_eq, nat_mul_eq, nat_sub_eq]
+      simp only [NumberTheory.ReflectivePrimitives.prodPredList, nat_div_eq, nat_mul_eq, nat_sub_eq]
       exact Nat.mul_div_cancel_left _ hpm1_pos
     remLen_eq := by
       rw [hv.remLen_eq]
@@ -1253,16 +1253,16 @@ private lemma validDFSState_include_gen {N p uP uQ lP lQ : ℕ}
     v3f_has3 := hv3f'
     v7f_has7 := hv7f'
     count_eq := by simp [hv.count_eq]
-    eNum_eq := by simp only [Pure.ReflectivePrimitives.prodList, nat_mul_eq, hv.eNum_eq, mul_comm]
+    eNum_eq := by simp only [NumberTheory.ReflectivePrimitives.prodList, nat_mul_eq, hv.eNum_eq, mul_comm]
     eDen_eq := by
-      simp only [Pure.ReflectivePrimitives.prodPredList, nat_mul_eq, nat_sub_eq, hv.eDen_eq, mul_comm]
+      simp only [NumberTheory.ReflectivePrimitives.prodPredList, nat_mul_eq, nat_sub_eq, hv.eDen_eq, mul_comm]
     sufNum_eq := by
       rw [hv.sufNum_eq]
-      simp only [Pure.ReflectivePrimitives.prodList, nat_div_eq, nat_mul_eq]
+      simp only [NumberTheory.ReflectivePrimitives.prodList, nat_div_eq, nat_mul_eq]
       exact Nat.mul_div_cancel_left _ hp_pos
     sufDen_eq := by
       rw [hv.sufDen_eq]
-      simp only [Pure.ReflectivePrimitives.prodPredList, nat_div_eq, nat_mul_eq, nat_sub_eq]
+      simp only [NumberTheory.ReflectivePrimitives.prodPredList, nat_div_eq, nat_mul_eq, nat_sub_eq]
       exact Nat.mul_div_cancel_left _ hpm1_pos
     remLen_eq := by
       rw [hv.remLen_eq]

@@ -23,7 +23,7 @@ in `NumberTheory/ABCConjecture.lean`):
    for all `D > 0, n > 12`) with the complex case (`D < 0, n > 30`).
 -/
 
-namespace UALBF.Pure.BHV
+namespace NumberTheory.BHV
 
 /-- **Unconditional Complex BHV Size Criterion**: for any coprime complex Lucas pair `(P, Q)`
     with `D = P² - 4Q < 0`, `n ≥ 4`, `n ≠ 6`, if `(lucasCyclotomic n P Q).natAbs > n`, then
@@ -50,6 +50,7 @@ theorem bhv_complex_of_cyclotomic_gt_rad {P Q : ℤ}
 /-- Analytic Baker/Thue/Chabauty cyclotomic lower bound of Bilu–Hanrot–Voutier (2001) for
     complex Lucas pairs (`D < 0`, `n > 30`). Stated as an explicit `Prop` hypothesis rather
     than a custom `axiom` (mirroring `ABCConjectureStatement`). -/
+@[conditional_hypothesis]
 def BHVComplexCyclotomicBound : Prop :=
   ∀ (P Q : ℤ) (n : ℕ),
     IsCoprime P Q → P ≠ 0 → Q ≠ 0 → lucasDisc P Q < 0 → 30 < n →
@@ -57,7 +58,7 @@ def BHVComplexCyclotomicBound : Prop :=
 
 /-- **Complex BHV Theorem (`D < 0`, `n > 30`)**: assuming `BHVComplexCyclotomicBound`, every
     coprime non-degenerate complex Lucas sequence has a primitive prime divisor for `n > 30`. -/
-@[ualbf_core_theorem]
+@[ualbf_conjectural_theorem]
 theorem bhv_complex_primitive_divisor (hBHV : BHVComplexCyclotomicBound)
     {P Q : ℤ} (hcop : IsCoprime P Q) (hP : P ≠ 0) (hQ : Q ≠ 0) (hD : lucasDisc P Q < 0)
     {n : ℕ} (hn : 30 < n) :
@@ -67,7 +68,7 @@ theorem bhv_complex_primitive_divisor (hBHV : BHVComplexCyclotomicBound)
 /-- **Unified Bilu–Hanrot–Voutier Theorem (`n > 30`, arbitrary `D ≠ 0`)**:
     Combines unconditional Carmichael (1913) for `D > 0` with `BHVComplexCyclotomicBound`
     for `D < 0`. -/
-@[ualbf_core_theorem]
+@[ualbf_conjectural_theorem]
 theorem bhv_general_primitive_divisor (hBHV : BHVComplexCyclotomicBound)
     {P Q : ℤ} (hcop : IsCoprime P Q) (hP : P ≠ 0) (hQ : Q ≠ 0) (hD : lucasDisc P Q ≠ 0)
     {n : ℕ} (hn : 30 < n) :
@@ -76,4 +77,4 @@ theorem bhv_general_primitive_divisor (hBHV : BHVComplexCyclotomicBound)
   · exact bhv_complex_primitive_divisor hBHV hcop hP hQ hD_neg hn
   · exact carmichael_primitive_divisor hcop hP hQ hD_pos (by omega)
 
-end UALBF.Pure.BHV
+end NumberTheory.BHV

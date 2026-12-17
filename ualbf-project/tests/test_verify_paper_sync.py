@@ -544,7 +544,7 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
                     {
                         "theorems": [
                             {
-                                "name": "UALBF.Pure.Zsigmondy.sigma_prime_pow_omega_ge_tau_sub_one",
+                                "name": "NumberTheory.Zsigmondy.sigma_prime_pow_omega_ge_tau_sub_one",
                                 "file": "UALBF/Pure/Zsigmondy.lean",
                                 "status": "proven",
                                 "checksum": "a" * 64,

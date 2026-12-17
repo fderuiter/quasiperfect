@@ -20,7 +20,7 @@ namespace UALBF.QPN.BasicProperties
 
 open Finset Nat
 open UALBF
-open UALBF.Pure.Arithmetic
+open NumberTheory.Arithmetic
 
 /--
   Parity of σ(N).
@@ -60,7 +60,29 @@ lemma square_qpn_parity_obstruction {m : ℕ} (h_qpn : IsQuasiperfect (m^2)) (he
     rw [←hm_sq]
     exact h1
 
-  have h_dvd : (2 ^ (2 * e + 1) - 1) ∣ (u ^ 2 + 1) := qpn_sq_divisibility e u hu_odd h_sigma
+  have h_dvd : (2 ^ (2 * e + 1) - 1) ∣ (u ^ 2 + 1) := by
+    have hc := coprime_two_pow_sq_odd_even e u hu_odd
+    have h_sigma_mul : sigma (2 ^ (2 * e) * u ^ 2) = sigma (2 ^ (2 * e)) * sigma (u ^ 2) := by
+      unfold sigma
+      exact Nat.Coprime.sum_divisors_mul hc
+    rw [sigma_two_pow_eq_sum, geom_sum_two_eq] at h_sigma_mul
+    have h_sub_sigma : (2 ^ (2 * e + 1) - 1) * sigma (u ^ 2) = 2 * (2 ^ (2 * e) * u ^ 2) + 1 := by
+      calc (2 ^ (2 * e + 1) - 1) * sigma (u ^ 2) = sigma (2 ^ (2 * e) * u ^ 2) := h_sigma_mul.symm
+           _ = 2 * (2 ^ (2 * e) * u ^ 2) + 1 := h_sigma
+    have h_expand : 2 * (2 ^ (2 * e) * u ^ 2) = 2 ^ (2 * e + 1) * u ^ 2 := by ring
+    rw [h_expand] at h_sub_sigma
+    set M := 2 ^ (2 * e + 1) - 1
+    have hM_add : M + 1 = 2 ^ (2 * e + 1) := by
+      have _hM_pos : 2 ^ (2 * e + 1) ≥ 1 := Nat.one_le_pow' (2 * e + 1) 1
+      omega
+    have _h_alg : M * sigma (u ^ 2) = M * u ^ 2 + (u ^ 2 + 1) := by
+      calc M * sigma (u ^ 2) = 2 ^ (2 * e + 1) * u ^ 2 + 1 := h_sub_sigma
+           _ = (M + 1) * u ^ 2 + 1 := by rw [← hM_add]
+           _ = M * u ^ 2 + u ^ 2 + 1 := by ring
+    have h_diff : u ^ 2 + 1 = M * (sigma (u ^ 2) - u ^ 2) := by
+      rw [Nat.mul_sub_left_distrib]
+      omega
+    exact ⟨sigma (u ^ 2) - u ^ 2, h_diff⟩
 
   have h_mod : (2 ^ (2 * e + 1) - 1) % 4 = 3 := by
     have h_pow_ge : 2 * e + 1 ≥ 2 := by omega

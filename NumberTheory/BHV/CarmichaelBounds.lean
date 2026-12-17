@@ -14,7 +14,7 @@ Helper lemmas for `NumberTheory/BHV/Carmichael.lean`:
 6. `lucasCyclotomicAux`: computable cyclotomic factor for positive-`U` sequences.
 -/
 
-namespace UALBF.Pure.BHV
+namespace NumberTheory.BHV
 
 open Polynomial
 open scoped ArithmeticFunction.Moebius
@@ -461,4 +461,4 @@ lemma eight_mul_le_35_totient {n : ℕ} (_hn : 1 ≤ n)
     Finset.prod_pos fun p hp => (Nat.prime_of_mem_primeFactors hp).pos
   nlinarith
 
-end UALBF.Pure.BHV
+end NumberTheory.BHV

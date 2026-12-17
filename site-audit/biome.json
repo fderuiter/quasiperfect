@@ -2,6 +2,13 @@
   "$schema": "https://biomejs.dev/schemas/2.5.0/schema.json",
   "extends": ["../site/biome.json"],
   "files": {
-    "includes": ["playwright.config.mjs", "scripts/**/*.mjs", "tests/**/*.mjs", "!node_modules", "!reports"]
+    "includes": [
+      "playwright.config.mjs",
+      "scripts/**/*.mjs",
+      "tests/**/*.mjs",
+      "**/scripts/capture-readme-assets.ts",
+      "!node_modules",
+      "!reports"
+    ]
   }
 }

@@ -7,9 +7,11 @@ import Quasiperfect.BaselineLowerBound
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
 import Quasiperfect.CofactorIdentity
+import Quasiperfect.Constants
 import Quasiperfect.Coprime15Omega16Cert
 import Quasiperfect.Coprime3Omega8Cert
 import Quasiperfect.Coprime3Omega9Cert
+import Quasiperfect.Fixed64
 import Quasiperfect.HagisCohen
 import Quasiperfect.HagisCohenCert
 import Quasiperfect.HagisCohenCert1

@@ -12,11 +12,11 @@ import NumberTheory.Attributes
 # Core Number Theory Definitions
 
 Foundational definitions shared across all layers of the proof library:
-`sigma`, `abundancy_index`, `ExactValuation`, `AxiomaticBound`, and
-the `Bipartition` structure. Zero `IsQuasiperfect` hypotheses live here.
+`sigma`, `abundancy_index`, and `ExactValuation`. Zero `IsQuasiperfect`
+hypotheses or search-engine structures live here.
 -/
 
-namespace UALBF
+namespace NumberTheory
 
 open Finset
 open Nat
@@ -51,18 +51,4 @@ theorem abundancy_index_mul {n m : ℕ} (h : n.Coprime m) :
 def ExactValuation (p e n : ℕ) : Prop :=
   p^e ∣ n ∧ ¬(p^(e+1) ∣ n)
 
-/-- A wrapper to explicitly annotate and track axiomatic bounds originating from historical literature. -/
-def AxiomaticBound (_ref : String) (P : Prop) : Prop := P
-
-/-- Structure representing the Prefix-Suffix bipartition of the search space.
-    This is purely algebraic: it captures that N factors as N_L * N_R with coprime,
-    positive components. No QPN assumption is required. -/
-structure Bipartition where
-  N : ℕ
-  N_L : ℕ
-  N_R : ℕ
-  h_mul : N = N_L * N_R
-  h_pos : N_L > 0 ∧ N_R > 0
-  h_coprime : N_L.Coprime N_R
-
-end UALBF
+end NumberTheory

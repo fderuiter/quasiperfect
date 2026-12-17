@@ -24,9 +24,9 @@ Zsigmondy 1892) for ALL coprime integers `1 ≤ b < a` and ALL indices `n ≥ 2`
 ZERO `IsQuasiperfect` hypotheses.
 -/
 
-namespace UALBF.Pure.BHV
+namespace NumberTheory.BHV
 
-open UALBF UALBF.Pure.Cyclotomic UALBF.Pure.Zsigmondy
+open NumberTheory.Cyclotomic NumberTheory.Zsigmondy
 open Finset Nat Polynomial
 
 private lemma not_dvd_b_of_dvd_homog {a b n q : ℕ}
@@ -478,4 +478,4 @@ theorem bhv_split_real_bounded_primes_tail_bound {a b n B : ℕ}
   obtain ⟨q, hprim, hmod⟩ := bhv_split_real_primitive_divisor hb hab hcop hn hn_odd
   exact lt_of_lt_of_le (lt_of_prime_mod_eq_one hprim.1 hmod) (hbound q hprim.1 hprim.2.1)
 
-end UALBF.Pure.BHV
+end NumberTheory.BHV

@@ -52,6 +52,7 @@ NONE_FLAGS = PipelineFlags(
     core=False, python=False, paper=False, frontend_static=False, frontend_full=False
 )
 FRONTEND_ONLY_FLAGS = PipelineFlags(frontend_static=True, frontend_full=True)
+FRONTEND_STATIC_ONLY_FLAGS = PipelineFlags(frontend_static=True)
 CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS = PipelineFlags(
     core=True, python=True, paper=True, frontend_static=True, frontend_full=False
 )
@@ -125,6 +126,11 @@ ROUTING_RULES: tuple[PathRule, ...] = (
             "site/",
             "site-audit/",
         ),
+    ),
+    PathRule(
+        name="frontend_static_only",
+        flags=FRONTEND_STATIC_ONLY_FLAGS,
+        exact=frozenset({"scripts/capture-readme-assets.ts"}),
     ),
     PathRule(
         name="lean_and_frontend_manifests",
@@ -209,11 +215,13 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         flags=PYTHON_ONLY_FLAGS,
         exact=frozenset(
             {
+                ".github/dependabot.yml",
                 ".github/workflows/pages.yml",
                 ".github/workflows/auto-merge.yml",
                 ".github/workflows/cancel-closed-pr-ci.yml",
                 ".github/workflows/cancel-closed-pr-auto-merge.yml",
                 ".github/workflows/readme-maintenance.yml",
+                ".pre-commit-config.yaml",
                 "pyproject.toml",
                 "ualbf-project/reference_search.py",
                 "ualbf-project/scripts/auto_merge_policy.py",
@@ -234,21 +242,20 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         exact=frozenset(
             {
                 "LICENSE",
-                "scripts/capture-readme-assets.ts",
                 "ualbf.code-workspace",
                 "ualbf-project/.gitignore",
                 ".gitignore",
                 ".gitattributes",
                 ".github/CODEOWNERS",
-                ".github/dependabot.yml",
-                ".pre-commit-config.yaml",
                 ".yamllint.yml",
+                ".markdownlint.json",
             }
         ),
         prefixes=(
             ".devcontainer/",
             ".vscode/",
             ".jules/",
+            ".github/tools/markdownlint/",
             "docs/assets/",
             "ualbf-project/prototypes/",
         ),

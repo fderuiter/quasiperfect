@@ -14,7 +14,7 @@ For an arbitrary coprime Lucas pair `(P, Q) ∈ ℤ²` with `D = P² - 4Q ≠ 0`
    implies `IsPrimitivePrimeDivisor P Q n q`.
 -/
 
-namespace UALBF.Pure.BHV
+namespace NumberTheory.BHV
 
 open Polynomial
 
@@ -244,4 +244,4 @@ theorem isPrimitive_of_dvd_lucasCyclotomic_not_dvd {P Q : ℤ}
   have hm0 : (m : ZMod q) = 0 := (mul_eq_zero.mp hUm_zmod).resolve_right (pow_ne_zero _ hr0)
   exact hq_ndvd_m ((ZMod.natCast_eq_zero_iff m q).mp hm0)
 
-end UALBF.Pure.BHV
+end NumberTheory.BHV

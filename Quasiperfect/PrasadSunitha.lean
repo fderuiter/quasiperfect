@@ -7,7 +7,7 @@ import NumberTheory.Cyclotomic
 import NumberTheory.EulerProduct
 import Search.SieveSoundness
 import Mathlib.Data.Nat.Factorization.Basic
-import NumberTheory.Constants
+import Quasiperfect.Constants
 import Quasiperfect.HagisCohenCert
 import Quasiperfect.Coprime3Omega8Cert
 import Quasiperfect.Coprime15Omega16Cert
@@ -16,10 +16,10 @@ namespace UALBF.QPN.PrasadSunitha
 open UALBF
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Valuation
-open UALBF.Pure.Zsigmondy
+open NumberTheory.Zsigmondy
 open UALBF.QPN.Obstruction
-open UALBF.Pure.RationalBounds
-open UALBF.Pure.Cyclotomic
+open NumberTheory.RationalBounds
+open NumberTheory.Cyclotomic
 
 
 theorem qpn_coprime_15_primes_ge_7 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_coprime : N.Coprime 15) : ∀ p ∈ N.primeFactors, p ≥ 7 := by
@@ -179,21 +179,21 @@ private lemma sigma_pp_mod_4_special {N p : ℕ} (h_qpn : IsQuasiperfect N)
     `(∑ p ∈ N.primeFactors, χ₁₆ (σ(p^(v_p(N))))) % 4 = 1`. -/
 @[ualbf_core_theorem]
 theorem qpn_mod16_conservation {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    (∑ p ∈ N.primeFactors, UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 = 1 := by
+    (∑ p ∈ N.primeFactors, NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 = 1 := by
   have h_sigma_prod : sigma N = ∏ p ∈ N.primeFactors, sigma (p ^ (N.factorization p)) := by
     have h1 := UALBF.QPN.HagisCohen.sigma_prodPow (N := N) (T := N.primeFactors) Finset.Subset.rfl
     rw [UALBF.QPN.HagisCohen.prodPow_full h_qpn.1.ne'] at h1
     exact h1
   have h_chi_prod :
-      UALBF.Pure.Arithmetic.chi16 (sigma N) =
-        (∑ p ∈ N.primeFactors, UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 := by
+      NumberTheory.Arithmetic.chi16 (sigma N) =
+        (∑ p ∈ N.primeFactors, NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 := by
     rw [h_sigma_prod]
-    exact UALBF.Pure.Arithmetic.prod_mod_16_of_mod_8 N.primeFactors
+    exact NumberTheory.Arithmetic.prod_mod_16_of_mod_8 N.primeFactors
       (fun p => sigma (p ^ (N.factorization p)))
       (fun p hp => qpn_sigma_pp_mod_8 h_qpn hp)
   have h16 : sigma N % 16 = 3 := qpn_mod_16_eq_3 h_qpn
-  have hchi3 : UALBF.Pure.Arithmetic.chi16 (sigma N) = 1 := by
-    unfold UALBF.Pure.Arithmetic.chi16
+  have hchi3 : NumberTheory.Arithmetic.chi16 (sigma N) = 1 := by
+    unfold NumberTheory.Arithmetic.chi16
     rw [h16]
   omega
 
@@ -228,7 +228,7 @@ theorem qpn_odd_special_factors {N : ℕ} (h_qpn : IsQuasiperfect N) :
     Odd (specialFactors N).card := by
   have h_cons := qpn_mod16_conservation h_qpn
   have h_mod2 :
-      (∑ p ∈ N.primeFactors, UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 2 =
+      (∑ p ∈ N.primeFactors, NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 2 =
         (specialFactors N).card % 2 := by
     unfold specialFactors
     apply sum_mod_2_eq_card_filter
@@ -239,7 +239,7 @@ theorem qpn_odd_special_factors {N : ℕ} (h_qpn : IsQuasiperfect N) :
         sigma (p ^ (N.factorization p)) % 16 = 3 ∨
         sigma (p ^ (N.factorization p)) % 16 = 9 ∨
         sigma (p ^ (N.factorization p)) % 16 = 11 := by omega
-    unfold UALBF.Pure.Arithmetic.chi16
+    unfold NumberTheory.Arithmetic.chi16
     split_ifs at h4 ⊢ with h
     · rcases h16 with h1 | h3 | h9 | h11
       · omega
@@ -371,7 +371,7 @@ lemma qpn_prod_ratio_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
     rcases hp_cases with rfl | rfl
     · have h_eq : sigma 0 = 2 * 0 + 1 := h_qpn.2; revert h_eq; decide
     · have h_eq : sigma 1 = 2 * 1 + 1 := h_qpn.2; revert h_eq; decide
-  have h_decomp := UALBF.Pure.EulerProduct.totient_ratio_decomp hN_gt1
+  have h_decomp := NumberTheory.EulerProduct.totient_ratio_decomp hN_gt1
   have h_abund : abundancy_index N = 2 + 1 / (N : ℚ) := by
     have hn_cast_ne_zero : (N : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.ne_of_gt h_qpn.1)
     have h_sigma : sigma N = 2 * N + 1 := h_qpn.2

@@ -669,7 +669,7 @@ theorem checkLeaf_mod16Conservation_sound {zWitness : Option FactorizationWitnes
   have h16 : sigma N % 16 = 3 := UALBF.QPN.Obstruction.qpn_mod_16_eq_3 h_qpn
   have hcons :
       (∑ p ∈ N.primeFactors,
-        UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 = 1 :=
+        NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 = 1 :=
     UALBF.QPN.PrasadSunitha.qpn_mod16_conservation h_qpn
   unfold checkLeaf at hleaf
   cases hfs : ctx.fixedSuffix with
@@ -951,11 +951,11 @@ theorem checkLeaf_mod16Conservation_sound {zWitness : Option FactorizationWitnes
         hctx.prefix_coprime.disjoint_primeFactors
       have hsum_split :
           ∑ p ∈ N.primeFactors,
-            UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p))) =
+            NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p))) =
           (∑ p ∈ ctx.prefixProd.primeFactors,
-            UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) +
+            NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) +
           (∑ p ∈ (N / ctx.prefixProd).primeFactors,
-            UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) := by
+            NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) := by
         rw [hpf_union, Finset.sum_union hpf_disj]
       have hpref_sub : ctx.prefixProd.primeFactors ⊆ N.primeFactors := by
         rw [hpf_union]; exact Finset.subset_union_left
@@ -980,27 +980,27 @@ theorem checkLeaf_mod16Conservation_sound {zWitness : Option FactorizationWitnes
         rw [hprod]
         exact Finset.prod_congr rfl fun p hp => by rw [hfac_eq p hp]
       have hpref_chi_eq :
-          UALBF.Pure.Arithmetic.chi16 ctx.sigmaPrefix =
+          NumberTheory.Arithmetic.chi16 ctx.sigmaPrefix =
             (∑ p ∈ ctx.prefixProd.primeFactors,
-              UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 := by
+              NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 := by
         rw [hpref_sigma_prod]
-        exact UALBF.Pure.Arithmetic.prod_mod_16_of_mod_8 ctx.prefixProd.primeFactors
+        exact NumberTheory.Arithmetic.prod_mod_16_of_mod_8 ctx.prefixProd.primeFactors
           (fun p => sigma (p ^ (N.factorization p)))
           (fun p hp => UALBF.QPN.Valuation.qpn_sigma_pp_mod_8 h_qpn (hpref_sub hp))
       have hpref_chi_even :
           (∑ p ∈ ctx.prefixProd.primeFactors,
-            UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 2 = 0 := by
+            NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 2 = 0 := by
         have hmod16 : ctx.sigmaPrefix % 16 = 1 ∨ ctx.sigmaPrefix % 16 = 5 ∨
             ctx.sigmaPrefix % 16 = 9 ∨ ctx.sigmaPrefix % 16 = 13 := by omega
-        have hchi_even : UALBF.Pure.Arithmetic.chi16 ctx.sigmaPrefix % 2 = 0 := by
-          unfold UALBF.Pure.Arithmetic.chi16
+        have hchi_even : NumberTheory.Arithmetic.chi16 ctx.sigmaPrefix % 2 = 0 := by
+          unfold NumberTheory.Arithmetic.chi16
           rcases hmod16 with h | h | h | h <;> simp [h]
         omega
       have hsuff_chi_even :
           (∑ p ∈ (N / ctx.prefixProd).primeFactors,
-            UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 2 = 0 := by
+            NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 2 = 0 := by
         have hterm : ∀ p ∈ (N / ctx.prefixProd).primeFactors,
-            UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p))) % 2 = 0 := by
+            NumberTheory.Arithmetic.chi16 (sigma (p ^ (N.factorization p))) % 2 = 0 := by
           intro p hp
           have hpN : p ∈ N.primeFactors := hsuff_sub hp
           have hprime := Nat.prime_of_mem_primeFactors hpN
@@ -1020,7 +1020,7 @@ theorem checkLeaf_mod16Conservation_sound {zWitness : Option FactorizationWitnes
               sigma (p ^ (N.factorization p)) % 16 = 5 ∨
               sigma (p ^ (N.factorization p)) % 16 = 9 ∨
               sigma (p ^ (N.factorization p)) % 16 = 13 := by omega
-          unfold UALBF.Pure.Arithmetic.chi16
+          unfold NumberTheory.Arithmetic.chi16
           rcases hmod16 with h | h | h | h <;> simp [h]
         have hsum_even : ∀ (S : Finset ℕ) (f : ℕ → ℕ),
             (∀ x ∈ S, f x % 2 = 0) → (∑ x ∈ S, f x) % 2 = 0 := by
