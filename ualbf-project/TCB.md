@@ -18,14 +18,13 @@ Every theorem and certified lower bound in this repository is checked directly b
   - Pure-kernel Farkas-dual LP discharging and RUP/LRAT proof-compression certificates use the zero-Mathlib `Quasiperfect/Kernel/CompressionCore.lean` checkers paired with `Quasiperfect/Kernel/FarkasLP.lean` (`checkFarkasCert_sound`, `qpn_farkas_discharging_sound`) and `Quasiperfect/Kernel/LRATBridge.lean` (`checkLRAT_sound`, `lrat_qpn_refutation_sound`).
   - Pure-kernel sharded second-largest prime factor lower-bound certificates use the zero-Mathlib `Quasiperfect/Kernel/SecondLargestCore.lean` checkers paired with `Quasiperfect/Kernel/SecondLargestVerifier.lean` (`verifySecondLargestBoundSharded_sound`).
 
-## 2. Pure-Init Primality, Compositeness, and Sidecar Resolution Checkers
+## 2. Pure-Init Primality and Compositeness Checkers
 
 The verification pipeline does not treat any probabilistic Miller-Rabin sufficiency test as an active, trusted mathematical axiom (`is_axiomatic: false` in `bounds_manifest.json`).
 
 - **Pure-Init Witness Checkers & Soundness Theorems (`Quasiperfect/Kernel/WitnessCore.lean`, `Quasiperfect/Kernel/WitnessSoundness.lean`):**
   - `checkPrimalityCert` verifies recursive Pocklington (1914) and Brillhart-Lehmer-Selfridge (BLS 1975, `F^3 > n - 1`) primality certificates down to small-prime base cases, proved sound by `checkPrimalityCert_sound` (`checkPrimalityCert c = true → Nat.Prime (PrimalityCert.target c)`).
   - `checkCompositenessWitness` verifies arbitrary-precision divisor and Miller-Rabin compositeness witnesses at all bit widths, proved sound by `checkCompositenessWitness_sound` (`checkCompositenessWitness w = true → ¬ Nat.Prime w.candidate ∧ w.candidate > 1`).
-  - `checkSidecarResolution` and `checkSidecarResolutionBundle` (parameterized over an externally supplied `targetBound : Nat`) verify discharged unresolved-candidate and overflow sidecar records, proved sound by `checkSidecarResolution_sound` and `checkSidecarResolutionBundle_sound`.
 
 ## 3. Trusted Mathematical Axioms
 

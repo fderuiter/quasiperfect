@@ -128,7 +128,6 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
     'TCB.md §3',
     'checkPrimalityCert_sound',
     'checkCompositenessWitness_sound',
-    'checkSidecarResolutionBundle_sound',
   ];
   for (const citation of requiredCitations) {
     if (!raycastIslandSrc.includes(citation)) {
@@ -158,7 +157,7 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
     } else {
       const tcbSrc = fs.readFileSync(tcbMdPath, 'utf-8');
       for (const requiredMarker of [
-        '## 2. Pure-Init Primality, Compositeness, and Sidecar Resolution Checkers',
+        '## 2. Pure-Init Primality and Compositeness Checkers',
         'checkPrimalityCert_sound',
         'checkCompositenessWitness_sound',
       ]) {

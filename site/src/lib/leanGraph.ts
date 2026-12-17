@@ -120,25 +120,15 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
     summary:
       'Zero-Mathlib pure-kernel 7-prime reflective verifier types and executable sharded checker (checkSkeletonNode, checkDiv3Omega8).',
   },
-  'UALBF/Engine/Obstruction.lean': {
-    id: 'EngineObstruction',
-    summary:
-      'Modular sigma(N) obstruction wrappers for primes up to 43 and prime powers (5^6, 11^4, 13^6, 3^4*7^4, 17..43).',
-  },
   'UALBF/Certificate/Soundness.lean': {
     row: 3,
     summary:
-      'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedStreamCert_sound), removing Rust from the TCB.',
+      'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedCert_sound), removing Rust from the TCB.',
   },
   'UALBF/Certificate/WitnessSoundness.lean': {
     row: 5,
     summary:
-      'Soundness proofs for pure-Init primality (Pocklington/BLS), compositeness (divisor/MR), and sidecar resolution witness checkers.',
-  },
-  'UALBF/Certificate/StreamChecker.lean': {
-    row: 7,
-    summary:
-      'Zero-Mathlib pure streaming shard verifier state machine with explicit-stack O(depth) memory and soundness proof (runStream_sound).',
+      'Soundness proofs for pure-Init primality (Pocklington/BLS) and compositeness (divisor/MR) witness checkers.',
   },
 };
 
