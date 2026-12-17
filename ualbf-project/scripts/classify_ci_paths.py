@@ -209,11 +209,13 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         flags=PYTHON_ONLY_FLAGS,
         exact=frozenset(
             {
+                ".github/dependabot.yml",
                 ".github/workflows/pages.yml",
                 ".github/workflows/auto-merge.yml",
                 ".github/workflows/cancel-closed-pr-ci.yml",
                 ".github/workflows/cancel-closed-pr-auto-merge.yml",
                 ".github/workflows/readme-maintenance.yml",
+                ".pre-commit-config.yaml",
                 "pyproject.toml",
                 "ualbf-project/reference_search.py",
                 "ualbf-project/scripts/auto_merge_policy.py",
@@ -240,8 +242,6 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 ".gitignore",
                 ".gitattributes",
                 ".github/CODEOWNERS",
-                ".github/dependabot.yml",
-                ".pre-commit-config.yaml",
                 ".yamllint.yml",
             }
         ),
