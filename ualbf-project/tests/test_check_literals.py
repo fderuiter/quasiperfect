@@ -249,3 +249,47 @@ def test_main_allows_contextual_lean_literals(tmp_path, monkeypatch):
         check_literals.main()
 
     assert exc_info.value.code == 0
+
+
+def test_main_skips_metam_verified_bound_sections(tmp_path, monkeypatch):
+    monorepo_root = tmp_path
+    project_dir = monorepo_root / "ualbf-project"
+    scripts_dir = project_dir / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    root_lean_dir = monorepo_root / "Quasiperfect"
+    root_lean_dir.mkdir(parents=True, exist_ok=True)
+
+    (root_lean_dir / "VerifiedBounds.lean").write_text(
+        "\n".join(
+            [
+                "theorem lpf_ge_97 : 97 ≤ n := by trivial",
+                "theorem tau_ge_8505 : 8505 ≤ n := by trivial",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (monorepo_root / "manifest.json").write_text(
+        json.dumps(
+            {
+                "bounds": {
+                    "analytical_lower_bounds": {"unconditional": {"log10_floor": 27}},
+                    "prime_factor_bounds": {"largest_prime_factor_n": {"value": 97}},
+                    "multiplicity_bounds": {"big_omega_n": {"value": 20}},
+                    "divisor_count_bounds": {"tau_n": {"value": 8505}},
+                    "omega_upper_bounds": {
+                        "qpn_upper_bound_by_omega": {"pure_kernel": True}
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        check_literals, "__file__", str(scripts_dir / "check_literals.py")
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        check_literals.main()
+
+    assert exc_info.value.code == 0
