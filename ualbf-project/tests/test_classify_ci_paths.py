@@ -198,11 +198,9 @@ def test_editor_config_docs_and_doc_allowlist_routing() -> None:
         ".gitattributes",
         ".github/CODEOWNERS",
         ".yamllint.yml",
-        ".markdownlint.json",
         ".github/tools/markdownlint/package.json",
         ".github/tools/markdownlint/package-lock.json",
         "README.md",
-        "AGENTS.md",
         "ualbf-project/TODO.md",
         "ualbf-project/TCB.md",
         "ualbf-project/ENV_REFERENCE.md",
@@ -219,6 +217,23 @@ def test_dependabot_and_pre_commit_configs_route_to_python_only() -> None:
         match = classify_ci_paths.classify_path(path)
         assert match.rule_name == "python_only", path
         assert match.flags == PYTHON_ONLY, f"{path}: got {match.flags}"
+
+        result = classify_ci_paths.classify_paths([path])
+        assert result.flags == PYTHON_ONLY, f"{path}: got {result.flags}"
+        assert result.matched_rules == ("python_only",), path
+        assert result.fail_closed_reason is None, path
+
+
+def test_agents_md_and_markdownlint_config_route_to_python_only() -> None:
+    for path in ("AGENTS.md", ".markdownlint.json"):
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "python_only", path
+        assert match.flags == PYTHON_ONLY, f"{path}: got {match.flags}"
+        assert match.flags.python is True, path
+        assert match.flags.core is False, path
+        assert match.flags.paper is False, path
+        assert match.flags.frontend_static is False, path
+        assert match.flags.frontend_full is False, path
 
         result = classify_ci_paths.classify_paths([path])
         assert result.flags == PYTHON_ONLY, f"{path}: got {result.flags}"
