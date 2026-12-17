@@ -6,22 +6,23 @@ Open work is tracked in [GitHub issues](https://github.com/fderuiter/quasiperfec
 
 ## What is established
 
-- The Lean library builds with warnings as errors. Of the 93 theorems registered in `proof_manifest.json`, 91 are `proven` and 2 are `conjectural` (conditional on `ABCConjectureStatement` in `UALBF/QPN/ABCBridge.lean`), and no axioms are whitelisted (see `TCB.md` §4a).
-- Proven results about a quasiperfect number N include:
-  - N is an odd perfect square.
-  - N satisfies the mod-8 and mod-24 (Touchard) residue constraints on σ(N).
-  - If gcd(N, 15) = 1, then ω(N) ≥ 15.
-  - If gcd(N, 3) = 1, then ω(N) ≥ 8 (pure-kernel `rfl` certificate in `UALBF/QPN/Coprime3Omega8Cert.lean`).
-  - Unconditionally (including 3 ∣ N), ω(N) ≥ 7 (pure-kernel Hagis & Cohen certificate in `UALBF/QPN/HagisCohenCert.lean`).
-  - The cyclotomic and Zsigmondy forcing lemmas about primes dividing σ(N).
+- The root Pure Lean 4 library (`NumberTheory/`, `Quasiperfect/`, `QuasiperfectCerts/`, and `Search/`, configured in `lakefile.toml`) builds with warnings as errors. Live theorem counts, proof-file checksums, and axiom audits are exported directly from the compiled Lean environment into `manifest.json` by `lake exe export-manifest`, with zero whitelisted axioms, zero `sorry`, zero `admit`, and zero `native_decide` (see `TCB.md`).
+- Proven results about a quasiperfect number $N$ include:
+  - $N$ is an odd perfect square (`Quasiperfect/BasicProperties.lean`).
+  - $N$ satisfies the mod-8 and mod-24 (Touchard) residue constraints on $\sigma(N)$ (`Quasiperfect/Obstruction.lean`).
+  - If $\gcd(N, 15) = 1$, then $\omega(N) \ge 16$ (pure-kernel `rfl` certificate in `Quasiperfect/Coprime15Omega16Cert.lean` and `Quasiperfect/PrasadSunitha.lean`).
+  - If $\gcd(N, 3) = 1$, then $\omega(N) \ge 8$ (via `Quasiperfect/HagisCohen.lean` and `Quasiperfect/PrasadSunitha.lean`).
+  - Unconditionally (including $3 \mid N$), $\omega(N) \ge 7$ (pure-kernel Hagis & Cohen certificate in `Quasiperfect/HagisCohen.lean`).
+  - Every positive integer $N < 10^{10}$ is not quasiperfect, proved via pure-kernel sharded certificates in `QuasiperfectCerts/Bound10Cert.lean` (`UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10`).
+  - The cyclotomic and Zsigmondy forcing lemmas about primes dividing $\sigma(N)$.
 
 ## What is not established
 
-- **No lower bound on N.** The search engine is a prototype. Although `bounds_manifest.json` configures dynamic defaults (`sieve_limit: 0` and `max_exponent: 0`), several pruning rules rest on assumptions that are not proven, and trace events label each prune with the theorem behind it or the assumption it makes.
-- The current literature bounds are N > 10⁴⁵ (Alekseyev 2026) and ω(N) ≥ 7 (Hagis & Cohen 1982). An ω(N) ≥ 8 claim (Toyohara–Tao–Yao 2026) is still conditional.
+- **No machine-checked lower bound on $N$ beyond $10^{10}$.** Larger search ranges remain open for pure-kernel certification. The pure-Python reference implementation (`ualbf-project/reference_search.py`) and standalone `Search` CLI executables (`lake exe zsqrt2-hunter`, `lake exe cert-emitter`) are outside the Trusted Computing Base.
+- The current literature bounds are $N > 10^{45}$ (Alekseyev 2026) and $\omega(N) \ge 7$ (Hagis & Cohen 1982). An $\omega(N) \ge 8$ claim (Toyohara–Tao–Yao 2026) is still conditional.
 
 ## Direction
 
-The Lean-checked proof-tree certificate workflow is live: `make proof-tree` builds the Rust engine and the standalone Lean 4 validator (`Validator.lean` backed by `UALBF/Certificate/`), emits a bounded proof-tree certificate via `--emit-proof-tree`, and verifies it via `verify_cert.py --proof-tree`—removing the Rust engine and C-FFI bridge from the Trusted Computing Base. Scaling proof-tree certificate generation to larger bounds continues to be tracked in epic #569.
+All legacy Rust search engine, C-FFI bridge, and standalone external validator components have been retired so that Lean 4 and Mathlib4 form the sole mathematical Trusted Computing Base. Proof-tree certificates are verified directly inside the Lean 4 kernel (`Quasiperfect/Kernel/` and `QuasiperfectCerts/`), while `make reference-proof-tree` runs the non-TCB pure-Python reference search for small bounds and `lake exe export-manifest --output manifest.json` exports build-time theorem metadata for the LaTeX paper and Astro research site. Scaling pure-kernel sharded certificates to larger bounds continues to be tracked in GitHub issues.
 
 The April 2026 remediation checklist that used to live in this file is complete. It remains in the git history.

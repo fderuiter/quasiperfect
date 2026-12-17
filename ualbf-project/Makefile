@@ -22,6 +22,8 @@ PYTHON_QUALITY_ARGS := $(strip $(if $(filter 1,$(SKIP_LITERALS_CHECK)),--skip-li
 #   make check                — Run check-core, check-python, check-paper, and site-check targets
 #   make check-core           — Run Lean formatting and code quality checks
 #   make check-python         — Run Python style checks, type-checking, literals check, and unit tests
+#   make sync-env-reference   — Regenerate ENV_REFERENCE.md from env_manifest.json
+#   make check-env-reference  — Verify env_manifest.json schema and ENV_REFERENCE.md sync
 #   make check-paper          — Verify paper unit tests and LaTeX macro synchronization
 #   make site-build           — Build the Astro Islands static research site in ../site
 #   make site-dev             — Run the Astro local development server for ../site
@@ -70,6 +72,14 @@ endif
 .PHONY: check-python
 check-python: ## Run Python style checks, type-checking, literals check, and unit tests
 	python3 scripts/check_python_quality.py$(if $(PYTHON_QUALITY_ARGS), $(PYTHON_QUALITY_ARGS),)
+
+.PHONY: sync-env-reference
+sync-env-reference: ## Regenerate ENV_REFERENCE.md from env_manifest.json
+	python3 scripts/sync_env_reference.py
+
+.PHONY: check-env-reference
+check-env-reference: ## Verify env_manifest.json schema and ENV_REFERENCE.md sync
+	python3 scripts/sync_env_reference.py --check
 
 .PHONY: check-paper
 check-paper: ## Verify paper unit tests and LaTeX macro synchronization

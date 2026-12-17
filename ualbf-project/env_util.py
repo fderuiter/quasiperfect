@@ -108,8 +108,9 @@ def load_manifest_and_schema(
 
     validate_manifest_schema(manifest, schema)
 
-    _MANIFEST_CACHE = manifest
-    _SCHEMA_CACHE = schema
+    if not manifest_path and not schema_path:
+        _MANIFEST_CACHE = manifest
+        _SCHEMA_CACHE = schema
     return manifest, schema
 
 
