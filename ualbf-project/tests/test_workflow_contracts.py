@@ -1399,6 +1399,168 @@ def test_ci_workflow_concurrency_contract() -> None:
     assert len(set(non_pr_keys.values())) == len(non_pr_events)
 
 
+def _extract_concurrency_group(concurrency: Any, label: str) -> str:
+    """Extract and validate a workflow or job concurrency group string."""
+    if isinstance(concurrency, str):
+        group = concurrency
+    elif isinstance(concurrency, dict):
+        raw_group = concurrency.get("group")
+        assert isinstance(raw_group, str), (
+            f"{label}: concurrency.group must be a string, got {raw_group!r}"
+        )
+        group = raw_group
+    else:
+        raise AssertionError(
+            f"{label}: concurrency must be a string or mapping, got {concurrency!r}"
+        )
+    assert group.strip(), f"{label}: concurrency group must be non-empty"
+    return group
+
+
+def test_all_workflow_concurrency_groups_forbid_run_id() -> None:
+    """Verify no top-level or job-level concurrency group across .github/workflows/*.yml references github.run_id."""
+    checked_workflows = 0
+    for workflow_path in _workflow_paths():
+        doc = _load_workflow_yaml(workflow_path)
+        checked_workflows += 1
+
+        top_concurrency = doc.get("concurrency")
+        assert top_concurrency is not None, (
+            f"{workflow_path.name}: must define a top-level concurrency group"
+        )
+        top_group = _extract_concurrency_group(
+            top_concurrency, f"{workflow_path.name} (top-level)"
+        )
+        assert re.search(r"github\s*\.\s*run_id", top_group, re.IGNORECASE) is None, (
+            f"{workflow_path.name}: top-level concurrency.group must never reference github.run_id"
+        )
+
+        jobs = doc.get("jobs")
+        assert isinstance(jobs, dict) and jobs, (
+            f"{workflow_path.name}: expected non-empty jobs mapping"
+        )
+        for job_id, job_cfg in jobs.items():
+            assert isinstance(job_cfg, dict), (
+                f"{workflow_path.name}.{job_id}: expected job mapping"
+            )
+            if "concurrency" in job_cfg:
+                job_group = _extract_concurrency_group(
+                    job_cfg["concurrency"], f"{workflow_path.name}.{job_id}"
+                )
+                assert (
+                    re.search(r"github\s*\.\s*run_id", job_group, re.IGNORECASE) is None
+                ), (
+                    f"{workflow_path.name}.{job_id}: job concurrency.group must never reference github.run_id"
+                )
+
+    assert checked_workflows >= 6, (
+        f"Expected at least 6 workflows to be checked, checked {checked_workflows}"
+    )
+
+
+def test_auto_merge_workflow_concurrency_contract() -> None:
+    """Verify auto-merge.yml defines a stable top-level concurrency group without github.run_id."""
+    auto_merge_doc = _load_workflow_yaml(WORKFLOWS_DIR / "auto-merge.yml")
+    workflow_name = str(auto_merge_doc["name"])
+
+    concurrency = auto_merge_doc.get("concurrency")
+    assert isinstance(concurrency, dict), (
+        "auto-merge.yml must define a top-level concurrency mapping"
+    )
+
+    jobs = auto_merge_doc.get("jobs")
+    assert isinstance(jobs, dict) and jobs
+    for job_id, job_cfg in jobs.items():
+        assert isinstance(job_cfg, dict)
+        assert "concurrency" not in job_cfg, (
+            f"auto-merge.yml.{job_id} must not define a job-level concurrency override"
+        )
+
+    group = concurrency.get("group")
+    assert isinstance(group, str) and group.strip(), (
+        "auto-merge.yml concurrency.group must be a non-empty string"
+    )
+    assert "github.run_id" not in group, (
+        "auto-merge.yml concurrency.group must never fall back to github.run_id"
+    )
+    assert "github.event.pull_request.number" in group
+    assert "github.ref" in group
+    assert concurrency.get("cancel-in-progress") is True, (
+        "auto-merge.yml concurrency must set cancel-in-progress: true"
+    )
+
+    pr_42 = _eval_concurrency_group(
+        group,
+        workflow_name=workflow_name,
+        event_name="pull_request",
+        pr_number=42,
+        ref="refs/pull/42/merge",
+        run_id="1001",
+    )
+    pr_42_rerun = _eval_concurrency_group(
+        group,
+        workflow_name=workflow_name,
+        event_name="pull_request",
+        pr_number=42,
+        ref="refs/pull/42/merge",
+        run_id="1002",
+    )
+    pr_99 = _eval_concurrency_group(
+        group,
+        workflow_name=workflow_name,
+        event_name="pull_request",
+        pr_number=99,
+        ref="refs/pull/99/merge",
+        run_id="1003",
+    )
+    assert pr_42 == f"{workflow_name}-42"
+    assert pr_42 == pr_42_rerun
+    assert pr_42 != pr_99
+
+    fallback_events = [
+        ("workflow_dispatch", "refs/heads/main"),
+        ("push", "refs/heads/main"),
+        ("pull_request", "refs/heads/main"),
+    ]
+    fallback_keys: dict[str, str] = {}
+    for event_name, ref in fallback_events:
+        key_a = _eval_concurrency_group(
+            group,
+            workflow_name=workflow_name,
+            event_name=event_name,
+            pr_number=None,
+            ref=ref,
+            run_id="2001",
+        )
+        key_b = _eval_concurrency_group(
+            group,
+            workflow_name=workflow_name,
+            event_name=event_name,
+            pr_number=None,
+            ref=ref,
+            run_id="2002",
+        )
+        key_other_ref = _eval_concurrency_group(
+            group,
+            workflow_name=workflow_name,
+            event_name=event_name,
+            pr_number=None,
+            ref="refs/heads/release-branch",
+            run_id="2003",
+        )
+        assert key_a == key_b, (
+            f"{event_name} fallback concurrency key must be stable across runs"
+        )
+        assert key_a != key_other_ref, (
+            f"{event_name} fallback concurrency key must be ref-scoped"
+        )
+        assert key_a not in {pr_42, pr_99}
+        fallback_keys[event_name] = key_a
+
+    # Distinct fallback triggers on the same ref must not collide with each other.
+    assert len(set(fallback_keys.values())) == len(fallback_events)
+
+
 def test_closed_pr_cancellation_workflows_stay_in_sync() -> None:
     """Verify any closed-PR cancellation workflow matches ci.yml or auto-merge.yml PR concurrency groups."""
     sample_prs = (42, 123)
