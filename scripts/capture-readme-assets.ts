@@ -9,6 +9,8 @@
  *
  * Usage:
  *   node scripts/capture-readme-assets.ts
+ *   node scripts/capture-readme-assets.ts --check-svg-only
+ *   node scripts/capture-readme-assets.ts --sync-svg
  *   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/google-chrome node scripts/capture-readme-assets.ts
  */
 
@@ -96,6 +98,46 @@ function extractSvgTextById(svgContent: string, elementId: string, svgPath: stri
   return matches[0][1].trim();
 }
 
+function replaceSvgTextById(
+  svgContent: string,
+  elementId: string,
+  newValue: string,
+  svgPath: string,
+): string {
+  const escapedId = elementId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(<text\\b[^>]*\\bid="${escapedId}"[^>]*>)([^<]*)(</text>)`, 'g');
+  const matches = [...svgContent.matchAll(re)];
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected exactly 1 <text id="${elementId}"> element in ${svgPath}, found ${matches.length}.`,
+    );
+  }
+  return svgContent.replace(re, `$1${newValue}$3`);
+}
+
+function syncSocialPreviewWithManifest(svgPath: string, manifestPath: string): {
+  changed: boolean;
+  expectedRatio: string;
+  expectedFiles: string;
+} {
+  if (!fs.existsSync(svgPath)) {
+    throw new Error(`social-preview.svg not found at ${svgPath}`);
+  }
+  const counts = loadProofManifestCounts(manifestPath);
+  const original = fs.readFileSync(svgPath, 'utf-8');
+  const expectedRatio = `${counts.proven} / ${counts.total}`;
+  const expectedFiles = `across ${counts.proofFiles} proof files`;
+
+  let updated = replaceSvgTextById(original, 'social-theorems-ratio', expectedRatio, svgPath);
+  updated = replaceSvgTextById(updated, 'social-proof-files', expectedFiles, svgPath);
+
+  const changed = updated !== original;
+  if (changed) {
+    fs.writeFileSync(svgPath, updated, 'utf-8');
+  }
+  return { changed, expectedRatio, expectedFiles };
+}
+
 function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: string): string {
   if (!fs.existsSync(svgPath)) {
     throw new Error(`social-preview.svg not found at ${svgPath}`);
@@ -108,7 +150,7 @@ function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: strin
   if (actualRatio !== expectedRatio) {
     throw new Error(
       `Stale docs/assets/social-preview.svg detected: expected theorem ratio '${expectedRatio}' ` +
-        `from manifest.json, found '${actualRatio}'. Update docs/assets/social-preview.svg to match manifest.json.`,
+        `from manifest.json, found '${actualRatio}'. Run 'node scripts/capture-readme-assets.ts --sync-svg' to update.`,
     );
   }
 
@@ -117,7 +159,7 @@ function verifySocialPreviewMatchesManifest(svgPath: string, manifestPath: strin
   if (actualFiles !== expectedFiles) {
     throw new Error(
       `Stale docs/assets/social-preview.svg detected: expected proof file label '${expectedFiles}' ` +
-        `from manifest.json, found '${actualFiles}'. Update docs/assets/social-preview.svg to match manifest.json.`,
+        `from manifest.json, found '${actualFiles}'. Run 'node scripts/capture-readme-assets.ts --sync-svg' to update.`,
     );
   }
 
@@ -261,6 +303,14 @@ function startStaticServer(distDir: string): Promise<{ server: http.Server; port
 
 async function main(): Promise<void> {
   const socialSvgPath = path.join(ASSETS_DIR, 'social-preview.svg');
+  if (process.argv.includes('--sync-svg')) {
+    const result = syncSocialPreviewWithManifest(socialSvgPath, PROOF_MANIFEST_PATH);
+    const verb = result.changed ? 'Updated' : 'Already up-to-date';
+    console.log(
+      `${verb} docs/assets/social-preview.svg (${result.expectedRatio}, ${result.expectedFiles}).`,
+    );
+    return;
+  }
   if (process.argv.includes('--check-svg-only')) {
     verifySocialPreviewMatchesManifest(socialSvgPath, PROOF_MANIFEST_PATH);
     console.log('Verified docs/assets/social-preview.svg matches manifest.json.');
