@@ -16,36 +16,23 @@
 *.js diff=javascript
 *.mjs diff=javascript
 
-# Unordered append-only Lean root import registries (lake build validates all imports)
+# Unordered append-only Lean root import registries (`lake build` validates all imports)
 NumberTheory.lean merge=union
 Quasiperfect.lean merge=union
 QuasiperfectCerts.lean merge=union
 Search.lean merge=union
-ualbf-project/lean4-proofs/UALBF.lean merge=union
 
-# Mark generated manifests, specifications, and telemetry artifacts to reduce PR diff noise
-# (intentionally keep standard 3-way merge so stale hashes are never silently merged)
-ualbf-project/proof_manifest.json linguist-generated=true
+# Binary visual assets refreshed by readme-maintenance.yml
+docs/assets/*.png binary
+
+# Mark generated manifests, certificate shards, and lockfiles to reduce PR diff noise
+# (intentionally keep standard 3-way merge on social-preview.svg, manifests, and lockfiles
+# so stale counts or hashes are never silently merged)
+lake-manifest.json linguist-generated=true
+QuasiperfectCerts/**/*.lean linguist-generated=true
+Quasiperfect/HagisCohenCert*.lean linguist-generated=true
 ualbf-project/ENV_REFERENCE.md linguist-generated=true
 ualbf-project/paper/telemetry.tex linguist-generated=true
 ualbf-project/paper/verification_manifest.tex linguist-generated=true
-ualbf-project/Cargo.lock linguist-generated=true
-ualbf-project/lean4-proofs/lake-manifest.json linguist-generated=true
-ualbf-project/lean4-proofs/UALBF/Engine/SearchState.lean linguist-generated=true
-ualbf-project/lean4-proofs/UALBF/FFI_generated.lean linguist-generated=true
-ualbf-project/lean4-proofs/UALBF/ManifestConstants.lean linguist-generated=true
-ualbf-project/lean4-proofs/UALBF/Certificate/Bound*Cert*.lean linguist-generated=true
-ualbf-project/lean4-proofs/UALBF/Certificate/Bound*/*.lean linguist-generated=true
-ualbf-project/lean4-proofs/UALBF/QPN/Div3Omega*Cert*.lean linguist-generated=true
-ualbf-project/lean4-proofs/UALBF/QPN/Div3Omega*/*.lean linguist-generated=true
-ualbf-project/lean4-proofs/UALBF/QPN/Coprime3Omega*Cert*.lean linguist-generated=true
-ualbf-project/lean4-proofs/UALBF/QPN/Coprime3Omega*/*.lean linguist-generated=true
-ualbf-project/lean4-proofs/UALBF/QPN/HagisCohenCert*.lean linguist-generated=true
-ualbf-project/lean4-proofs/include/verification_lib.h linguist-generated=true
-ualbf-project/lean4-proofs/schema_generated.h linguist-generated=true
-ualbf-project/rust-engine/src/manifest_constants.rs linguist-generated=true
-ualbf-project/rust-engine/src/manifest_constants.h linguist-generated=true
-ualbf-project/rust-engine/src/ffi_generated.rs linguist-generated=true
-ualbf-project/rust-engine/src/schema_generated.rs linguist-generated=true
 site/package-lock.json linguist-generated=true
 site-audit/package-lock.json linguist-generated=true
