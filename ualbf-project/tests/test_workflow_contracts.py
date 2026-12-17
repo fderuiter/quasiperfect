@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 import yaml
 
+import classify_ci_paths
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 GHA_EXPR_RE = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
@@ -2543,3 +2545,25 @@ def test_agents_md_and_ci_workflow_verification_parity() -> None:
     assert {"README.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md"}.issubset(
         set(ci_md_cmd[3:])
     )
+
+
+def test_contract_tested_configs_and_docs_route_to_python_ci() -> None:
+    """Verify every config/doc file checked by parity tests triggers the python CI job."""
+    contract_tested_paths = (
+        "AGENTS.md",
+        ".markdownlint.json",
+        ".pre-commit-config.yaml",
+        ".github/dependabot.yml",
+    )
+    for rel_path in contract_tested_paths:
+        assert (REPO_ROOT / rel_path).is_file(), (
+            f"Expected tracked file at repository root: {rel_path}"
+        )
+        result = classify_ci_paths.classify_paths([rel_path])
+        assert result.fail_closed_reason is None, (
+            f"{rel_path} fell back to fail-closed routing: {result.fail_closed_reason}"
+        )
+        assert result.flags.python is True, (
+            f"{rel_path} must enable the python CI job so workflow contract tests run, "
+            f"got {result.flags}"
+        )
