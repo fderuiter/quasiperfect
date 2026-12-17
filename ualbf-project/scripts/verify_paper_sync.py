@@ -415,6 +415,7 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
         "NumberTheory/ProductMinimization.lean",
         "NumberTheory/ReflectivePrimitives.lean",
         "NumberTheory/ReflectivePrimitivesSoundness.lean",
+        "Quasiperfect/Basic.lean",
         "Quasiperfect/HagisCohen.lean",
         "Quasiperfect/Kernel/CompressionCore.lean",
         "Quasiperfect/Kernel/Div3Omega8Core.lean",
