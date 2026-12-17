@@ -18,6 +18,11 @@ export const GET: APIRoute = () => {
     },
     bounds: {
       omega_bounds: bounds.omega_bounds,
+      analytical_lower_bounds: bounds.analytical_lower_bounds,
+      prime_factor_bounds: bounds.prime_factor_bounds,
+      multiplicity_bounds: bounds.multiplicity_bounds,
+      divisor_count_bounds: bounds.divisor_count_bounds,
+      omega_upper_bounds: bounds.omega_upper_bounds,
       euler_ceiling: bounds.euler_ceiling,
       overflow_threshold: bounds.overflow_threshold,
       search_bounds: bounds.search_bounds,

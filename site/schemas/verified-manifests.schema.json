@@ -51,6 +51,11 @@
       "additionalProperties": false,
       "required": [
         "omega_bounds",
+        "analytical_lower_bounds",
+        "prime_factor_bounds",
+        "multiplicity_bounds",
+        "divisor_count_bounds",
+        "omega_upper_bounds",
         "euler_ceiling",
         "overflow_threshold",
         "search_bounds",
@@ -68,9 +73,95 @@
       "properties": {
         "omega_bounds": {
           "type": "object",
-          "required": ["prasad_sunitha", "div_5_coprime_3", "hagis1982"],
+          "required": ["prasad_sunitha", "div_5_coprime_3", "not_div_15", "hagis1982"],
           "additionalProperties": {
             "$ref": "#/definitions/omegaBoundEntry"
+          }
+        },
+        "analytical_lower_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unconditional", "div_3", "coprime_3", "coprime_15"],
+          "properties": {
+            "unconditional": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "div_3": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "coprime_3": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "coprime_15": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            }
+          }
+        },
+        "prime_factor_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "largest_prime_factor_n",
+            "second_largest_prime_factor_n",
+            "largest_two_prime_factors_product",
+            "largest_prime_factor_sigma"
+          ],
+          "properties": {
+            "largest_prime_factor_n": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "second_largest_prime_factor_n": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "largest_two_prime_factors_product": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "largest_prime_factor_sigma": {
+              "$ref": "#/definitions/verifiedSigmaPrimeBound"
+            }
+          }
+        },
+        "multiplicity_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["big_omega_n", "big_omega_two_n_plus_one"],
+          "properties": {
+            "big_omega_n": {
+              "$ref": "#/definitions/verifiedBranchedNatBound"
+            },
+            "big_omega_two_n_plus_one": {
+              "$ref": "#/definitions/verifiedBranchedNatBound"
+            }
+          }
+        },
+        "divisor_count_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tau_n"],
+          "properties": {
+            "tau_n": {
+              "$ref": "#/definitions/verifiedBranchedNatBound"
+            }
+          }
+        },
+        "omega_upper_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "qpn_upper_bound_by_omega",
+            "qpn_upper_bound_of_omega_le",
+            "qpn_finite_of_omega_le"
+          ],
+          "properties": {
+            "qpn_upper_bound_by_omega": {
+              "$ref": "#/definitions/verifiedTheoremRef"
+            },
+            "qpn_upper_bound_of_omega_le": {
+              "$ref": "#/definitions/verifiedTheoremRef"
+            },
+            "qpn_finite_of_omega_le": {
+              "$ref": "#/definitions/verifiedTheoremRef"
+            }
           }
         },
         "euler_ceiling": {
@@ -436,8 +527,139 @@
         "is_axiomatic": {
           "type": "boolean"
         },
+        "theorem": {
+          "type": "string",
+          "minLength": 1
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pure_kernel": {
+          "type": "boolean"
+        },
         "citation": {
           "$ref": "#/definitions/citation"
+        }
+      }
+    },
+    "verifiedNatBound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["theorem", "module", "pure_kernel", "value"],
+      "properties": {
+        "theorem": {
+          "type": "string",
+          "minLength": 1
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pure_kernel": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "verifiedExactBigIntBound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["theorem", "module", "pure_kernel", "value_exact", "log10_floor"],
+      "properties": {
+        "theorem": {
+          "type": "string",
+          "minLength": 1
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pure_kernel": {
+          "type": "boolean"
+        },
+        "value_exact": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
+        },
+        "log10_floor": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "verifiedSigmaPrimeBound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["theorem", "equivalent_theorem", "module", "pure_kernel", "value"],
+      "properties": {
+        "theorem": {
+          "type": "string",
+          "minLength": 1
+        },
+        "equivalent_theorem": {
+          "type": "string",
+          "minLength": 1
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pure_kernel": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "verifiedBranchedNatBound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["theorem", "module", "pure_kernel", "value", "branches"],
+      "properties": {
+        "theorem": {
+          "type": "string",
+          "minLength": 1
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pure_kernel": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "branches": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/verifiedNatBound"
+          }
+        }
+      }
+    },
+    "verifiedTheoremRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["theorem", "module", "pure_kernel"],
+      "properties": {
+        "theorem": {
+          "type": "string",
+          "minLength": 1
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pure_kernel": {
+          "type": "boolean"
         }
       }
     },
