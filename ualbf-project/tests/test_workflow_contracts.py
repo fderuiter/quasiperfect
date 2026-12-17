@@ -42,11 +42,19 @@ def _workflow_on_trigger(doc: dict[Any, Any]) -> Any:
 
 
 def _is_false_condition(value: Any) -> bool:
-    """Return True when a job `if:` condition is YAML boolean False or literal 'false'."""
+    """Return True when a job `if:` condition is unconditionally false."""
     if value is False:
         return True
     if isinstance(value, str):
-        return value.strip().lower() == "false"
+        normalized = value.strip()
+        lowered = normalized.lower()
+        if lowered == "false":
+            return True
+        if (
+            lowered.startswith("false && ")
+            and len(_split_top_level(normalized, "||")) == 1
+        ):
+            return True
     return False
 
 
@@ -1086,6 +1094,126 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         ).returncode
         != 0
     )
+
+
+def test_closed_pr_cancellation_workflows_match_target_concurrency_and_guardrails() -> (
+    None
+):
+    """Verify zero-runner closed-PR cancellation workflows stay synchronized with ci.yml and auto-merge.yml."""
+    pairs = [
+        ("ci.yml", "cancel-closed-pr-ci.yml"),
+        ("auto-merge.yml", "cancel-closed-pr-auto-merge.yml"),
+    ]
+
+    for target_filename, cancel_filename in pairs:
+        target_path = WORKFLOWS_DIR / target_filename
+        cancel_path = WORKFLOWS_DIR / cancel_filename
+        assert cancel_path.is_file(), f"Missing cancellation workflow: {cancel_path}"
+
+        target_data = _load_workflow_yaml(target_path)
+        cancel_text = cancel_path.read_text(encoding="utf-8")
+        cancel_data = _load_workflow_yaml(cancel_path)
+
+        # Target workflow must define name and top-level concurrency.group
+        target_name = target_data.get("name")
+        assert isinstance(target_name, str) and target_name
+        target_concurrency = target_data.get("concurrency")
+        assert isinstance(target_concurrency, dict)
+        target_group = target_concurrency.get("group")
+        assert isinstance(target_group, str) and target_group
+
+        # Cancellation workflow trigger must be strictly pull_request: types: [closed]
+        # Note: PyYAML (YAML 1.1) parses bare `on:` as boolean True.
+        on_block = _workflow_on_trigger(cancel_data)
+        assert isinstance(on_block, dict), f"{cancel_filename}: missing on: block"
+        assert set(on_block.keys()) == {"pull_request"}, (
+            f"{cancel_filename}: must only trigger on pull_request"
+        )
+        pr_trigger = on_block["pull_request"]
+        assert isinstance(pr_trigger, dict)
+        assert pr_trigger.get("types") == ["closed"], (
+            f"{cancel_filename}: must trigger only on types: [closed]"
+        )
+
+        # Least-privilege permissions: empty {} or strictly read-only contents: read
+        permissions = cancel_data.get("permissions")
+        assert isinstance(permissions, dict), (
+            f"{cancel_filename}: must declare explicit top-level permissions"
+        )
+        assert permissions in ({}, {"contents": "read"}), (
+            f"{cancel_filename}: permissions must be {{}} or {{'contents': 'read'}}, got {permissions!r}"
+        )
+
+        # Top-level concurrency must have cancel-in-progress: true and exact PR group parity
+        cancel_concurrency = cancel_data.get("concurrency")
+        assert isinstance(cancel_concurrency, dict), (
+            f"{cancel_filename}: must declare top-level concurrency"
+        )
+        assert cancel_concurrency.get("cancel-in-progress") is True, (
+            f"{cancel_filename}: cancel-in-progress must be true"
+        )
+        cancel_group = cancel_concurrency.get("group")
+        assert isinstance(cancel_group, str) and cancel_group
+        assert "github.workflow" not in cancel_group, (
+            f"{cancel_filename}: must not use github.workflow in concurrency.group"
+        )
+
+        sample_pr = 4242
+        expected_pr_group = _eval_concurrency_group(
+            target_group,
+            workflow_name=target_name,
+            event_name="pull_request",
+            pr_number=sample_pr,
+            ref=f"refs/pull/{sample_pr}/merge",
+        )
+        actual_pr_group = _eval_concurrency_group(
+            cancel_group,
+            workflow_name=str(cancel_data.get("name", "")),
+            event_name="pull_request",
+            pr_number=sample_pr,
+            ref=f"refs/pull/{sample_pr}/merge",
+        )
+        assert actual_pr_group == expected_pr_group, (
+            f"{cancel_filename} PR concurrency group {actual_pr_group!r} does not match "
+            f"{target_filename} PR concurrency group {expected_pr_group!r}"
+        )
+
+        # Single minimal job with unconditionally-false guard, runs-on: ubuntu-latest,
+        # explicit timeout-minutes, no job-level concurrency/permissions, and zero `uses:` actions
+        jobs = cancel_data.get("jobs")
+        assert isinstance(jobs, dict) and len(jobs) == 1, (
+            f"{cancel_filename}: must define exactly one job"
+        )
+        (job,) = jobs.values()
+        assert isinstance(job, dict)
+        job_if = job.get("if")
+        assert _is_false_condition(job_if), (
+            f"{cancel_filename}: job must be unconditionally false, got {job_if!r}"
+        )
+        assert job.get("runs-on") == "ubuntu-latest"
+        timeout = job.get("timeout-minutes")
+        assert (
+            isinstance(timeout, int) and not isinstance(timeout, bool) and timeout > 0
+        ), f"{cancel_filename}: job must set explicit positive timeout-minutes"
+        assert "concurrency" not in job, (
+            f"{cancel_filename}: must not rely on job-level concurrency"
+        )
+        assert "permissions" not in job, (
+            f"{cancel_filename}: must not elevate job-level permissions"
+        )
+
+        steps = job.get("steps", [])
+        assert isinstance(steps, list)
+        for step in steps:
+            assert isinstance(step, dict)
+            assert "uses" not in step, (
+                f"{cancel_filename}: must not use third-party or local actions"
+            )
+        assert re.search(r"^\s*-?\s*uses\s*:", cancel_text, flags=re.MULTILINE) is None
+
+        # Comments must document why two sibling workflows are required
+        assert "github.workflow" in cancel_text
+        assert "top-level" in cancel_text
 
 
 def test_ci_workflow_concurrency_contract() -> None:
