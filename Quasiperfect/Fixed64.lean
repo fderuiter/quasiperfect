@@ -1,5 +1,5 @@
 import Mathlib.Data.Nat.Basic
-import NumberTheory.Constants
+import Quasiperfect.Constants
 import NumberTheory.Attributes
 namespace UALBF.Fixed64
 

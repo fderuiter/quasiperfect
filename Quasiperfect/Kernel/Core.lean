@@ -1,4 +1,4 @@
-import NumberTheory.Constants
+import Quasiperfect.Constants
 import Quasiperfect.Kernel.Schema
 import NumberTheory.ReflectivePrimitives
 import NumberTheory.PrimalityCert
@@ -18,9 +18,9 @@ namespace UALBF.Certificate
 
 /-! ### Part 1: Pure-Kernel Primality, Divisor Sum, and Integer Square Root -/
 
-abbrev noDivRange := UALBF.Pure.ReflectivePrimitives.noDivRange
-abbrev noDivisorFrom := UALBF.Pure.ReflectivePrimitives.noDivisorFrom
-abbrev isPrimeBool := UALBF.Pure.ReflectivePrimitives.isPrimeBool
+abbrev noDivRange := NumberTheory.ReflectivePrimitives.noDivRange
+abbrev noDivisorFrom := NumberTheory.ReflectivePrimitives.noDivisorFrom
+abbrev isPrimeBool := NumberTheory.ReflectivePrimitives.isPrimeBool
 
 /-- Computes `σ(p^k) = 1 + p + p^2 + ... + p^k` via Horner's rule. -/
 def sigmaPrimePow (p : Nat) : Nat → Nat
@@ -39,9 +39,9 @@ def sigmaNatAux (n : Nat) : Nat → Nat → Nat
 def sigmaNat (n : Nat) : Nat :=
   sigmaNatAux n n 0
 
-abbrev sqrtUpperAux := UALBF.Pure.PrimalityCert.sqrtUpperAux
-abbrev natSqrtStep := UALBF.Pure.PrimalityCert.natSqrtStep
-abbrev natSqrt := UALBF.Pure.PrimalityCert.natSqrt
+abbrev sqrtUpperAux := NumberTheory.PrimalityCert.sqrtUpperAux
+abbrev natSqrtStep := NumberTheory.PrimalityCert.natSqrtStep
+abbrev natSqrt := NumberTheory.PrimalityCert.natSqrt
 
 /-- Smallest odd integer `≥ n`. -/
 def nextOdd (n : Nat) : Nat :=
@@ -59,9 +59,9 @@ def TRIAL_DIV_PRIME_THRESHOLD : Nat :=
 def TRIAL_DIV_SUFFIX_THRESHOLD : Nat :=
   1026
 
-abbrev modPowAux := UALBF.Pure.ReflectivePrimitives.modPowAux
-abbrev modPow := UALBF.Pure.ReflectivePrimitives.modPow
-abbrev prodPrimePows := UALBF.Pure.ReflectivePrimitives.prodPrimePows
+abbrev modPowAux := NumberTheory.ReflectivePrimitives.modPowAux
+abbrev modPow := NumberTheory.ReflectivePrimitives.modPow
+abbrev prodPrimePows := NumberTheory.ReflectivePrimitives.prodPrimePows
 
 /-- Check that all exponents in `fs` are `≥ 1` and bases are strictly increasing
     (guaranteeing pairwise distinct primes). -/
@@ -80,13 +80,13 @@ def sigmaSquareFromFactors : List (Nat × Nat) → Nat
   | (p, e) :: rest =>
     Nat.mul (sigmaPrimePow p (Nat.mul 2 e)) (sigmaSquareFromFactors rest)
 
-abbrev checkBlsNoSquare := UALBF.Pure.PrimalityCert.checkBlsNoSquare
-abbrev checkPrimalityCert := UALBF.Pure.PrimalityCert.checkPrimalityCert
-abbrev checkPocklingtonFactors := UALBF.Pure.PrimalityCert.checkPocklingtonFactors
-abbrev checkPocklingtonFactorsMulti := UALBF.Pure.PrimalityCert.checkPocklingtonFactorsMulti
-abbrev checkPrimeFactorCerts := UALBF.Pure.PrimalityCert.checkPrimeFactorCerts
+abbrev checkBlsNoSquare := NumberTheory.PrimalityCert.checkBlsNoSquare
+abbrev checkPrimalityCert := NumberTheory.PrimalityCert.checkPrimalityCert
+abbrev checkPocklingtonFactors := NumberTheory.PrimalityCert.checkPocklingtonFactors
+abbrev checkPocklingtonFactorsMulti := NumberTheory.PrimalityCert.checkPocklingtonFactorsMulti
+abbrev checkPrimeFactorCerts := NumberTheory.PrimalityCert.checkPrimeFactorCerts
 
-abbrev isPrimeSmall := UALBF.Pure.ReflectivePrimitives.isPrimeSmall
+abbrev isPrimeSmall := NumberTheory.ReflectivePrimitives.isPrimeSmall
 
 /-- Witness-checked primality verifier:
     - With `some cert`: verifies `cert.target == n` and `checkPrimalityCert cert` in polylog time.

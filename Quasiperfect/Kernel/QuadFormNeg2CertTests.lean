@@ -15,7 +15,7 @@ Zero `sorry`, zero `admit`, zero custom axioms, and zero `native_decide`.
 namespace UALBF.Certificate.QuadFormNeg2CertTests
 
 open UALBF
-open UALBF.Pure.PrimalityCert
+open NumberTheory.PrimalityCert
 open UALBF.Certificate.QuadFormNeg2Cert
 
 /-! ### Part 1: Concrete Pure-Kernel Certificates for `defaultNearAbundantPrefixes` -/

@@ -23,10 +23,10 @@ namespace UALBF.Engine.CyclotomicGraph
 
 open Polynomial
 open UALBF
-open UALBF.Pure.Zsigmondy
-open UALBF.Pure.Cyclotomic
-open UALBF.Pure.Ljunggren
-open UALBF.Pure.BHV
+open NumberTheory.Zsigmondy
+open NumberTheory.Cyclotomic
+open NumberTheory.Ljunggren
+open NumberTheory.BHV
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 

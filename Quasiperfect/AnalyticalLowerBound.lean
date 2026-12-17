@@ -11,7 +11,7 @@ import Quasiperfect.ValuationConservation
 import Quasiperfect.Coprime3Omega9Cert
 import QuasiperfectCerts.Div3Omega8Cert
 import Quasiperfect.LargestPrimeFactor
-import NumberTheory.Constants
+import Quasiperfect.Constants
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Tactic.Linarith
@@ -41,7 +41,7 @@ floors and prime-factor count bounds:
   - `gcd(N, 15) = 1 → ω(N) ≥ 15`
 - `qpn_two_lt_euler_prod` (`AbundancyBound.lean`):
   `2 < ∏ p ∈ N.primeFactors, p / (p - 1)` enforced via exact rational Lagrangian
-  product minimization (`UALBF.Pure.ProductMinimization`).
+  product minimization (`NumberTheory.ProductMinimization`).
 
 ## Main Theorems
 
@@ -67,8 +67,8 @@ set_option exponentiation.threshold 2048
 set_option maxRecDepth 2048
 
 open UALBF
-open UALBF.Pure.EulerProduct
-open UALBF.Pure.ProductMinimization
+open NumberTheory.EulerProduct
+open NumberTheory.ProductMinimization
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Valuation
 open UALBF.QPN.ValuationOrder

@@ -157,6 +157,12 @@ jobs:
       - name: Setup Python
         uses: ./.github/actions/setup-python
 
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: "22"
+          cache-dependency-path: .github/tools/markdownlint/package-lock.json
+
       - name: Install actionlint
         run: |
           set -euo pipefail
@@ -202,18 +208,10 @@ jobs:
           npm_config_ignore_scripts: "true"
         run: |
           set -euo pipefail
-          npx --yes markdownlint-cli2@0.17.2 \
+          npm --prefix .github/tools/markdownlint ci --ignore-scripts
+          .github/tools/markdownlint/node_modules/.bin/markdownlint-cli2 \
             --config .markdownlint.json \
             README.md CONTRIBUTING.md SECURITY.md AGENTS.md
-
-      - name: Verify Social Preview SVG Against Committed Manifest
-        run: |
-          set -euo pipefail
-          if [ -f manifest.json ]; then
-            node scripts/capture-readme-assets.ts --check-svg-only
-          else
-            echo "manifest.json is build-time generated; SVG ratio is verified in frontend-static against lean-manifest."
-          fi
 
   lean:
     name: Verify Lean 4 Proofs & Axioms
@@ -232,6 +230,14 @@ jobs:
           lake-package-directory: .
           build: "false"
           use-mathlib-cache: "true"
+
+      - name: Cache Lean 4 Build Artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}
+          restore-keys: |
+            lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
 
       - name: Build Lean 4 Proof Libraries & Executables (Warnings as Errors)
         run: |
@@ -331,6 +337,10 @@ jobs:
         working-directory: site
         run: npm run lint
 
+      - name: Run Site-Audit & Capture Script Biome Formatting & Linting
+        working-directory: site-audit
+        run: npm run lint
+
       - name: Run Astro & TypeScript Typecheck
         working-directory: site
         run: npm run typecheck
@@ -369,7 +379,7 @@ jobs:
         with:
           name: static-site
           path: ${{ runner.temp }}/static-site
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
   frontend-full:
@@ -694,7 +704,7 @@ jobs:
     name: Attest Compiled Paper Provenance
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [paper]
+    needs: [paper, ci-gate]
     if: github.event_name != 'pull_request'
     permissions:
       contents: read

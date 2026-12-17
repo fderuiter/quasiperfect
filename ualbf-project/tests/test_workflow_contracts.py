@@ -459,14 +459,29 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "pages: write" not in build_perm_block
     assert "actions: write" not in build_perm_block
 
-    # workflow_run path checks upstream artifacts, downloads static-site and compiled-paper via SHA-pinned action, and verifies checksums
+    # workflow_run path checks upstream artifacts, resolves counterpart artifacts on single-surface pushes,
+    # downloads static-site and compiled-paper via SHA-pinned action using resolved run IDs, and verifies checksums
     assert "outputs:\n      should_deploy:" in build_block
     assert "- name: Check Upstream CI Artifacts\n" in build_block
     assert "id: check-artifacts\n" in build_block
+    assert "RUN_SHA: ${{ github.event.workflow_run.head_sha }}" in build_block
+    assert "WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}" in build_block
     assert 'select(.name == "static-site" and .expired == false)' in build_block
     assert 'select(.name == "compiled-paper" and .expired == false)' in build_block
     assert 'echo "has_artifacts=false" >> "$GITHUB_OUTPUT"' in build_block
+    assert 'echo "site_run_id=${SITE_RUN_ID}"' in build_block
+    assert 'echo "paper_run_id=${PAPER_RUN_ID}"' in build_block
+    assert (
+        "actions/workflows/${WORKFLOW_ID}/runs?branch=main&status=success&per_page=100"
+        in build_block
+    )
+    assert 'and .name == "Unified Publication & Verification Build"' in build_block
+    assert 'and .conclusion == "success"' in build_block
+    assert 'and .event != "pull_request"' in build_block
+    assert 'and .head_branch == "main"' in build_block
+    assert 'and (.head_repository.full_name // "") == $repo' in build_block
     assert "GITHUB_STEP_SUMMARY" in build_block
+    assert "workflow_dispatch" in build_block
     assert (
         len(re.findall(r"uses: actions/download-artifact@[0-9a-f]{40}", build_block))
         == 2
@@ -477,7 +492,8 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     )
     assert "name: static-site" in build_block
     assert "name: compiled-paper" in build_block
-    assert "run-id: ${{ github.event.workflow_run.id }}" in build_block
+    assert "run-id: ${{ steps.check-artifacts.outputs.site_run_id }}" in build_block
+    assert "run-id: ${{ steps.check-artifacts.outputs.paper_run_id }}" in build_block
     assert "sha256sum -c main.pdf.sha256" in build_block
     assert "sha256sum -c --quiet ../site.sha256" in build_block
     assert "cp artifacts/compiled-paper/main.pdf _site/main.pdf" in build_block
@@ -542,6 +558,290 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "id-token: write" in deploy_block
     assert "contents: write" not in deploy_block
     assert "actions/deploy-pages@" in deploy_block
+
+
+def _extract_pages_check_artifacts_script() -> str:
+    """Extract the embedded bash script from pages.yml's Check Upstream CI Artifacts step."""
+    doc = _load_workflow_yaml(WORKFLOWS_DIR / "pages.yml")
+    steps = doc["jobs"]["build"]["steps"]
+    for step in steps:
+        if isinstance(step, dict) and step.get("id") == "check-artifacts":
+            run_script = step.get("run")
+            assert isinstance(run_script, str)
+            return run_script
+    raise AssertionError("Could not locate check-artifacts step in pages.yml")
+
+
+def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
+    """Verify Check Upstream CI Artifacts handles dual-artifact, single-surface fallback, zero-artifact skip, and missing-counterpart failure."""
+    script = _extract_pages_check_artifacts_script()
+    repo = "fderuiter/quasiperfect"
+    workflow_id = "424242"
+
+    def run_check(
+        *,
+        case_name: str,
+        run_id: str,
+        run_sha: str,
+        artifacts_by_run: dict[str, list[dict[str, Any]]],
+        workflow_runs_pages: dict[int, list[dict[str, Any]]] | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], dict[str, str], str, list[str]]:
+        case_dir = tmp_path / case_name
+        case_dir.mkdir(parents=True, exist_ok=True)
+        bin_dir = case_dir / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        gh_log = case_dir / "gh_calls.log"
+        gh_state = case_dir / "gh_state.json"
+        github_output = case_dir / "github_output.txt"
+        github_summary = case_dir / "github_summary.md"
+        github_output.write_text("", encoding="utf-8")
+        github_summary.write_text("", encoding="utf-8")
+
+        gh_state.write_text(
+            json.dumps(
+                {
+                    "artifacts_by_run": artifacts_by_run,
+                    "workflow_runs_pages": {
+                        str(k): v for k, v in (workflow_runs_pages or {}).items()
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        mock_gh = bin_dir / "gh"
+        mock_gh.write_text(
+            textwrap.dedent(
+                """\
+                #!/usr/bin/env python3
+                import json
+                import os
+                import re
+                import sys
+                from pathlib import Path
+                from urllib.parse import parse_qs, urlparse
+
+                args = sys.argv[1:]
+                log_path = Path(os.environ["MOCK_GH_LOG"])
+                with log_path.open("a", encoding="utf-8") as fh:
+                    fh.write(" ".join(args) + "\\n")
+
+                state = json.loads(Path(os.environ["MOCK_GH_STATE"]).read_text(encoding="utf-8"))
+                endpoint = args[-1]
+                slurp = "--slurp" in args
+                parsed = urlparse(endpoint)
+                qs = parse_qs(parsed.query)
+
+                m_art = re.fullmatch(r"repos/[^/]+/[^/]+/actions/runs/([^/]+)/artifacts", parsed.path)
+                if m_art:
+                    rid = m_art.group(1)
+                    payload = {"artifacts": state["artifacts_by_run"].get(rid, [])}
+                    print(json.dumps([payload] if slurp else payload))
+                    sys.exit(0)
+
+                m_runs = re.fullmatch(r"repos/[^/]+/[^/]+/actions/workflows/([^/]+)/runs", parsed.path)
+                if m_runs:
+                    page = qs.get("page", ["1"])[0]
+                    assert qs.get("branch") == ["main"], f"unexpected branch filter: {qs}"
+                    assert qs.get("status") == ["success"], f"unexpected status filter: {qs}"
+                    payload = {"workflow_runs": state["workflow_runs_pages"].get(page, [])}
+                    print(json.dumps(payload))
+                    sys.exit(0)
+
+                print(f"Unexpected mock gh invocation: {args}", file=sys.stderr)
+                sys.exit(2)
+                """
+            ),
+            encoding="utf-8",
+        )
+        mock_gh.chmod(0o755)
+
+        env = {
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "GH_TOKEN": "test-token",
+            "REPO": repo,
+            "RUN_ID": run_id,
+            "RUN_SHA": run_sha,
+            "WORKFLOW_ID": workflow_id,
+            "GITHUB_OUTPUT": str(github_output),
+            "GITHUB_STEP_SUMMARY": str(github_summary),
+            "MOCK_GH_LOG": str(gh_log),
+            "MOCK_GH_STATE": str(gh_state),
+        }
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        outputs: dict[str, str] = {}
+        for line in github_output.read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                outputs[k] = v
+        summary = github_summary.read_text(encoding="utf-8")
+        calls = (
+            gh_log.read_text(encoding="utf-8").splitlines() if gh_log.exists() else []
+        )
+        return proc, outputs, summary, calls
+
+    def make_run(
+        run_id: int,
+        sha: str,
+        *,
+        name: str = "Unified Publication & Verification Build",
+        conclusion: str = "success",
+        event: str = "push",
+        head_branch: str = "main",
+        full_name: str = repo,
+    ) -> dict[str, Any]:
+        return {
+            "id": run_id,
+            "name": name,
+            "conclusion": conclusion,
+            "event": event,
+            "head_branch": head_branch,
+            "head_sha": sha,
+            "head_repository": {"full_name": full_name},
+        }
+
+    # 1. Dual-artifact triggering run: uses triggering run for both surfaces, no prior run lookup
+    proc, outputs, summary, calls = run_check(
+        case_name="dual_artifact",
+        run_id="200",
+        run_sha="aaaa200",
+        artifacts_by_run={
+            "200": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": False},
+            ]
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {
+        "has_artifacts": "true",
+        "site_run_id": "200",
+        "paper_run_id": "200",
+    }
+    assert "200" in summary and "aaaa200" in summary
+    assert all("/workflows/" not in c for c in calls)
+
+    # 2. Single-surface site-only push: ignores untrusted/expired/unrelated runs and reuses newest valid compiled-paper
+    proc, outputs, summary, calls = run_check(
+        case_name="site_only_fallback",
+        run_id="300",
+        run_sha="bbbb300",
+        artifacts_by_run={
+            "300": [{"name": "static-site", "expired": False}],
+            "299": [{"name": "compiled-paper", "expired": False}],  # fork
+            "298": [{"name": "compiled-paper", "expired": False}],  # PR event
+            "297": [
+                {"name": "compiled-paper", "expired": False}
+            ],  # pull_request_target
+            "296": [{"name": "compiled-paper", "expired": False}],  # non-main
+            "295": [{"name": "compiled-paper", "expired": False}],  # failed
+            "294": [{"name": "compiled-paper", "expired": True}],  # expired
+            "293": [{"name": "static-site", "expired": False}],  # site only
+            "292": [{"name": "compiled-paper", "expired": False}],  # valid newest prior
+            "291": [{"name": "compiled-paper", "expired": False}],  # older valid prior
+        },
+        workflow_runs_pages={
+            1: [
+                make_run(300, "bbbb300"),
+                make_run(299, "fork299", full_name="attacker/quasiperfect"),
+                make_run(298, "pr298", event="pull_request"),
+                make_run(297, "prt297", event="pull_request_target"),
+                make_run(296, "feat296", head_branch="feature"),
+                make_run(295, "fail295", conclusion="failure"),
+                make_run(294, "exp294"),
+                make_run(293, "site293"),
+                make_run(292, "paper292"),
+                make_run(291, "paper291"),
+            ]
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {
+        "has_artifacts": "true",
+        "site_run_id": "300",
+        "paper_run_id": "292",
+    }
+    assert "300" in summary and "bbbb300" in summary
+    assert "292" in summary and "paper292" in summary
+    # Untrusted runs (299..295) must never have their artifacts queried
+    for blocked_id in ("299", "298", "297", "296", "295"):
+        assert all(f"/runs/{blocked_id}/artifacts" not in c for c in calls)
+
+    # 3. Single-surface paper-only push: reuses newest valid static-site from prior passing main run
+    proc, outputs, summary, _ = run_check(
+        case_name="paper_only_fallback",
+        run_id="400",
+        run_sha="cccc400",
+        artifacts_by_run={
+            "400": [{"name": "compiled-paper", "expired": False}],
+            "399": [{"name": "compiled-paper", "expired": False}],
+            "398": [{"name": "static-site", "expired": False}],
+        },
+        workflow_runs_pages={
+            1: [
+                make_run(400, "cccc400"),
+                make_run(399, "paper399"),
+                make_run(398, "site398"),
+            ]
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {
+        "has_artifacts": "true",
+        "site_run_id": "398",
+        "paper_run_id": "400",
+    }
+    assert "398" in summary and "site398" in summary
+    assert "400" in summary and "cccc400" in summary
+
+    # 4. Zero-artifact push (e.g. docs/assets/*.png): skips deployment cleanly with exit 0
+    proc, outputs, summary, calls = run_check(
+        case_name="zero_artifacts_skip",
+        run_id="500",
+        run_sha="dddd500",
+        artifacts_by_run={"500": [{"name": "lean-manifest", "expired": False}]},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {"has_artifacts": "false"}
+    assert "GitHub Pages Deployment Skipped" in summary
+    assert all("/workflows/" not in c for c in calls)
+
+    # 5a. Missing/expired counterpart on site-only push: fails closed with recovery guidance
+    proc, outputs, summary, _ = run_check(
+        case_name="missing_paper_counterpart",
+        run_id="600",
+        run_sha="eeee600",
+        artifacts_by_run={
+            "600": [{"name": "static-site", "expired": False}],
+            "599": [{"name": "compiled-paper", "expired": True}],
+        },
+        workflow_runs_pages={1: [make_run(600, "eeee600"), make_run(599, "exp599")]},
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "workflow_dispatch" in summary
+
+    # 5b. Missing/expired counterpart on paper-only push: fails closed with recovery guidance
+    proc, outputs, summary, _ = run_check(
+        case_name="missing_site_counterpart",
+        run_id="700",
+        run_sha="ffff700",
+        artifacts_by_run={
+            "700": [{"name": "compiled-paper", "expired": False}],
+        },
+        workflow_runs_pages={1: [make_run(700, "ffff700")]},
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "workflow_dispatch" in summary
 
 
 def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
@@ -768,6 +1068,11 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "needs: [detect-changes]" in lint_block
     assert "permissions:" not in lint_block
     assert "uses: ./.github/actions/setup-python" in lint_block
+    assert "uses: ./.github/actions/setup-node" in lint_block
+    assert ".github/tools/markdownlint/package-lock.json" in lint_block
+    assert "npm_config_ignore_scripts" in lint_block
+    assert "--ignore-scripts" in lint_block
+    assert "npx --yes" not in lint_block
     for expected_check in (
         "check_action_pins.py",
         "shellcheck ualbf-project/scripts/*.sh",
@@ -782,9 +1087,10 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "scripts/check_readme_humanization.py",
         "check_lean_fmt.sh",
         "markdownlint-cli2",
-        "node scripts/capture-readme-assets.ts --check-svg-only",
     ):
         assert expected_check in lint_block
+    assert "capture-readme-assets.ts" not in lint_block
+    assert "if [ -f manifest.json ]" not in lint_block
 
     # lean job runs when core == 'true' || paper == 'true' and enforces strict Lean 4 gates
     lean_block = content[lean_idx:fe_static_idx]
@@ -806,6 +1112,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "uses: ./.github/actions/setup-node" in fe_static_block
     assert "node scripts/capture-readme-assets.ts --check-svg-only" in fe_static_block
     assert "tool: biome@2.5.0" in fe_static_block
+    assert "working-directory: site-audit" in fe_static_block
     assert "npm run lint" in fe_static_block
     assert "npm run typecheck" in fe_static_block
     assert "npm run build" in fe_static_block
@@ -815,6 +1122,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "LC_ALL=C sort -z" in fe_static_block
     assert "../site.sha256" in fe_static_block
     assert "name: static-site" in fe_static_block
+    assert "retention-days: 7" in fe_static_block
 
     # frontend-full runs Playwright WCAG and Lighthouse CI when frontend_full == 'true'
     fe_full_block = content[fe_full_idx:py_idx]
@@ -874,9 +1182,18 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     assert "main.pdf" in paper_block
     assert "main.pdf.sha256" in paper_block
 
-    # attest-paper depends on paper, skips pull requests, and has least-privilege permissions
-    assert "needs: [paper]" in attest_block
+    # attest-paper depends on paper and ci-gate, skips pull requests, and has least-privilege permissions
+    workflow_doc = _load_workflow_yaml(workflow_path)
+    jobs = workflow_doc.get("jobs")
+    assert isinstance(jobs, dict)
+    attest_job = jobs.get("attest-paper")
+    assert isinstance(attest_job, dict)
+    attest_needs = attest_job.get("needs")
+    assert isinstance(attest_needs, list)
+    assert "paper" in attest_needs
+    assert "ci-gate" in attest_needs
     assert "if: github.event_name != 'pull_request'" in attest_block
+    assert "always(" not in str(attest_job.get("if", ""))
     attest_perm_match = re.search(
         r"^    permissions:\n((?:      [^\n]+\n)+)", attest_block, flags=re.MULTILINE
     )
@@ -1100,82 +1417,68 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
 
 
 def test_dependabot_github_actions_cooldown_and_grouping_contract() -> None:
-    """Verify .github/dependabot.yml keeps monthly grouped updates with a >=7-day cooldown."""
-    repo_root = Path(__file__).resolve().parents[2]
-    dependabot_path = repo_root / ".github" / "dependabot.yml"
-    content = dependabot_path.read_text(encoding="utf-8")
+    """Verify .github/dependabot.yml covers all 4 ecosystems with monthly grouped updates and a >=7-day cooldown."""
+    dependabot_path = REPO_ROOT / ".github" / "dependabot.yml"
+    data = yaml.safe_load(dependabot_path.read_text(encoding="utf-8"))
 
-    assert (
-        re.search(r"^version:\s*2(?:\s+#.*)?$", content, flags=re.MULTILINE) is not None
+    assert isinstance(data, dict), "Expected top-level YAML mapping in dependabot.yml"
+    assert data.get("version") == 2
+
+    updates = data.get("updates")
+    assert isinstance(updates, list) and updates, (
+        "Expected non-empty `updates` list in dependabot.yml"
     )
-    assert re.search(r"^updates:\s*(?:#.*)?$", content, flags=re.MULTILINE) is not None
 
-    entry_match = re.search(
-        r'^  - package-ecosystem:\s*["\']?github-actions["\']?(?:\s+#.*)?\n((?:    [^\n]*(?:\n|$))+)',
-        content,
-        flags=re.MULTILINE,
-    )
-    assert entry_match is not None
-    entry_block = entry_match.group(1)
+    expected_targets = {
+        ("github-actions", "/"),
+        ("npm", "/site"),
+        ("npm", "/site-audit"),
+        ("pip", "/.github/actions/setup-python"),
+    }
+    found_targets: set[tuple[str, str]] = set()
 
-    assert (
-        re.search(
-            r'^    directory:\s*["\']?/["\']?(?:\s+#.*)?$',
-            entry_block,
-            flags=re.MULTILINE,
+    for entry in updates:
+        assert isinstance(entry, dict)
+        ecosystem = entry.get("package-ecosystem")
+        directory = entry.get("directory")
+        assert isinstance(ecosystem, str) and ecosystem
+        assert isinstance(directory, str) and directory
+
+        target = (ecosystem, directory)
+        assert target not in found_targets, f"Duplicate Dependabot entry for {target}"
+        found_targets.add(target)
+
+        schedule = entry.get("schedule")
+        assert isinstance(schedule, dict), f"Missing schedule mapping for {target}"
+        assert schedule.get("interval") == "monthly", (
+            f"Expected monthly schedule for {target}, got {schedule.get('interval')!r}"
         )
-        is not None
-    )
 
-    schedule_match = re.search(
-        r"^    schedule:\s*(?:#.*)?\n((?:      [^\n]*(?:\n|$))+)",
-        entry_block,
-        flags=re.MULTILINE,
-    )
-    assert schedule_match is not None
-    assert (
-        re.search(
-            r'^      interval:\s*["\']?monthly["\']?(?:\s+#.*)?$',
-            schedule_match.group(1),
-            flags=re.MULTILINE,
+        cooldown = entry.get("cooldown")
+        assert isinstance(cooldown, dict), f"Missing cooldown mapping for {target}"
+        default_days = cooldown.get("default-days")
+        assert isinstance(default_days, int) and not isinstance(default_days, bool), (
+            f"Expected integer cooldown.default-days for {target}, got {default_days!r}"
         )
-        is not None
-    )
-
-    groups_match = re.search(
-        r"^    groups:\s*(?:#.*)?\n((?:      [^\n]*(?:\n|$))+)",
-        entry_block,
-        flags=re.MULTILINE,
-    )
-    assert groups_match is not None
-    actions_match = re.search(
-        r"^      actions:\s*(?:#.*)?\n((?:        [^\n]*(?:\n|$))+)",
-        groups_match.group(1),
-        flags=re.MULTILINE,
-    )
-    assert actions_match is not None
-    assert (
-        re.search(
-            r'^        patterns:\s*\[\s*["\']\*["\']\s*\](?:\s+#.*)?$',
-            actions_match.group(1),
-            flags=re.MULTILINE,
+        assert default_days >= 7, (
+            f"Expected cooldown.default-days >= 7 for {target}, got {default_days}"
         )
-        is not None
-    )
 
-    cooldown_match = re.search(
-        r"^    cooldown:\s*(?:#.*)?\n((?:      [^\n]*(?:\n|$))+)",
-        entry_block,
-        flags=re.MULTILINE,
+        groups = entry.get("groups")
+        assert isinstance(groups, dict) and groups, (
+            f"Missing groups mapping for {target}"
+        )
+        has_wildcard_group = any(
+            isinstance(group_cfg, dict) and group_cfg.get("patterns") == ["*"]
+            for group_cfg in groups.values()
+        )
+        assert has_wildcard_group, (
+            f"Expected a wildcard ['*'] group for {target}, got {groups!r}"
+        )
+
+    assert expected_targets.issubset(found_targets), (
+        f"Missing Dependabot targets: {sorted(expected_targets - found_targets)}"
     )
-    assert cooldown_match is not None
-    default_days_match = re.search(
-        r"^      default-days:\s*(\d+)(?:\s+#.*)?$",
-        cooldown_match.group(1),
-        flags=re.MULTILINE,
-    )
-    assert default_days_match is not None
-    assert int(default_days_match.group(1)) >= 7
 
 
 def test_closed_pr_cancellation_workflows_match_target_concurrency_and_guardrails() -> (
@@ -1884,6 +2187,126 @@ def test_all_workflow_jobs_with_always_guard_against_cancellation() -> None:
             _validate_job_always_cancellation_guard("w.yml", "bad", {"if": bad_if})
 
 
+def test_setup_lean_action_disables_github_cache_by_default() -> None:
+    """Verify setup-lean disables lean-action's inline GitHub cache while keeping Mathlib cache."""
+    action_path = REPO_ROOT / ".github" / "actions" / "setup-lean" / "action.yml"
+    doc = _load_workflow_yaml(action_path)
+
+    inputs = doc.get("inputs")
+    assert isinstance(inputs, dict)
+    assert inputs["use-github-cache"]["default"] == "false"
+    assert inputs["use-mathlib-cache"]["default"] == "true"
+    assert inputs["build"]["default"] == "false"
+
+    runs = doc.get("runs")
+    assert isinstance(runs, dict)
+    steps = runs.get("steps")
+    assert isinstance(steps, list)
+    lean_action_steps = [
+        step
+        for step in steps
+        if isinstance(step, dict)
+        and isinstance(step.get("uses"), str)
+        and re.fullmatch(
+            r"leanprover/lean-action@[0-9a-f]{40}",
+            step["uses"],
+        )
+    ]
+    assert len(lean_action_steps) == 1
+    lean_with = lean_action_steps[0].get("with")
+    assert isinstance(lean_with, dict)
+    assert lean_with["use-github-cache"] == "${{ inputs.use-github-cache }}"
+    assert lean_with["use-mathlib-cache"] == "${{ inputs.use-mathlib-cache }}"
+    assert lean_with["build"] == "${{ inputs.build }}"
+
+
+def test_lean_build_cache_step_contract_across_workflows() -> None:
+    """Verify ci.yml, pages.yml, and readme-maintenance.yml cache only .lake/build via SHA-pinned actions/cache."""
+    expected_prefix = (
+        "lean-build-${{ runner.os }}-${{ runner.arch }}-"
+        "${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-"
+    )
+    expected_key = (
+        expected_prefix
+        + "${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', "
+        "'Quasiperfect.lean', 'Quasiperfect/**/*.lean', "
+        "'QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean', "
+        "'Search.lean', 'Search/**/*.lean') }}"
+    )
+
+    workflow_targets = [
+        ("ci.yml", "lean", False),
+        ("pages.yml", "build", True),
+        ("readme-maintenance.yml", "capture-readme-assets", True),
+    ]
+
+    for workflow_name, job_id, require_dispatch_gate in workflow_targets:
+        doc = _load_workflow_yaml(WORKFLOWS_DIR / workflow_name)
+        jobs = doc.get("jobs")
+        assert isinstance(jobs, dict)
+        job_cfg = jobs[job_id]
+        assert isinstance(job_cfg, dict)
+        steps = job_cfg.get("steps")
+        assert isinstance(steps, list)
+
+        setup_indices = [
+            idx
+            for idx, step in enumerate(steps)
+            if isinstance(step, dict)
+            and step.get("uses") == "./.github/actions/setup-lean"
+        ]
+        assert len(setup_indices) == 1, (
+            f"{workflow_name}.{job_id}: expected exactly one setup-lean step"
+        )
+        setup_idx = setup_indices[0]
+
+        cache_indices = [
+            idx
+            for idx, step in enumerate(steps)
+            if isinstance(step, dict)
+            and isinstance(step.get("uses"), str)
+            and step["uses"].startswith("actions/cache@")
+            and isinstance(step.get("with"), dict)
+            and step["with"].get("path") == ".lake/build"
+        ]
+        assert len(cache_indices) == 1, (
+            f"{workflow_name}.{job_id}: expected exactly one .lake/build cache step"
+        )
+        cache_idx = cache_indices[0]
+
+        build_indices = [
+            idx
+            for idx, step in enumerate(steps)
+            if isinstance(step, dict)
+            and isinstance(step.get("run"), str)
+            and "lake build " in step["run"]
+        ]
+        assert build_indices, (
+            f"{workflow_name}.{job_id}: expected a lake build step after setup-lean"
+        )
+        first_build_idx = build_indices[0]
+
+        assert setup_idx < cache_idx < first_build_idx, (
+            f"{workflow_name}.{job_id}: .lake/build cache step must run after setup-lean and before lake build"
+        )
+
+        cache_step = steps[cache_idx]
+        assert re.fullmatch(r"actions/cache@[0-9a-f]{40}", cache_step["uses"]), (
+            f"{workflow_name}.{job_id}: actions/cache must be pinned to a 40-char SHA"
+        )
+        cache_with = cache_step["with"]
+        assert cache_with["path"] == ".lake/build"
+        assert cache_with["key"] == expected_key
+        restore_keys = cache_with.get("restore-keys")
+        assert isinstance(restore_keys, str)
+        assert restore_keys.strip() == expected_prefix
+
+        if require_dispatch_gate:
+            assert cache_step.get("if") == "github.event_name == 'workflow_dispatch'", (
+                f"{workflow_name}.{job_id}: .lake/build cache step must be gated on workflow_dispatch"
+            )
+
+
 def _extract_lake_build_targets(text: str) -> list[str]:
     """Extract all `lake build` targets from shell lines in `text`."""
     targets: list[str] = []
@@ -1896,13 +2319,17 @@ def _extract_lake_build_targets(text: str) -> list[str]:
 
 
 def _extract_markdownlint_cmd(text: str) -> list[str]:
-    """Extract the `npx --yes markdownlint-cli2...` command tokens from `text`."""
+    """Extract the pinned `markdownlint-cli2` command tokens from `text`."""
     unwrapped = re.sub(r"\\\n\s*", " ", text)
     for raw_line in unwrapped.splitlines():
         line = raw_line.strip()
-        if "markdownlint-cli2" in line and line.startswith("npx "):
+        if line.startswith(
+            ".github/tools/markdownlint/node_modules/.bin/markdownlint-cli2"
+        ):
             return shlex.split(line)
-    raise AssertionError("Expected an `npx ... markdownlint-cli2` command")
+    raise AssertionError(
+        "Expected a `.github/tools/markdownlint/node_modules/.bin/markdownlint-cli2` command"
+    )
 
 
 def test_agents_md_and_pre_commit_hooks_parity() -> None:
@@ -1984,7 +2411,7 @@ def test_agents_md_and_ci_workflow_verification_parity() -> None:
     assert expected_hunter_cmd in lean_run_scripts
     assert expected_hunter_cmd in agents_text
 
-    # 2. Shared .markdownlint.json config and markdownlint-cli2 command parity
+    # 2. Shared .markdownlint.json config and pinned markdownlint-cli2 command parity
     markdownlint_config_path = REPO_ROOT / ".markdownlint.json"
     assert markdownlint_config_path.is_file(), (
         "Expected tracked .markdownlint.json at repository root"
@@ -2004,13 +2431,14 @@ def test_agents_md_and_ci_workflow_verification_parity() -> None:
         if isinstance(step, dict) and isinstance(step.get("run"), str)
     )
     assert "$TMP_DIR/.markdownlint.json" not in lint_run_scripts
+    expected_install_cmd = "npm --prefix .github/tools/markdownlint ci --ignore-scripts"
+    assert expected_install_cmd in lint_run_scripts
+    assert expected_install_cmd in agents_text
 
     ci_md_cmd = _extract_markdownlint_cmd(lint_run_scripts)
     agents_md_cmd = _extract_markdownlint_cmd(agents_text)
-    assert ci_md_cmd[:5] == [
-        "npx",
-        "--yes",
-        "markdownlint-cli2@0.17.2",
+    assert ci_md_cmd[:3] == [
+        ".github/tools/markdownlint/node_modules/.bin/markdownlint-cli2",
         "--config",
         ".markdownlint.json",
     ]
@@ -2019,5 +2447,5 @@ def test_agents_md_and_ci_workflow_verification_parity() -> None:
         f"ci.yml lint command {ci_md_cmd}"
     )
     assert {"README.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md"}.issubset(
-        set(ci_md_cmd[5:])
+        set(ci_md_cmd[3:])
     )

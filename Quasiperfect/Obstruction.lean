@@ -11,7 +11,7 @@ The universal modulo-8 obstruction for sigma divisors of QPNs.
 namespace UALBF.QPN.Obstruction
 
 open UALBF
-open UALBF.Pure.QuadraticObstruction
+open NumberTheory.QuadraticObstruction
 open UALBF.QPN.BasicProperties
 
 theorem qpn_mod_3_eq_1 {n : ℕ} (h_qpn : IsQuasiperfect n) (h_3_dvd : 3 ∣ n) :
@@ -156,7 +156,7 @@ theorem qpn_mod_16_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N) : sigma N % 16 = 3 
       omega
     · exact h1
   rw [h_sigma]
-  exact UALBF.Pure.Arithmetic.two_mul_odd_sq_add_one_mod_16 hm1
+  exact NumberTheory.Arithmetic.two_mul_odd_sq_add_one_mod_16 hm1
 
 theorem qpn_mod_4_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N) : sigma N % 4 = 3 := by
   have h16 := qpn_mod_16_eq_3 h_qpn

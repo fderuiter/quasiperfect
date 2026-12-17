@@ -21,6 +21,7 @@ UALBF_ROOT = REPO_ROOT / "ualbf-project"
 FULL = classify_ci_paths.FULL_FLAGS
 NONE = classify_ci_paths.NONE_FLAGS
 FRONTEND_ONLY = classify_ci_paths.FRONTEND_ONLY_FLAGS
+FRONTEND_STATIC_ONLY = classify_ci_paths.FRONTEND_STATIC_ONLY_FLAGS
 CORE_PYTHON_PAPER_FRONTEND_STATIC = (
     classify_ci_paths.CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS
 )
@@ -165,6 +166,26 @@ def test_frontend_paths_route_to_frontend_only() -> None:
         assert result.flags == FRONTEND_ONLY, path
 
 
+def test_capture_readme_assets_routes_to_frontend_static_only() -> None:
+    match = classify_ci_paths.classify_path("scripts/capture-readme-assets.ts")
+    assert match.rule_name == "frontend_static_only"
+    assert match.flags == FRONTEND_STATIC_ONLY
+    assert match.flags.frontend_static is True
+    assert match.flags.frontend_full is False
+    assert match.flags.core is False
+    assert match.flags.python is False
+    assert match.flags.paper is False
+
+    result = classify_ci_paths.classify_paths(["scripts/capture-readme-assets.ts"])
+    assert result.to_github_outputs() == {
+        "core": "false",
+        "python": "false",
+        "paper": "false",
+        "frontend_static": "true",
+        "frontend_full": "false",
+    }
+
+
 def test_editor_config_docs_and_doc_allowlist_routing() -> None:
     static_only_paths = [
         ".devcontainer/devcontainer.json",
@@ -177,10 +198,10 @@ def test_editor_config_docs_and_doc_allowlist_routing() -> None:
         ".gitignore",
         ".gitattributes",
         ".github/CODEOWNERS",
-        ".github/dependabot.yml",
-        ".markdownlint.json",
-        ".pre-commit-config.yaml",
         ".yamllint.yml",
+        ".markdownlint.json",
+        ".github/tools/markdownlint/package.json",
+        ".github/tools/markdownlint/package-lock.json",
         "README.md",
         "AGENTS.md",
         "ualbf-project/TODO.md",
@@ -192,6 +213,18 @@ def test_editor_config_docs_and_doc_allowlist_routing() -> None:
     for path in static_only_paths:
         result = classify_ci_paths.classify_paths([path])
         assert result.flags == NONE, f"{path}: got {result.flags}"
+
+
+def test_dependabot_and_pre_commit_configs_route_to_python_only() -> None:
+    for path in (".github/dependabot.yml", ".pre-commit-config.yaml"):
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "python_only", path
+        assert match.flags == PYTHON_ONLY, f"{path}: got {match.flags}"
+
+        result = classify_ci_paths.classify_paths([path])
+        assert result.flags == PYTHON_ONLY, f"{path}: got {result.flags}"
+        assert result.matched_rules == ("python_only",), path
+        assert result.fail_closed_reason is None, path
 
 
 @pytest.mark.parametrize(

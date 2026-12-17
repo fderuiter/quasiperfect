@@ -13,7 +13,7 @@ Zero `sorry`, zero `admit`, zero custom axioms, and zero `native_decide`.
 namespace UALBF.QPN.ReflectiveCertSoundness
 
 open UALBF
-open UALBF.Pure.ReflectivePrimitives
+open NumberTheory.ReflectivePrimitives
 open UALBF.QPN.ReflectiveCertCore
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.HagisCohen
@@ -90,7 +90,7 @@ lemma validEntries_bounds {N : ℕ} {es : List Entry} (h : ValidEntries N es) :
             (sigma (x.p ^ (N.factorization x.p)) * prodSigma N (xs.map Entry.p).toFinset) := by ring
     · rw [hP_eq, hS_eq]
       unfold uDenOf uNumOf
-      simp only [Pure.ReflectivePrimitives.cond_eq_ite, nat_sub_eq, nat_mul_eq, nat_pow_eq]
+      simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite, nat_sub_eq, nat_mul_eq, nat_pow_eq]
       cases hf : x.fixed
       · simp only [Bool.false_eq_true, ↓reduceIte]
         have heul : sigma (x.p ^ (N.factorization x.p)) * (x.p - 1) ≤
@@ -135,7 +135,7 @@ lemma hasPrime_sound {N q : ℕ} {es : List Entry} (hv : ValidEntries N es)
   | nil => simp [hasPrime] at h
   | cons x xs ih =>
     unfold hasPrime at h
-    simp only [Pure.ReflectivePrimitives.cond_eq_ite] at h
+    simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite] at h
     by_cases hq : x.p = q
     · subst hq; exact (hv.2 x (List.mem_cons_self ..)).1
     · simp only [Nat.beq_eq, hq, ↓reduceIte] at h
@@ -193,7 +193,7 @@ lemma updateEntry_valid {N idx e' : ℕ} {f' : Bool} {es : List Entry} {x : Entr
 lemma isAbundantNat_sound {lNum lDen pMin : ℕ} (h : isAbundantNat lNum lDen pMin = true) :
     2 * lDen < lNum ∧ lDen < (lNum - 2 * lDen) * pMin := by
   unfold isAbundantNat at h
-  simp only [Pure.ReflectivePrimitives.cond_eq_ite, nat_sub_eq, nat_mul_eq, Nat.blt_eq] at h
+  simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite, nat_sub_eq, nat_mul_eq, Nat.blt_eq] at h
   split_ifs at h with h1
   exact ⟨h1, Nat.blt_eq.mp h⟩
 
@@ -218,7 +218,7 @@ lemma checkCompOutside_sound {allowed : List ℕ} :
   | succ steps ih =>
     intro start hcheck x h1 h2 hxp
     unfold checkCompOutside at hcheck
-    simp only [Pure.ReflectivePrimitives.cond_eq_ite, nat_add_eq] at hcheck
+    simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite, nat_add_eq] at hcheck
     by_cases hmem : memNat start allowed = true
     · simp only [hmem, ↓reduceIte] at hcheck
       by_cases hxeq : x = start
@@ -489,7 +489,7 @@ lemma checkHiLoop_sound {N l5n l5d pMin x : ℕ} {T5 : Finset ℕ}
   | succ steps ih =>
     intro hi hle hcheck
     unfold checkHiLoop at hcheck
-    simp only [Pure.ReflectivePrimitives.cond_eq_ite, nat_add_eq, nat_sub_eq, nat_mul_eq] at hcheck
+    simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite, nat_add_eq, nat_sub_eq, nat_mul_eq] at hcheck
     by_cases hhi_le : hi ≤ x
     · ext q
       simp only [Finset.notMem_empty, iff_false]
@@ -568,7 +568,7 @@ lemma checkRangeLU_sound {N l5n l5d u5n u5d pMin x : ℕ} {T5 : Finset ℕ}
     (hcheck : checkRangeLU l5n l5d u5n u5d pMin x = true) :
     False := by
   unfold checkRangeLU at hcheck
-  simp only [Pure.ReflectivePrimitives.cond_eq_ite, nat_sub_eq, nat_mul_eq, nat_div_eq] at hcheck
+  simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite, nat_sub_eq, nat_mul_eq, nat_div_eq] at hcheck
   by_cases hab : isAbundantNat l5n l5d pMin = true
   · obtain ⟨h1, h2⟩ := isAbundantNat_sound hab
     exact qpn_abundant_contra h_qpn hT5 hlo5 hpMin h1 h2
@@ -624,7 +624,7 @@ lemma checkWheelBlock_sound {checkPoint : Nat → Bool} {p base : ℕ}
     (hcheck : checkWheelBlock checkPoint base = true) :
     checkPoint p = true := by
   unfold checkWheelBlock at hcheck
-  simp only [Pure.ReflectivePrimitives.cond_eq_ite, nat_add_eq] at hcheck
+  simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite, nat_add_eq] at hcheck
   have hm2 : p % 2 ≠ 0 := by
     intro h0; rcases hp_prime.eq_one_or_self_of_dvd 2 (Nat.dvd_of_mod_eq_zero h0) with h' | h' <;> omega
   have hm3 : p % 3 ≠ 0 := by
@@ -672,7 +672,7 @@ lemma sweepWheel_sound {checkPoint : Nat → Bool} {p hi : ℕ}
     have hshift : Nat.shiftLeft 1 0 = 1 := rfl
     rw [hshift] at hp_lt_end
     unfold sweepWheel at hcheck
-    simp only [Pure.ReflectivePrimitives.cond_eq_ite] at hcheck
+    simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite] at hcheck
     have hblt : Nat.blt hi base = false := by
       rw [Bool.eq_false_iff]; simp [Nat.blt_eq]; omega
     simp only [hblt, Bool.false_eq_true, ↓reduceIte] at hcheck
@@ -680,7 +680,7 @@ lemma sweepWheel_sound {checkPoint : Nat → Bool} {p hi : ℕ}
   | succ d ih =>
     intro base hcheck hbase_mod hbase_le hp_lt_end
     unfold sweepWheel at hcheck
-    simp only [Pure.ReflectivePrimitives.cond_eq_ite, nat_add_eq, nat_mul_eq] at hcheck
+    simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite, nat_add_eq, nat_mul_eq] at hcheck
     have hblt : Nat.blt hi base = false := by
       rw [Bool.eq_false_iff]; simp [Nat.blt_eq]; omega
     simp only [hblt, Bool.false_eq_true, ↓reduceIte] at hcheck
@@ -723,7 +723,7 @@ lemma applyMultilinearLifts_valid {W : Type} {N : ℕ}
     intro es es' h hv
     rcases hd with ⟨idx, eNext, wits⟩
     unfold applyMultilinearLifts at h
-    simp only [Pure.ReflectivePrimitives.cond_eq_ite, nat_sub_eq, nat_div_eq, nat_mod_eq] at h
+    simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite, nat_sub_eq, nat_div_eq, nat_mod_eq] at h
     cases hget : es[idx]? with
     | none => rw [hget] at h; cases h
     | some x =>

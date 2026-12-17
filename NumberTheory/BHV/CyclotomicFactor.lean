@@ -20,7 +20,7 @@ and prove:
    unconditionally for all `1 ≤ g < n` with `g ∣ n`.
 -/
 
-namespace UALBF.Pure.BHV
+namespace NumberTheory.BHV
 
 open Polynomial
 
@@ -470,4 +470,4 @@ lemma lucasCyclotomic_dvd_lucasU_quot (P Q : ℤ)
   intro hmem
   exact absurd (Nat.le_of_dvd (by omega) (Nat.dvd_of_mem_divisors hmem)) (by omega)
 
-end UALBF.Pure.BHV
+end NumberTheory.BHV

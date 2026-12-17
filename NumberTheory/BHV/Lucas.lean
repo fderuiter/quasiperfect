@@ -13,9 +13,7 @@ strong-divisibility (GCD) lattice, and split-real connection `(a - b) * U_n(a + 
 ZERO `IsQuasiperfect` hypotheses.
 -/
 
-namespace UALBF.Pure.BHV
-
-open UALBF
+namespace NumberTheory.BHV
 
 /-- Lucas sequence of the first kind: `U_0 = 0`, `U_1 = 1`, `U_{n+2} = P * U_{n+1} - Q * U_n`. -/
 def lucasU (P Q : ℤ) : ℕ → ℤ
@@ -213,7 +211,7 @@ theorem sigma_prime_pow_eq_lucasU {p e : ℕ} (hp : p.Prime) :
     (sigma (p ^ (2 * e)) : ℤ) = lucasU ((p : ℤ) + 1) (p : ℤ) (2 * e + 1) := by
   have hgeom : (p - 1) * sigma (p ^ (2 * e)) = p ^ (2 * e + 1) - 1 := by
     unfold sigma; rw [Nat.sum_divisors_prime_pow hp]
-    have h1 := UALBF.Pure.Arithmetic.nat_geom_sum p (2 * e + 1) hp.one_lt.le
+    have h1 := NumberTheory.Arithmetic.nat_geom_sum p (2 * e + 1) hp.one_lt.le
     have h2 : 1 ≤ p ^ (2 * e + 1) := Nat.one_le_pow _ p hp.pos; omega
   have hsplit := lucasU_split_eq (p : ℤ) 1 (2 * e + 1); simp only [mul_one, one_pow] at hsplit
   have hgeomZ : ((p : ℤ) - 1) * (sigma (p ^ (2 * e)) : ℤ) = (p : ℤ) ^ (2 * e + 1) - 1 := by
@@ -221,4 +219,4 @@ theorem sigma_prime_pow_eq_lucasU {p e : ℕ} (hp : p.Prime) :
     rw [Nat.cast_sub hp.one_lt.le, Nat.cast_sub (Nat.one_le_pow _ p hp.pos)] at hZ; simpa using hZ
   exact mul_left_cancel₀ (by have := hp.two_le; omega : (p : ℤ) - 1 ≠ 0) (by linarith)
 
-end UALBF.Pure.BHV
+end NumberTheory.BHV

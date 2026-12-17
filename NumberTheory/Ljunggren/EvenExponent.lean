@@ -19,9 +19,9 @@ Pure, upstreamable formalization of:
 ZERO `IsQuasiperfect` hypotheses, ZERO custom axioms, ZERO `sorry`.
 -/
 
-namespace UALBF.Pure.Ljunggren
+namespace NumberTheory.Ljunggren
 
-open UALBF UALBF.Pure.Arithmetic
+open NumberTheory.Arithmetic
 
 /-- Helper for `n = 4` when `x = pellH (4j + 3)` and `x + 1 = 2 b^2`: forces `j = 0`. -/
 private lemma exp_four_case_three_mod_four {x b j : ℕ}
@@ -376,4 +376,4 @@ theorem ljunggren_general_iff {x n y : ℕ} (hx : 1 < x) (hn : 3 ≤ n) :
       exact Or.inl ⟨rfl, by omega, by nlinarith⟩
   · rintro (⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩) <;> decide
 
-end UALBF.Pure.Ljunggren
+end NumberTheory.Ljunggren

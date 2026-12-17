@@ -12,8 +12,8 @@ import Mathlib.Tactic
 
 Layer 2 theorems deriving exact global `q`-adic valuation conservation for
 quasiperfect numbers (`σ(N) = 2N + 1`) from the Layer 1 odd-prime Lifting the
-Exponent (LTE) formulas in `UALBF.Pure.Cyclotomic` and
-`UALBF.Pure.MultiplicativeOrder`:
+Exponent (LTE) formulas in `NumberTheory.Cyclotomic` and
+`NumberTheory.MultiplicativeOrder`:
 
 - `qpn_factorization_two_mul_add_one`:
   `v_q(2N + 1) = ∑_{p ∈ N.primeFactors} v_q(σ(p^{v_p(N)}))` for every `q`.
@@ -34,9 +34,9 @@ Exponent (LTE) formulas in `UALBF.Pure.Cyclotomic` and
 namespace UALBF.QPN.ValuationConservation
 
 open UALBF
-open UALBF.Pure.Cyclotomic
-open UALBF.Pure.MultiplicativeOrder
-open UALBF.Pure.QAdicConservation
+open NumberTheory.Cyclotomic
+open NumberTheory.MultiplicativeOrder
+open NumberTheory.QAdicConservation
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Valuation
 

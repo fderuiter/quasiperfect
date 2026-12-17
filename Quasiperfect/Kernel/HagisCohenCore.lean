@@ -14,11 +14,11 @@ namespace UALBF.QPN.HagisCohen
 
 /-! ### Part 1: Kernel Primality and Compositeness Checks -/
 
-abbrev checkDiv6 := UALBF.Pure.ReflectivePrimitives.checkDiv6
-abbrev hasDivTree := UALBF.Pure.ReflectivePrimitives.hasDivTree
-export UALBF.Pure.ReflectivePrimitives (isComposite)
-abbrev isSmallComp := UALBF.Pure.ReflectivePrimitives.isSmallComp
-abbrev noDivRange := UALBF.Pure.ReflectivePrimitives.noDivRange
+abbrev checkDiv6 := NumberTheory.ReflectivePrimitives.checkDiv6
+abbrev hasDivTree := NumberTheory.ReflectivePrimitives.hasDivTree
+export NumberTheory.ReflectivePrimitives (isComposite)
+abbrev isSmallComp := NumberTheory.ReflectivePrimitives.isSmallComp
+abbrev noDivRange := NumberTheory.ReflectivePrimitives.noDivRange
 
 def isPrimeCheck (q : Nat) : Bool :=
   cond (Nat.ble q 1) false
@@ -28,7 +28,7 @@ def isPrimeCheck (q : Nat) : Bool :=
 
 /-! ### Part 2: Executable Arithmetic Helpers -/
 
-abbrev sigmaPP := UALBF.Pure.ReflectivePrimitives.sigmaPP
+abbrev sigmaPP := NumberTheory.ReflectivePrimitives.sigmaPP
 
 abbrev Entry := UALBF.QPN.ReflectiveCertCore.Entry
 
@@ -56,11 +56,11 @@ inductive P6Witness where
   | modM : P6Witness
   | disc (s : Nat) : P6Witness
 
-abbrev BTree := UALBF.Pure.ReflectivePrimitives.BTree
-abbrev BTree.empty {α : Type} : BTree α := UALBF.Pure.ReflectivePrimitives.BTree.empty
+abbrev BTree := NumberTheory.ReflectivePrimitives.BTree
+abbrev BTree.empty {α : Type} : BTree α := NumberTheory.ReflectivePrimitives.BTree.empty
 abbrev BTree.node {α : Type} (k : Nat) (v : α) (l r : BTree α) : BTree α :=
-  UALBF.Pure.ReflectivePrimitives.BTree.node k v l r
-abbrev lookupBTree := @UALBF.Pure.ReflectivePrimitives.lookupBTree
+  NumberTheory.ReflectivePrimitives.BTree.node k v l r
+abbrev lookupBTree := @NumberTheory.ReflectivePrimitives.lookupBTree
 
 inductive Cert where
   | abundant : Cert
@@ -69,7 +69,7 @@ inductive Cert where
   | branchNext (ps : List (Nat × Nat × List (Nat × ExpWitness) × Cert)) (T : Nat) (cTail : Cert) : Cert
   | lastPrimeRange (lo hi : Nat) (wits : List (Nat × P6Witness)) : Cert
   | p5Sweep (ln ld un ud lo hi depth : Nat)
-      (exceptions : UALBF.Pure.ReflectivePrimitives.BTree (Nat × List (Nat × ExpWitness) × Cert)) : Cert
+      (exceptions : NumberTheory.ReflectivePrimitives.BTree (Nat × List (Nat × ExpWitness) × Cert)) : Cert
   | multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : Cert
   | eulerCeiling (ceilNum ceilDen : Nat) : Cert
   | liftExp (idx eNext : Nat) (wits : List (Nat × ExpWitness)) (c : Cert) : Cert
@@ -105,9 +105,9 @@ def checkEvenRange (es : List Entry) (p : Nat) (wits : List (Nat × ExpWitness))
     | none => false
 
 abbrev isAbundantNat := UALBF.QPN.ReflectiveCertCore.isAbundantNat
-abbrev prodList := UALBF.Pure.ReflectivePrimitives.prodList
-abbrev prodPredList := UALBF.Pure.ReflectivePrimitives.prodPredList
-export UALBF.Pure.ReflectivePrimitives (memNat)
+abbrev prodList := NumberTheory.ReflectivePrimitives.prodList
+abbrev prodPredList := NumberTheory.ReflectivePrimitives.prodPredList
+export NumberTheory.ReflectivePrimitives (memNat)
 abbrev allInRange := UALBF.QPN.ReflectiveCertCore.allInRange
 export UALBF.QPN.ReflectiveCertCore (checkCompOutside)
 abbrev allFixed := UALBF.QPN.ReflectiveCertCore.allFixed

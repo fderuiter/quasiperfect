@@ -17,7 +17,7 @@ the checker unconditionally rejects).
 
 namespace UALBF.Certificate
 
-abbrev PrimalityCert := UALBF.Pure.PrimalityCert.PrimalityCert
+abbrev PrimalityCert := NumberTheory.PrimalityCert.PrimalityCert
 
 /-- Machine-checkable prime-power factorization witness for a suffix root `z`,
     enabling multiplicative `σ(z^2) = ∏ σ(p^(2e))` evaluation without `O(z^2)` trial division. -/

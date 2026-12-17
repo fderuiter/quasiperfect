@@ -19,7 +19,7 @@ the `2^φ(n)` bound:
 ZERO `IsQuasiperfect` hypotheses.
 -/
 
-namespace UALBF.Pure.BHV
+namespace NumberTheory.BHV
 
 open Finset Nat Polynomial
 
@@ -441,4 +441,4 @@ lemma homogCyclotomic_gt_prime_of_mul {a b p e m : ℕ}
   have hp_le_pow : p ≤ p ^ m.totient := le_self_pow₀ (by omega) (by omega)
   omega
 
-end UALBF.Pure.BHV
+end NumberTheory.BHV

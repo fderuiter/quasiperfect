@@ -7,15 +7,13 @@ import NumberTheory.ReflectivePrimitives
 # Soundness Proofs for Shared Reflective Primitives (Layer 1)
 
 Proves normalization and soundness theorems for the zero-Mathlib pure-`Init` primitives
-defined in `UALBF.Pure.ReflectivePrimitives`.
+defined in `NumberTheory.ReflectivePrimitives`.
 
 Strictly Layer 1: contains ZERO `IsQuasiperfect` hypotheses and ZERO `UALBF.QPN.*` imports.
 Zero `sorry`, zero `admit`, zero custom axioms, and zero `native_decide`.
 -/
 
-namespace UALBF.Pure.ReflectivePrimitives
-
-open UALBF
+namespace NumberTheory.ReflectivePrimitives
 
 /-! ### Part 1: Pure-Init Primitive Normalization Lemmas -/
 
@@ -476,4 +474,4 @@ theorem lookupBTree_sound {α : Type} {P : α → Prop} {x : Nat} {t : BTree α}
     (hall : BTreeAll P t) (h : lookupBTree x t = some v) : P v :=
   (btreeAll_iff_mem_toList.mp hall) v (lookupBTree_mem_toList h)
 
-end UALBF.Pure.ReflectivePrimitives
+end NumberTheory.ReflectivePrimitives

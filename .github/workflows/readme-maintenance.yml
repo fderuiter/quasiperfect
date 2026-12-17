@@ -100,6 +100,15 @@ jobs:
           build: "false"
           use-mathlib-cache: "true"
 
+      - name: Cache Lean 4 Build Artifacts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}
+          restore-keys: |
+            lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
+
       - name: Export Build-Time Manifest
         if: github.event_name == 'workflow_dispatch'
         run: |

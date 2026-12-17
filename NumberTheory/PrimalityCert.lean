@@ -16,9 +16,9 @@ Contains ZERO Mathlib imports and ZERO `Lean.Data.Json` imports so pure-kernel
 `decide` remains fast, deterministic, and auditable.
 -/
 
-namespace UALBF.Pure.PrimalityCert
+namespace NumberTheory.PrimalityCert
 
-open UALBF.Pure.ReflectivePrimitives
+open NumberTheory.ReflectivePrimitives
 
 /-! ### Part 1: Pure-Init Integer Square Root and 2-Adic Stripping -/
 
@@ -278,4 +278,4 @@ def checkCompositenessWitness (w : CompositenessWitness) : Bool :=
         false)
       false
 
-end UALBF.Pure.PrimalityCert
+end NumberTheory.PrimalityCert

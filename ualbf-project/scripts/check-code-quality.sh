@@ -35,6 +35,16 @@ while IFS= read -r file; do
         grep -n -E "$TACTIC_MACRO_PATTERN" "$file" | sed 's/^/  /'
         VIOLATIONS=$((VIOLATIONS + 1))
     fi
+
+    # Enforce <= 500 LOC modularity limit on Layer 1 NumberTheory/ files
+    if [[ "$file" == "$REPO_ROOT/NumberTheory/"* ]]; then
+        line_count=$(wc -l < "$file")
+        if [ "$line_count" -gt 500 ]; then
+            echo "[QUALITY ERROR] Layer 1 file exceeds 500 LOC ($line_count lines): $file"
+            echo "  Split into focused submodules under NumberTheory/ behind a thin root re-export."
+            VIOLATIONS=$((VIOLATIONS + 1))
+        fi
+    fi
 done < <(find "${SCAN_ROOTS[@]}" -type d -name ".lake" -prune -o -type f -name "*.lean" -print)
 
 if [ $VIOLATIONS -ne 0 ]; then
