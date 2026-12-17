@@ -178,6 +178,7 @@ def test_editor_config_docs_and_doc_allowlist_routing() -> None:
         ".gitattributes",
         ".github/CODEOWNERS",
         ".github/dependabot.yml",
+        ".markdownlint.json",
         ".pre-commit-config.yaml",
         ".yamllint.yml",
         "README.md",

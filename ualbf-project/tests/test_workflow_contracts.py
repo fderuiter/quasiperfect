@@ -1,6 +1,8 @@
 """Contract tests for GitHub Actions workflow security, checksums, and provenance."""
 
+import json
 import re
+import shlex
 import subprocess
 import textwrap
 from pathlib import Path
@@ -1880,3 +1882,142 @@ def test_all_workflow_jobs_with_always_guard_against_cancellation() -> None:
     ):
         with pytest.raises(AssertionError, match="!cancelled\\(\\)"):
             _validate_job_always_cancellation_guard("w.yml", "bad", {"if": bad_if})
+
+
+def _extract_lake_build_targets(text: str) -> list[str]:
+    """Extract all `lake build` targets from shell lines in `text`."""
+    targets: list[str] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("lake build "):
+            tokens = shlex.split(line)
+            targets.extend(tokens[2:])
+    return targets
+
+
+def _extract_markdownlint_cmd(text: str) -> list[str]:
+    """Extract the `npx --yes markdownlint-cli2...` command tokens from `text`."""
+    unwrapped = re.sub(r"\\\n\s*", " ", text)
+    for raw_line in unwrapped.splitlines():
+        line = raw_line.strip()
+        if "markdownlint-cli2" in line and line.startswith("npx "):
+            return shlex.split(line)
+    raise AssertionError("Expected an `npx ... markdownlint-cli2` command")
+
+
+def test_agents_md_and_pre_commit_hooks_parity() -> None:
+    """Verify AGENTS.md documents every pre-commit hook, matches stages, and drops retired manifest triggers."""
+    agents_text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    pre_commit_path = REPO_ROOT / ".pre-commit-config.yaml"
+    pre_commit_raw = pre_commit_path.read_text(encoding="utf-8")
+    pre_commit_doc = yaml.safe_load(pre_commit_raw)
+    assert isinstance(pre_commit_doc, dict)
+
+    repos = pre_commit_doc.get("repos")
+    assert isinstance(repos, list) and repos
+
+    hook_ids: list[str] = []
+    has_pre_push_stage = "pre-push" in (pre_commit_doc.get("default_stages") or [])
+    for repo_cfg in repos:
+        assert isinstance(repo_cfg, dict)
+        hooks = repo_cfg.get("hooks") or []
+        assert isinstance(hooks, list)
+        for hook in hooks:
+            assert isinstance(hook, dict)
+            hook_id = hook.get("id")
+            assert isinstance(hook_id, str) and hook_id
+            hook_ids.append(hook_id)
+            stages = hook.get("stages") or []
+            if isinstance(stages, list) and "pre-push" in stages:
+                has_pre_push_stage = True
+
+    assert hook_ids, "Expected at least one hook in .pre-commit-config.yaml"
+
+    missing_hooks = [
+        hook_id for hook_id in hook_ids if f"(`{hook_id}`)" not in agents_text
+    ]
+    assert not missing_hooks, (
+        f"AGENTS.md is missing documentation for pre-commit hook(s): {missing_hooks}"
+    )
+
+    if has_pre_push_stage:
+        assert "--hook-type pre-push" in agents_text
+    else:
+        assert "--hook-type pre-push" not in agents_text, (
+            "AGENTS.md must not instruct installing pre-push hooks when "
+            ".pre-commit-config.yaml defines no pre-push stages"
+        )
+
+    assert "bounds_manifest.json" not in agents_text, (
+        "AGENTS.md must not reference retired bounds_manifest.json hook trigger"
+    )
+    assert "bounds_manifest" not in pre_commit_raw, (
+        ".pre-commit-config.yaml must not reference retired bounds_manifest.json"
+    )
+
+
+def test_agents_md_and_ci_workflow_verification_parity() -> None:
+    """Verify AGENTS.md matches ci.yml Lean targets, zsqrt2-hunter flags, and markdownlint command."""
+    agents_text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    ci_path = WORKFLOWS_DIR / "ci.yml"
+    ci_doc = _load_workflow_yaml(ci_path)
+    jobs = ci_doc["jobs"]
+
+    # 1. Lean build targets and zsqrt2-hunter CLI flags parity
+    lean_steps = jobs["lean"]["steps"]
+    lean_run_scripts = "\n".join(
+        step["run"]
+        for step in lean_steps
+        if isinstance(step, dict) and isinstance(step.get("run"), str)
+    )
+    ci_build_targets = _extract_lake_build_targets(lean_run_scripts)
+    agents_build_targets = _extract_lake_build_targets(agents_text)
+    assert ci_build_targets, "Expected `lake build` targets in ci.yml lean job"
+    assert set(agents_build_targets) == set(ci_build_targets), (
+        f"AGENTS.md lake build targets {agents_build_targets} do not match "
+        f"ci.yml lean targets {ci_build_targets}"
+    )
+    assert "QuasiperfectCerts" in agents_build_targets
+    assert "QuasiperfectCerts.Bound10Cert" not in agents_text
+
+    expected_hunter_cmd = "lake exe zsqrt2-hunter --prefix 7 --bound 2 --json"
+    assert expected_hunter_cmd in lean_run_scripts
+    assert expected_hunter_cmd in agents_text
+
+    # 2. Shared .markdownlint.json config and markdownlint-cli2 command parity
+    markdownlint_config_path = REPO_ROOT / ".markdownlint.json"
+    assert markdownlint_config_path.is_file(), (
+        "Expected tracked .markdownlint.json at repository root"
+    )
+    markdownlint_cfg = json.loads(markdownlint_config_path.read_text(encoding="utf-8"))
+    assert markdownlint_cfg == {
+        "MD013": False,
+        "MD033": False,
+        "MD041": False,
+        "MD034": False,
+    }
+
+    lint_steps = jobs["lint"]["steps"]
+    lint_run_scripts = "\n".join(
+        step["run"]
+        for step in lint_steps
+        if isinstance(step, dict) and isinstance(step.get("run"), str)
+    )
+    assert "$TMP_DIR/.markdownlint.json" not in lint_run_scripts
+
+    ci_md_cmd = _extract_markdownlint_cmd(lint_run_scripts)
+    agents_md_cmd = _extract_markdownlint_cmd(agents_text)
+    assert ci_md_cmd[:5] == [
+        "npx",
+        "--yes",
+        "markdownlint-cli2@0.17.2",
+        "--config",
+        ".markdownlint.json",
+    ]
+    assert agents_md_cmd == ci_md_cmd, (
+        f"AGENTS.md markdownlint command {agents_md_cmd} does not match "
+        f"ci.yml lint command {ci_md_cmd}"
+    )
+    assert {"README.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md"}.issubset(
+        set(ci_md_cmd[5:])
+    )

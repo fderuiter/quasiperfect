@@ -241,6 +241,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 ".gitattributes",
                 ".github/CODEOWNERS",
                 ".github/dependabot.yml",
+                ".markdownlint.json",
                 ".pre-commit-config.yaml",
                 ".yamllint.yml",
             }
