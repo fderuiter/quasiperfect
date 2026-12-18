@@ -666,9 +666,29 @@
     "theoremEntry": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "file", "status", "checksum"],
+      "required": [
+        "name",
+        "module",
+        "target",
+        "file",
+        "status",
+        "checksum",
+        "pure_kernel",
+        "axioms",
+        "uses_sorry",
+        "uses_of_reduce_bool",
+        "custom_axioms"
+      ],
       "properties": {
         "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
           "type": "string",
           "minLength": 1
         },
@@ -683,6 +703,29 @@
         },
         "checksum": {
           "$ref": "#/definitions/sha256Hex"
+        },
+        "pure_kernel": {
+          "type": "boolean"
+        },
+        "axioms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "uses_sorry": {
+          "type": "boolean"
+        },
+        "uses_of_reduce_bool": {
+          "type": "boolean"
+        },
+        "custom_axioms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "hypothesis_dependency": {
           "type": "string",

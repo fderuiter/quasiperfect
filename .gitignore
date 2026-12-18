@@ -43,6 +43,7 @@ lake-packages/
 *.aux
 main.log
 ualbf-project/paper/main.pdf
+ualbf-project/paper/results_narrative.tex
 *.out
 *.blg
 *.bbl
@@ -84,6 +85,10 @@ make_check.log
 
 # Nix Build and CI Outputs
 result*
+!site/src/pages/results.astro
+!site/src/data/results/
+!site/src/data/results/**
+!site/scripts/checks/results-narrative.mjs
 lean-built
 ualbf-project/lean-built
 

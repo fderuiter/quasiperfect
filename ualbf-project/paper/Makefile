@@ -1,9 +1,9 @@
 DOC = main
 INGEST_FLAGS ?= --publication-mode
 
-.PHONY: all clean telemetry
+.PHONY: all clean telemetry results_narrative
 
-all: telemetry $(DOC).pdf
+all: telemetry results_narrative $(DOC).pdf
 
 telemetry:
 	@if [ -n "$${UALBF_CERT_PATH:-}" ]; then \
@@ -14,9 +14,13 @@ telemetry:
 		PYTHONPATH="..:$$PYTHONPATH" python3 ingest_cert.py --publication-mode; \
 	fi
 
+results_narrative:
+	@echo "Exporting manifest-bound results narrative LaTeX from site/src/data/results/..."
+	node ../../site/scripts/export-results-latex.mjs --output results_narrative.tex
+
 PARSE_LATEX_LOG ?= $(CURDIR)/../scripts/parse_latex_log.py
 
-$(DOC).pdf: $(DOC).tex references.bib lean-setup.tex telemetry
+$(DOC).pdf: $(DOC).tex references.bib lean-setup.tex telemetry results_narrative
 	pdflatex -shell-escape -interaction=nonstopmode -halt-on-error $(DOC).tex
 	bibtex $(DOC)
 	pdflatex -shell-escape -interaction=nonstopmode -halt-on-error $(DOC).tex
@@ -27,4 +31,4 @@ clean:
 	rm -f *.aux *.log *.out *.bbl *.blg *.toc *.fls *.fdb_latexmk
 	rm -f *.bbl
 	rm -rf _minted-main/
-	rm -f telemetry.tex
+	rm -f telemetry.tex results_narrative.tex

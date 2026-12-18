@@ -39,9 +39,16 @@ export const GET: APIRoute = () => {
     },
     theorems: proofs.theorems.map((t) => ({
       name: t.name,
+      module: t.module,
+      target: t.target,
       file: t.file,
       status: t.status,
       checksum: t.checksum,
+      pure_kernel: t.pure_kernel,
+      axioms: t.axioms,
+      uses_sorry: t.uses_sorry,
+      uses_of_reduce_bool: t.uses_of_reduce_bool,
+      custom_axioms: t.custom_axioms,
       ...(t.hypothesis_dependency ? { hypothesis_dependency: t.hypothesis_dependency } : {}),
     })),
     tcb_files: tcb.tcb_files.map((entry) => ({

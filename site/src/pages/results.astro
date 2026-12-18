@@ -1,0 +1,341 @@
+---
+import MathFormula from '../components/Math.astro';
+import PrototypeCaveats from '../components/PrototypeCaveats.astro';
+import {
+  CONJECTURAL_GROUPS,
+  interpolateBounds,
+  type NarrativeEntry,
+  type NarrativeGroup,
+  resolveBoundValue,
+  UNCONDITIONAL_GROUPS,
+} from '../data/results';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import {
+  loadBoundsManifest,
+  loadProofManifest,
+  type TheoremEntry,
+  theoremSlug,
+  theoremSourceUrl,
+} from '../lib/manifests';
+import { withBase } from '../lib/url';
+
+const proofs = loadProofManifest();
+const bounds = loadBoundsManifest();
+const theoremByName = new Map<string, TheoremEntry>(proofs.theorems.map((t) => [t.name, t]));
+
+interface ResolvedNarrativeEntry {
+  id: string;
+  title: string;
+  whatItSays: string;
+  proofIntuition: string;
+  whyItMatters: string;
+  mathTex?: string;
+  mathLabel?: string;
+  kind: 'unconditional' | 'conjectural';
+  boundChips: { label: string; value: string }[];
+  resolvedTheorems: TheoremEntry[];
+}
+
+interface ResolvedNarrativeGroup {
+  id: string;
+  title: string;
+  subtitle: string;
+  summary: string;
+  kind: 'unconditional' | 'conjectural';
+  entries: ResolvedNarrativeEntry[];
+}
+
+function resolveGroup(group: NarrativeGroup): ResolvedNarrativeGroup {
+  const entries: ResolvedNarrativeEntry[] = group.entries.map((entry: NarrativeEntry) => {
+    const resolvedTheorems = entry.theorems.map((thmName) => {
+      const found = theoremByName.get(thmName);
+      if (!found) {
+        throw new Error(`Results narrative "${entry.id}" references missing theorem "${thmName}" in manifest.json`);
+      }
+      if (group.kind === 'unconditional' || entry.kind === 'unconditional') {
+        if (found.status !== 'proven') {
+          throw new Error(
+            `Unconditional narrative "${entry.id}" cannot cite non-proven theorem "${thmName}" (status="${found.status}")`,
+          );
+        }
+        if (!found.pure_kernel || found.uses_sorry || found.uses_of_reduce_bool || found.custom_axioms.length > 0) {
+          throw new Error(
+            `Unconditional narrative "${entry.id}" cites non-kernel-pure theorem "${thmName}" (pure_kernel=${String(found.pure_kernel)}, uses_sorry=${String(found.uses_sorry)}, uses_of_reduce_bool=${String(found.uses_of_reduce_bool)}, custom_axioms=[${found.custom_axioms.join(', ')}])`,
+          );
+        }
+      } else if (found.status !== 'conjectural') {
+        throw new Error(
+          `Conjectural narrative "${entry.id}" should cite conjectural theorems, got "${thmName}" with status="${found.status}"`,
+        );
+      }
+      return found;
+    });
+
+    const boundChips = (entry.boundRefs ?? []).map((ref) => ({
+      label: ref.label,
+      value: resolveBoundValue(ref.key, bounds, 'plain'),
+    }));
+
+    return {
+      id: entry.id,
+      title: interpolateBounds(entry.title, bounds, 'plain'),
+      whatItSays: interpolateBounds(entry.whatItSays, bounds, 'plain'),
+      proofIntuition: interpolateBounds(entry.proofIntuition, bounds, 'plain'),
+      whyItMatters: interpolateBounds(entry.whyItMatters, bounds, 'plain'),
+      mathTex: entry.mathTex ? interpolateBounds(entry.mathTex, bounds, 'tex') : undefined,
+      mathLabel: entry.mathLabel ? interpolateBounds(entry.mathLabel, bounds, 'plain') : undefined,
+      kind: entry.kind,
+      boundChips,
+      resolvedTheorems,
+    };
+  });
+
+  return {
+    id: group.id,
+    title: interpolateBounds(group.title, bounds, 'plain'),
+    subtitle: interpolateBounds(group.subtitle, bounds, 'plain'),
+    summary: interpolateBounds(group.summary, bounds, 'plain'),
+    kind: group.kind,
+    entries,
+  };
+}
+
+const resolvedUnconditionalGroups = UNCONDITIONAL_GROUPS.map(resolveGroup);
+const resolvedConjecturalGroups = CONJECTURAL_GROUPS.map(resolveGroup);
+const allResolvedGroups = [...resolvedUnconditionalGroups, ...resolvedConjecturalGroups];
+
+const unconditionalTheoremCount = new Set(
+  resolvedUnconditionalGroups.flatMap((g) => g.entries.flatMap((e) => e.resolvedTheorems.map((t) => t.name))),
+).size;
+const conjecturalTheoremCount = new Set(
+  resolvedConjecturalGroups.flatMap((g) => g.entries.flatMap((e) => e.resolvedTheorems.map((t) => t.name))),
+).size;
+const totalProvenCount = proofs.theorems.filter((t) => t.status === 'proven').length;
+const proofAnchor = (name: string) => `${withBase('/proofs/')}#${theoremSlug(name)}`;
+---
+
+<BaseLayout
+  title="Results & Narrative"
+  description="Plain-English thematic narrative of formally verified Lean 4 theorems for the quasiperfect number problem, with build-time axiom verification and proof cards."
+  currentPath="/results/"
+>
+  <section class="hero" aria-labelledby="results-heading">
+    <p class="eyebrow">Manifest-Bound Verified Results</p>
+    <h1 id="results-heading">Verified Results &amp; Mathematical Narrative</h1>
+    <p class="lead">
+      Plain-English explanations of the core proven theorems in <code>Quasiperfect/</code> and{' '}
+      <code>NumberTheory/</code>, bound directly to <code>manifest.json</code> at build time. Every numerical bound
+      interpolates from MetaM-verified Lean 4 constants, and every unconditional proof card is audited for{' '}
+      <code>pure_kernel: true</code> with zero <code>sorry</code>, zero <code>native_decide</code>, and zero custom
+      axioms.
+    </p>
+    <div class="explainer-pills">
+      <span class="pill pill-proven">{resolvedUnconditionalGroups.length} unconditional proof groups</span>
+      <span class="pill pill-proven">{unconditionalTheoremCount} kernel-pure spotlight theorems</span>
+      <span class="pill pill-neutral">{totalProvenCount} total proven theorems in library</span>
+      <span class="pill pill-conjectural">{conjecturalTheoremCount} isolated conjectural theorems</span>
+    </div>
+    <nav class="step-nav" aria-label="Jump to result group">
+      {
+        allResolvedGroups.map((group, idx) => (
+          <a class="step-nav-link" href={`#${group.id}`}>
+            <span class="step-nav-num">{idx + 1}</span>
+            <span>{group.title}</span>
+          </a>
+        ))
+      }
+    </nav>
+    <div class="cta-row">
+      <a class="btn btn-primary" href={withBase('/proofs/')}>Browse All {proofs.theorems.length} Lean 4 Theorems</a>
+      <a class="btn btn-secondary" href={withBase('/bounds/')}>Inspect Bounds Manifest</a>
+      <a class="btn btn-secondary" href={withBase('/main.pdf')}>Download Compiled Paper (PDF)</a>
+    </div>
+  </section>
+
+  <PrototypeCaveats />
+
+  <div class="results-groups">
+    {
+      resolvedUnconditionalGroups.map((group) => (
+        <section id={group.id} class="results-group" aria-labelledby={`${group.id}-heading`}>
+          <header class="results-group-header">
+            <h2 id={`${group.id}-heading`}>{group.title}</h2>
+            <p class="results-group-subtitle">{group.subtitle}</p>
+            <p>{group.summary}</p>
+          </header>
+
+          <div class="results-entry-list">
+            {group.entries.map((entry) => (
+              <article id={entry.id} class="card results-entry-card" aria-labelledby={`${entry.id}-heading`}>
+                <h3 id={`${entry.id}-heading`}>{entry.title}</h3>
+
+                {entry.mathTex && (
+                  <MathFormula tex={entry.mathTex} display={true} label={entry.mathLabel ?? entry.title} />
+                )}
+
+                {entry.boundChips.length > 0 && (
+                  <div class="results-bound-chips" aria-label="Manifest-interpolated bounds">
+                    {entry.boundChips.map((chip) => (
+                      <span class="results-bound-chip">
+                        <span class="results-bound-chip-label">{chip.label}:</span>{' '}
+                        <code>{chip.value}</code>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <dl class="results-narrative-dl">
+                  <div class="results-narrative-item">
+                    <dt>What it says</dt>
+                    <dd>{entry.whatItSays}</dd>
+                  </div>
+                  <div class="results-narrative-item">
+                    <dt>Proof intuition</dt>
+                    <dd>{entry.proofIntuition}</dd>
+                  </div>
+                  <div class="results-narrative-item">
+                    <dt>Why it matters</dt>
+                    <dd>{entry.whyItMatters}</dd>
+                  </div>
+                </dl>
+
+                <div class="proof-card-grid" aria-label={`Axiom-verified proof cards for ${entry.title}`}>
+                  {entry.resolvedTheorems.map((thm) => (
+                    <div class="proof-card" data-theorem-id={thm.name} data-pure-kernel={String(thm.pure_kernel)}>
+                      <div class="proof-card-header">
+                        <a class="proof-card-name" href={proofAnchor(thm.name)}>
+                          <code>{thm.name}</code>
+                        </a>
+                        <span class="pill pill-proven">pure_kernel</span>
+                      </div>
+                      <div class="proof-card-meta">
+                        <span class="hash">{thm.module}</span>
+                        {' · '}
+                        <a href={theoremSourceUrl(thm.file)} rel="noopener noreferrer" class="hash">
+                          {thm.file}
+                        </a>
+                      </div>
+                      <div class="axiom-badge-row" aria-label="Verified Lean axioms">
+                        <span class="axiom-label">Axioms:</span>
+                        {thm.axioms.length > 0 ? (
+                          thm.axioms.map((ax) => <span class="axiom-badge">{ax}</span>)
+                        ) : (
+                          <span class="axiom-badge axiom-badge-empty">none (pure definitional)</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ))
+    }
+  </div>
+
+  <section
+    id="conjectural-results-boundary"
+    class="results-conjectural-boundary"
+    aria-labelledby="conjectural-boundary-heading"
+  >
+    <div class="results-conjectural-banner">
+      <p class="eyebrow">Explicitly Isolated Conditional Theorems</p>
+      <h2 id="conjectural-boundary-heading">Conjectural &amp; Conditional Results</h2>
+      <p>
+        The theorems below carry Lean&rsquo;s <code>@[ualbf_conjectural_theorem]</code> tag and depend on unproven
+        mathematical hypotheses (such as the {bounds.conjectural_bounds.conjecture_name} or conditional stem
+        assumptions). They are strictly separated from unconditional results above and are never used to establish
+        unconditional lower bounds.
+      </p>
+    </div>
+
+    {
+      resolvedConjecturalGroups.map((group) => (
+        <section id={group.id} class="results-group results-group-conjectural" aria-labelledby={`${group.id}-heading`}>
+          <header class="results-group-header">
+            <h3 id={`${group.id}-heading`}>{group.title}</h3>
+            <p class="results-group-subtitle">{group.subtitle}</p>
+            <p>{group.summary}</p>
+          </header>
+
+          <div class="results-entry-list">
+            {group.entries.map((entry) => (
+              <article
+                id={entry.id}
+                class="card results-entry-card results-entry-conjectural"
+                aria-labelledby={`${entry.id}-heading`}
+              >
+                <h4 id={`${entry.id}-heading`}>{entry.title}</h4>
+
+                {entry.mathTex && (
+                  <MathFormula tex={entry.mathTex} display={true} label={entry.mathLabel ?? entry.title} />
+                )}
+
+                <dl class="results-narrative-dl">
+                  <div class="results-narrative-item">
+                    <dt>What it says</dt>
+                    <dd>{entry.whatItSays}</dd>
+                  </div>
+                  <div class="results-narrative-item">
+                    <dt>Proof intuition</dt>
+                    <dd>{entry.proofIntuition}</dd>
+                  </div>
+                  <div class="results-narrative-item">
+                    <dt>Why it matters</dt>
+                    <dd>{entry.whyItMatters}</dd>
+                  </div>
+                </dl>
+
+                <div class="proof-card-grid" aria-label={`Conditional proof cards for ${entry.title}`}>
+                  {entry.resolvedTheorems.map((thm) => (
+                    <div
+                      class="proof-card proof-card-conjectural"
+                      data-theorem-id={thm.name}
+                      data-pure-kernel={String(thm.pure_kernel)}
+                    >
+                      <div class="proof-card-header">
+                        <a class="proof-card-name" href={proofAnchor(thm.name)}>
+                          <code>{thm.name}</code>
+                        </a>
+                        <span class="pill pill-conjectural">conjectural</span>
+                      </div>
+                      <div class="proof-card-hypothesis">
+                        <strong>Hypothesis dependency:</strong>{' '}
+                        <code>{thm.hypothesis_dependency ?? 'explicit conditional hypothesis'}</code>
+                      </div>
+                      <div class="proof-card-meta">
+                        <span class="hash">{thm.module}</span>
+                        {' · '}
+                        <a href={theoremSourceUrl(thm.file)} rel="noopener noreferrer" class="hash">
+                          {thm.file}
+                        </a>
+                      </div>
+                      <div class="axiom-badge-row" aria-label="Verified Lean axioms">
+                        <span class="axiom-label">Axioms:</span>
+                        {thm.axioms.length > 0 ? (
+                          thm.axioms.map((ax) => <span class="axiom-badge">{ax}</span>)
+                        ) : (
+                          <span class="axiom-badge axiom-badge-empty">none (pure definitional)</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ))
+    }
+  </section>
+
+  <section class="card results-full-catalog-cta" aria-labelledby="full-catalog-heading">
+    <h2 id="full-catalog-heading">Full Machine-Checked Theorem Registry</h2>
+    <p>
+      This narrative highlights core milestone theorems across the six primary proof families. To search, filter, and
+      audit all <strong>{proofs.theorems.length}</strong> theorems and SHA-256 checksummed Lean 4 modules in the
+      repository, visit the <a href={withBase('/proofs/')}>Lean 4 Proofs Registry</a>.
+    </p>
+  </section>
+</BaseLayout>

@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import { loadDfsModules, verifyDfsTree } from './checks/dfs-tree.mjs';
 import { checkLeanGraph } from './checks/lean-graph.mjs';
 import { checkRaycastPresets } from './checks/raycast-presets.mjs';
+import { checkResultsNarrative } from './checks/results-narrative.mjs';
 import { loadOrComputeTcbManifest } from './checks/tcb-manifest.mjs';
 import { validateJsonSchema } from './validate-json-schema.mjs';
 
@@ -33,6 +34,7 @@ if (!fs.existsSync(DIST_DIR)) {
 // 1. Validate required pages exist
 const requiredPages = [
   'index.html',
+  'results/index.html',
   'explainer/index.html',
   'foundations/index.html',
   'proofs/index.html',
@@ -160,6 +162,33 @@ if (!fs.existsSync(generatedDataPath)) {
     }
     if (genThm.status !== thm.status) {
       fail(`verified-manifests.json status mismatch for ${thm.name}: "${genThm.status}" != "${thm.status}"`);
+    }
+    if (genThm.module !== thm.module) {
+      fail(`verified-manifests.json module mismatch for ${thm.name}: "${genThm.module}" != "${thm.module}"`);
+    }
+    if (genThm.target !== thm.target) {
+      fail(`verified-manifests.json target mismatch for ${thm.name}: "${genThm.target}" != "${thm.target}"`);
+    }
+    if (genThm.pure_kernel !== thm.pure_kernel) {
+      fail(
+        `verified-manifests.json pure_kernel mismatch for ${thm.name}: "${String(genThm.pure_kernel)}" != "${String(thm.pure_kernel)}"`,
+      );
+    }
+    if (genThm.uses_sorry !== thm.uses_sorry) {
+      fail(
+        `verified-manifests.json uses_sorry mismatch for ${thm.name}: "${String(genThm.uses_sorry)}" != "${String(thm.uses_sorry)}"`,
+      );
+    }
+    if (genThm.uses_of_reduce_bool !== thm.uses_of_reduce_bool) {
+      fail(
+        `verified-manifests.json uses_of_reduce_bool mismatch for ${thm.name}: "${String(genThm.uses_of_reduce_bool)}" != "${String(thm.uses_of_reduce_bool)}"`,
+      );
+    }
+    if (JSON.stringify(genThm.axioms) !== JSON.stringify(thm.axioms)) {
+      fail(`verified-manifests.json axioms mismatch for ${thm.name}`);
+    }
+    if (JSON.stringify(genThm.custom_axioms) !== JSON.stringify(thm.custom_axioms)) {
+      fail(`verified-manifests.json custom_axioms mismatch for ${thm.name}`);
     }
   }
   if (generated.tcb_files?.length !== tcbManifest.tcb_files.length) {
@@ -466,6 +495,20 @@ const { nodeCount, theoremCount } = await checkLeanGraph({
   fail,
 });
 
+const resultsHtml = pageContents.get('results/index.html') || '';
+const {
+  groupCount: resultsGroupCount,
+  entryCount: resultsEntryCount,
+  unconditionalTheoremRefs,
+  conjecturalTheoremRefs,
+} = await checkResultsNarrative({
+  siteDir: SITE_DIR,
+  proofManifest,
+  boundsManifest,
+  resultsHtml,
+  fail,
+});
+
 if (errors.length > 0) {
   console.error(`Site check failed with ${errors.length} error(s):`);
   for (const err of errors) {
@@ -478,12 +521,13 @@ const summaryParts = [
   `${requiredPages.length} pages`,
   '4 declarative SVG islands',
   `${nodeCount} Lean proof graph nodes (${theoremCount} theorems)`,
+  `${resultsGroupCount} results groups / ${resultsEntryCount} narrative entries (${unconditionalTheoremRefs} unconditional + ${conjecturalTheoremRefs} conjectural proof cards)`,
   `${concreteCount} concrete + ${schematicCount} schematic DFS nodes verified`,
   `${presetCount} raycast prefix presets verified`,
   `verified-manifests.json synced (${proofManifest.theorems.length} theorems, ${tcbManifest.tcb_files.length} TCB files, ${boundsManifest.verified_bounds.milestones.length} milestones)`,
   'all JS chunks < 30 KB gzipped',
   'zero broken links',
-  'zero JS on index.html & explainer/index.html',
+  'zero JS on index.html, results/index.html & explainer/index.html',
 ];
 
 console.log(`Site check passed: ${summaryParts.join(', ')}.`);

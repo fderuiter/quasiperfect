@@ -267,7 +267,11 @@ def is_valid_code_file_path(code_path: str, repo_root: str, paper_dir: str) -> b
     return False
 
 
-GENERATED_PAPER_INPUTS = {"telemetry.tex", "verification_manifest.tex"}
+GENERATED_PAPER_INPUTS = {
+    "telemetry.tex",
+    "verification_manifest.tex",
+    "results_narrative.tex",
+}
 GENERATED_PAPER_LABELS: dict[str, set[str]] = {
     "verification_manifest.tex": {
         "tab:module_manifest",
