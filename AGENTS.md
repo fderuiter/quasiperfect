@@ -73,7 +73,7 @@ ualbf-project/scripts/check_lean_fmt.sh
 ualbf-project/scripts/check-code-quality.sh
 npm --prefix .github/tools/markdownlint ci --ignore-scripts
 .github/tools/markdownlint/node_modules/.bin/markdownlint-cli2 --config .markdownlint.json README.md CONTRIBUTING.md SECURITY.md AGENTS.md
-(cd ualbf-project && ruff format --check . && ruff check . && mypy . && python3 scripts/validate_paper.py && python3 scripts/check_readme_humanization.py)
+(cd ualbf-project && python3 scripts/sync_env_reference.py --check && ruff format --check . && ruff check . && mypy . && python3 scripts/validate_paper.py && python3 scripts/check_readme_humanization.py)
 ```
 
 ### Lean 4 Proof Library, Executables & Manifest Export (`ci.yml: lean`)
@@ -88,7 +88,7 @@ lake exe cert-emitter
 lake exe export-manifest --output manifest.json
 ```
 
-The compiled `export-manifest` executable inspects the Lean 4 environment directly via `MetaM` and enforces three gates across `NumberTheory`, `Quasiperfect`, `QuasiperfectCerts`, and `Search`: (1) the pure-kernel axiom gate (only standard Lean logical axioms—zero `sorry`, zero `admit`, zero `native_decide`, zero `Lean.ofReduceBool`, and zero custom axioms), (2) the TCB escape gate (no `@[extern]`, `@[implemented_by]`, `@[csimp]`, `unsafe`, or `partial`), and (3) the hardcoded manifest-literal gate (`literal_gate_passed: true` in `manifest.json`). Both `zsqrt2-hunter` and `cert-emitter` are standalone non-TCB executables; verify that invalid flags exit with status `2`.
+The compiled `export-manifest` executable inspects the Lean 4 environment directly via `MetaM` and enforces three gates across `NumberTheory`, `Quasiperfect`, `QuasiperfectCerts`, and `Search`: (1) the pure-kernel axiom gate (only standard Lean logical axioms—zero `sorry`, zero `admit`, zero `native_decide`, zero `Lean.ofReduceBool`, and zero custom axioms), (2) the TCB escape gate (no `@[extern]`, `@[implemented_by]`, `@[csimp]`, `unsafe`, or `partial`), and (3) the hardcoded manifest-literal gate (`literal_gate_passed: true` in `manifest.json`) over elaborated expressions. Both `zsqrt2-hunter` and `cert-emitter` are standalone non-TCB executables; verify that invalid flags exit with status `2`.
 
 ### Makefile Quality Targets (`ualbf-project/Makefile`)
 

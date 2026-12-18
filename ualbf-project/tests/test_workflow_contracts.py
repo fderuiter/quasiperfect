@@ -1216,6 +1216,10 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "lake build export-manifest" in lean_block
     assert "lake exe export-manifest --output manifest.json" in lean_block
     assert "Literal Gates" in lean_block
+    export_manifest_src = (REPO_ROOT / "Search" / "ExportManifest.lean").read_text(
+        encoding="utf-8"
+    )
+    assert '"literal_gate_passed"' in export_manifest_src
 
     # frontend-static runs Biome, typecheck, Astro build, static checks, and uploads static-site on non-PR
     fe_static_block = content[fe_static_idx:fe_full_idx]
@@ -2560,6 +2564,12 @@ def test_agents_md_and_pre_commit_hooks_parity() -> None:
     )
     assert "bounds_manifest" not in pre_commit_raw, (
         ".pre-commit-config.yaml must not reference retired bounds_manifest.json"
+    )
+    assert "check-literals" not in pre_commit_raw, (
+        ".pre-commit-config.yaml must not define retired check-literals hook"
+    )
+    assert "check_literals.py" not in agents_text, (
+        "AGENTS.md must not reference retired check_literals.py"
     )
 
 

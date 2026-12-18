@@ -382,6 +382,12 @@ def test_main_default_runs_env_reference_sync_and_not_check_literals(monkeypatch
         ]
 
 
+def test_parse_args_rejects_retired_skip_literals_flag():
+    with pytest.raises(SystemExit) as exc_info:
+        check_python_quality.parse_args(["--skip-literals"])
+    assert exc_info.value.code == 2
+
+
 @pytest.mark.parametrize("ci_value", [None, "true"])
 def test_main_skip_static_linters_skips_linters_and_doc_validators(
     monkeypatch, capsys, ci_value
