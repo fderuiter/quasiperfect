@@ -4,6 +4,7 @@ import NumberTheory.BHV.SplitReal
 import NumberTheory.BHV.CyclotomicFactor
 import NumberTheory.BHV.Primitivity
 import NumberTheory.BHV.ValuationBound
+import NumberTheory.BHV.RankOfApparition
 import NumberTheory.BHV.CarmichaelBounds
 import NumberTheory.BHV.Carmichael
 import NumberTheory.BHV.DefectiveTable
