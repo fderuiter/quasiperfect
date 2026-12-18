@@ -1111,7 +1111,8 @@ theorem qpn_lower_bound_div_3_5_17 {N : ℕ} (h_qpn : IsQuasiperfect N)
     rw [← hb] at hc
     dsimp only at hc
     rw [← hc] at h_lt
-    norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN] at h_lt
+    simp only [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN,
+      Nat.cast_ofNat] at h_lt
     linarith
   have h_prod_le :
       (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17) *
@@ -1199,7 +1200,8 @@ theorem qpn_lower_bound_div_3_5_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     rw [← hb] at hc
     dsimp only at hc
     rw [← hc] at h_lt
-    norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN] at h_lt
+    simp only [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN,
+      Nat.cast_ofNat] at h_lt
     linarith
   have h_prod_le :
       (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23) *
@@ -1497,7 +1499,8 @@ theorem qpn_lower_bound_div_3_5_not_17_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
         rw [← hc] at hd
         dsimp only at hd
         rw [← hd] at h_lt
-        norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN] at h_lt
+        simp only [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN,
+          Nat.cast_ofNat] at h_lt
         linarith
       have h_prod_le :
           (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
@@ -1606,7 +1609,9 @@ theorem qpn_lower_bound_div_3_5_not_17_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
           rw [← hc] at hd
           dsimp only at hd
           rw [← hd] at h_lt
-          norm_num [p43, UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN] at h_lt
+          simp only [p43, UALBF.Manifest.EULER_CEILING_DIV_3_NUM,
+            UALBF.Manifest.EULER_CEILING_DIV_3_DEN, Nat.cast_add, Nat.cast_ofNat,
+            Nat.cast_one] at h_lt
           linarith
         have h_prod_le :
             (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 41 *
@@ -1709,7 +1714,8 @@ theorem qpn_lower_bound_div_3_5_not_17_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
               rw [← hc] at hd
               dsimp only at hd
               rw [← hd] at h_lt
-              norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN] at h_lt
+              simp only [UALBF.Manifest.EULER_CEILING_DIV_3_NUM,
+                UALBF.Manifest.EULER_CEILING_DIV_3_DEN, Nat.cast_ofNat] at h_lt
               linarith
             have h_prod_le :
                 (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 41 *
@@ -2124,7 +2130,8 @@ theorem qpn_lower_bound_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
           rw [← hc] at hd
           dsimp only at hd
           rw [← hd] at h_lt
-          norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN] at h_lt
+          simp only [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN,
+            Nat.cast_ofNat] at h_lt
           linarith
         have h_prod_le :
             (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
@@ -2181,7 +2188,8 @@ theorem qpn_lower_bound_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
             rw [← hc] at hd
             dsimp only at hd
             rw [← hd] at h_lt
-            norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN] at h_lt
+            simp only [UALBF.Manifest.EULER_CEILING_DIV_3_NUM,
+              UALBF.Manifest.EULER_CEILING_DIV_3_DEN, Nat.cast_ofNat] at h_lt
             linarith
           have h_prod_le :
               (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
@@ -2226,7 +2234,9 @@ theorem qpn_lower_bound_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
               rw [← hc] at hd
               dsimp only at hd
               rw [← hd] at h_lt
-              norm_num [p43, UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN] at h_lt
+              simp only [p43, UALBF.Manifest.EULER_CEILING_DIV_3_NUM,
+                UALBF.Manifest.EULER_CEILING_DIV_3_DEN, Nat.cast_add, Nat.cast_ofNat,
+                Nat.cast_one] at h_lt
               linarith
             have h_prod_le :
                 (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
