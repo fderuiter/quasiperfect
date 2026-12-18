@@ -31,11 +31,25 @@ repos:
         exclude: '(^|/)(experimental|\.lake|venv|\.venv|\.direnv|lean-built|result|test-env|test_env|env|\.env|target)(/|$)'
         pass_filenames: false
 
+      - id: sync-env-reference
+        name: Environment reference synchronization (sync_env_reference.py)
+        entry: python3 ualbf-project/scripts/sync_env_reference.py --check
+        language: system
+        files: ^(env_manifest(\.schema)?\.json|ualbf-project/(ENV_REFERENCE\.md|env_util\.py|manifest_util\.py|scripts/sync_env_reference\.py))$
+        pass_filenames: false
+
       - id: validate-paper
         name: Paper reference validation (validate_paper.py)
         entry: python3 ualbf-project/scripts/validate_paper.py
         language: system
         files: \.(tex|bib|lean)$
+        pass_filenames: false
+
+      - id: check-readme-humanization
+        name: README and docs humanization check (check_readme_humanization.py)
+        entry: python3 ualbf-project/scripts/check_readme_humanization.py
+        language: system
+        files: ^(README\.md|CONTRIBUTING\.md|SECURITY\.md|docs/assets/[^/]+\.svg|ualbf-project/scripts/check_readme_humanization\.py)$
         pass_filenames: false
 
       - id: check-action-pins
