@@ -918,6 +918,22 @@ lemma correction_factor_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-! ### Totient Geometric Windows (Partitioned) -/
 
+/-- Helper: compare a product of two natural-number fractions against a third
+    via pure-kernel `Nat` cross-multiplication, without expanding manifest constants
+    or large powers into raw `Expr` literals. -/
+private lemma nat_mul_div_lt_nat_div {a b c d e f : ℕ}
+    (hb : 0 < b) (hd : 0 < d) (hf : 0 < f)
+    (h : (a * c) * f < e * (b * d)) :
+    ((a : ℚ) / (b : ℚ)) * ((c : ℚ) / (d : ℚ)) < (e : ℚ) / (f : ℚ) := by
+  have hb' : (0 : ℚ) < b := Nat.cast_pos.mpr hb
+  have hd' : (0 : ℚ) < d := Nat.cast_pos.mpr hd
+  have hf' : (0 : ℚ) < f := Nat.cast_pos.mpr hf
+  have hbd : (0 : ℚ) < (b : ℚ) * (d : ℚ) := mul_pos hb' hd'
+  have hmul : ((a : ℚ) / (b : ℚ)) * ((c : ℚ) / (d : ℚ)) =
+      ((a : ℚ) * (c : ℚ)) / ((b : ℚ) * (d : ℚ)) := by ring
+  rw [hmul, div_lt_div_iff₀ hbd hf']
+  exact_mod_cast h
+
 /-- For QPNs with gcd(N, 15) = 1,
     the Euler ceiling N/φ(N) < EULER_CEILING_NUM / EULER_CEILING_DEN (= 2.0067).
 
@@ -933,28 +949,31 @@ theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_abund := qpn_abundancy_target h_qpn
   have h_corr := correction_factor_bound h_qpn h_coprime
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
-  have hN_gt : ((10 : ℚ) ^ 6) < (N : ℚ) := by
+  have hN_gt : (2000000 : ℚ) < (N : ℚ) := by
     have h_bound : 15285071557677427358507559514565648611799881 ≤ N :=
       qpn_lower_bound_coprime_15_sq h_qpn h_coprime
     have h_cast :
         (15285071557677427358507559514565648611799881 : ℚ) ≤ (N : ℚ) := by
       exact_mod_cast h_bound
-    calc ((10 : ℚ) ^ 6)
+    calc (2000000 : ℚ)
         < (15285071557677427358507559514565648611799881 : ℚ) := by norm_num
       _ ≤ (N : ℚ) := h_cast
-  have h_abund_bound : abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
+  have h_abund_bound : abundancy_index N < (4000001 : ℚ) / 2000000 := by
     rw [h_abund]
-    have h_inv : 1 / (N : ℚ) < 1 / ((10 : ℚ) ^ 6) := by
+    have h_inv : 1 / (N : ℚ) < 1 / (2000000 : ℚ) := by
       rw [div_lt_div_iff₀ hN_pos (by norm_num)]
       linarith
     linarith
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (100333 / 100000) := by
+      < ((4000001 : ℚ) / 2000000) * (100333 / 100000) := by
         apply mul_lt_mul h_abund_bound (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
     _ < ((UALBF.Manifest.EULER_CEILING_NUM : ℚ) / (UALBF.Manifest.EULER_CEILING_DEN : ℚ)) := by
-        norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
+        exact_mod_cast nat_mul_div_lt_nat_div
+          (a := 4000001) (b := 2000000) (c := 100333) (d := 100000)
+          (e := UALBF.Manifest.EULER_CEILING_NUM) (f := UALBF.Manifest.EULER_CEILING_DEN)
+          (by decide) (by decide) (by decide) (by decide)
 
 /-- Partitioned Euler ceiling for QPNs with `3 ∤ N ∧ 5 ∣ N`:
     uses `val_5_ge_6` (`correction_factor_bound_div_5_coprime_3`) and
@@ -970,28 +989,31 @@ theorem qpn_totient_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_abund := qpn_abundancy_target h_qpn
   have h_corr := correction_factor_bound_div_5_coprime_3 h_qpn h_coprime_3 h_div_5
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
-  have h_N_ge : ((10 : ℚ) ^ 6) < (N : ℚ) := by
+  have h_N_ge : (2000000 : ℚ) < (N : ℚ) := by
     have h_bound : 23520996524025 ≤ N :=
       qpn_lower_bound_unconditional_sq h_qpn
     have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
-    calc ((10 : ℚ) ^ 6)
+    calc (2000000 : ℚ)
         < (23520996524025 : ℚ) := by norm_num
       _ ≤ (N : ℚ) := h_cast
-  have h_abund_bound : abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
+  have h_abund_bound : abundancy_index N < (4000001 : ℚ) / 2000000 := by
     rw [h_abund]
-    have h_inv : 1 / (N : ℚ) < 1 / ((10 : ℚ) ^ 6) := by
+    have h_inv : 1 / (N : ℚ) < 1 / (2000000 : ℚ) := by
       rw [div_lt_div_iff₀ hN_pos (by norm_num)]
       linarith
     linarith
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (100334 / 100000) := by
+      < ((4000001 : ℚ) / 2000000) * (100334 / 100000) := by
         apply mul_lt_mul h_abund_bound (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
     _ < ((UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM : ℚ) /
           (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN : ℚ)) := by
-        norm_num [UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM,
-          UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN]
+        exact_mod_cast nat_mul_div_lt_nat_div
+          (a := 4000001) (b := 2000000) (c := 100334) (d := 100000)
+          (e := UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM)
+          (f := UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN)
+          (by decide) (by decide) (by decide) (by decide)
 
 /-- Combined Euler ceiling for all QPNs coprime to 3 (regardless of divisibility by 5). -/
 @[ualbf_core_theorem]
@@ -1009,9 +1031,10 @@ theorem qpn_totient_bound_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     have h_le : ((UALBF.Manifest.EULER_CEILING_NUM : ℚ) / (UALBF.Manifest.EULER_CEILING_DEN : ℚ)) ≤
         ((UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM : ℚ) /
           (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN : ℚ)) := by
-      norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN,
-        UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM,
-        UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN]
+      rw [div_le_div_iff₀ (Nat.cast_pos.mpr (by decide)) (Nat.cast_pos.mpr (by decide))]
+      exact_mod_cast (by decide :
+        UALBF.Manifest.EULER_CEILING_NUM * UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN ≤
+          UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM * UALBF.Manifest.EULER_CEILING_DEN)
     exact lt_of_lt_of_le h15 h_le
 
 /-- Partitioned Euler ceiling for QPNs with `3 ∣ N`:
@@ -1028,27 +1051,31 @@ theorem qpn_totient_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_abund := qpn_abundancy_target h_qpn
   have h_corr := correction_factor_bound_div_3 h_qpn h_div_3
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
-  have h_N_ge : ((10 : ℚ) ^ 6) < (N : ℚ) := by
+  have h_N_ge : (2000000 : ℚ) < (N : ℚ) := by
     have h_bound : 23520996524025 ≤ N :=
       qpn_lower_bound_unconditional_sq h_qpn
     have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
-    calc ((10 : ℚ) ^ 6)
+    calc (2000000 : ℚ)
         < (23520996524025 : ℚ) := by norm_num
       _ ≤ (N : ℚ) := h_cast
-  have h_abund_bound : abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
+  have h_abund_bound : abundancy_index N < (4000001 : ℚ) / 2000000 := by
     rw [h_abund]
-    have h_inv : 1 / (N : ℚ) < 1 / ((10 : ℚ) ^ 6) := by
+    have h_inv : 1 / (N : ℚ) < 1 / (2000000 : ℚ) := by
       rw [div_lt_div_iff₀ hN_pos (by norm_num)]
       linarith
     linarith
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (100458 / 100000) := by
+      < ((4000001 : ℚ) / 2000000) * (100458 / 100000) := by
         apply mul_lt_mul h_abund_bound (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
     _ < ((UALBF.Manifest.EULER_CEILING_DIV_3_NUM : ℚ) /
           (UALBF.Manifest.EULER_CEILING_DIV_3_DEN : ℚ)) := by
-        norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN]
+        exact_mod_cast nat_mul_div_lt_nat_div
+          (a := 4000001) (b := 2000000) (c := 100458) (d := 100000)
+          (e := UALBF.Manifest.EULER_CEILING_DIV_3_NUM)
+          (f := UALBF.Manifest.EULER_CEILING_DIV_3_DEN)
+          (by decide) (by decide) (by decide) (by decide)
 
 /-- Unconditional Euler ceiling for any QPN `N`: `N / φ(N) < EULER_CEILING_DIV_3_NUM / EULER_CEILING_DIV_3_DEN`. -/
 @[ualbf_core_theorem]
@@ -1066,27 +1093,27 @@ theorem qpn_totient_bound_unconditional {N : ℕ} (h_qpn : IsQuasiperfect N) :
           (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN : ℚ)) ≤
         ((UALBF.Manifest.EULER_CEILING_DIV_3_NUM : ℚ) /
           (UALBF.Manifest.EULER_CEILING_DIV_3_DEN : ℚ)) := by
-      norm_num [UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM,
-        UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN,
-        UALBF.Manifest.EULER_CEILING_DIV_3_NUM,
-        UALBF.Manifest.EULER_CEILING_DIV_3_DEN]
+      rw [div_le_div_iff₀ (Nat.cast_pos.mpr (by decide)) (Nat.cast_pos.mpr (by decide))]
+      exact_mod_cast (by decide :
+        UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM * UALBF.Manifest.EULER_CEILING_DIV_3_DEN ≤
+          UALBF.Manifest.EULER_CEILING_DIV_3_NUM * UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN)
     exact lt_of_lt_of_le hc3 h_le
 
 /-! ### Layer 2 Sub-Partition Euler Ceilings (`33 ∣ N`, `gcd(N, 105) = 1`, `3 ∤ N ∧ 19 ∣ N`) -/
 
-/-- Helper: unconditional abundancy upper bound `abundancy_index N < 2 + 1 / 10^6`. -/
+/-- Helper: unconditional abundancy upper bound `abundancy_index N < 2 + 1 / 2000000`. -/
 private lemma qpn_abundancy_lt_two_plus_inv_million {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
+    abundancy_index N < (4000001 : ℚ) / 2000000 := by
   have hN_gt1 := qpn_gt_one h_qpn
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
-  have h_N_ge : ((10 : ℚ) ^ 6) < (N : ℚ) := by
+  have h_N_ge : (2000000 : ℚ) < (N : ℚ) := by
     have h_bound : 23520996524025 ≤ N := qpn_lower_bound_unconditional_sq h_qpn
     have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
-    calc ((10 : ℚ) ^ 6)
+    calc (2000000 : ℚ)
         < (23520996524025 : ℚ) := by norm_num
       _ ≤ (N : ℚ) := h_cast
   rw [qpn_abundancy_target h_qpn]
-  have h_inv : 1 / (N : ℚ) < 1 / ((10 : ℚ) ^ 6) := by
+  have h_inv : 1 / (N : ℚ) < 1 / (2000000 : ℚ) := by
     rw [div_lt_div_iff₀ hN_pos (by norm_num)]
     linarith
   linarith
@@ -1200,9 +1227,13 @@ theorem qpn_totient_bound_div_33_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (1000898 / (10 : ℚ) ^ 6) :=
+      < ((4000001 : ℚ) / 2000000) * (1000898 / (10 : ℚ) ^ 6) :=
         mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
-    _ < 20018 / 10000 := by norm_num
+    _ < 20018 / 10000 := by
+        exact_mod_cast nat_mul_div_lt_nat_div
+          (a := 4000001) (b := 2000000) (c := 1000898) (d := 10 ^ 6)
+          (e := 20018) (f := 10000)
+          (by decide) (by decide) (by decide) (by decide)
 
 /-- Correction factor bound for `33 ∣ N` at `T = 251`:
     uses `val_3_ge_6_of_div_33` (`v_3(N) ≥ 6`), and splits on `5 ∣ N`:
@@ -1424,12 +1455,15 @@ theorem qpn_totient_bound_div_33 {N : ℕ} (h_qpn : IsQuasiperfect N)
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (1000850 / (10 : ℚ) ^ 6) :=
+      < ((4000001 : ℚ) / 2000000) * (1000850 / (10 : ℚ) ^ 6) :=
         mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
     _ < ((UALBF.Manifest.EULER_CEILING_DIV_33_NUM : ℚ) /
           (UALBF.Manifest.EULER_CEILING_DIV_33_DEN : ℚ)) := by
-        norm_num [UALBF.Manifest.EULER_CEILING_DIV_33_NUM,
-          UALBF.Manifest.EULER_CEILING_DIV_33_DEN]
+        exact_mod_cast nat_mul_div_lt_nat_div
+          (a := 4000001) (b := 2000000) (c := 1000850) (d := 10 ^ 6)
+          (e := UALBF.Manifest.EULER_CEILING_DIV_33_NUM)
+          (f := UALBF.Manifest.EULER_CEILING_DIV_33_DEN)
+          (by decide) (by decide) (by decide) (by decide)
 
 /-- Helper: primes dividing a QPN with `gcd(N, 105) = 1` satisfy `p ≥ 11`. -/
 private lemma qpn_coprime_105_primes_ge_11 {N : ℕ} (h_qpn : IsQuasiperfect N)
@@ -1473,9 +1507,13 @@ theorem qpn_totient_bound_coprime_105_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (1000397 / (10 : ℚ) ^ 6) :=
+      < ((4000001 : ℚ) / 2000000) * (1000397 / (10 : ℚ) ^ 6) :=
         mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
-    _ < 200080 / 100000 := by norm_num
+    _ < 200080 / 100000 := by
+        exact_mod_cast nat_mul_div_lt_nat_div
+          (a := 4000001) (b := 2000000) (c := 1000397) (d := 10 ^ 6)
+          (e := 200080) (f := 100000)
+          (by decide) (by decide) (by decide) (by decide)
 
 /-- Sub-partition Euler ceiling for `gcd(N, 105) = 1` at `T = 251`:
     `N / φ(N) < EULER_CEILING_COPRIME_105_NUM / EULER_CEILING_COPRIME_105_DEN (= 200074 / 100000)`. -/
@@ -1503,12 +1541,15 @@ theorem qpn_totient_bound_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (1000367 / (10 : ℚ) ^ 6) :=
+      < ((4000001 : ℚ) / 2000000) * (1000367 / (10 : ℚ) ^ 6) :=
         mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
     _ < ((UALBF.Manifest.EULER_CEILING_COPRIME_105_NUM : ℚ) /
           (UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN : ℚ)) := by
-        norm_num [UALBF.Manifest.EULER_CEILING_COPRIME_105_NUM,
-          UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN]
+        exact_mod_cast nat_mul_div_lt_nat_div
+          (a := 4000001) (b := 2000000) (c := 1000367) (d := 10 ^ 6)
+          (e := UALBF.Manifest.EULER_CEILING_COPRIME_105_NUM)
+          (f := UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN)
+          (by decide) (by decide) (by decide) (by decide)
 
 /-- Shared correction-factor helper for `3 ∤ N ∧ 19 ∣ N`: peels optional `p = 5` (`v_5 ≥ 6`)
     and optional `p = 7` (`v_7 ≥ 4` via `val_7_ge_4_of_div_19`), leaving `p ≥ 11`. -/
@@ -1628,9 +1669,13 @@ theorem qpn_totient_bound_coprime_3_div_19_t61 {N : ℕ} (h_qpn : IsQuasiperfect
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (1000469 / (10 : ℚ) ^ 6) :=
+      < ((4000001 : ℚ) / 2000000) * (1000469 / (10 : ℚ) ^ 6) :=
         mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
-    _ < 200094 / 100000 := by norm_num
+    _ < 200094 / 100000 := by
+        exact_mod_cast nat_mul_div_lt_nat_div
+          (a := 4000001) (b := 2000000) (c := 1000469) (d := 10 ^ 6)
+          (e := 200094) (f := 100000)
+          (by decide) (by decide) (by decide) (by decide)
 
 /-- Sub-partition Euler ceiling for `3 ∤ N ∧ 19 ∣ N` at `T = 251`:
     `N / φ(N) < EULER_CEILING_COPRIME_3_DIV_19_NUM / EULER_CEILING_COPRIME_3_DIV_19_DEN (= 200088 / 100000)`. -/
@@ -1656,12 +1701,15 @@ theorem qpn_totient_bound_coprime_3_div_19 {N : ℕ} (h_qpn : IsQuasiperfect N)
   rw [h_decomp]
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / ((10 : ℚ) ^ 6)) * (10004390 / (10 : ℚ) ^ 7) :=
+      < ((4000001 : ℚ) / 2000000) * (10004390 / (10 : ℚ) ^ 7) :=
         mul_lt_mul h_abund (le_of_lt h_corr) full_correction_factor_pos (by norm_num)
     _ < ((UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_NUM : ℚ) /
           (UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_DEN : ℚ)) := by
-        norm_num [UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_NUM,
-          UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_DEN]
+        exact_mod_cast nat_mul_div_lt_nat_div
+          (a := 4000001) (b := 2000000) (c := 10004390) (d := 10 ^ 7)
+          (e := UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_NUM)
+          (f := UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_DEN)
+          (by decide) (by decide) (by decide) (by decide)
 
 /-- Monotonicity of partial Euler products: for any subset `S ⊆ N.primeFactors`
     of `N > 1`, `∏ p ∈ S, p / (p - 1) ≤ N / φ(N)`. -/

@@ -1158,7 +1158,16 @@ theorem qpn_sigma_not_138_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
       · exact hp_ne_3 rfl
     have hsum_tight : ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1) ≤ 159565 / (10 ^ 6) :=
       (tail_sum_rankin_le h_qpn h_smooth T hT_sub hT_ge).1 h3_dvd
-    have hsum_le : ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1) ≤ 159715 / (10 ^ 6) := by linarith
+    have h10_6 : ((10 : ℚ) ^ 6) = (1000 : ℚ) * 1000 := by
+      have h10_3 : (10 : ℚ) ^ 3 = 1000 := by norm_num
+      rw [show (6 : ℕ) = 3 + 3 by rfl, pow_add, h10_3]
+    have hsum_le : ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1) ≤ 4 / 25 := by
+      have hfrac : (159565 : ℚ) / ((10 : ℚ) ^ 6) ≤ 4 / 25 := by
+        rw [h10_6, div_le_div_iff₀ (by positivity) (by norm_num)]
+        have h1 : (159565 : ℚ) ≤ 160 * 1000 := by norm_num
+        calc (159565 : ℚ) * 25 ≤ (160 * 1000) * 25 := by linarith
+          _ = 4 * (1000 * 1000) := by ring
+      exact le_trans hsum_tight hfrac
     have hinv_nn : ∀ p ∈ T, (0 : ℚ) ≤ (1 : ℚ) / ((p : ℚ) - 1) := by
       intro p hp
       have hp_ge := hT_ge p hp
@@ -1166,27 +1175,27 @@ theorem qpn_sigma_not_138_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
         have : (65539 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_ge
         linarith
       positivity
-    have hprod_T_le : ∏ p ∈ T, fAb p ≤ 1 / (1 - 159715 / (10 ^ 6)) := by
+    have hprod_T_le : ∏ p ∈ T, fAb p ≤ 1 / (1 - 4 / 25) := by
       have hstep1 : ∏ p ∈ T, fAb p ≤ ∏ p ∈ T, (1 + (1 : ℚ) / ((p : ℚ) - 1)) := by
         apply Finset.prod_le_prod (fun p _ => hfAb_nn p)
         intro p hp
         exact sigma_pp_div_le_one_add_inv_pred' (Nat.prime_of_mem_primeFactors (hT_sub hp))
       have hweier := prod_one_plus_le_inv T (fun p => (1 : ℚ) / ((p : ℚ) - 1)) hinv_nn (by linarith)
-      have hden_pos : (0 : ℚ) < 1 - 159715 / (10 ^ 6) := by norm_num
-      have hinv_le : 1 / (1 - ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1)) ≤ 1 / (1 - 159715 / (10 ^ 6)) :=
+      have hden_pos : (0 : ℚ) < 1 - 4 / 25 := by norm_num
+      have hinv_le : 1 / (1 - ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1)) ≤ 1 / (1 - 4 / 25) :=
         div_le_div_of_nonneg_left one_pos.le hden_pos (by linarith)
       exact le_trans hstep1 (le_trans hweier hinv_le)
     have hf3_le : fAb 3 ≤ 3 / 2 := by
       have h := sigma_pp_div_le_one_add_inv_pred' (e := N.factorization 3) Nat.prime_three
       dsimp only [fAb]
       linarith
-    have habund_le : abundancy_index N ≤ 1785110 / (10 ^ 6) := by
+    have habund_le : abundancy_index N ≤ 25 / 14 := by
       rw [abundancy_index_eq_prod_primeFactors' hN_ne0, ← Finset.mul_prod_erase _ fAb h3_mem]
       have hT_nn : (0 : ℚ) ≤ ∏ p ∈ T, fAb p := Finset.prod_nonneg (fun p _ => hfAb_nn p)
       calc fAb 3 * ∏ p ∈ T, fAb p
-          ≤ (3 / 2 : ℚ) * (1 / (1 - 159715 / (10 ^ 6))) :=
+          ≤ (3 / 2 : ℚ) * (1 / (1 - 4 / 25)) :=
             mul_le_mul hf3_le hprod_T_le hT_nn (by norm_num)
-        _ ≤ 1785110 / (10 ^ 6) := by norm_num
+        _ ≤ 25 / 14 := by norm_num
     linarith
   · -- Case 2: 3 ∤ N. Then 3 ∉ N.primeFactors, excluding (p = 3, r = 5).
     set T := N.primeFactors.erase 7
@@ -1215,6 +1224,16 @@ theorem qpn_sigma_not_138_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
       · exact h3_dvd (Nat.dvd_of_mem_primeFactors hp_mem)
     have hsum_tight : ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1) ≤ 184499 / (10 ^ 6) :=
       (tail_sum_rankin_le h_qpn h_smooth T hT_sub hT_ge).2 h3_dvd
+    have h10_6 : ((10 : ℚ) ^ 6) = (1000 : ℚ) * 1000 := by
+      have h10_3 : (10 : ℚ) ^ 3 = 1000 := by norm_num
+      rw [show (6 : ℕ) = 3 + 3 by rfl, pow_add, h10_3]
+    have hsum_le : ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1) ≤ 37 / 200 := by
+      have hfrac : (184499 : ℚ) / ((10 : ℚ) ^ 6) ≤ 37 / 200 := by
+        rw [h10_6, div_le_div_iff₀ (by positivity) (by norm_num)]
+        have h1 : (184499 : ℚ) ≤ 185 * 1000 := by norm_num
+        calc (184499 : ℚ) * 200 ≤ (185 * 1000) * 200 := by linarith
+          _ = 37 * (1000 * 1000) := by ring
+      exact le_trans hsum_tight hfrac
     have hinv_nn : ∀ p ∈ T, (0 : ℚ) ≤ (1 : ℚ) / ((p : ℚ) - 1) := by
       intro p hp
       have hp_ge := hT_ge p hp
@@ -1222,18 +1241,18 @@ theorem qpn_sigma_not_138_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
         have : (65539 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_ge
         linarith
       positivity
-    have hprod_T_le : ∏ p ∈ T, fAb p ≤ 1 / (1 - 184499 / (10 ^ 6)) := by
+    have hprod_T_le : ∏ p ∈ T, fAb p ≤ 1 / (1 - 37 / 200) := by
       have hstep1 : ∏ p ∈ T, fAb p ≤ ∏ p ∈ T, (1 + (1 : ℚ) / ((p : ℚ) - 1)) := by
         apply Finset.prod_le_prod (fun p _ => hfAb_nn p)
         intro p hp
         exact sigma_pp_div_le_one_add_inv_pred' (Nat.prime_of_mem_primeFactors (hT_sub hp))
       have hweier := prod_one_plus_le_inv T (fun p => (1 : ℚ) / ((p : ℚ) - 1)) hinv_nn (by linarith)
-      have hden_pos : (0 : ℚ) < 1 - 184499 / (10 ^ 6) := by norm_num
-      have hinv_le : 1 / (1 - ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1)) ≤ 1 / (1 - 184499 / (10 ^ 6)) :=
+      have hden_pos : (0 : ℚ) < 1 - 37 / 200 := by norm_num
+      have hinv_le : 1 / (1 - ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1)) ≤ 1 / (1 - 37 / 200) :=
         div_le_div_of_nonneg_left one_pos.le hden_pos (by linarith)
       exact le_trans hstep1 (le_trans hweier hinv_le)
     have hT_nn : (0 : ℚ) ≤ ∏ p ∈ T, fAb p := Finset.prod_nonneg (fun p _ => hfAb_nn p)
-    have habund_le : abundancy_index N ≤ 1430911 / (10 ^ 6) := by
+    have habund_le : abundancy_index N ≤ 1400 / 978 := by
       rw [abundancy_index_eq_prod_primeFactors' hN_ne0]
       by_cases h7 : 7 ∈ N.primeFactors
       · rw [← Finset.mul_prod_erase _ fAb h7]
@@ -1243,15 +1262,15 @@ theorem qpn_sigma_not_138_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
           dsimp only [fAb]
           linarith
         calc fAb 7 * ∏ p ∈ T, fAb p
-            ≤ (7 / 6 : ℚ) * (1 / (1 - 184499 / (10 ^ 6))) :=
+            ≤ (7 / 6 : ℚ) * (1 / (1 - 37 / 200)) :=
               mul_le_mul hf7_le hprod_T_le hT_nn (by norm_num)
-          _ ≤ 1430911 / (10 ^ 6) := by norm_num
+          _ ≤ 1400 / 978 := by norm_num
       · have hTeq : T = N.primeFactors := Finset.erase_eq_of_notMem h7
         rw [← hTeq]
         calc ∏ p ∈ T, fAb p = 1 * ∏ p ∈ T, fAb p := (one_mul _).symm
-          _ ≤ (7 / 6 : ℚ) * (1 / (1 - 184499 / (10 ^ 6))) :=
+          _ ≤ (7 / 6 : ℚ) * (1 / (1 - 37 / 200)) :=
               mul_le_mul (by norm_num) hprod_T_le hT_nn (by norm_num)
-          _ ≤ 1430911 / (10 ^ 6) := by norm_num
+          _ ≤ 1400 / 978 := by norm_num
     linarith
 
 /-- Unconditional lower bound on the largest prime factor of `σ(N)`:

@@ -582,10 +582,11 @@ theorem qpn_log_abundancy_gt_log_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
 
 /-- Rational lower bound `693 / 1000 < Real.log 2` backed by Mathlib's `Real.log_two_gt_d9`. -/
 lemma qnum_log_two_lower : ((⟨693, 1000⟩ : QNum).toReal) < Real.log 2 := by
-  have h := Real.log_two_gt_d9
   unfold QNum.toReal
-  norm_num
-  linarith
+  calc ((693 : ℤ) : ℝ) / (1000 : ℕ)
+      < (69314 : ℝ) / 100000 := by norm_num
+    _ < (0.6931471803 : ℝ) := by norm_num
+    _ < Real.log 2 := Real.log_two_gt_d9
 
 /-! ### Part 5: QPN Prime-Indicator Discharging System & Cyclotomic Constraints -/
 
