@@ -2641,6 +2641,181 @@ def test_agents_md_and_ci_workflow_verification_parity() -> None:
     )
 
 
+def _extract_ci_python_lint_commands(ci_doc: dict[Any, Any]) -> list[str]:
+    """Extract commands from the `Run Python Static Linters & Paper Validators` step in ci.yml."""
+    lint_steps = ci_doc["jobs"]["lint"]["steps"]
+    target_step = next(
+        (
+            step
+            for step in lint_steps
+            if isinstance(step, dict)
+            and step.get("name") == "Run Python Static Linters & Paper Validators"
+        ),
+        None,
+    )
+    assert isinstance(target_step, dict) and isinstance(target_step.get("run"), str), (
+        "Expected `Run Python Static Linters & Paper Validators` step in ci.yml lint job"
+    )
+
+    commands: list[str] = []
+    saw_cd_ualbf = False
+    for raw_line in target_step["run"].splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith("set "):
+            continue
+        if line == "cd ualbf-project":
+            saw_cd_ualbf = True
+            continue
+        commands.append(line)
+
+    assert saw_cd_ualbf, (
+        "Expected `cd ualbf-project` in `Run Python Static Linters & Paper Validators`"
+    )
+    assert commands, (
+        "Expected at least one command in `Run Python Static Linters & Paper Validators`"
+    )
+    return commands
+
+
+def _extract_agents_lint_ualbf_commands(agents_text: str) -> list[str]:
+    """Extract `ualbf-project` commands from the `ci.yml: lint` section of AGENTS.md."""
+    section_match = re.search(
+        r"^### Static Linters, Docs, Formatting & Action SHA Pins \(`ci\.yml: lint`\)\n(.*?)(?=^### |\Z)",
+        agents_text,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert section_match is not None, "Expected `ci.yml: lint` section in AGENTS.md"
+    lint_section = section_match.group(1)
+
+    for raw_line in lint_section.splitlines():
+        line = raw_line.strip()
+        if line.startswith("(cd ualbf-project && ") and line.endswith(")"):
+            inner = line[1:-1]
+            parts = [part.strip() for part in inner.split("&&")]
+            assert parts[0] == "cd ualbf-project"
+            return parts[1:]
+
+    raise AssertionError(
+        "Expected `(cd ualbf-project && ...)` command in AGENTS.md `ci.yml: lint` section"
+    )
+
+
+def test_ci_python_lint_parity_with_agents_md_and_pre_commit() -> None:
+    """Verify CI Python lint commands match AGENTS.md and script validators have local pre-commit hooks."""
+    ci_doc = _load_workflow_yaml(WORKFLOWS_DIR / "ci.yml")
+    ci_commands = _extract_ci_python_lint_commands(ci_doc)
+
+    # 1. Every command in `Run Python Static Linters & Paper Validators` must appear in AGENTS.md
+    agents_text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    agents_commands = _extract_agents_lint_ualbf_commands(agents_text)
+    missing_in_agents = [cmd for cmd in ci_commands if cmd not in agents_commands]
+    assert not missing_in_agents, (
+        f"AGENTS.md `ci.yml: lint` ualbf-project command is missing CI lint command(s): "
+        f"{missing_in_agents}"
+    )
+
+    # 2. Every `python3 scripts/...` validator must have a local language: system pre-commit hook
+    pre_commit_doc = yaml.safe_load(
+        (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    )
+    assert isinstance(pre_commit_doc, dict)
+    local_hooks: list[dict[Any, Any]] = []
+    for repo_cfg in pre_commit_doc.get("repos") or []:
+        if isinstance(repo_cfg, dict) and repo_cfg.get("repo") == "local":
+            for hook in repo_cfg.get("hooks") or []:
+                if isinstance(hook, dict):
+                    local_hooks.append(hook)
+
+    ci_script_validators: list[list[str]] = []
+    for cmd in ci_commands:
+        tokens = shlex.split(cmd)
+        if (
+            len(tokens) >= 2
+            and tokens[0] == "python3"
+            and tokens[1].startswith("scripts/")
+        ):
+            ci_script_validators.append(tokens)
+
+    assert ci_script_validators, (
+        "Expected at least one `python3 scripts/...` validator in ci.yml lint job"
+    )
+
+    svg_targets = sorted(
+        str(p.relative_to(REPO_ROOT))
+        for p in (REPO_ROOT / "docs" / "assets").glob("*.svg")
+    )
+    assert svg_targets, "Expected at least one SVG file under docs/assets/"
+
+    expected_audited_inputs: dict[str, tuple[str, ...]] = {
+        "scripts/sync_env_reference.py": (
+            "env_manifest.json",
+            "env_manifest.schema.json",
+            "ualbf-project/ENV_REFERENCE.md",
+            "ualbf-project/env_util.py",
+            "ualbf-project/manifest_util.py",
+            "ualbf-project/scripts/sync_env_reference.py",
+        ),
+        "scripts/validate_paper.py": (
+            "ualbf-project/paper/main.tex",
+            "ualbf-project/paper/references.bib",
+            "Quasiperfect/Basic.lean",
+        ),
+        "scripts/check_readme_humanization.py": (
+            "README.md",
+            "CONTRIBUTING.md",
+            "SECURITY.md",
+            *svg_targets,
+            "ualbf-project/scripts/check_readme_humanization.py",
+        ),
+    }
+
+    for ci_tokens in ci_script_validators:
+        script_rel = ci_tokens[1]
+        expected_entry_tokens = [
+            "python3",
+            f"ualbf-project/{script_rel}",
+            *ci_tokens[2:],
+        ]
+
+        matching_hooks = [
+            hook
+            for hook in local_hooks
+            if isinstance(hook.get("entry"), str)
+            and shlex.split(hook["entry"]) == expected_entry_tokens
+        ]
+        assert len(matching_hooks) == 1, (
+            f"Expected exactly one local pre-commit hook for CI command "
+            f"`{' '.join(ci_tokens)}` with entry `{' '.join(expected_entry_tokens)}`, "
+            f"found {len(matching_hooks)}"
+        )
+
+        hook = matching_hooks[0]
+        hook_id = hook.get("id")
+        assert hook.get("language") == "system", (
+            f"Hook `{hook_id}` must use `language: system`"
+        )
+        assert hook.get("pass_filenames") is False, (
+            f"Hook `{hook_id}` must set `pass_filenames: false`"
+        )
+        files_pattern = hook.get("files")
+        assert isinstance(files_pattern, str) and files_pattern, (
+            f"Hook `{hook_id}` must define a non-empty `files` regex"
+        )
+        compiled = re.compile(files_pattern)
+
+        assert script_rel in expected_audited_inputs, (
+            f"No audited input mapping registered in test for CI validator `{script_rel}`"
+        )
+        for audited_path in expected_audited_inputs[script_rel]:
+            assert (REPO_ROOT / audited_path).is_file(), (
+                f"Audited input path does not exist: {audited_path}"
+            )
+            assert compiled.search(audited_path) is not None, (
+                f"Hook `{hook_id}` files pattern `{files_pattern}` does not match "
+                f"audited input `{audited_path}`"
+            )
+
+
 def test_contract_tested_configs_and_docs_route_to_python_ci() -> None:
     """Verify every config/doc file checked by parity tests triggers the python CI job."""
     contract_tested_paths = (

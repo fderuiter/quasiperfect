@@ -33,7 +33,9 @@ The commit hooks run fast static checks:
 - **Lean code quality** (`lean-quality`): runs `ualbf-project/scripts/check-code-quality.sh` on staged Lean files.
 - **Python formatting and linting** (`python-lint`): runs `ruff format --check` and `ruff check` on staged Python files.
 - **Python static type checking** (`python-mypy`): runs `mypy` inside `ualbf-project/` using `pyproject.toml`.
+- **Environment reference synchronization** (`sync-env-reference`): runs `ualbf-project/scripts/sync_env_reference.py --check` on staged environment manifest, schema, reference doc, and helper files.
 - **Paper reference validation** (`validate-paper`): runs `ualbf-project/scripts/validate_paper.py` on staged LaTeX, BibTeX, and Lean files.
+- **README and docs humanization** (`check-readme-humanization`): runs `ualbf-project/scripts/check_readme_humanization.py` on staged root Markdown docs and `docs/assets/*.svg` files.
 - **GitHub Actions SHA pins** (`check-action-pins`): runs `ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
 - **Shell script linting** (`shellcheck`): runs `shellcheck` on staged shell scripts under `ualbf-project/scripts/`.
 - **GitHub Actions workflow linting** (`actionlint`): runs `actionlint` on staged workflow YAML files under `.github/workflows/`.
