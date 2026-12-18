@@ -1070,6 +1070,7 @@ def check_manuscript_compliance(
             if file.endswith(".tex") and file not in [
                 "telemetry.tex",
                 "verification_manifest.tex",
+                "results_narrative.tex",
             ]:
                 file_path = os.path.join(root_dir, file)
                 rel_file_path = (

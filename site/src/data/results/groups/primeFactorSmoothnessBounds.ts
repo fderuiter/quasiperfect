@@ -1,0 +1,79 @@
+import type { NarrativeGroup } from '../types';
+
+export const primeFactorSmoothnessBoundsGroup: NarrativeGroup = {
+  id: 'prime-factor-smoothness-bounds',
+  title: 'Prime-Factor Count & Smoothness Bounds',
+  subtitle: 'Lower bounds on omega(N), largest and second-largest prime factors of N, and smoothness of sigma(N)',
+  summary:
+    'Kernel-verified lower bounds on the number of distinct prime factors omega(N) across divisibility partitions, plus smoothness exclusions on both N and sigma(N) = 2N + 1.',
+  kind: 'unconditional',
+  entries: [
+    {
+      id: 'omega-lower-bounds',
+      title: 'Distinct Prime-Factor Bounds on omega(N)',
+      whatItSays:
+        'Every quasiperfect number has omega(N) >= {{bound:omega_hagis1982}} unconditionally, omega(N) >= {{bound:omega_not_div_15}} when 15 does not divide N, omega(N) >= {{bound:omega_div_5_coprime_3}} when 3 does not divide N, and omega(N) >= {{bound:omega_prasad_sunitha}} when gcd(N, 15) = 1. Moreover, any quasiperfect number with omega(N) = {{bound:omega_hagis1982}} must have smallest prime factor p_1(N) = 3.',
+      proofIntuition:
+        'Because sigma(N)/N > 2 and each odd prime p contributes at most p/(p-1) to abundancy, too few distinct primes cannot reach 2. Pure-kernel reflective trees (Cert.liftExp) exhaustively close every low-omega prime-prefix configuration that approaches 2 from below.',
+      whyItMatters:
+        'These bounds formalize and strengthen Hagis-Cohen (1982) and Prasad-Sunitha (2017) inside Lean 4 with zero axioms beyond the standard logical core, isolating the 3-divisible omega(N) = {{bound:omega_hagis1982}} case as the sole minimal-omega frontier.',
+      mathTex: String.raw`\omega(N) \ge {{bound:omega_hagis1982}}, \quad 15 \nmid N \implies \omega(N) \ge {{bound:omega_not_div_15}}, \quad 3 \nmid N \implies \omega(N) \ge {{bound:omega_div_5_coprime_3}}, \quad \gcd(N,15)=1 \implies \omega(N) \ge {{bound:omega_prasad_sunitha}}`,
+      mathLabel: 'Partitioned lower bounds on the distinct prime-factor count omega of N',
+      theorems: [
+        'UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound',
+        'UALBF.QPN.PrasadSunitha.qpn_not_div_15_omega_ge_8',
+        'UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3',
+        'UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9',
+        'UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16',
+      ],
+      boundRefs: [
+        { key: 'omega_hagis1982', label: 'Unconditional omega(N)' },
+        { key: 'omega_not_div_15', label: '15 not dividing N' },
+        { key: 'omega_div_5_coprime_3', label: 'Coprime-to-3 omega(N)' },
+        { key: 'omega_prasad_sunitha', label: 'Coprime-to-15 omega(N)' },
+      ],
+      kind: 'unconditional',
+    },
+    {
+      id: 'largest-two-prime-factors-n',
+      title: 'Largest & Second-Largest Prime Factors of N',
+      whatItSays:
+        'Every quasiperfect number N has largest prime factor P^+(N) >= {{bound:lpf_n}}, second-largest prime factor P_2(N) >= {{bound:second_lpf_n}}, and product P^+(N) * P_2(N) >= {{bound:lpf_product}}.',
+      proofIntuition:
+        'If all prime factors of N lay below the smoothness threshold, every prime power p^(2e) would be constrained by mod-8 obstructions on sigma(p^(2e)) and by the finite pool of admissible primes. Sharded pure-kernel smoothness certificates refute all combinations below the threshold.',
+      whyItMatters:
+        'Smoothness exclusions prevent quasiperfect numbers from being built solely from small primes and directly strengthen analytical lower bounds on N.',
+      mathTex: String.raw`P^+(N) \ge {{bound:lpf_n}}, \qquad P_2(N) \ge {{bound:second_lpf_n}}, \qquad P^+(N)\,P_2(N) \ge {{bound:lpf_product}}`,
+      mathLabel: 'Lower bounds on the largest two prime factors of N and their product',
+      theorems: [
+        'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_97',
+        'UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_53',
+        'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_secondLargestPrimeFactor_ge_5141',
+      ],
+      boundRefs: [
+        { key: 'lpf_n', label: 'Largest prime factor P^+(N)' },
+        { key: 'second_lpf_n', label: 'Second-largest prime factor P_2(N)' },
+        { key: 'lpf_product', label: 'Product P^+(N) * P_2(N)' },
+      ],
+      kind: 'unconditional',
+    },
+    {
+      id: 'sigma-smoothness-bound',
+      title: 'Largest Prime Factor of sigma(N) = 2N + 1',
+      whatItSays:
+        'The divisor sum sigma(N) = 2N + 1 cannot be smooth: it must have a prime factor q >= {{bound:lpf_sigma}}.',
+      proofIntuition:
+        'Any prime q dividing sigma(N) satisfies q = 1 or 3 (mod 8) and divides sigma(p^(2e)) for some prime power p^(2e) || N. Bounding the multiplicative orders and cyclotomic prime divisors eliminates all candidate factorizations whose sigma(N) is smooth below {{bound:lpf_sigma}}.',
+      whyItMatters:
+        'Ruling out smooth values of 2N + 1 constrains the prime support of sigma(N) in tandem with the prime support of N, tightening cyclotomic and Zsigmondy-style obstructions.',
+      mathTex: String.raw`P^+(\sigma(N)) = P^+(2N + 1) \ge {{bound:lpf_sigma}}`,
+      mathLabel: 'Lower bound on the largest prime factor of sigma(N) = 2N + 1',
+      theorems: [
+        'UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_139',
+        'UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139',
+      ],
+      boundRefs: [{ key: 'lpf_sigma', label: 'Largest prime factor P^+(sigma(N))' }],
+      kind: 'unconditional',
+    },
+  ],
+};

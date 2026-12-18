@@ -338,6 +338,12 @@ jobs:
           set -euo pipefail
           (cd ualbf-project/paper && PYTHONPATH="..:${PYTHONPATH:-}" python3 ingest_cert.py --publication-mode)
 
+      - name: Export Verified Results Narrative LaTeX
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          node site/scripts/export-results-latex.mjs --manifest manifest.json --output ualbf-project/paper/results_narrative.tex
+
       - name: Build Compiled LaTeX Paper
         if: github.event_name == 'workflow_dispatch'
         uses: xu-cheng/latex-action@6549dc21effb2730855a1281407ecfcececc6c1b # 4.1.0

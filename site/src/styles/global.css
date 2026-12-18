@@ -1007,6 +1007,198 @@ tr[id^="thm-"] {
   color: var(--text-muted);
 }
 
+.results-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 2.25rem;
+  margin-top: 1.75rem;
+}
+
+.results-group-header {
+  margin-bottom: 1rem;
+}
+
+.results-group-header h2,
+.results-group-header h3 {
+  margin-top: 0;
+  margin-bottom: 0.35rem;
+}
+
+.results-group-subtitle {
+  margin: 0 0 0.5rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.results-entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.results-entry-card h3,
+.results-entry-card h4 {
+  margin-top: 0;
+  margin-bottom: 0.65rem;
+  font-size: 1.15rem;
+}
+
+.results-bound-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.results-bound-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.85rem;
+}
+
+.results-bound-chip-label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.results-narrative-dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.85rem 1.25rem;
+  margin: 0.85rem 0 1.15rem;
+}
+
+.results-narrative-item {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.8rem 0.95rem;
+}
+
+.results-narrative-item dt {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-hover);
+  margin-bottom: 0.3rem;
+}
+
+.results-narrative-item dd {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--text);
+}
+
+.proof-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 0.75rem;
+}
+
+.proof-card {
+  background: var(--surface);
+  border: 1px solid var(--ok-border);
+  border-left: 4px solid var(--ok-text);
+  border-radius: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.proof-card-conjectural {
+  border-color: var(--warn-border);
+  border-left-color: var(--warn-text);
+  background: #fffbeb;
+}
+
+.proof-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.proof-card-name {
+  font-size: 0.84rem;
+  word-break: break-word;
+  font-weight: 600;
+}
+
+.proof-card-meta {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.proof-card-hypothesis {
+  font-size: 0.82rem;
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-radius: 0.35rem;
+  padding: 0.3rem 0.5rem;
+}
+
+.axiom-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+}
+
+.axiom-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.axiom-badge {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.1rem 0.45rem;
+}
+
+.axiom-badge-empty {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  border-color: var(--ok-border);
+}
+
+.results-conjectural-boundary {
+  margin-top: 2.5rem;
+  padding: 1.5rem;
+  border-radius: var(--radius);
+  border: 2px dashed var(--warn-border);
+  background: #fffdf5;
+}
+
+.results-conjectural-banner h2 {
+  margin-top: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.results-full-catalog-cta {
+  margin-top: 2rem;
+}
+
+.results-full-catalog-cta h2 {
+  margin-top: 0;
+}
+
 .footer-inner {
   display: flex;
   flex-wrap: wrap;

@@ -5,6 +5,7 @@
       "numberOfRuns": 3,
       "url": [
         "http://localhost/quasiperfect/",
+        "http://localhost/quasiperfect/results/",
         "http://localhost/quasiperfect/explainer/",
         "http://localhost/quasiperfect/foundations/",
         "http://localhost/quasiperfect/proofs/",

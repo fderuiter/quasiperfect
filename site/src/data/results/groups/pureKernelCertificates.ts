@@ -1,0 +1,59 @@
+import type { NarrativeGroup } from '../types';
+
+export const pureKernelCertificatesGroup: NarrativeGroup = {
+  id: 'pure-kernel-certificates',
+  title: 'Pure-Kernel Certificate Verifiers & TCB Soundness',
+  subtitle: 'Reflective Lean 4 soundness theorems keeping external search generators outside the TCB',
+  summary:
+    'Kernel-verified soundness theorems in Quasiperfect/Kernel/ and NumberTheory/ that accept externally generated proof trees, primality certificates, and sharded 7-prime refutations only after pure-kernel checking.',
+  kind: 'unconditional',
+  entries: [
+    {
+      id: 'proof-tree-and-sharded-soundness',
+      title: 'Bounded Proof-Tree & Sharded Certificate Soundness',
+      whatItSays:
+        'If the pure-kernel checker checkCert (or compositional sharded checker checkShardedCert) returns true for a bound B, then no quasiperfect number N <= B exists. Current highest manifest-verified log10 bound: 10^{{bound:highest_verified_log10}}.',
+      proofIntuition:
+        'Each leaf of a certificate tree must justify pruning via a formally proven mathematical obstruction (abundancy overflow, starvation, mod-8 infeasibility, or prime-power exhaustion). Structural induction over the tree lifts local leaf soundness to global non-existence up to B.',
+      whyItMatters:
+        'Any bug in an untrusted Rust search engine or certificate emitter can only cause verification to fail; it can never forge a false theorem, keeping the Trusted Computing Base strictly inside Lean 4.',
+      mathTex: String.raw`\operatorname{checkShardedCert}(\text{root}, B) = \mathrm{true} \implies \forall N \le B,\; \neg \operatorname{IsQuasiperfect}(N)`,
+      mathLabel: 'Soundness of sharded proof-tree certificate verification',
+      theorems: ['UALBF.Certificate.Soundness.checkCert_sound', 'UALBF.Certificate.Soundness.checkShardedCert_sound'],
+      boundRefs: [{ key: 'highest_verified_log10', label: 'Highest verified log10 bound' }],
+      kind: 'unconditional',
+    },
+    {
+      id: 'witness-and-pocklington-soundness',
+      title: 'Primality & Compositeness Witness Soundness',
+      whatItSays:
+        'Verified Pocklington-Lehmer primality certificates and explicit factor compositeness witnesses are sound inside the Lean 4 kernel without relying on unverified probabilistic primality tests.',
+      proofIntuition:
+        'A compositeness witness supplies an explicit non-trivial factor checked by exact multiplication; a primality witness supplies a Pocklington-style witness base and factored partial divisor of p - 1 checked by modular exponentiation inside Lean.',
+      whyItMatters:
+        'Eliminates probabilistic Miller-Rabin assumptions from the Trusted Computing Base when verifying prime factors of sigma(p^(2e)) during certificate replay.',
+      mathTex: String.raw`\operatorname{checkPrimalityCert}(p, w) = \mathrm{true} \implies \operatorname{Nat.Prime}(p)`,
+      mathLabel: 'Soundness of kernel-checked primality witnesses',
+      theorems: [
+        'UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound',
+        'UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound',
+        'NumberTheory.Arithmetic.lemma_pocklington_certificate',
+      ],
+      kind: 'unconditional',
+    },
+    {
+      id: 'div3-omega8-verifier-soundness',
+      title: 'Unconditional 3-Divisible 7-Prime Refutation Verifier',
+      whatItSays:
+        'If the pure-kernel verifier checkDiv3Omega8 accepts a root skeleton and all referenced shard trees, then no quasiperfect number N divisible by 3 can have omega(N) = {{bound:omega_hagis1982}}.',
+      proofIntuition:
+        'Partition states track chosen prime factors, lower bounds on exponents, and remaining abundancy budgets. Every branch either splits on the next admissible prime or closes via a verified leaf rule (abundancy ceiling, starvation, mod-8 obstruction, or forced minimum exponent).',
+      whyItMatters:
+        'Provides the machine-checked verification kernel needed to attack the remaining omega(N) = {{bound:omega_hagis1982}} case with sharded certificates audited exclusively under standard Lean axioms.',
+      mathTex: String.raw`\operatorname{checkDiv3Omega8}(\text{root}, \text{specs}, \text{shards}) = \mathrm{true} \implies \forall N,\; \operatorname{IsQuasiperfect}(N) \to 3 \mid N \to \omega(N) \ne {{bound:omega_hagis1982}}`,
+      mathLabel: 'Soundness of the unconditional 3-divisible 7-prime refutation verifier',
+      theorems: ['UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound'],
+      kind: 'unconditional',
+    },
+  ],
+};

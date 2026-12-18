@@ -8,9 +8,16 @@ export { REPO_BASE_URL, theoremSlug, theoremSourceUrl };
 
 export interface TheoremEntry {
   name: string;
+  module: string;
+  target: string;
   file: string;
   status: 'proven' | 'conjectural' | string;
   checksum: string;
+  pure_kernel: boolean;
+  axioms: string[];
+  uses_sorry: boolean;
+  uses_of_reduce_bool: boolean;
+  custom_axioms: string[];
   hypothesis_dependency?: string;
 }
 
