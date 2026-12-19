@@ -60,11 +60,13 @@ def isCompilerAuxDecl (env : Environment) (n : Name) : Bool :=
   hasNumericEqSuffix s
 
 /-- Returns `true` iff `n` should be listed in `manifest.json` (`theorems` /
-    `opaque_declarations`): non-auxiliary and non-private. Public `eq_*` user
-    theorems are included; `_private.*` declarations are audited but excluded
-    from the public manifest listings. -/
+    `opaque_declarations`): non-auxiliary, non-private, and non-internal compiler
+    detail (excluding e.g. `._simp_*`, `._sizeOf_*_eq`, `._sparseCasesOn_*`,
+    `._unary`). Public `eq_*` user theorems are included; `_private.*`
+    declarations are audited via `isCompilerAuxDecl` but excluded from the
+    public manifest listings. -/
 def isPublicManifestDecl (env : Environment) (n : Name) : Bool :=
-  !isCompilerAuxDecl env n && !Lean.isPrivateName n
+  !isCompilerAuxDecl env n && !Lean.isPrivateName n && !n.isInternal && !n.isInternalDetail
 
 def collectDeclAxioms (declName : Name) :
     CoreM (Array Name × Bool × Bool × Array Name) := do

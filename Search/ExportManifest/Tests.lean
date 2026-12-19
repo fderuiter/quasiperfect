@@ -226,6 +226,14 @@ private def testAxiomGate : MetaM Unit := do
   assertTrue "isCompilerAuxDecl true for ._proof_1" (isCompilerAuxDecl env auxProofName)
   assertTrue "isPublicManifestDecl false for private decl" (!isPublicManifestDecl env privName)
   assertTrue "isPublicManifestDecl true for public eq_* decl" (isPublicManifestDecl env pubEqName)
+  assertTrue "isPublicManifestDecl false for ._simp_1_2"
+    (!isPublicManifestDecl env `UALBF.QPN.foo._simp_1_2)
+  assertTrue "isPublicManifestDecl false for ._sizeOf_2_eq"
+    (!isPublicManifestDecl env `UALBF.QPN.foo._sizeOf_2_eq)
+  assertTrue "isPublicManifestDecl false for ._sparseCasesOn_1.else_eq"
+    (!isPublicManifestDecl env `UALBF.QPN.foo._sparseCasesOn_1.else_eq)
+  assertTrue "isPublicManifestDecl false for ._unary"
+    (!isPublicManifestDecl env `UALBF.QPN.foo._unary)
 
   -- Synthetic private theorem using sorryAx
   addSyntheticThm privName (Expr.const ``False []) (mkSorryValue (Expr.const ``False []))
