@@ -225,7 +225,7 @@ jobs:
           actionlint
           yamllint .github/workflows/*.yml .github/actions/*/action.yml .github/dependabot.yml .pre-commit-config.yaml .yamllint.yml
 
-      - name: Run Python Static Linters & Paper Validators
+      - name: Run Python Static Linters & Repo Validators
         run: |
           set -euo pipefail
           cd ualbf-project
@@ -233,14 +233,7 @@ jobs:
           ruff format --check .
           ruff check .
           mypy .
-          python3 scripts/validate_paper.py
           python3 scripts/check_readme_humanization.py
-
-      - name: Run Lean Formatting & Code Quality Checks
-        run: |
-          set -euo pipefail
-          ualbf-project/scripts/check_lean_fmt.sh
-          ualbf-project/scripts/check-code-quality.sh
 
       - name: Run Markdownlint on Root Docs
         env:
@@ -262,6 +255,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Run Lean Formatting & Code Quality Checks
+        run: |
+          set -euo pipefail
+          ualbf-project/scripts/check_lean_fmt.sh
+          ualbf-project/scripts/check-code-quality.sh
 
       - name: Setup Lean 4
         uses: ./.github/actions/setup-lean
@@ -591,7 +590,10 @@ jobs:
 
       - name: Run Paper Sync & Compliance Checks
         working-directory: ualbf-project
-        run: make check-paper
+        run: |
+          set -euo pipefail
+          make check-paper
+          python3 scripts/validate_paper.py
 
       - name: Generate Publication-Mode Telemetry Macros
         working-directory: ualbf-project/paper
@@ -755,11 +757,123 @@ jobs:
 
           echo "Verification Gate passed."
 
+  publication-gate:
+    name: Publication Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - detect-changes
+      - lean
+      - paper
+      - frontend-static
+      - frontend-full
+    if: always() && !cancelled()
+    steps:
+      - name: Evaluate Publication Results
+        env:
+          DETECT_CHANGES_RESULT: ${{ needs.detect-changes.result }}
+          LEAN_RESULT: ${{ needs.lean.result }}
+          PAPER_RESULT: ${{ needs.paper.result }}
+          FRONTEND_STATIC_RESULT: ${{ needs.frontend-static.result }}
+          FRONTEND_FULL_RESULT: ${{ needs.frontend-full.result }}
+          OUT_CORE: ${{ needs.detect-changes.outputs.core }}
+          OUT_PAPER: ${{ needs.detect-changes.outputs.paper }}
+          OUT_FRONTEND_STATIC: ${{ needs.detect-changes.outputs.frontend_static }}
+          OUT_FRONTEND_FULL: ${{ needs.detect-changes.outputs.frontend_full }}
+        run: |
+          set -euo pipefail
+
+          failed=0
+          summary_rows=""
+
+          record_row() {
+            local job="$1"
+            local required="$2"
+            local result="$3"
+            local verdict="$4"
+            summary_rows="${summary_rows}| \`${job}\` | \`${required}\` | \`${result}\` | ${verdict} |\n"
+          }
+
+          check_job() {
+            local job="$1"
+            local required="$2"
+            local result="$3"
+
+            if [ "${result}" = "failure" ] || [ "${result}" = "cancelled" ]; then
+              echo "::error::Publication Gate failed: job '${job}' ended with '${result}'."
+              record_row "${job}" "${required}" "${result}" "FAIL"
+              failed=1
+              return
+            fi
+
+            if [ "${required}" = "true" ]; then
+              if [ "${result}" != "success" ]; then
+                echo "::error::Publication Gate failed: required job '${job}' did not succeed (result='${result}')."
+                record_row "${job}" "${required}" "${result}" "FAIL (required)"
+                failed=1
+                return
+              fi
+              record_row "${job}" "${required}" "${result}" "PASS"
+              return
+            fi
+
+            if [ "${result}" != "skipped" ] && [ "${result}" != "success" ]; then
+              echo "::error::Publication Gate failed: optional job '${job}' ended with unexpected result '${result}'."
+              record_row "${job}" "${required}" "${result}" "FAIL (unexpected)"
+              failed=1
+              return
+            fi
+
+            record_row "${job}" "${required}" "${result}" "OK (${result})"
+          }
+
+          check_job "detect-changes" "true" "${DETECT_CHANGES_RESULT}"
+
+          for flag_name in OUT_CORE OUT_PAPER OUT_FRONTEND_STATIC OUT_FRONTEND_FULL; do
+            flag_val="${!flag_name}"
+            if [ "${flag_val}" != "true" ] && [ "${flag_val}" != "false" ]; then
+              echo "::error::Publication Gate failed: detect-changes output '${flag_name}' has invalid value '${flag_val}'."
+              failed=1
+            fi
+          done
+
+          req_lean="false"
+          if [ "${OUT_CORE}" = "true" ] || [ "${OUT_PAPER}" = "true" ] || [ "${OUT_FRONTEND_STATIC}" = "true" ] || [ "${OUT_FRONTEND_FULL}" = "true" ]; then
+            req_lean="true"
+          fi
+
+          req_frontend_static="false"
+          if [ "${OUT_FRONTEND_STATIC}" = "true" ] || [ "${OUT_FRONTEND_FULL}" = "true" ]; then
+            req_frontend_static="true"
+          fi
+
+          check_job "lean" "${req_lean}" "${LEAN_RESULT}"
+          check_job "paper" "${OUT_PAPER}" "${PAPER_RESULT}"
+          check_job "frontend-static" "${req_frontend_static}" "${FRONTEND_STATIC_RESULT}"
+          check_job "frontend-full" "${OUT_FRONTEND_FULL}" "${FRONTEND_FULL_RESULT}"
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Publication Gate Summary"
+              echo ""
+              echo "| Job | Required | Result | Verdict |"
+              echo "| --- | --- | --- | --- |"
+              printf '%b' "${summary_rows}"
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+          if [ "${failed}" -ne 0 ]; then
+            echo "Publication Gate failed."
+            exit 1
+          fi
+
+          echo "Publication Gate passed."
+
   attest-paper:
     name: Attest Compiled Paper Provenance
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [paper, ci-gate]
+    needs: [paper, publication-gate]
     if: github.event_name != 'pull_request'
     permissions:
       contents: read
@@ -778,3 +892,34 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: main.pdf
+
+  attest-site:
+    name: Attest Static Site Provenance
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [frontend-static, publication-gate]
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - name: Download Static Site Artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: static-site
+
+      - name: Verify Static Site SHA-256 Checksums
+        run: |
+          set -euo pipefail
+          (
+            cd dist
+            sha256sum -c --quiet ../site.sha256
+          )
+
+      - name: Attest Build Provenance for Static Site
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/data/verified-manifests.json
+            site.sha256
