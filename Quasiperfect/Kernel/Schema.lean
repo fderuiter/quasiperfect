@@ -18,14 +18,7 @@ the checker unconditionally rejects).
 namespace UALBF.Certificate
 
 abbrev PrimalityCert := NumberTheory.PrimalityCert.PrimalityCert
-
-/-- Machine-checkable prime-power factorization witness for a suffix root `z`,
-    enabling multiplicative `σ(z^2) = ∏ σ(p^(2e))` evaluation without `O(z^2)` trial division. -/
-structure FactorizationWitness where
-  z : Nat
-  factors : List (Nat × Nat)
-  primeCerts : List PrimalityCert
-  deriving Repr, BEq, Inhabited
+abbrev FactorCert := NumberTheory.PrimalityCert.FactorCert
 
 /-- Leaf refutation witnesses backed by proven Lean theorems.
     Any unproven or unsound pruning rule (e.g. `cdg_forced_cascade`,
@@ -35,18 +28,18 @@ inductive LeafReason where
   | sieveMod8 (p e q : Nat) (qCert : Option PrimalityCert := none)
   | sieveMod3 (p e : Nat)
   | sieveMod5 (p e : Nat)
-  | touchardMod24 (zWitness : Option FactorizationWitness := none)
-  | touchardMod72 (zWitness : Option FactorizationWitness := none)
-  | mod5Reachability (zWitness : Option FactorizationWitness := none)
-  | specialFactorParity (zWitness : Option FactorizationWitness := none)
-  | mod16Conservation (zWitness : Option FactorizationWitness := none)
+  | touchardMod24 (zWitness : Option FactorCert := none)
+  | touchardMod72 (zWitness : Option FactorCert := none)
+  | mod5Reachability (zWitness : Option FactorCert := none)
+  | specialFactorParity (zWitness : Option FactorCert := none)
+  | mod16Conservation (zWitness : Option FactorCert := none)
   | prasadSunitha (primeLimit : Nat) (components : List Nat)
   | eulerCeiling
   | coprime3Omega8 (primeLimit : Nat) (components : List Nat)
   | div3Omega7 (primeLimit : Nat) (components : List Nat)
   | mod8ExpBound (p e : Nat)
   | suffixCongruence
-  | directCheck (zWitness : Option FactorizationWitness := none)
+  | directCheck (zWitness : Option FactorCert := none)
   | abundancyOverflow
   | abundancyStarvation (kMax : Nat)
   | abundancyTailBound (kMax : Nat)
@@ -81,25 +74,6 @@ structure BranchCtx where
 /-- Initial root context for verifying all `N ≤ bound`. -/
 def BranchCtx.root : BranchCtx := {}
 
-/-- Inductive proof-tree encoding exhaustive case splits, leaf refutations,
-    and external shard references (permitted only in sharded skeletons and
-    higher-level adaptive sub-skeleton shards). -/
-inductive CertTree where
-  | leaf (reason : LeafReason)
-  | shardRef (shardId : String)
-  | splitPrimePower (p e : Nat) (notDiv : CertTree) (exact : CertTree) (higher : CertTree)
-      (pCert : Option PrimalityCert := none)
-  | splitMinPrime (pMax : Nat) (noMore : CertTree) (children : List (Nat × CertTree)) (tail : CertTree)
-  | branchNextPrime (pMax : Nat) (noMore : CertTree) (children : List (Nat × CertTree)) (tail : CertTree)
-  | splitBipartition (zMax : Nat) (children : List (Nat × CertTree))
-  deriving Repr, BEq, Inhabited
-
-/-- Top-level certificate artifact certifying `∀ N ≤ bound, ¬ IsQuasiperfect N`. -/
-structure CertFile where
-  bound : Nat
-  tree : CertTree
-  deriving Repr, BEq, Inhabited
-
 /-- Metadata entry in a sharded certificate bundle manifest binding a `shardId`
     to its relative file path, SHA-256 hex digest, expected `BranchCtx`, and
     optional adaptive hierarchy `level` (`0` = leaf shard with no nested `.shardRef`,
@@ -119,14 +93,6 @@ structure BundleManifest where
   rootFile : String
   rootSha256 : String
   shards : List ShardSpec
-  deriving Repr, BEq, Inhabited
-
-/-- Standalone shard file discharging a single `BranchCtx` subtree. -/
-structure ShardFile where
-  shardId : String
-  bound : Nat
-  ctx : BranchCtx
-  tree : CertTree
   deriving Repr, BEq, Inhabited
 
 end UALBF.Certificate

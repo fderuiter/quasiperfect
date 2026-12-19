@@ -228,6 +228,49 @@ def checkPrimeFactorCerts : List (Nat × Nat) → List PrimalityCert → Bool
       false
   | _, _ => false
 
+/-! ### Part 2b: Certified Prime-Power Factorization (`FactorCert`) -/
+
+/-- Certified prime-power factorization `n = ∏ (p, e) ∈ factors, p ^ e` with strictly
+    increasing primes `p`, positive exponents `e ≥ 1`, and paired `PrimalityCert`s. -/
+structure FactorCert where
+  n : Nat
+  factors : List (Nat × Nat)
+  primeCerts : List PrimalityCert
+  deriving Repr, BEq, Inhabited
+
+/-- Verify that every `(q, e)` in `fs` has `prev < q` and `1 ≤ e`, and primes are strictly
+    increasing. -/
+def checkStrictlyIncreasingFactorsFrom (prev : Nat) : List (Nat × Nat) → Bool
+  | [] => true
+  | (q, e) :: rest =>
+    cond (Nat.blt prev q)
+      (cond (Nat.ble 1 e)
+        (checkStrictlyIncreasingFactorsFrom q rest)
+        false)
+      false
+
+/-- Verify that `fs` has strictly increasing prime bases and positive exponents `e ≥ 1`. -/
+def checkStrictlyIncreasingFactors : List (Nat × Nat) → Bool
+  | [] => true
+  | (q, e) :: rest =>
+    cond (Nat.ble 1 e)
+      (checkStrictlyIncreasingFactorsFrom q rest)
+      false
+
+/-- Verify a `FactorCert`: strictly increasing prime bases, positive exponents, product
+    equals `fc.n`, and every base passes its paired `PrimalityCert`. -/
+def checkFactorCert (fc : FactorCert) : Bool :=
+  cond (checkStrictlyIncreasingFactors fc.factors)
+    (cond (Nat.beq (prodPrimePows fc.factors) fc.n)
+      (checkPrimeFactorCerts fc.factors fc.primeCerts)
+      false)
+    false
+
+/-- Compute `σ(m₀²) = ∏ σ(p^(2e))` directly from the prime-power factorization of `m₀`. -/
+def sigmaSqOfFactors : List (Nat × Nat) → Nat
+  | [] => 1
+  | (p, e) :: rest => Nat.mul (sigmaPP p (Nat.mul 2 e)) (sigmaSqOfFactors rest)
+
 /-! ### Part 3: Arbitrary-Precision Compositeness Witness Schema & Checker -/
 
 /-- Kind of compositeness witness refuting primality of `candidate`. -/

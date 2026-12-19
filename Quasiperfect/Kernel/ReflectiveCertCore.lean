@@ -1,15 +1,19 @@
+import Quasiperfect.Constants
 import NumberTheory.ReflectivePrimitives
+import NumberTheory.PrimalityCert
 /-!
 # Shared Zero-Mathlib QPN Reflective Certificate Core
 
 Contains ONLY pure Lean 4 `Init` (`Nat`/`Bool`/`List`/`Option`) partition-state
-types and executable verifier helpers shared across QPN reflective verifiers,
+types, canonical `ExpWitness`, Cattaneo mod-8 admissibility, Euler ceiling checks,
+and executable verifier helpers shared across all QPN reflective verifiers,
 with ZERO Mathlib imports and ZERO `Lean.Data.Json` imports.
 -/
 
 namespace UALBF.QPN.ReflectiveCertCore
 
 open NumberTheory.ReflectivePrimitives
+open NumberTheory.PrimalityCert
 
 /-! ### Part 1: Partition-State Entry and Product Helpers -/
 
@@ -140,5 +144,115 @@ def applyMultilinearLifts {W : Type}
             checkRange es x.p wits (Nat.div (Nat.sub eNext x.e) 2) x.e)
         (applyMultilinearLifts checkRange rest (updateEntry idx eNext false es))
         none
+
+/-! ### Part 3: Canonical Cattaneo Mod-8, Euler Ceiling, and `ExpWitness` Primitives -/
+
+/-- Pure-Init indexed lookup into `List Entry`. -/
+def getEntry? : Nat → List Entry → Option Entry
+  | _, [] => none
+  | 0, x :: _ => some x
+  | i + 1, _ :: xs => getEntry? i xs
+
+/-- Cattaneo (1951) modulo-8 admissibility predicate for even exponent `v` of odd prime `p`. -/
+def allowedMod8 (p v : Nat) : Bool :=
+  let pm8 := Nat.mod p 8
+  cond (Nat.beq pm8 1)
+    (Nat.beq (Nat.mod v 8) 0 || Nat.beq (Nat.mod v 8) 2)
+    (cond (Nat.beq pm8 3)
+      (Nat.beq (Nat.mod v 4) 0)
+      (cond (Nat.beq pm8 5)
+        (Nat.beq (Nat.mod v 8) 0 || Nat.beq (Nat.mod v 8) 6)
+        true))
+
+/-- Returns `true` iff even exponent `k` is ruled out for odd prime `p` by Cattaneo (1951)
+    mod-8 admissibility (`checkMod8Invalid p k = !(allowedMod8 p k)`). -/
+def checkMod8Invalid (p k : Nat) : Bool :=
+  !(allowedMod8 p k)
+
+/-- Partitioned Euler-ceiling check backed by `qpn_totient_bound_div_3` (`has3 = true`)
+    and `qpn_totient_bound_coprime_3` (`has3 = false`). -/
+def isEulerCeilingExceeded (has3 : Bool) (eNum eDen : Nat) : Bool :=
+  cond has3
+    (Nat.ble (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_3_NUM eDen)
+      (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_3_DEN eNum))
+    (Nat.ble (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM eDen)
+      (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN eNum))
+
+/-- Canonical local exponent exclusion witness proving `v_p(N) ≠ k` for an even `k`:
+    - `mod8`: Cattaneo mod-8 admissibility rule (`checkMod8Invalid p k`).
+    - `mod3`: Hagis-Cohen mod-3 rule (`3 ∣ N` and either `p ≡ 1 (mod 3) ∧ 3 ∣ (k + 1)`
+      or `3 ∣ σ(p^k)`).
+    - `cattaneo q`: `q` is a prime (`isPrimeBool q`), `q % 8 ∈ {5, 7}`, and `q ∣ σ(p^k)`.
+    - `coprime q`: `q` is in the active prime set (`q ∣ N`) and `q ∣ σ(p^k)`.
+    - `cyclotomic r q`: `r` is an odd prime dividing `k + 1` and `q ∣ σ(p^(r - 1))`,
+      where `q` is either a Cattaneo prime (`q % 8 ∈ {5, 7}`) or in the active prime set.
+    - `certifiedPrime q qCert`: `q` is a `PrimalityCert`-certified prime with `q % 8 ∈ {5, 7}`
+      dividing `σ(p^k)` (verified via modular exponentiation without materializing `σ(p^k)`). -/
+inductive ExpWitness where
+  | mod8 : ExpWitness
+  | mod3 : ExpWitness
+  | cattaneo (q : Nat) : ExpWitness
+  | coprime (q : Nat) : ExpWitness
+  | cyclotomic (r q : Nat) : ExpWitness
+  | certifiedPrime (q : Nat) (qCert : PrimalityCert) : ExpWitness
+  deriving Repr, BEq
+
+/-- Canonical pure-kernel checker for `ExpWitness`, parameterized by `has3` (`3 ∣ N`)
+    and `hasP` (`q ∣ N` membership predicate on the active prime set). -/
+def checkExpWitness (has3 : Bool) (hasP : Nat → Bool) (p k : Nat) : ExpWitness → Bool
+  | .mod8 => checkMod8Invalid p k
+  | .mod3 =>
+    has3 &&
+    ((Nat.beq (Nat.mod p 3) 1 && Nat.beq (Nat.mod (Nat.add k 1) 3) 0) ||
+     Nat.beq (Nat.mod (sigmaPP p k) 3) 0)
+  | .cattaneo q =>
+    isPrimeBool q &&
+    (Nat.beq (Nat.mod q 8) 5 || Nat.beq (Nat.mod q 8) 7) &&
+    Nat.beq (Nat.mod (sigmaPP p k) q) 0
+  | .coprime q =>
+    hasP q && Nat.beq (Nat.mod (sigmaPP p k) q) 0
+  | .cyclotomic r q =>
+    isPrimeBool r && !(Nat.beq r 2) &&
+    Nat.beq (Nat.mod (Nat.add k 1) r) 0 &&
+    Nat.beq (Nat.mod (sigmaPP p (Nat.sub r 1)) q) 0 &&
+    ((isPrimeBool q && (Nat.beq (Nat.mod q 8) 5 || Nat.beq (Nat.mod q 8) 7)) ||
+     hasP q)
+  | .certifiedPrime q qCert =>
+    cond (Nat.beq qCert.target q)
+      (cond (checkPrimalityCert qCert)
+        (cond (Nat.beq (Nat.mod q 8) 5 || Nat.beq (Nat.mod q 8) 7)
+          (cond (Nat.beq (Nat.mod (Nat.sub p 1) q) 0)
+            (Nat.beq (Nat.mod (Nat.add k 1) q) 0)
+            (Nat.beq (modPow p (Nat.add k 1) q) 1))
+          false)
+        false)
+      false
+
+/-- Association-list lookup for `(exponent, ExpWitness)` pairs. -/
+def lookupExpWit (k : Nat) : List (Nat × ExpWitness) → Option ExpWitness
+  | [] => none
+  | (k', w) :: rest => cond (Nat.beq k k') (some w) (lookupExpWit k rest)
+
+/-- Verify `steps` consecutive even exponents `k, k + 2, ...` via `lookupExpWit`. -/
+def checkEvenRange (has3 : Bool) (hasP : Nat → Bool) (p : Nat)
+    (wits : List (Nat × ExpWitness)) : Nat → Nat → Bool
+  | 0, _ => true
+  | steps + 1, k =>
+    match lookupExpWit k wits with
+    | some w =>
+      cond (checkExpWitness has3 hasP p k w)
+        (checkEvenRange has3 hasP p wits steps (Nat.add k 2))
+        false
+    | none => false
+
+/-- Verify that every even exponent `cur, cur + 2, ..., target - 2` is excluded by the
+    corresponding witness in the positional list `wits`. -/
+def checkExpGap (has3 : Bool) (hasP : Nat → Bool) (p cur target : Nat) :
+    List ExpWitness → Bool
+  | [] => Nat.beq cur target
+  | w :: ws =>
+    Nat.blt cur target &&
+    checkExpWitness has3 hasP p cur w &&
+    checkExpGap has3 hasP p (Nat.add cur 2) target ws
 
 end UALBF.QPN.ReflectiveCertCore

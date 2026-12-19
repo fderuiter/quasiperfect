@@ -27,8 +27,8 @@ class IngestError(cli_util.CLIInputError):
 
 
 def make_macro_name(s: str) -> str:
-    # Replace digits with words
-    digit_map = {
+    # Replace digits and Lean identifier punctuation invalid in LaTeX macro names
+    char_map = {
         "0": "Zero",
         "1": "One",
         "2": "Two",
@@ -39,10 +39,13 @@ def make_macro_name(s: str) -> str:
         "7": "Seven",
         "8": "Eight",
         "9": "Nine",
+        "?": "Opt",
+        "'": "Prime",
+        "!": "Bang",
     }
-    for d, w in digit_map.items():
-        s = s.replace(d, w)
-    parts = re.split(r"[._]", s)
+    for ch, word in char_map.items():
+        s = s.replace(ch, word)
+    parts = re.split(r"[^A-Za-z]+", s)
     res = "Hash"
     for p in parts:
         if not p:

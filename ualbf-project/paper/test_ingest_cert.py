@@ -460,6 +460,16 @@ class TestMakeMacroName(unittest.TestCase):
             ingest_cert.make_macro_name("0123456789"),
             "HashZeroOneTwoThreeFourFiveSixSevenEightNine",
         )
+        self.assertEqual(
+            ingest_cert.make_macro_name(
+                "UALBF.QPN.ReflectiveCertSoundness.getEntry?_eq_getElem?"
+            ),
+            "HashUALBFQPNReflectiveCertSoundnessGetEntryOptEqGetElemOpt",
+        )
+        self.assertEqual(
+            ingest_cert.make_macro_name("foo'_bar!"),
+            "HashFooPrimeBarBang",
+        )
 
 
 class TestLoadBounds(unittest.TestCase):

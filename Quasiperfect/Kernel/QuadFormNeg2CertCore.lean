@@ -27,7 +27,7 @@ namespace UALBF.Certificate.QuadFormNeg2Cert
 open NumberTheory.ReflectivePrimitives
 open NumberTheory.PrimalityCert
 
-/-! ### Part 1: Primality and Prime-Power Factorization Certificates -/
+/-! ### Part 1: Primality and Prime-Power Factorization Certificates (Re-exported from Layer 1) -/
 
 /-- Recursive pure-Init primality certificate (small-prime trial division below `1026^2`,
     single- and multi-witness Pocklington/Lucas, and single- and multi-witness BLS). -/
@@ -36,47 +36,6 @@ abbrev PrimeCert := PrimalityCert
 /-- Pure-Init primality certificate checker. -/
 def checkPrimeCert (c : PrimeCert) : Bool :=
   checkPrimalityCert c
-
-/-- Certified prime-power factorization `n = ∏ (p, e) ∈ factors, p ^ e` with strictly
-    increasing primes `p`, positive exponents `e ≥ 1`, and paired `PrimeCert`s. -/
-structure FactorCert where
-  n : Nat
-  factors : List (Nat × Nat)
-  primeCerts : List PrimeCert
-  deriving Repr, BEq, Inhabited
-
-/-- Verify that every `(q, e)` in `fs` has `prev < q` and `1 ≤ e`, and primes are strictly
-    increasing. -/
-def checkStrictlyIncreasingFactorsFrom (prev : Nat) : List (Nat × Nat) → Bool
-  | [] => true
-  | (q, e) :: rest =>
-    cond (Nat.blt prev q)
-      (cond (Nat.ble 1 e)
-        (checkStrictlyIncreasingFactorsFrom q rest)
-        false)
-      false
-
-/-- Verify that `fs` has strictly increasing prime bases and positive exponents `e ≥ 1`. -/
-def checkStrictlyIncreasingFactors : List (Nat × Nat) → Bool
-  | [] => true
-  | (q, e) :: rest =>
-    cond (Nat.ble 1 e)
-      (checkStrictlyIncreasingFactorsFrom q rest)
-      false
-
-/-- Verify a `FactorCert`: strictly increasing prime bases, positive exponents, product
-    equals `fc.n`, and every base passes its paired `PrimeCert`. -/
-def checkFactorCert (fc : FactorCert) : Bool :=
-  cond (checkStrictlyIncreasingFactors fc.factors)
-    (cond (Nat.beq (prodPrimePows fc.factors) fc.n)
-      (checkPrimeFactorCerts fc.factors fc.primeCerts)
-      false)
-    false
-
-/-- Compute `σ(m₀²) = ∏ σ(p^(2e))` directly from the prime-power factorization of `m₀`. -/
-def sigmaSqOfFactors : List (Nat × Nat) → Nat
-  | [] => 1
-  | (p, e) :: rest => Nat.mul (sigmaPP p (Nat.mul 2 e)) (sigmaSqOfFactors rest)
 
 /-! ### Part 2: `QuadFormNeg2Cert` Schema & Pure-Kernel Checker -/
 

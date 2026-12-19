@@ -62,9 +62,18 @@ theorem skeleton_ok :
 
 theorem sharded_ok :
     checkShardedCert skeleton 10000000000 shardSpecs shardMap = true := by
-  unfold checkShardedCert
-  rw [skeleton_ok]
-  simp only [shardSpecs, shardMap, List.all_cons, List.all_nil, Bool.true_and, Bool.and_true]
+  unfold checkShardedCert checkShardedRefutationTree
+  dsimp only
+  rw [show checkRefutationSkeletonSorted checkSchemaLeafPlugin skeleton BranchCtx.root 10000000000
+      (sortShardSpecs shardSpecs) = true from skeleton_ok]
+  simp only [shardSpecs, shardMap, List.all_cons, List.all_nil, Bool.true_and, Bool.and_true,
+    Nat.beq_refl, cond_true]
+  change checkShardTree UALBF.Certificate.Bound10CertShard0.shardTree
+      UALBF.Certificate.Bound10CertShard0.shardCtx 10000000000 &&
+    (checkShardTree UALBF.Certificate.Bound10CertShard1.shardTree
+      UALBF.Certificate.Bound10CertShard1.shardCtx 10000000000 &&
+     checkShardTree UALBF.Certificate.Bound10CertShard2.shardTree
+      UALBF.Certificate.Bound10CertShard2.shardCtx 10000000000) = true
   rw [UALBF.Certificate.Bound10CertShard0.shard_ok,
     UALBF.Certificate.Bound10CertShard1.shard_ok,
     UALBF.Certificate.Bound10CertShard2.shard_ok]

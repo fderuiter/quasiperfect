@@ -2,30 +2,17 @@ import Quasiperfect.Constants
 import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.ValuationOrderCore
+import Quasiperfect.Kernel.RefutationTree.Core
 /-!
 # Zero-Mathlib Pure-Kernel Smoothness-Straddle Reflective Core
 
 Contains ONLY pure Lean 4 `Init` (`Nat`/`Bool`/`List`/`Option`) certificate data types
 and executable verifier functions, with ZERO Mathlib imports and ZERO `Lean.Data.Json`
-imports so kernel reduction via `rfl`/`decide` is fast and `rust-lld` links cleanly.
+imports so kernel reduction via `rfl`/`decide` is fast and deterministic.
 
-Modeled on `UALBF/QPN/Div3Omega8Core.lean`, this module provides reusable reflective
-checkers (`verifySmoothnessBound` and sharded `checkSmoothnessSkeleton` /
-`checkSmoothnessShard`) for proving unconditional lower bounds `P^+(N) ≥ B` on
-the largest prime factor of any quasiperfect number `N`:
-1. Exhaustive odd-prime pool completeness (`checkOddPrimePool`),
-2. Certified 70-prime unconditional valuation floors from `ValuationOrder.improvedPrimeFloorTable`
-   combined with Cattaneo mod-8 and Hagis-Cohen mod-3 rules (`minExpFor`),
-3. O(1) incremental suffix Euler products (`sufNum`, `sufDen`) and remaining length (`remLen`)
-   updated via kernel-primitive `Nat.div` / `Nat.sub`, avoiding repeated list traversals,
-4. Partitioned Euler-window bounds (`2 < ∏ p/(p-1) < 20092/10000` for `3 ∈ S`,
-   `< 20067/10000` for `3 ∉ S`),
-5. Proven `ω(N)` lower bounds (`≥ 7` for `3 ∣ N`, `≥ 9` for `3 ∤ N`, `≥ 15` for `gcd(N, 15) = 1`),
-6. Early lower-bound overflow pruning (`isEarlyOverflow`) inside the DFS,
-7. Internal 1-step straddling on `p = 3` (`v_3 = 4` excluding `11` vs `v_3 ≥ 12`) and
-   `p = 7` (`v_7 = 2` excluding `19` vs `v_7 ≥ 4` when `3 ∤ N`),
-8. Local exponent filters and recursive depth-bounded exponent straddling at surviving leaves,
-9. Prefix-sharded verification over initial primes so shards compile in parallel via pure `rfl`.
+Uses the unified `UALBF.Kernel.RefutationTree` AST and canonical
+`UALBF.QPN.ReflectiveCertCore` primitives (`ExpWitness`, `checkExpWitness`,
+`checkExpGap`, `isEulerCeilingExceeded`, `lNumOf`, `uNumOf`, `getEntry?`).
 -/
 
 namespace UALBF.QPN.SmoothnessStraddle
@@ -69,13 +56,9 @@ def checkOddPrimePool (B : Nat) (primes : List Nat) : Bool :=
 /-! ### Part 3: Exact Arithmetic, Certified Floors, and Fast Prime-Power Sums -/
 
 abbrev sigmaPP := NumberTheory.ReflectivePrimitives.sigmaPP
+abbrev sigmaPPFast := NumberTheory.ReflectivePrimitives.sigmaPP
 abbrev prodList := NumberTheory.ReflectivePrimitives.prodList
 abbrev prodPredList := NumberTheory.ReflectivePrimitives.prodPredList
-
-/-- Kernel-primitive formula `σ(p^e) = (p^(e+1) - 1) / (p - 1)` for `p ≥ 2`,
-    using 3 GMP primitives instead of an `e`-step recursive loop. -/
-def sigmaPPFast (p e : Nat) : Nat :=
-  Nat.div (Nat.sub (Nat.pow p (Nat.add e 1)) 1) (Nat.sub p 1)
 
 /-- Sorted early-exit lookup into the 70-prime certified floor table
     `UALBF.QPN.ValuationOrder.improvedPrimeFloorTable`, defaulting to `2`. -/
@@ -90,8 +73,7 @@ def lookupImprovedFloor (p : Nat) : Nat :=
 
 /-- Certified minimum even valuation floor for odd prime `p ∣ N`:
     combines `ValuationOrder.improvedPrimeFloorTable` with Cattaneo mod-8 rules
-    (`p ≡ 5 → v ≥ 6`, `p ≡ 3 → v ≥ 4`, `p ≡ 1 (mod 8) ∧ 3 ∣ N ∧ p ≡ 1 (mod 3) → v ≥ 8`)
-    and Hagis-Cohen mod-3 rule (`3 ∣ N ∧ p ≡ 1 (mod 3) → v ≥ 4`). -/
+    and Hagis-Cohen mod-3 rule. -/
 def minExpFor (has3 : Bool) (p : Nat) : Nat :=
   let f0 := lookupImprovedFloor p
   let m8 := Nat.mod p 8
@@ -110,23 +92,14 @@ def POW_7_2 : Nat := 49
 def SIGMA_7_4 : Nat := 2801
 def POW_7_4 : Nat := 2401
 
-/-- Partitioned Euler-ceiling check backed by `qpn_totient_bound_div_3` (`< 20092/10000`)
-    and `qpn_totient_bound_coprime_3` (`< 20067/10000`). -/
-def isEulerCeilingExceeded (has3 : Bool) (eNum eDen : Nat) : Bool :=
-  cond has3
-    (Nat.ble (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_3_NUM eDen)
-      (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_3_DEN eNum))
-    (Nat.ble (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM eDen)
-      (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN eNum))
+abbrev isEulerCeilingExceeded := UALBF.QPN.ReflectiveCertCore.isEulerCeilingExceeded
 
 /-- Early lower-bound overflow check backed by `HagisCohen.qpn_abundant_contra`
-    with exact denominator scaling `lDen ≤ N`.
-    Checks `2 * lDen + 1 < lNum` in a single pass (implying `2 * lDen < lNum` and
-    `2 ≤ lNum - 2 * lDen`, hence `lDen < (lNum - 2 * lDen) * lDen` for `lDen > 0`). -/
+    with exact denominator scaling `lDen ≤ N`. -/
 def isEarlyOverflow (lNum lDen : Nat) : Bool :=
   Nat.blt (Nat.add (Nat.mul 2 lDen) 1) lNum
 
-/-! ### Part 4: Local Exponent Filters and Depth-Bounded Straddling -/
+/-! ### Part 4: Canonical Local Exponent Filters and Unified Straddle Tree -/
 
 abbrev Entry := UALBF.QPN.ReflectiveCertCore.Entry
 
@@ -134,82 +107,41 @@ abbrev lNumOf := UALBF.QPN.ReflectiveCertCore.lNumOf
 abbrev lDenOf := UALBF.QPN.ReflectiveCertCore.lDenOf
 abbrev uNumOf := UALBF.QPN.ReflectiveCertCore.uNumOf
 abbrev uDenOf := UALBF.QPN.ReflectiveCertCore.uDenOf
-
-/-- Fast kernel-primitive version of `lNumOf` using `sigmaPPFast`. -/
-def lNumOfFast : List Entry → Nat
-  | [] => 1
-  | ent :: rest => Nat.mul (sigmaPPFast ent.p ent.e) (lNumOfFast rest)
-
-/-- Fast kernel-primitive version of `uNumOf` using `sigmaPPFast`. -/
-def uNumOfFast : List Entry → Nat
-  | [] => 1
-  | ent :: rest =>
-    Nat.mul (cond ent.fixed (sigmaPPFast ent.p ent.e) ent.p) (uNumOfFast rest)
-
-def getEntry? : Nat → List Entry → Option Entry
-  | _, [] => none
-  | 0, x :: _ => some x
-  | i + 1, _ :: xs => getEntry? i xs
-
+abbrev lNumOfFast := UALBF.QPN.ReflectiveCertCore.lNumOf
+abbrev uNumOfFast := UALBF.QPN.ReflectiveCertCore.uNumOf
+abbrev getEntry? := @UALBF.QPN.ReflectiveCertCore.getEntry?
 abbrev updateEntry := UALBF.QPN.ReflectiveCertCore.updateEntry
 
-/-- Local exponent exclusion witness proving `v_p(N) ≠ e` for an even `e`:
-    - `mod8`: Cattaneo mod-8 rules (`p ≡ 3 → 4 ∣ v_p`, `p ≡ 5 → v_p % 8 ∈ {0, 6}`,
-      `p ≡ 1 → v_p % 8 ∈ {0, 2}`).
-    - `mod3`: Hagis-Cohen mod-3 rule (`3 ∣ N ∧ p ≡ 1 (mod 3) → 3 ∤ (v_p + 1)`).
-    - `coprime q`: `q ∈ S` divides `σ(p^e)`, contradicting `gcd(N, σ(N)) = 1`.
-    - `primeMod8 r`: `r` is prime (verified in-kernel by `isPrimeBool r`), `r % 8 ∈ {5, 7}`,
-      and `r ∣ σ(p^e)`, contradicting Legendre-Cattaneo. -/
-inductive ExpWitness where
-  | mod8 : ExpWitness
-  | mod3 : ExpWitness
-  | coprime (q : Nat) : ExpWitness
-  | primeMod8 (r : Nat) : ExpWitness
-deriving Repr
+abbrev ExpWitness := UALBF.QPN.ReflectiveCertCore.ExpWitness
+abbrev ExpWitness.mod8 : ExpWitness := UALBF.QPN.ReflectiveCertCore.ExpWitness.mod8
+abbrev ExpWitness.mod3 : ExpWitness := UALBF.QPN.ReflectiveCertCore.ExpWitness.mod3
+abbrev ExpWitness.coprime : Nat → ExpWitness := UALBF.QPN.ReflectiveCertCore.ExpWitness.coprime
+abbrev ExpWitness.primeMod8 (r : Nat) : ExpWitness := UALBF.QPN.ReflectiveCertCore.ExpWitness.cattaneo r
 
-def checkExpWitness (has3 : Bool) (primesInS : List Nat) (p e : Nat) : ExpWitness → Bool
-  | .mod8 =>
-    let pm8 := Nat.mod p 8
-    cond (Nat.beq pm8 3) (!(Nat.beq (Nat.mod e 4) 0))
-      (cond (Nat.beq pm8 5) (!(Nat.beq (Nat.mod e 8) 0) && !(Nat.beq (Nat.mod e 8) 6))
-        (cond (Nat.beq pm8 1) (!(Nat.beq (Nat.mod e 8) 0) && !(Nat.beq (Nat.mod e 8) 2))
-          false))
-  | .mod3 =>
-    has3 && Nat.beq (Nat.mod p 3) 1 && Nat.beq (Nat.mod (Nat.add e 1) 3) 0
-  | .coprime q =>
-    memNat q primesInS && Nat.beq (Nat.mod (sigmaPPFast p e) q) 0
-  | .primeMod8 r =>
-    isPrimeBool r &&
-    (Nat.beq (Nat.mod r 8) 5 || Nat.beq (Nat.mod r 8) 7) &&
-    Nat.beq (Nat.mod (sigmaPPFast p e) r) 0
+def checkExpWitness (has3 : Bool) (primesInS : List Nat) (p e : Nat) (w : ExpWitness) : Bool :=
+  UALBF.QPN.ReflectiveCertCore.checkExpWitness has3 (fun q => memNat q primesInS) p e w
 
-/-- Verifies that every even exponent `cur, cur+2, ..., target-2` is excluded by the
-    corresponding witness in the list, advancing a lower bound `v_p(N) ≥ cur` to
-    `v_p(N) ≥ target`. -/
-def checkExpGap (has3 : Bool) (primesInS : List Nat) (p cur target : Nat) :
-    List ExpWitness → Bool
-  | [] => Nat.beq cur target
-  | w :: ws =>
-    Nat.blt cur target &&
-    checkExpWitness has3 primesInS p cur w &&
-    checkExpGap has3 primesInS p (Nat.add cur 2) target ws
+def checkExpGap (has3 : Bool) (primesInS : List Nat) (p cur target : Nat)
+    (wits : List ExpWitness) : Bool :=
+  UALBF.QPN.ReflectiveCertCore.checkExpGap has3 (fun q => memNat q primesInS) p cur target wits
 
-/-- Recursive depth-bounded exponent-straddling refutation tree for a fixed prime set `S`. -/
-inductive StraddleTree where
-  | starve : StraddleTree
-  | overflow : StraddleTree
-  | split (idx : Nat) (nextE : Nat) (gapWits : List ExpWitness)
-      (loFixed : StraddleTree) (hiGe : StraddleTree) : StraddleTree
-deriving Repr
+/-- Unified `RefutationTree` alias for smoothness-straddle leaf refutation trees. -/
+abbrev StraddleTree := UALBF.Kernel.RefutationTree
+
+abbrev StraddleTree.starve : StraddleTree := .leaf .straddleStarve
+abbrev StraddleTree.overflow : StraddleTree := .leaf .straddleOverflow
+abbrev StraddleTree.split (idx nextE : Nat) (gapWits : List ExpWitness)
+    (loFixed hiGe : StraddleTree) : StraddleTree :=
+  .splitExpGap idx nextE gapWits loFixed hiGe
 
 def checkStraddle (has3 : Bool) (primesInS : List Nat) (entries : List Entry) :
     Nat → StraddleTree → Bool
   | 0, _ => false
-  | _ + 1, .starve =>
-    Nat.ble (uNumOfFast entries) (Nat.mul 2 (uDenOf entries))
-  | _ + 1, .overflow =>
-    Nat.blt (Nat.add (Nat.mul 2 (lDenOf entries)) 1) (lNumOfFast entries)
-  | fuel + 1, .split idx nextE gapWits loFixed hiGe =>
+  | _ + 1, .leaf .straddleStarve =>
+    Nat.ble (uNumOf entries) (Nat.mul 2 (uDenOf entries))
+  | _ + 1, .leaf .straddleOverflow =>
+    Nat.blt (Nat.add (Nat.mul 2 (lDenOf entries)) 1) (lNumOf entries)
+  | fuel + 1, .splitExpGap idx nextE gapWits loFixed hiGe =>
     match getEntry? idx entries with
     | none => false
     | some ent =>
@@ -218,6 +150,7 @@ def checkStraddle (has3 : Bool) (primesInS : List Nat) (entries : List Entry) :
          checkExpGap has3 primesInS ent.p (Nat.add ent.e 2) nextE gapWits &&
          checkStraddle has3 primesInS (updateEntry idx ent.e true entries) fuel loFixed &&
          checkStraddle has3 primesInS (updateEntry idx nextE false entries) fuel hiGe)
+  | _ + 1, _ => false
 
 /-! ### Part 5: Subset Straddle Certificate and Upgraded Reflective DFS Verifier -/
 
@@ -227,8 +160,7 @@ structure SubsetStraddleCert where
 deriving Repr
 
 /-- Builds initial `Entry` list for a surviving leaf, starting each prime at its
-    certified valuation floor (`minExpFor`) or its internally straddled branch
-    (`v_3 = 4` fixed, `v_3 ≥ 12`, `v_7 = 2` fixed, or `v_7 ≥ 4`). -/
+    certified valuation floor (`minExpFor`) or its internally straddled branch. -/
 def buildInitEntries (has3 v3Fixed4 v7Fixed2 : Bool) (primesInS : List Nat) :
     List Nat → List (Nat × List ExpWitness) → Option (List Entry)
   | [], [] => some []
@@ -279,14 +211,8 @@ abbrev lookupBTree := @NumberTheory.ReflectivePrimitives.lookupBTree
 def leafKey (mask : Nat) (v3Fixed4 v7Fixed2 : Bool) : Nat :=
   Nat.add (Nat.mul mask 4) (cond v3Fixed4 1 (cond v7Fixed2 2 0))
 
-/-- Upgraded reflective DFS over all subsets of `rest`, pruning by:
-    1. Partitioned Euler ceiling (`20092/10000` for `3 ∈ S`, `20067/10000` for `3 ∉ S`),
-    2. Incremental suffix Euler floor (`uNum/uDen * sufNum/sufDen ≤ 2`),
-    3. Proven omega lower bounds (`≥ 7` for `3 ∈ S`, `≥ 9` for `3 ∉ S`, `≥ 15` for `3, 5 ∉ S`),
-    4. Early lower-bound overflow (`isEarlyOverflow lNum lDen`),
-    with internal 1-step straddling on `p = 3` (`v_3 = 4` excluding `11` vs `v_3 ≥ 12`)
-    and `p = 7` (`v_7 = 2` excluding `19` vs `v_7 ≥ 4` when `3 ∤ N`),
-    dispatching surviving leaves to `checkSubsetStraddle` via `leafKey` lookup in `certs`. -/
+/-- Upgraded reflective DFS over all subsets of `rest`, dispatching surviving leaves
+    to `checkSubsetStraddle` via `leafKey` lookup in `certs`. -/
 def checkSmoothnessDFS (certs : BTree SubsetStraddleCert) (fuel : Nat) :
     List Nat → Nat → Nat → Nat → List Nat → Bool → Bool → Bool → Bool →
     Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Bool
@@ -294,12 +220,9 @@ def checkSmoothnessDFS (certs : BTree SubsetStraddleCert) (fuel : Nat) :
     count, eNum, eDen, uNum, uDen, lNum, lDen, mask, bit =>
     let no3 := !has3 && match rest with | [] => true | p :: _ => Nat.blt 3 p
     let no5 := !has5 && match rest with | [] => true | p :: _ => Nat.blt 5 p
-    -- 1. Partitioned Euler ceiling check
     cond (cond has3 (isEulerCeilingExceeded true eNum eDen)
            (cond no3 (isEulerCeilingExceeded false eNum eDen) false)) true
-      -- 2. Incremental suffix Euler floor (starvation) check
       (cond (Nat.ble (Nat.mul uNum sufNum) (Nat.mul 2 (Nat.mul uDen sufDen))) true
-        -- 3. Proven omega lower bounds
         (let maxCount := Nat.add count remLen
          let omegaPruned :=
            cond has3 (Nat.blt maxCount UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND)
@@ -308,7 +231,6 @@ def checkSmoothnessDFS (certs : BTree SubsetStraddleCert) (fuel : Nat) :
                  (Nat.blt maxCount UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND))
                false)
          cond omegaPruned true
-           -- 4. Early lower-bound overflow check
            (cond (isEarlyOverflow lNum lDen) true
              (match rest with
               | [] =>

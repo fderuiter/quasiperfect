@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import Quasiperfect.Kernel.CompressionCore
+import Quasiperfect.Kernel.RefutationTree.Core
 
 /-!
 # `cert-emitter`: Native Farkas-Dual LP & Verified LRAT Witness Emitter
@@ -24,6 +25,7 @@ namespace Search.CertEmitter
 open Lean
 open UALBF.Certificate.FarkasLP
 open UALBF.Certificate.LRATBridge
+open UALBF.Kernel
 
 /-! ### Part 1: JSON Serialization for Kernel Certificate Types -/
 
@@ -37,11 +39,16 @@ def constraintToJson (c : LinearConstraint) : Json :=
   ]
 
 def farkasCertToJson (label : String) (cert : FarkasCert) : Json :=
+  let tree : RefutationTree := RefutationTree.farkasLeaf cert
+  let verified := match tree with
+    | .leaf plugin => checkStandaloneLeafPlugin plugin
+    | _ => false
   Json.mkObj [
     ("label", Json.str label),
+    ("ast", Json.str "RefutationTree.leaf.farkas"),
     ("num_vars", Json.num cert.numVars),
     ("num_constraints", Json.num cert.constraints.length),
-    ("verified_by_kernel_checker", Json.bool (checkFarkasCert cert)),
+    ("verified_by_kernel_checker", Json.bool verified),
     ("dual_rhs", qnumToJson (dualRhs cert.constraints cert.multipliers)),
     ("multipliers", Json.arr (cert.multipliers.toArray.map qnumToJson)),
     ("constraints", Json.arr (cert.constraints.toArray.map constraintToJson))
@@ -68,11 +75,16 @@ def lratStepToJson : LRATStep → Json
     ]
 
 def lratCertToJson (label : String) (db : CNF) (proof : LRATProof) : Json :=
+  let tree : RefutationTree := RefutationTree.lratLeaf db proof
+  let verified := match tree with
+    | .leaf plugin => checkStandaloneLeafPlugin plugin
+    | _ => false
   Json.mkObj [
     ("label", Json.str label),
+    ("ast", Json.str "RefutationTree.leaf.lrat"),
     ("num_clauses", Json.num db.length),
     ("num_steps", Json.num proof.length),
-    ("verified_by_kernel_checker", Json.bool (checkLRAT db proof)),
+    ("verified_by_kernel_checker", Json.bool verified),
     ("proof", Json.arr (proof.toArray.map lratStepToJson))
   ]
 
@@ -150,15 +162,15 @@ def extendedCoupledProof : LRATProof :=
 /-! ### Part 4: Pure-Kernel Sanity Theorems for Emitted Witnesses -/
 
 theorem coprime3PairExclOmega9Cert_valid :
-    checkFarkasCert coprime3PairExclOmega9Cert = true := by
+    checkStandaloneLeafPlugin (.farkas coprime3PairExclOmega9Cert) = true := by
   decide
 
 theorem coprime15Omega15Cert_valid :
-    checkFarkasCert coprime15Omega15Cert = true := by
+    checkStandaloneLeafPlugin (.farkas coprime15Omega15Cert) = true := by
   decide
 
 theorem extendedCoupledProof_valid :
-    checkLRAT extendedCoupledCNF extendedCoupledProof = true := by
+    checkStandaloneLeafPlugin (.lrat extendedCoupledCNF extendedCoupledProof) = true := by
   decide
 
 /-! ### Part 5: CLI Entry Point (`lake exe cert-emitter`) -/

@@ -1,4 +1,5 @@
 import Quasiperfect.Kernel.QuadFormNeg2CertVerifier
+import Quasiperfect.Kernel.RefutationTree.Core
 
 /-!
 # Pure-Kernel `QuadFormNeg2Cert` Verification Tests
@@ -175,6 +176,12 @@ theorem negative_wrong_m0Inv_rejected :
         [2, 3]
         48
         [5, 14, 43, 52]) = false := by
+  decide
+
+/-- Unified `RefutationTree` leaf-plugin test wrapping `certPrefix7` and `certPrefix15`. -/
+theorem refutationTree_quadFormNeg2_leaf_valid :
+    UALBF.Kernel.checkStandaloneLeafPlugin (.quadFormNeg2 certPrefix7) = true ∧
+    UALBF.Kernel.checkStandaloneLeafPlugin (.quadFormNeg2 certPrefix15) = true := by
   decide
 
 end UALBF.Certificate.QuadFormNeg2CertTests

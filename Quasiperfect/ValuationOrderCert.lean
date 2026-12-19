@@ -9,6 +9,7 @@ import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
 import Quasiperfect.Valuation
 import Quasiperfect.Kernel.ValuationOrderCore
+import Quasiperfect.Kernel.ReflectiveCertSoundness
 /-!
 # Pure-Kernel Certified 70-Prime Valuation Floor Table
 
@@ -31,68 +32,11 @@ open UALBF.QPN.Obstruction
 open UALBF.QPN.Valuation
 open UALBF.QPN.ValuationOrder
 
-/-! ### Part 3: Soundness of `checkExpWitness`, `checkPrimeFloor`, and `checkFloorTable` -/
-
-private lemma checkExpWitness_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
-    (hp : p ∈ N.primeFactors) (w : ExpWitness) (h : checkExpWitness p w = true) :
-    N.factorization p ≠ w.v := by
-  unfold checkExpWitness at h
-  simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_sub_eq, nat_add_eq,
-    Bool.or_eq_true, beq_iff_eq] at h
-  split at h
-  · rename_i htarget
-    split at h
-    · rename_i hcert
-      have hq_prime : w.q.Prime := by
-        rw [← htarget]; exact NumberTheory.PrimalityCert.checkPrimalityCert_sound w.qCert hcert
-      split at h
-      · rename_i hq_bad
-        have hp_prime := Nat.prime_of_mem_primeFactors hp
-        have hq_dvd_sigma : w.q ∣ sigma (p ^ w.v) := by
-          split at h
-          · rename_i hsub
-            have hdvd_sub : w.q ∣ p - 1 := Nat.dvd_of_mod_eq_zero hsub
-            have hdvd_v : w.q ∣ w.v + 1 := Nat.dvd_of_mod_eq_zero (beq_iff_eq.mp h)
-            exact (prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one hp_prime hq_prime hdvd_sub).mpr
-              hdvd_v
-          · rename_i hnsub
-            have hndvd_sub : ¬ (w.q ∣ p - 1) := fun hd => hnsub (Nat.mod_eq_zero_of_dvd hd)
-            have hpow : p ^ (w.v + 1) % w.q = 1 := by
-              rw [← modPow_sound p (w.v + 1) w.q hq_prime.one_lt]
-              exact beq_iff_eq.mp h
-            exact prime_dvd_sigma_prime_pow_of_mod_pow_eq_one hp_prime hq_prime hndvd_sub hpow
-        intro hval
-        obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
-        have hwv_eq : w.v = 2 * k := by omega
-        rw [hwv_eq] at hq_dvd_sigma
-        have hne := qpn_not_exact_val_of_prime_dvd_sigma h_qpn hp hq_prime hq_bad hq_dvd_sigma
-        exact hne hk
-      · simp at h
-    · simp at h
-  · simp at h
-
-private lemma allowedMod8_of_qpn {N p : ℕ} (h_qpn : IsQuasiperfect N)
-    (hp : p ∈ N.primeFactors) :
-    allowedMod8 p (N.factorization p) = true := by
-  unfold allowedMod8
-  simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq]
-  split
-  · rename_i h1
-    simp only [Bool.or_eq_true, beq_iff_eq]
-    exact qpn_exp_mod8_1 h_qpn hp (beq_iff_eq.mp h1)
-  · split
-    · rename_i h3
-      simp only [beq_iff_eq]
-      exact qpn_exp_mod8_3 h_qpn hp (beq_iff_eq.mp h3)
-    · split
-      · rename_i h5
-        simp only [Bool.or_eq_true, beq_iff_eq]
-        exact qpn_exp_mod8_5 h_qpn hp (beq_iff_eq.mp h5)
-      · rfl
+/-! ### Part 3: Soundness of `checkPrimeFloor` and `checkFloorTable` -/
 
 private lemma checkWitnessesLoop_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) :
-    ∀ (steps v : Nat) (ws : List ExpWitness),
+    ∀ (steps v : Nat) (ws : List (Nat × ExpWitness)),
       checkWitnessesLoop p steps v ws = true →
       v % 2 = 0 →
       v ≤ N.factorization p →
@@ -106,17 +50,21 @@ private lemma checkWitnessesLoop_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
       by_cases heq : N.factorization p = v
       · exfalso
         have hallow : allowedMod8 p v = true := by
-          rw [← heq]; exact allowedMod8_of_qpn h_qpn hp
+          rw [← heq]; exact UALBF.QPN.ReflectiveCertSoundness.allowedMod8_of_qpn h_qpn hp
         rw [if_pos hallow] at h
         cases ws with
         | nil => simp at h
-        | cons w rest =>
+        | cons pair rest =>
+          rcases pair with ⟨wv, w⟩
           simp only [cond_eq_ite, nat_beq_eq_beq, beq_iff_eq] at h
           split at h
           · rename_i hwv
             split at h
             · rename_i hchk
-              exact checkExpWitness_sound h_qpn hp w hchk (heq.trans hwv.symm)
+              have hne := UALBF.QPN.ReflectiveCertSoundness.checkExpWitness_sound
+                h_qpn (fun hf => by cases hf) (fun _ hf => by cases hf)
+                hp (Nat.dvd_of_mod_eq_zero hveven) hchk
+              exact hne heq
             · simp at h
           · simp at h
       · omega

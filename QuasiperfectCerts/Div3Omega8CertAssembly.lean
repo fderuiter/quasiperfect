@@ -357,15 +357,13 @@ private theorem checkConditionalSkeletonNodeFuel_mono
     (h : checkConditionalSkeletonNodeFuel fuel tree st specs₁ = true) :
     checkConditionalSkeletonNodeFuel fuel tree st specs₂ = true := by
   induction fuel generalizing tree st with
-  | zero => simp [checkConditionalSkeletonNodeFuel] at h
+  | zero => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
   | succ fuel ih =>
     cases tree with
-    | leaf reason => exact h
-    | assumeNotFermatHighExp => exact h
-    | lastPrimeRange lo hi wits => exact h
-    | multilinearResolve lifts => exact h
+    | leaf plugin =>
+      cases plugin <;> simp only [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h ⊢ <;> exact h
     | shardRef shardId =>
-      simp only [checkConditionalSkeletonNodeFuel] at h ⊢
+      simp only [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h ⊢
       cases hfind : findShardSpec specs₁ shardId with
       | none => simp [hfind] at h
       | some spec =>
@@ -373,18 +371,25 @@ private theorem checkConditionalSkeletonNodeFuel_mono
         rw [hsub shardId spec hfind]
         exact h
     | splitExp idx eNext wits cEq cGe =>
-      simp only [checkConditionalSkeletonNodeFuel] at h ⊢
+      simp only [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h ⊢
       cases hg : st.entries[idx]? with
       | none => simp [hg] at h
       | some _ =>
         simp only [hg, Bool.and_eq_true] at h ⊢
         exact ⟨⟨h.1.1, ih cEq _ h.1.2⟩, ih cGe _ h.2⟩
     | branchNext ps T cTail =>
-      simp only [checkConditionalSkeletonNodeFuel, Bool.and_eq_true] at h ⊢
+      simp only [checkConditionalSkeletonNodeFuel, checkTreeFuel, Bool.and_eq_true] at h ⊢
       exact ⟨⟨h.1.1, checkBranchesFuel_mono _ _ (fun c s hc => ih c s hc) ps st T h.1.2⟩, ih cTail _ h.2⟩
-    | twoPrimeSweep ln ld un ud lo hi depth exceptions =>
-      simp only [checkConditionalSkeletonNodeFuel, Bool.and_eq_true] at h ⊢
+    | sweepRange ln ld un ud lo hi depth exceptions =>
+      simp only [checkConditionalSkeletonNodeFuel, checkTreeFuel, Bool.and_eq_true] at h ⊢
       exact ⟨h.1, checkSweepExceptionsFuel_mono _ _ (fun c s hc => ih c s hc) exceptions st h.2⟩
+    | splitPrimePower _ _ _ _ _ _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
+    | splitMinPrime _ _ _ _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
+    | branchNextPrime _ _ _ _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
+    | splitBipartition _ _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
+    | splitExpGap _ _ _ _ _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
+    | liftExp _ _ _ _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
+    | pInterval _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
 
 private theorem checkConditionalSkeletonNodeFuel_of_bst
     (fuel : Nat) (tree : Div3Cert) (st : PartitionState)
@@ -400,7 +405,7 @@ private theorem skel_shardRef_ok (fuel : Nat) (id : String) (st : PartitionState
     {spec : ShardSpec} (hlook : lookupBTree (shardKey id) t = some spec)
     (hid : (spec.shardId == id) = true) (hst : beqState spec.expectedState st = true) :
     checkConditionalSkeletonNodeFuel (fuel + 1) (SR id) st (btreeToList t) = true := by
-  simp only [checkConditionalSkeletonNodeFuel]
+  simp only [checkConditionalSkeletonNodeFuel, checkTreeFuel]
   rw [findShardSpec_toList_of_lookup t hvalid id spec hlook hid]
   exact hst
 
@@ -422,12 +427,13 @@ private theorem skel_splitExp_ok (fuel idx eNext : Nat) (wits : List (Nat × Exp
     (hEq : checkConditionalSkeletonNodeFuel fuel cEq stEq specs = true)
     (hGe : checkConditionalSkeletonNodeFuel fuel cGe stGe specs = true) :
     checkConditionalSkeletonNodeFuel (fuel + 1) (S idx eNext wits cEq cGe) st specs = true := by
-  simp only [checkConditionalSkeletonNodeFuel]
+  simp only [checkConditionalSkeletonNodeFuel, checkTreeFuel]
   cases hg : st.entries[idx]? with
   | none => simp [hg] at hstEq
   | some _ =>
     simp only [hg] at hhead hstEq hstGe ⊢
     rw [hstEq, hstGe]
+    simp only [checkConditionalSkeletonNodeFuel] at hEq hGe
     simp only [hEq, hGe, Bool.and_true]
     exact hhead
 
@@ -453,7 +459,8 @@ private theorem skel_branchNext_ok (fuel : Nat)
     (hTail : checkConditionalSkeletonNodeFuel fuel cTail { st with lastP := Nat.sub T 1 } specs = true)
     (hBranches : checkBranchesFuel (fun c s => checkConditionalSkeletonNodeFuel fuel c s specs) ps st T = true) :
     checkConditionalSkeletonNodeFuel (fuel + 1) (B ps T cTail) st specs = true := by
-  simp only [checkConditionalSkeletonNodeFuel, hBranches, hTail, Bool.and_true]
+  simp only [checkConditionalSkeletonNodeFuel] at hTail hBranches
+  simp only [checkConditionalSkeletonNodeFuel, checkTreeFuel, hBranches, hTail, Bool.and_true]
   exact hhead
 
 private noncomputable def specSub_0 : BTree ShardSpec :=

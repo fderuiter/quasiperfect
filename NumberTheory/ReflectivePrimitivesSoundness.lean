@@ -242,7 +242,7 @@ lemma isPrimeBool_complete {p : ℕ} (hp : p.Prime) : isPrimeBool p = true := by
   by_cases h2 : p = 2
   · simp [h2]
   · simp only [beq_iff_eq, h2, ↓reduceIte]
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
+    rw [cond_eq_ite, nat_blt_eq_decide]
     split
     · exact noDivRange_complete hp 10 2 (by decide)
     · suffices ∀ d fuel, 2 ≤ d → noDivisorFrom p d fuel = true from this 2 p (by omega)
@@ -274,7 +274,7 @@ lemma isPrimeSmall_sound (n : ℕ) (h : isPrimeSmall n = true) : n.Prime := by
   · simp at h
   · rename_i hge2
     simp only [decide_eq_true_eq, not_lt] at hge2
-    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq] at h
+    rw [cond_eq_ite, nat_blt_eq_decide] at h
     split at h
     · rename_i hsmall
       simp only [decide_eq_true_eq] at hsmall
@@ -287,7 +287,7 @@ lemma isPrimeSmall_sound (n : ℕ) (h : isPrimeSmall n = true) : n.Prime := by
         by_cases h2 : n = 2
         · simp [h2]
         · simp only [beq_iff_eq, h2, ↓reduceIte]
-          rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
+          rw [cond_eq_ite, nat_blt_eq_decide]
           simp only [decide_eq_true_eq, hsmall, ↓reduceIte]
           exact h
       exact prime_of_isPrimeBool hprime
