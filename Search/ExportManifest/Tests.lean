@@ -1,0 +1,314 @@
+import Lean
+import Quasiperfect.Basic
+import Search.ExportManifest
+
+/-!
+# MetaM Adversarial Regression Test Suite for `Search.ExportManifest`
+
+Exercises negative and positive cases directly against the live MetaM verifiers
+(`verifyBoundCert`, `discoverVerifiedCertBounds`, `verifyLeLowerBound`,
+`verifyExistsPrimeFactorGeBound`, `auditSingleModule`, `isCompilerAuxDecl`,
+`isPublicManifestDecl`, `collectForbiddenLiterals`,
+`isLiteralAuditExemptModule`, and `findMissingOleans`) without introducing any
+`sorry` or `native_decide` into the compiled module itself.
+
+Run via: `lake env lean Search/ExportManifest/Tests.lean`
+-/
+
+namespace Search.ExportManifest.Tests
+
+open Lean
+open Search.ExportManifest
+
+private def assertTrue (label : String) (cond : Bool) : MetaM Unit := do
+  if !cond then
+    throwError "TEST FAILED [{label}]: expected true, got false"
+
+private def assertFails (label : String) (action : MetaM α) : MetaM Unit := do
+  let failed ←
+    try
+      let _ ← action
+      pure false
+    catch _ =>
+      pure true
+  if !failed then
+    throwError "TEST FAILED [{label}]: expected MetaM rejection, but action succeeded"
+
+private def addSyntheticThm (name : Name) (typeExpr valueExpr : Expr) : MetaM Unit := do
+  let env ← getEnv
+  let decl := Declaration.thmDecl {
+    name := name
+    levelParams := []
+    type := typeExpr
+    value := valueExpr
+  }
+  match env.addDeclCore 0 decl none with
+  | .ok env' => setEnv env'
+  | .error e => throwError "addSyntheticThm failed for {name}: {e.toMessageData {}}"
+
+private def mkNatLe (lhs rhs : Expr) : MetaM Expr :=
+  Meta.mkAppM ``LE.le #[lhs, rhs]
+
+private def mkIsQpn (n : Expr) : Expr :=
+  Expr.app (Expr.const isQuasiperfectName []) n
+
+private def mkSorryValue (ty : Expr) : Expr :=
+  mkApp2 (Expr.const ``sorryAx [Level.zero]) ty (Expr.const ``Bool.false [])
+
+/-- 1. Bound certificate verifier: rejects vacuous `True`, extra `False` hyp,
+       mismatched binders, and misnamed `no_qpn_le_10_45`; accepts canonical cert. -/
+private def testBoundCertVerifier : MetaM Unit := do
+  let emptyRecs : Std.HashMap String TheoremRecord := {}
+  let bound10 := mkNatLit (10 ^ 10)
+  let natTy := Expr.const ``Nat []
+
+  -- Valid canonical certificate: ∀ (N : ℕ), N ≤ 10^10 → ¬ IsQuasiperfect N
+  -- Constructed via `False.elim` under a synthetic valid proof? We need a kernel-valid
+  -- term without `sorryAx`, so we test `verifyBoundCert` on a synthetic theorem whose
+  -- type is `∀ N ≤ B, ¬ IsQuasiperfect N` using `sorry`? Wait: `verifyPureTheorem`
+  -- rejects `sorryAx`! Instead, test a real pure-kernel theorem with `N ≤ 1` (since
+  -- `IsQuasiperfect N` implies `1 < N`? Even simpler: pass an `auditedRecords` entry
+  -- with `pureKernel := true` only for shape tests, OR prove `∀ N ≤ 1, ¬ IsQuasiperfect N`
+  -- in Lean!). Let's prove `validCertBound1` cleanly below and test synthetic forged
+  -- theorems with kernel-valid proofs!
+
+  -- (a) Forged certificate concluding `True`: ∀ (N : ℕ), N ≤ 10^10 → IsQuasiperfect N → True
+  let vacuousTy ← Meta.withLocalDeclD `N natTy fun n => do
+    let leTy ← mkNatLe n bound10
+    Meta.withLocalDeclD `h_le leTy fun hLe => do
+      Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn => do
+        Meta.mkForallFVars #[n, hLe, hQpn] (Expr.const ``True [])
+  let vacuousVal ← Meta.withLocalDeclD `N natTy fun n => do
+    let leTy ← mkNatLe n bound10
+    Meta.withLocalDeclD `h_le leTy fun hLe => do
+      Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn => do
+        Meta.mkLambdaFVars #[n, hLe, hQpn] (Expr.const ``True.intro [])
+  addSyntheticThm `Test.forged_vacuous_true vacuousTy vacuousVal
+  assertFails "verifyBoundCert rejects True conclusion"
+    (verifyBoundCert emptyRecs `Test.forged_vacuous_true)
+
+  -- (b) Forged certificate with extra contradictory hypothesis `(h_false : False)`
+  let extraFalseTy ← Meta.withLocalDeclD `N natTy fun n => do
+    let leTy ← mkNatLe n bound10
+    Meta.withLocalDeclD `h_le leTy fun hLe => do
+      Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn => do
+        Meta.withLocalDeclD `h_false (Expr.const ``False []) fun hF => do
+          Meta.mkForallFVars #[n, hLe, hQpn, hF] (Expr.const ``False [])
+  let extraFalseVal ← Meta.withLocalDeclD `N natTy fun n => do
+    let leTy ← mkNatLe n bound10
+    Meta.withLocalDeclD `h_le leTy fun hLe => do
+      Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn => do
+        Meta.withLocalDeclD `h_false (Expr.const ``False []) fun hF => do
+          Meta.mkLambdaFVars #[n, hLe, hQpn, hF] hF
+  addSyntheticThm `Test.forged_cert_extra_false extraFalseTy extraFalseVal
+  assertFails "verifyBoundCert rejects extra False hyp"
+    (verifyBoundCert emptyRecs `Test.forged_cert_extra_false)
+
+  -- (c) Misnamed `no_qpn_le_10_45` proving `True`
+  addSyntheticThm `QuasiperfectCerts.Forged.no_qpn_le_10_45
+    (Expr.const ``True []) (Expr.const ``True.intro [])
+  let forgedRec : TheoremRecord := {
+    name := "QuasiperfectCerts.Forged.no_qpn_le_10_45"
+    module := "QuasiperfectCerts.Forged"
+    target := "QuasiperfectCerts"
+    file := "QuasiperfectCerts/Forged.lean"
+    status := "proven"
+    checksum := ""
+    hypothesisDependency := none
+    axioms := #[]
+    pureKernel := true
+    usesSorry := false
+    usesOfReduceBool := false
+    customAxioms := #[]
+  }
+  assertFails "discoverVerifiedCertBounds rejects no_qpn_le_10_45 : True"
+    (discoverVerifiedCertBounds emptyRecs #[forgedRec])
+
+/-- Pure-kernel helper certificate `∀ N ≤ 1, ¬ IsQuasiperfect N` used for positive
+    and misnamed-milestone tests (zero `sorry`, zero `native_decide`). -/
+private theorem valid_cert_le_1 : ∀ N ≤ 1, ¬ UALBF.IsQuasiperfect N := by
+  intro N hLe hQpn
+  have hPos : 0 < N := hQpn.1
+  have hEq : N = 1 := by omega
+  have hSig := hQpn.2
+  rw [hEq] at hSig
+  revert hSig
+  unfold UALBF.sigma
+  decide
+
+private theorem valid_lb_uncond {N : ℕ} (h : UALBF.IsQuasiperfect N) : 1 ≤ N :=
+  h.1
+
+private theorem valid_lb_div3_not5 {N : ℕ} (h : UALBF.IsQuasiperfect N)
+    (_ : 3 ∣ N) (_ : ¬(5 ∣ N)) : 1 ≤ N :=
+  h.1
+
+private theorem forged_lb_mismatched {N M : ℕ} (_ : UALBF.IsQuasiperfect M) : 0 ≤ N :=
+  Nat.zero_le N
+
+private theorem forged_lb_extra_false {N : ℕ} (_ : UALBF.IsQuasiperfect N) (hF : False) :
+    999 ≤ N :=
+  False.elim hF
+
+private theorem forged_lb_extra_eq_zero {N : ℕ} (_ : UALBF.IsQuasiperfect N) (h0 : 1 = 0) :
+    999 ≤ N := by
+  omega
+
+private theorem forged_exists_extra_false {N : ℕ} (_ : UALBF.IsQuasiperfect N) (hF : False) :
+    ∃ q ∈ (UALBF.sigma N).primeFactors, 999 ≤ q :=
+  False.elim hF
+
+/-- Misnamed theorem: name claims 10^45, type only proves N ≤ 1. -/
+private theorem no_qpn_le_10_45 : ∀ N ≤ 1, ¬ UALBF.IsQuasiperfect N :=
+  valid_cert_le_1
+
+/-- 2. Positive & negative tests on real compiled theorems (zero `sorry`). -/
+private def testCompiledBoundVerifiers : MetaM Unit := do
+  let emptyRecs : Std.HashMap String TheoremRecord := {}
+
+  -- Valid canonical certificate accepted with exact bound 1
+  let (certBound, certLog10) ← verifyBoundCert emptyRecs ``valid_cert_le_1
+  assertTrue "valid_cert_le_1 value == 1" (certBound.value == 1)
+  assertTrue "valid_cert_le_1 log10 == 0" (certLog10 == 0)
+
+  -- Misnamed `no_qpn_le_10_45` proving only N ≤ 1 must be rejected by discoverVerifiedCertBounds
+  let misnamedRec : TheoremRecord := {
+    name := (``no_qpn_le_10_45).toString
+    module := "QuasiperfectCerts.Misnamed"
+    target := "QuasiperfectCerts"
+    file := "QuasiperfectCerts/Misnamed.lean"
+    status := "proven"
+    checksum := ""
+    hypothesisDependency := none
+    axioms := #[]
+    pureKernel := true
+    usesSorry := false
+    usesOfReduceBool := false
+    customAxioms := #[]
+  }
+  assertFails "discoverVerifiedCertBounds rejects misnamed no_qpn_le_10_45"
+    (discoverVerifiedCertBounds emptyRecs #[misnamedRec])
+
+  -- Valid lower bounds accepted
+  let lb1 ← verifyLeLowerBound emptyRecs ``valid_lb_uncond none .unconditional
+  assertTrue "valid_lb_uncond value == 1" (lb1.value == 1)
+  let lb2 ← verifyLeLowerBound emptyRecs ``valid_lb_div3_not5 none .div3NotDiv5
+  assertTrue "valid_lb_div3_not5 value == 1" (lb2.value == 1)
+
+  -- Branched theorem rejected when unconditional is requested
+  assertFails "verifyLeLowerBound rejects branched theorem as unconditional"
+    (verifyLeLowerBound emptyRecs ``valid_lb_div3_not5 none .unconditional)
+
+  -- Mismatched binder, extra False hyp, and extra `1 = 0` hyp all rejected
+  assertFails "verifyLeLowerBound rejects mismatched binder M != N"
+    (verifyLeLowerBound emptyRecs ``forged_lb_mismatched none .unconditional)
+  assertFails "verifyLeLowerBound rejects extra False hyp"
+    (verifyLeLowerBound emptyRecs ``forged_lb_extra_false none .unconditional)
+  assertFails "verifyLeLowerBound rejects extra 1 = 0 hyp"
+    (verifyLeLowerBound emptyRecs ``forged_lb_extra_eq_zero none .unconditional)
+  assertFails "verifyExistsPrimeFactorGeBound rejects extra False hyp"
+    (verifyExistsPrimeFactorGeBound emptyRecs ``forged_exists_extra_false .unconditional)
+
+/-- 3. Axiom gate: private and public `eq_*` theorems with `sorryAx` /
+       `Lean.ofReduceBool` must be audited and rejected; compiler `.eq_1`
+       remains auxiliary; `_private.*` stays out of `manifest.json` `theorems`. -/
+private def testAxiomGate : MetaM Unit := do
+  let env ← getEnv
+
+  -- Predicate unit assertions
+  let privName := mkPrivateName env `Test.priv_sorry_thm
+  let pubEqName := `UALBF.QPN.eq_custom_user_lemma
+  let auxEqName := `UALBF.QPN.foo.eq_1
+  let auxProofName := `UALBF.QPN.foo._proof_1
+  assertTrue "isCompilerAuxDecl false for private decl" (!isCompilerAuxDecl env privName)
+  assertTrue "isCompilerAuxDecl false for public eq_* decl" (!isCompilerAuxDecl env pubEqName)
+  assertTrue "isCompilerAuxDecl true for .eq_1" (isCompilerAuxDecl env auxEqName)
+  assertTrue "isCompilerAuxDecl true for ._proof_1" (isCompilerAuxDecl env auxProofName)
+  assertTrue "isPublicManifestDecl false for private decl" (!isPublicManifestDecl env privName)
+  assertTrue "isPublicManifestDecl true for public eq_* decl" (isPublicManifestDecl env pubEqName)
+
+  -- Synthetic private theorem using sorryAx
+  addSyntheticThm privName (Expr.const ``False []) (mkSorryValue (Expr.const ``False []))
+
+  -- Synthetic public eq_* theorem using sorryAx
+  addSyntheticThm pubEqName (Expr.const ``False []) (mkSorryValue (Expr.const ``False []))
+
+  -- Synthetic private theorem referencing Lean.ofReduceBool
+  let privReduceName := mkPrivateName env `Test.priv_reduce_bool_thm
+  let some rbInfo := (← getEnv).find? ``Lean.ofReduceBool
+    | throwError "Lean.ofReduceBool not found in environment"
+  let privRbVal := Expr.letE `rb rbInfo.type (Expr.const ``Lean.ofReduceBool [])
+    (Expr.const ``True.intro []) false
+  addSyntheticThm privReduceName (Expr.const ``True []) privRbVal
+
+  -- Synthetic public eq_* theorem referencing Lean.ofReduceBool
+  let pubEqRbName := `UALBF.QPN.eq_reduce_bool_lemma
+  addSyntheticThm pubEqRbName (Expr.const ``True []) privRbVal
+
+  let env' ← getEnv
+  let csimpState := Compiler.CSimp.ext.getState env'
+  let res ← auditSingleModule `Quasiperfect.SyntheticTest "Quasiperfect"
+    #[privName, pubEqName, privReduceName, pubEqRbName] csimpState true
+  assertTrue "auditedCount == 4" (res.auditedCount == 4)
+  assertTrue "axiomViolations.size == 4" (res.axiomViolations.size == 4)
+  assertTrue "private sorry flagged" (res.axiomViolations.any fun v => v.name == privName.toString && v.usesSorry)
+  assertTrue "public eq_* sorry flagged" (res.axiomViolations.any fun v => v.name == pubEqName.toString && v.usesSorry)
+  assertTrue "private ofReduceBool flagged" (res.axiomViolations.any fun v => v.name == privReduceName.toString && v.usesOfReduceBool)
+  assertTrue "public eq_* ofReduceBool flagged" (res.axiomViolations.any fun v => v.name == pubEqRbName.toString && v.usesOfReduceBool)
+  -- Private declarations must NOT leak into manifest `records`
+  assertTrue "records contain zero _private.* entries"
+    (res.records.all fun r => !containsSubstr r.name "_private.")
+  assertTrue "records include public eq_* entries"
+    (res.records.any fun r => r.name == pubEqName.toString)
+
+/-- 4. Literal gate: `.arr` recursion, `prime_factor_list` exclusion, and
+       canonical module exemption rejecting spoofed leaf names. -/
+private def testLiteralGate : MetaM Unit := do
+  let sampleBounds := Json.mkObj [
+    ("static_suffix_bounds", Json.arr #[Json.num 18446744073709551616, Json.num 27670116110564327424]),
+    ("static_suffix_bounds_offset", Json.arr #[Json.arr #[Json.num 34587645138205409280]]),
+    ("prime_factor_list", Json.arr #[Json.num 727, Json.num 719]),
+    ("euler_ceiling", Json.mkObj [("num", Json.num 20067)])
+  ]
+  let forbidden := collectForbiddenLiterals sampleBounds
+  assertTrue "collects static_suffix_bounds[0]" (forbidden.contains 18446744073709551616)
+  assertTrue "collects static_suffix_bounds[1]" (forbidden.contains 27670116110564327424)
+  assertTrue "collects nested static_suffix_bounds_offset" (forbidden.contains 34587645138205409280)
+  assertTrue "collects scalar euler_ceiling.num" (forbidden.contains 20067)
+  assertTrue "excludes prime_factor_list entries" (!forbidden.contains 727 && !forbidden.contains 719)
+
+  -- Canonical module exemptions vs spoofed leaf names
+  assertTrue "Quasiperfect.Constants is exempt" (isLiteralAuditExemptModule `Quasiperfect.Constants)
+  assertTrue "Search.ExportManifest is exempt" (isLiteralAuditExemptModule `Search.ExportManifest)
+  assertTrue "QuasiperfectCerts.Bound10Cert is exempt" (isLiteralAuditExemptModule `QuasiperfectCerts.Bound10Cert)
+  assertTrue "QuasiperfectCerts.Bound10CertShard0 is exempt" (isLiteralAuditExemptModule `QuasiperfectCerts.Bound10CertShard0)
+  assertTrue "Search.Constants is NOT exempt" (!isLiteralAuditExemptModule `Search.Constants)
+  assertTrue "Search.ManifestConstants is NOT exempt" (!isLiteralAuditExemptModule `Search.ManifestConstants)
+  assertTrue "Quasiperfect.ManifestConstants is NOT exempt" (!isLiteralAuditExemptModule `Quasiperfect.ManifestConstants)
+  assertTrue "Search.Bound10Cert is NOT exempt" (!isLiteralAuditExemptModule `Search.Bound10Cert)
+  assertTrue "Search.CertEmitterMain is NOT exempt" (!isLiteralAuditExemptModule `Search.CertEmitterMain)
+  assertTrue "Search.ZSqrt2HunterMain is NOT exempt" (!isLiteralAuditExemptModule `Search.ZSqrt2HunterMain)
+
+/-- 5. Missing executable `.olean` detection returns non-empty error list. -/
+private def testMissingOleanDetection : MetaM Unit := do
+  let missing ← findMissingOleans #[`Search.NonExistentExecutableMain]
+  assertTrue "missing executable .olean detected" (missing == #[`Search.NonExistentExecutableMain])
+
+private def runAllTests : MetaM Unit := do
+  let savedEnv ← getEnv
+  try
+    testBoundCertVerifier
+    setEnv savedEnv
+    testCompiledBoundVerifiers
+    setEnv savedEnv
+    testAxiomGate
+    setEnv savedEnv
+    testLiteralGate
+    testMissingOleanDetection
+  finally
+    setEnv savedEnv
+  IO.println "Search.ExportManifest.Tests: ALL MetaM adversarial gate tests passed."
+
+#eval runAllTests
+
+end Search.ExportManifest.Tests

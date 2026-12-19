@@ -1213,13 +1213,38 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     ) in lean_block
     assert "uses: ./.github/actions/setup-lean" in lean_block
     assert "lake build NumberTheory Quasiperfect QuasiperfectCerts Search" in lean_block
-    assert "lake build export-manifest" in lean_block
+    assert "lake build export-manifest zsqrt2-hunter cert-emitter" in lean_block
+    assert (
+        "lake env lean -DwarningAsError=true Search/ExportManifest/Tests.lean"
+        in lean_block
+    )
     assert "lake exe export-manifest --output manifest.json" in lean_block
     assert "Literal Gates" in lean_block
-    export_manifest_src = (REPO_ROOT / "Search" / "ExportManifest.lean").read_text(
-        encoding="utf-8"
+    export_manifest_files = [
+        REPO_ROOT / "Search" / "ExportManifest.lean",
+        *sorted((REPO_ROOT / "Search" / "ExportManifest").glob("*.lean")),
+    ]
+    export_manifest_src = "\n".join(
+        p.read_text(encoding="utf-8") for p in export_manifest_files
     )
     assert '"literal_gate_passed"' in export_manifest_src
+    for p in export_manifest_files:
+        loc = len(p.read_text(encoding="utf-8").splitlines())
+        assert loc < 500, f"{p.relative_to(REPO_ROOT)} has {loc} LOC (must be < 500)"
+
+    # All three workflows that run export-manifest must build all standalone executables first
+    for wf_name in ("ci.yml", "pages.yml", "readme-maintenance.yml"):
+        wf_text = (REPO_ROOT / ".github" / "workflows" / wf_name).read_text(
+            encoding="utf-8"
+        )
+        build_cmd = "lake build export-manifest zsqrt2-hunter cert-emitter"
+        export_cmd = "lake exe export-manifest --output manifest.json"
+        assert build_cmd in wf_text, (
+            f"{wf_name} must build all standalone executables before export-manifest"
+        )
+        assert wf_text.index(build_cmd) < wf_text.index(export_cmd), (
+            f"{wf_name} must run `{build_cmd}` before `{export_cmd}`"
+        )
 
     # frontend-static runs Biome, typecheck, Astro build, static checks, and uploads static-site on non-PR
     fe_static_block = content[fe_static_idx:fe_full_idx]
