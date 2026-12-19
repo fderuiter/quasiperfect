@@ -33,16 +33,19 @@ def _declared_lean_executables() -> list[dict[str, str]]:
 
 
 def _extract_ci_lean_job(ci_text: str) -> str:
-    """Return the `lean:` job block from `.github/workflows/ci.yml`."""
-    match = re.search(
-        r"^  lean:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)",
-        ci_text,
-        re.MULTILINE | re.DOTALL,
-    )
-    assert match is not None, (
-        "Could not locate `lean:` job in .github/workflows/ci.yml."
-    )
-    return match.group(0)
+    """Return the combined `lean-core:` and `lean-certs:` job blocks from `.github/workflows/ci.yml`."""
+    blocks: list[str] = []
+    for job_name in ("lean-core", "lean-certs"):
+        match = re.search(
+            rf"^  {re.escape(job_name)}:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)",
+            ci_text,
+            re.MULTILINE | re.DOTALL,
+        )
+        assert match is not None, (
+            f"Could not locate `{job_name}:` job in .github/workflows/ci.yml."
+        )
+        blocks.append(match.group(0))
+    return "\n".join(blocks)
 
 
 def _extract_makefile_target_block(makefile_text: str, target: str) -> str:
