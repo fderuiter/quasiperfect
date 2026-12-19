@@ -125,6 +125,17 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
     summary:
       'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedCert_sound), removing Rust from the TCB.',
   },
+  'Quasiperfect/Kernel/Soundness.lean': {
+    id: 'Soundness',
+    row: 3,
+    summary:
+      'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedCert_sound), removing Rust from the TCB.',
+  },
+  'Quasiperfect/Kernel/RefutationTree/Soundness.lean': {
+    id: 'RefutationTreeSoundness',
+    summary:
+      'Unified RefutationTree and modular LeafPlugin soundness theorems (checkRefutationTree_sound, checkShardedRefutationTree_sound).',
+  },
   'UALBF/Certificate/WitnessSoundness.lean': {
     row: 5,
     summary:
