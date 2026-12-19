@@ -62,6 +62,13 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     verifyLeLowerBound auditedRecords
       `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_secondLargestPrimeFactor_ge_5141
       (some `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor) .unconditional
+  let thirdLpfN ←
+    verifyLeLowerBound auditedRecords `UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor_ge_29
+      (some `UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor) .unconditional
+  let lpfTripleProduct ←
+    verifyLeLowerBound auditedRecords
+      `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_second_mul_third_ge_149089
+      (some `UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor) .unconditional
   let lpfSigmaPrimary ←
     verifyExistsPrimeFactorGeBound auditedRecords `UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_139
   let lpfSigmaEquiv ←
@@ -174,6 +181,8 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     lpfN := lpfN
     secondLpfN := secondLpfN
     lpfProduct := lpfProduct
+    thirdLpfN := thirdLpfN
+    lpfTripleProduct := lpfTripleProduct
     lpfSigma := lpfSigma
     bigOmegaN := bigOmegaN
     bigOmegaTwoNPlusOne := bigOmegaTwoNPlusOne

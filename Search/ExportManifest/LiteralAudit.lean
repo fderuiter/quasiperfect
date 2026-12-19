@@ -65,7 +65,7 @@ private def moduleLeafName (modName : Name) : String :=
 
 private def isGeneratedCertModuleLeaf (leaf : String) : Bool :=
   let prefixes : Array String := #[
-    "Bound", "Div3Omega", "SecondLargest", "Smoothness", "SigmaSmoothness"
+    "Bound", "Div3Omega", "SecondLargest", "Smoothness", "SigmaSmoothness", "ThirdLargest"
   ]
   prefixes.any fun pfx =>
     if leaf.startsWith pfx then

@@ -18,6 +18,8 @@ export type BoundSelectorId =
   | 'lpf_n'
   | 'second_lpf_n'
   | 'lpf_product'
+  | 'third_lpf_n'
+  | 'lpf_triple_product'
   | 'lpf_sigma'
   | 'big_omega_n_unconditional'
   | 'big_omega_n_div_15'

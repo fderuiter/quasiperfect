@@ -34,6 +34,8 @@ const baseBounds = {
     largest_prime_factor_n: { value: 97 },
     second_largest_prime_factor_n: { value: 53 },
     largest_two_prime_factors_product: { value: 5141 },
+    third_largest_prime_factor_n: { value: 29 },
+    largest_three_prime_factors_product: { value: 149089 },
     largest_prime_factor_sigma: { value: 139 },
   },
   multiplicity_bounds: {

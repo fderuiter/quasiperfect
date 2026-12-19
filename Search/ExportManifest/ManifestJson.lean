@@ -155,6 +155,8 @@ def boundsJson (modNames : Array Name)
       ("largest_prime_factor_n", verified.lpfN.toJson),
       ("second_largest_prime_factor_n", verified.secondLpfN.toJson),
       ("largest_two_prime_factors_product", verified.lpfProduct.toJson),
+      ("third_largest_prime_factor_n", verified.thirdLpfN.toJson),
+      ("largest_three_prime_factors_product", verified.lpfTripleProduct.toJson),
       ("largest_prime_factor_sigma", verified.lpfSigma.toJson)
     ]),
     ("multiplicity_bounds", Json.mkObj [

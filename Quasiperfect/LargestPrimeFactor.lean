@@ -123,6 +123,45 @@ theorem secondLargestPrimeFactor_lt_largestPrimeFactor {n : ℕ}
     largestPrimeFactor_ge_of_mem (Finset.mem_of_mem_erase hq_mem)
   omega
 
+/-- The third-largest prime factor `P_3^+(n)` of a natural number `n`, defined as the
+    supremum of `(n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)`
+    (returning `0` if `ω(n) ≤ 2`). -/
+def thirdLargestPrimeFactor (n : ℕ) : ℕ :=
+  ((n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)).sup id
+
+/-- Any prime factor `q ∈ (n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)`
+    is at most `thirdLargestPrimeFactor n`. -/
+theorem thirdLargestPrimeFactor_ge_of_mem {n q : ℕ}
+    (hq : q ∈ (n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)) :
+    q ≤ thirdLargestPrimeFactor n :=
+  Finset.le_sup (f := id) hq
+
+/-- Whenever `1 ≤ thirdLargestPrimeFactor n`, the supremum is attained by a prime factor
+    in `(n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)`. -/
+theorem exists_mem_primeFactors_eq_thirdLargestPrimeFactor {n : ℕ}
+    (hpos : 1 ≤ thirdLargestPrimeFactor n) :
+    ∃ q ∈ (n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n),
+      q = thirdLargestPrimeFactor n := by
+  have hne :
+      ((n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)).Nonempty := by
+    by_contra h_empty
+    rw [Finset.not_nonempty_iff_eq_empty] at h_empty
+    have h0 : thirdLargestPrimeFactor n = 0 := by simp [thirdLargestPrimeFactor, h_empty]
+    omega
+  obtain ⟨q, hq_mem, hq_eq⟩ := Finset.exists_mem_eq_sup _ hne id
+  exact ⟨q, hq_mem, hq_eq.symm⟩
+
+/-- Whenever `1 ≤ thirdLargestPrimeFactor n`, strictly
+    `thirdLargestPrimeFactor n < secondLargestPrimeFactor n`. -/
+theorem thirdLargestPrimeFactor_lt_secondLargestPrimeFactor {n : ℕ}
+    (hpos : 1 ≤ thirdLargestPrimeFactor n) :
+    thirdLargestPrimeFactor n < secondLargestPrimeFactor n := by
+  obtain ⟨q, hq_mem, hq_eq⟩ := exists_mem_primeFactors_eq_thirdLargestPrimeFactor hpos
+  have hq_ne : q ≠ secondLargestPrimeFactor n := (Finset.mem_erase.mp hq_mem).1
+  have hq_le : q ≤ secondLargestPrimeFactor n :=
+    secondLargestPrimeFactor_ge_of_mem (Finset.mem_of_mem_erase hq_mem)
+  omega
+
 /-- Cofactor decomposition of `n` stripping its largest prime factor `P = largestPrimeFactor n`:
     `n = prodPow n (n.primeFactors.erase P) * P ^ (n.factorization P)`. -/
 theorem cofactor_decomp_largestPrimeFactor {n : ℕ} (hn : n ≠ 0)
