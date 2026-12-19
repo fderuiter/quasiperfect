@@ -45,7 +45,7 @@ open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.HagisCohen
 open UALBF.QPN.SmoothnessBound
 open UALBF.QPN.AbundancyBound
-open UALBF.Engine.SieveSoundness
+open UALBF.QPN.SieveSoundness
 
 /-! ### Part 1: Primitive Normalization & Equality Helpers -/
 

@@ -33,10 +33,10 @@ custom axioms.
 \paragraph{Executable bridge lemmas.}
 To connect the abstract number-theoretic lemmas in \texttt{NumberTheory/}
 and \texttt{Quasiperfect/} to concrete decidable predicates over bounded
-integer arithmetic, the \texttt{Search/} library proves pure-Lean
+integer arithmetic, the \texttt{Quasiperfect/} library proves pure-Lean
 correctness theorems for the modular obstruction and sieve checks
-(including \texttt{Search/\allowbreak{}SieveSoundness.\allowbreak{}lean} and
-\texttt{Search/\allowbreak{}TouchardBridge.\allowbreak{}lean}), as well
+(including \texttt{Quasiperfect/\allowbreak{}SieveSoundness.\allowbreak{}lean} and
+\texttt{NumberTheory/\allowbreak{}Arithmetic/\allowbreak{}Parity.\allowbreak{}lean}), as well
 as the pure-Init primality and compositeness witness
 checkers in
 \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}WitnessCore.\allowbreak{}lean}
@@ -143,7 +143,7 @@ restored on pop), driving several pruning mechanisms:
   \item \textbf{Ray-Cast Space Exhaustion:}
     When a prefix magnitude reaches the stopping threshold, the remaining
     subspace can be handed to an exact ray-casting subroutine rather than
-    extending the prefix further.  While 17~theorems in \texttt{Search/\allowbreak{}SieveSoundness.\allowbreak{}lean} formally verify the persistent prime-stride cursors, exact-valuation quotient recurrences, per-tile survivor-drain partitioning, and narrow-width rejection equivalence (including \texttt{prime\_\allowbreak{}cursor\_\allowbreak{}hit\_\allowbreak{}advance}, \texttt{valuation\_\allowbreak{}cursor\_\allowbreak{}hit\_\allowbreak{}advance}, \texttt{tile\_\allowbreak{}drain\_\allowbreak{}filter\_\allowbreak{}eq}, and \texttt{uint64\_\allowbreak{}direct\_\allowbreak{}reject\_\allowbreak{}equiv}), full end-to-end ray-cast search completeness is not formally verified and did not run in the search reported in \cref{sec:results}.
+    extending the prefix further.  While 17~theorems in \texttt{Quasiperfect/\allowbreak{}SieveSoundness.\allowbreak{}lean} formally verify the persistent prime-stride cursors, exact-valuation quotient recurrences, per-tile survivor-drain partitioning, and narrow-width rejection equivalence (including \texttt{prime\_\allowbreak{}cursor\_\allowbreak{}hit\_\allowbreak{}advance}, \texttt{valuation\_\allowbreak{}cursor\_\allowbreak{}hit\_\allowbreak{}advance}, \texttt{tile\_\allowbreak{}drain\_\allowbreak{}filter\_\allowbreak{}eq}, and \texttt{uint64\_\allowbreak{}direct\_\allowbreak{}reject\_\allowbreak{}equiv}), full end-to-end ray-cast search completeness is not formally verified and did not run in the search reported in \cref{sec:results}.
 \end{itemize}
 
 %% -------------------------------------------------------------------

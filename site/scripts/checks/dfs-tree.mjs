@@ -45,7 +45,7 @@ function operatorMatches(cmp, op) {
 }
 
 export function verifyDfsTree({ bigintMath, dfsTree, proofManifest, boundsManifest, foundationsHtml, fail }) {
-  const bipartitionThm = proofManifest.theorems.find((t) => t.name === 'UALBF.Engine.Bipartition.no_solution_no_qpn');
+  const bipartitionThm = proofManifest.theorems.find((t) => t.name === 'UALBF.QPN.Bipartition.no_solution_no_qpn');
   const dfsNodes = dfsTree.buildDfsTreeNodes({
     prefixStopThreshold: boundsManifest.search_bounds.prefix_stop_threshold.value,
     eulerCeilingNum: boundsManifest.euler_ceiling.num,
@@ -59,7 +59,7 @@ export function verifyDfsTree({ bigintMath, dfsTree, proofManifest, boundsManife
     hagis1982Bound: boundsManifest.omega_bounds.hagis1982.proof_bound,
     conjecturalCeilingLog10: boundsManifest.conjectural_bounds.target_max_log10_ceiling,
     conjecturalActive: boundsManifest.conjectural_bounds.active,
-    bipartitionTheorem: bipartitionThm ? bipartitionThm.name : 'UALBF.Engine.Bipartition.no_solution_no_qpn',
+    bipartitionTheorem: bipartitionThm ? bipartitionThm.name : 'UALBF.QPN.Bipartition.no_solution_no_qpn',
   });
 
   const overflowThreshold = bigintMath.makeRational(

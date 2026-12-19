@@ -2,10 +2,9 @@ import Mathlib.Data.ZMod.Basic
 import Quasiperfect.Obstruction
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Valuation
-import Search.SearchMonad
-import Search.SieveSoundness
-import Search.TouchardBridge
-import Search.Bipartition
+import Quasiperfect.SieveSoundness
+import Quasiperfect.TouchardQPN
+import Quasiperfect.Bipartition
 import Quasiperfect.Kernel.WitnessSoundness
 import Quasiperfect.Kernel.Soundness.Context
 /-!
@@ -20,7 +19,7 @@ Individual soundness lemmas for `targetBound`, `sieveMod8`, `sieveMod3`,
 namespace UALBF.Certificate.Soundness
 
 open UALBF UALBF.Certificate UALBF.QPN.BasicProperties UALBF.QPN.Valuation
-open UALBF.Engine UALBF.Engine.SieveSoundness UALBF.Engine.TouchardBridge UALBF.Engine.Bipartition
+open UALBF.QPN.SieveSoundness UALBF.QPN.Bipartition
 
 attribute [local simp] nat_add_eq nat_sub_eq nat_mul_eq nat_div_eq nat_mod_eq nat_pow_eq
   nat_beq_eq_beq nat_ble_eq_decide nat_blt_eq_decide cond_eq_ite
@@ -129,7 +128,7 @@ theorem checkLeaf_touchardMod24_sound {zWitness : Option FactorizationWitness} {
     (_hN_le : N ≤ bound)
     (h_qpn : IsQuasiperfect N) :
     False := by
-  have hreach := reachability_soundness h_qpn
+  have hreach := UALBF.QPN.TouchardQPN.qpn_sigma_mod_24 h_qpn
   have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
     (Nat.mul_div_cancel' hctx.prefix_dvd).symm
   have hsigma_mul : sigma N = ctx.sigmaPrefix * sigma (N / ctx.prefixProd) := by
@@ -187,7 +186,7 @@ theorem checkLeaf_touchardMod72_sound {zWitness : Option FactorizationWitness} {
     (_hN_le : N ≤ bound)
     (h_qpn : IsQuasiperfect N) :
     False := by
-  have hreach := reachability_soundness h_qpn
+  have hreach := UALBF.QPN.TouchardQPN.qpn_sigma_mod_24 h_qpn
   have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
     (Nat.mul_div_cancel' hctx.prefix_dvd).symm
   have hsigma_mul : sigma N = ctx.sigmaPrefix * sigma (N / ctx.prefixProd) := by

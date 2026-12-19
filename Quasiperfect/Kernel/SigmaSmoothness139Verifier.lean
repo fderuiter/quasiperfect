@@ -5,7 +5,6 @@ import Mathlib.Tactic
 import NumberTheory.Attributes
 import Quasiperfect.Basic
 import NumberTheory.ReflectivePrimitivesSoundness
-import QuasiperfectCerts.SigmaSmoothness139CertAssembly
 import Quasiperfect.Kernel.SigmaSmoothness139Core
 /-!
 # Soundness Verifier for Pure-Kernel `P^+(σ(N)) ≥ 139` Small-Prime Exclusion
@@ -258,11 +257,13 @@ private lemma checkOddTree_sound {lo d k : ℕ}
         rwa [heq] at hres
     · cases h
 
-/-- Exhaustive pure-kernel small-prime classification below `P_cut = 16^4 + 3 = 65539`:
+/-- Exhaustive pure-kernel small-prime classification below `P_cut = 16^4 + 3 = 65539`
+    parameterized by the verified odd-tree certificate `h_ok : checkOddTree 3 15 = true`:
     for every odd prime `3 ≤ p < 65539` and every `r ∈ R(Q_{<139})`, if
     `σ(p^(r - 1))` is `D_r`-smooth, then `(p, r) = (7, 3)` or `(p, r) = (3, 5)`. -/
-@[ualbf_core_theorem]
-theorem sigma_smoothness_139_small_primes {p r : ℕ}
+theorem sigma_smoothness_139_small_primes_of_cert
+    (h_ok : checkOddTree 3 15 = true)
+    {p r : ℕ}
     (hp : p.Prime) (hp_ge : 3 ≤ p) (hp_lt : p < 65539)
     (hr : r ∈ R139)
     (h_smooth : ∀ q ∈ (sigma (p ^ (r - 1))).primeFactors, q ∈ DForR r) :
@@ -276,7 +277,7 @@ theorem sigma_smoothness_139_small_primes {p r : ℕ}
   have hp_eq : 3 + 2 * k = p := by omega
   have hcand : checkOddCandidate p = true := by
     rw [← hp_eq]
-    exact checkOddTree_sound allOddRange_ok hk_lt
+    exact checkOddTree_sound h_ok hk_lt
   exact checkOddCandidate_sound hp hcand r hr h_smooth
 
 end UALBF.QPN.SigmaSmoothness139Verifier

@@ -62,6 +62,19 @@ private def moduleRootTarget (modName : Name) : Option String :=
   let root := modName.getRoot.toString
   if libraryTargets.contains root then some root else none
 
+private def targetLayerRank : String → Option Nat
+  | "NumberTheory" => some 0
+  | "Quasiperfect" => some 1
+  | "QuasiperfectCerts" => some 2
+  | "Search" => some 3
+  | _ => none
+
+private structure LayerViolation where
+  module : String
+  sourceTarget : String
+  importedModule : String
+  importedTarget : String
+
 private def moduleToFile (modName : Name) : String :=
   "/".intercalate (modName.components.map Name.toString) ++ ".lean"
 
@@ -1465,11 +1478,23 @@ def run (args : List String) : IO UInt32 := do
       targetModules := targetModules.insert t (prev.push modName.toString)
 
   let modData := env.header.moduleData
+  let mut layerViolations : Array LayerViolation := #[]
   let mut moduleTasks : Array (String × Task (Except IO.Error ModuleAuditResult)) := #[]
   for idx in [:modNames.size] do
     let modName := modNames[idx]!
     if let some target := moduleRootTarget modName then
       if h : idx < modData.size then
+        if let some srcRank := targetLayerRank target then
+          for imp in modData[idx].imports do
+            if let some dstTarget := moduleRootTarget imp.module then
+              if let some dstRank := targetLayerRank dstTarget then
+                if dstRank > srcRank then
+                  layerViolations := layerViolations.push {
+                    module := modName.toString
+                    sourceTarget := target
+                    importedModule := imp.module.toString
+                    importedTarget := dstTarget
+                  }
         let constNames := modData[idx].constNames
         let task ← IO.asTask (prio := .default) do
           let (res, _) ← (auditSingleModule modName target constNames csimpState true).toIO
@@ -1529,8 +1554,11 @@ def run (args : List String) : IO UInt32 := do
   opaqueRecords := opaqueRecords.qsort (fun a b => a.name < b.name)
   tcbViolations := tcbViolations.qsort (fun a b =>
     if a.name != b.name then a.name < b.name else a.category < b.category)
+  layerViolations := layerViolations.qsort (fun a b =>
+    if a.module != b.module then a.module < b.module else a.importedModule < b.importedModule)
 
-  if !axiomViolations.isEmpty || !tcbViolations.isEmpty || !classificationConflicts.isEmpty then
+  if !axiomViolations.isEmpty || !tcbViolations.isEmpty || !classificationConflicts.isEmpty ||
+      !layerViolations.isEmpty then
     if !axiomViolations.isEmpty then
       IO.eprintln s!"ERROR: Axiom gate failed with {axiomViolations.size} violation(s) across gated libraries:"
       for v in axiomViolations do
@@ -1543,6 +1571,10 @@ def run (args : List String) : IO UInt32 := do
       IO.eprintln s!"ERROR: Theorem classification conflict: {classificationConflicts.size} declaration(s) failed MetaM classification guard:"
       for c in classificationConflicts do
         IO.eprintln s!"  - {c.name} ({c.module}, {c.file}): {c.reason}"
+    if !layerViolations.isEmpty then
+      IO.eprintln s!"ERROR: Four-layer import gate failed with {layerViolations.size} violation(s) (required Search -> QuasiperfectCerts -> Quasiperfect -> NumberTheory):"
+      for v in layerViolations do
+        IO.eprintln s!"  - {v.module} [{v.sourceTarget}] imports {v.importedModule} [{v.importedTarget}]"
     return 1
 
   -- Compute FIPS 180-4 SHA-256 digests for all Lean source files across all targets.
@@ -1689,7 +1721,9 @@ def run (args : List String) : IO UInt32 := do
       ("tcb_escape_count", Json.num tcbViolations.size),
       ("tcb_violations", tcbViolationsJson),
       ("tcb_gate_passed", Json.bool true),
-      ("literal_gate_passed", Json.bool true)
+      ("literal_gate_passed", Json.bool true),
+      ("layer_violation_count", Json.num layerViolations.size),
+      ("layer_gate_passed", Json.bool true)
     ]),
     ("tcb_violations", tcbViolationsJson),
     ("opaque_declarations", Json.arr (opaqueRecords.map OpaqueRecord.toJson)),
@@ -1707,7 +1741,7 @@ def run (args : List String) : IO UInt32 := do
   match outPath with
   | some p =>
     IO.FS.writeFile p (rendered ++ "\n")
-    IO.eprintln s!"Wrote manifest ({records.size} theorems, {provenCount} proven, {conjecturalCount} conjectural, {pureRecs.size} pure-kernel, {totalAuditedDecls} audited declarations, 0 TCB escapes, 0 forbidden literals) to {p}"
+    IO.eprintln s!"Wrote manifest ({records.size} theorems, {provenCount} proven, {conjecturalCount} conjectural, {pureRecs.size} pure-kernel, {totalAuditedDecls} audited declarations, 0 TCB escapes, 0 forbidden literals, 0 layering violations) to {p}"
   | none =>
     IO.println rendered
   return 0

@@ -18,7 +18,7 @@ open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.Valuation
-open UALBF.Engine.SieveSoundness
+open UALBF.QPN.SieveSoundness
 
 /-! ### Part 1: Soundness of Kernel Primality and Compositeness Checks -/
 

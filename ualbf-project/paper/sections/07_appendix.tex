@@ -39,7 +39,7 @@ To keep all primality and compositeness claims strictly inside the Lean~4 kernel
 \label{app:subsec:hybrid_verification}
 
 The verification architecture is centered strictly on Lean~4 + Mathlib4:
-All mathematical theorems---including Pocklington primality certification, starvation pruning (\texttt{UALBF.QPN.AbundancyBound.abundancy\_\allowbreak{}starvation} and \texttt{is\_\allowbreak{}starved\_\allowbreak{}bound}), cyclotomic exclusion (\texttt{UALBF.\allowbreak{}Engine.\allowbreak{}CyclotomicGraph.\allowbreak{}zsigmondy\_\allowbreak{}forced\_\allowbreak{}exclusion}), modular obstruction filters, and pure-kernel proof-tree certificate soundness---are machine-checked in Lean~4 with zero \texttt{sorry}, zero \texttt{native\_\allowbreak{}decide}, and zero unwhitelisted axioms. Theorem metadata and axiom audits are exported directly from the compiled Lean~4 environment via \texttt{lake exe export-manifest}.
+All mathematical theorems---including Pocklington primality certification, starvation pruning (\texttt{UALBF.QPN.AbundancyBound.abundancy\_\allowbreak{}starvation} and \texttt{is\_\allowbreak{}starved\_\allowbreak{}bound}), cyclotomic exclusion (\texttt{UALBF.\allowbreak{}QPN.\allowbreak{}CyclotomicGraph.\allowbreak{}zsigmondy\_\allowbreak{}forced\_\allowbreak{}exclusion}), modular obstruction filters, and pure-kernel proof-tree certificate soundness---are machine-checked in Lean~4 with zero \texttt{sorry}, zero \texttt{native\_\allowbreak{}decide}, and zero unwhitelisted axioms. Theorem metadata and axiom audits are exported directly from the compiled Lean~4 environment via \texttt{lake exe export-manifest}.
 
 \subsection{Formal Verification Manifest}
 \label{app:subsec:verification_manifest}

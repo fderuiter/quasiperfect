@@ -225,7 +225,7 @@ export function buildDfsTreeNodes({
       ],
       omegaRule: `3 | N branch: omega(N) >= ${hagis1982Bound} (baseline_component_bound_qpn)`,
       rule: `Admissible: 121 = 11^2 (11 ≡ 3 mod 8); Euler ceiling ${eulerCeilingDiv3Num}/${eulerCeilingDiv3Den}`,
-      theoremOrStatus: 'UALBF.Engine.baseline_component_bound_qpn',
+      theoremOrStatus: 'UALBF.QPN.ComponentBounds.baseline_component_bound_qpn',
       explanation: `3^2 = 9 is already pruned in Phase 1 (sigma(9) = 13 ≡ 5 mod 8), so the smallest 3-divisible prefix is ${branch34Eval.factorizationLabel} = ${branch34Eval.nL.toString()} with exact rational abundancy ${branch34Ratio}, compared against euler_ceiling.div_3 (${eulerCeilingDiv3Num}/${eulerCeilingDiv3Den} = ${eulerDiv3Decimal}).`,
       expandable: true,
     },

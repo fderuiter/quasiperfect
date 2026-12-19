@@ -8,7 +8,7 @@ Core domain predicate `IsQuasiperfect n : Prop := n > 0 ∧ sigma n = 2 * n + 1`
 
 namespace UALBF
 
-export NumberTheory (sigma abundancy_index abundancy_index_mul ExactValuation)
+export NumberTheory (sigma abundancy_index abundancy_index_mul ExactValuation exact_val_sigma_dvd)
 
 /-- A number is quasiperfect if σ(n) = 2n + 1. -/
 def IsQuasiperfect (n : ℕ) : Prop :=

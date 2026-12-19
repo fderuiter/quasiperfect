@@ -28,11 +28,11 @@ The verification pipeline does not treat any probabilistic Miller-Rabin sufficie
 
 ## 3. Trusted Mathematical Axioms
 
-No mathematical results are assumed as Lean axioms. The `ALLOWED_AXIOMS` whitelist in `cert_util.py` is empty, and `lake exe export-manifest` records exact axiom dependencies directly from the Lean 4 environment. All three prime-factor lower bounds are mechanically verified in `Quasiperfect/PrasadSunitha.lean` and `Quasiperfect/HagisCohen.lean` and lifted to component-list corollaries in `Search/SearchMonad.lean`:
+No mathematical results are assumed as Lean axioms. The `ALLOWED_AXIOMS` whitelist in `cert_util.py` is empty, and `lake exe export-manifest` records exact axiom dependencies directly from the Lean 4 environment. All three prime-factor lower bounds are mechanically verified in `Quasiperfect/PrasadSunitha.lean` and `Quasiperfect/HagisCohen.lean` and lifted to component-list corollaries in `Quasiperfect/ComponentBounds.lean`:
 
-- **Coprime to 15 (`N.gcd 15 = 1`, bound 15):** `UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound` / `UALBF.Engine.prasad_sunitha_component_bound_qpn`.
-- **Coprime to 3 (`N.gcd 3 = 1`, bound 8):** `UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound` (via `UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8`) / `UALBF.Engine.coprime_3_component_bound_qpn`.
-- **Unconditional (including `3 | N`, bound 7):** `UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound` and `UALBF.QPN.PrasadSunitha.qpn_omega_bound` (via `UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) / `UALBF.Engine.baseline_component_bound_qpn`.
+- **Coprime to 15 (`N.gcd 15 = 1`, bound 15):** `UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound` / `UALBF.QPN.ComponentBounds.prasad_sunitha_component_bound_qpn`.
+- **Coprime to 3 (`N.gcd 3 = 1`, bound 8):** `UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound` (via `UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8`) / `UALBF.QPN.ComponentBounds.coprime_3_component_bound_qpn`.
+- **Unconditional (including `3 | N`, bound 7):** `UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound` and `UALBF.QPN.PrasadSunitha.qpn_omega_bound` (via `UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) / `UALBF.QPN.ComponentBounds.baseline_component_bound_qpn`.
 
 In `manifest.json` (`bounds.omega_bounds`), `omega_bounds.hagis1982` records `proof_bound: 7`, `engine_justified_gap: 0`, and `is_axiomatic: false`, and `omega_bounds.div_5_coprime_3` records `proof_bound: 8`, `engine_justified_gap: 0`, and `is_axiomatic: false`.
 

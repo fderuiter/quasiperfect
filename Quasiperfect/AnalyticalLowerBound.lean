@@ -9,8 +9,6 @@ import Quasiperfect.BaselineLowerBound
 import Quasiperfect.AbundancyBound
 import Quasiperfect.ValuationConservation
 import Quasiperfect.Coprime3Omega9Cert
-import QuasiperfectCerts.Div3Omega8Cert
-import Quasiperfect.LargestPrimeFactor
 import Quasiperfect.Constants
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
@@ -75,7 +73,6 @@ open UALBF.QPN.ValuationOrder
 open UALBF.QPN.ValuationOrderCert
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.AbundancyBound
-open UALBF.QPN.Div3Omega8.Div3Omega8Cert
 open Finset
 
 /-! ### Per-Prime Valuation Floors (Modular Rules + 70 Certified Floors) -/
@@ -2003,13 +2000,11 @@ private lemma bound_1b_7_17_rem_nat :
     `526606562343401118387025142497 ≤ N` (`> 5.266 × 10^29`), splitting on
     `7, 17, 23, 31, 43` and combining `qpn_div_3_not_div_5_omega_ge_8` (`ω(N) ≥ 8`),
     `qpn_two_lt_euler_prod`, and `qpn_totient_bound_div_3`. -/
-theorem qpn_lower_bound_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
+theorem qpn_lower_bound_div_3_not_div_5_of_omega {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) (h_omega : 8 ≤ N.primeFactors.card) :
     526606562343401118387025142497 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
-  have h_omega : 8 ≤ N.primeFactors.card :=
-    qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5
   set S := N.primeFactors.erase 3
   have hS_card7 : 7 ≤ S.card := by
     rw [Finset.card_erase_of_mem h3_mem]
@@ -2326,25 +2321,6 @@ theorem qpn_lower_bound_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
       (by decide) (by decide) W_1b_no7_nodup hcard hprime h_euler_S
       W_1b_no7_winner_le small_1b_no7_lag cutoff_1b_no7_lag bound_1b_no7_nat
 
-/-- Analytical lower bound for quasiperfect numbers divisible by 3:
-    `N ≥ 77379531702745773596473317010` (`> 7.7379 × 10^28`), coupling the proven Layer 2
-    Euler ceiling `qpn_totient_bound_div_3`, `val_3_mod_12`, the `p ≡ 1 (mod 24)` valuation
-    floor, all 70 certified floors in `improvedPrimeFloorTable`, and
-    `qpn_div_3_not_div_5_omega_ge_8` across four exhaustive subcases. -/
-@[ualbf_core_theorem]
-theorem qpn_lower_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
-    77379531702745773596473317010 ≤ N := by
-  by_cases h5 : 5 ∣ N
-  · by_cases h17 : 17 ∣ N
-    · have h := qpn_lower_bound_div_3_5_17 h_qpn h3 h5 h17
-      omega
-    · by_cases h23 : 23 ∣ N
-      · have h := qpn_lower_bound_div_3_5_23 h_qpn h3 h5 h23
-        omega
-      · exact qpn_lower_bound_div_3_5_not_17_23 h_qpn h3 h5 h17 h23
-  · have h := qpn_lower_bound_div_3_not_div_5 h_qpn h3 h5
-    omega
-
 /-! ### Branch 2: `3 ∤ N` and `5 ∣ N` (`E(N) > 2`, `P^+(N) ≥ 97`, `P_2^+(N) ≥ 53`, `N ≥ 7.292 × 10^42`) -/
 
 /-- Six sub-unit Lagrangian-optimal prime factors other than `5` when `gcd(N, 3) = 1` and `5 ∣ N`
@@ -2377,15 +2353,14 @@ private lemma bound_div5_nat :
     coupling `UALBF.QPN.LargestPrimeFactor.exists_two_primes_dvd_ge_53_97`
     (`53 ≤ p < q`, `97 ≤ q`), all 70 certified floors in `improvedPrimeFloorTable`,
     and `qpn_two_lt_euler_prod` (`E(N) > 2`) at `a = 402`, `M = 1`. -/
-@[ualbf_core_theorem]
-theorem qpn_lower_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_cop3 : N.gcd 3 = 1) (h5 : 5 ∣ N) :
+theorem qpn_lower_bound_div_5_coprime_3_of_two_primes {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_cop3 : N.gcd 3 = 1) (h5 : 5 ∣ N)
+    (h_two : ∃ p q : ℕ, p.Prime ∧ q.Prime ∧ p < q ∧ p ∣ N ∧ q ∣ N ∧ 53 ≤ p ∧ 97 ≤ q) :
     7292757873400699608605460968673544906190685 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h5_mem : 5 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
-  obtain ⟨p2, q, hp2_pr, hq_pr, hp2_lt_q, hp2_dvd, hq_dvd, hp2_ge53, hq_ge97⟩ :=
-    UALBF.QPN.LargestPrimeFactor.exists_two_primes_dvd_ge_53_97 h_qpn
+  obtain ⟨p2, q, hp2_pr, hq_pr, hp2_lt_q, hp2_dvd, hq_dvd, hp2_ge53, hq_ge97⟩ := h_two
   have hp2_mem : p2 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨hp2_pr, hp2_dvd, hN_ne⟩
   have hq_mem : q ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨hq_pr, hq_dvd, hN_ne⟩
   set S := N.primeFactors.erase 5
@@ -2626,37 +2601,6 @@ theorem qpn_lower_bound_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
   exact_mod_cast h_q_le_N
 
 /-! ### Combined Coprime-to-3 and Unconditional Bounds -/
-
-/-- Abundancy-coupled analytical lower bound for any quasiperfect number coprime to 3:
-    `N ≥ 7292757873400699608605460968673544906190685` (`> 7.2927 × 10^42`,
-    minimum of the `5 ∣ N` and `gcd(N, 15) = 1` branches). -/
-@[ualbf_core_theorem]
-theorem qpn_lower_bound_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_cop3 : N.gcd 3 = 1) :
-    7292757873400699608605460968673544906190685 ≤ N := by
-  by_cases h5 : 5 ∣ N
-  · exact qpn_lower_bound_div_5_coprime_3 h_qpn h_cop3 h5
-  · have h_cop5 : N.Coprime 5 :=
-      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h5).symm
-    have h_cop3' : N.Coprime 3 := h_cop3
-    have h_cop15 : N.gcd 15 = 1 := (h_cop3'.mul_right h_cop5).gcd_eq_one
-    have h15 := qpn_lower_bound_coprime_15 h_qpn h_cop15
-    omega
-
-/-- Unconditional abundancy-coupled analytical lower bound for every quasiperfect number `N`:
-    `N ≥ 77379531702745773596473317010` (`> 7.7379 × 10^28`), combining all 70 certified
-    valuation floors, the `p ≡ 1 (mod 24)` (`v_p ≥ 8`) exponent floor, dual upper-Euler
-    Lagrangian minimization, `v_3` (`val_3_mod_12`) splitting, Subcase 1b prime splitting,
-    LPF coupling (`exists_two_primes_dvd_ge_53_97`), and Euler-product abundancy (`E(N) > 2`). -/
-@[ualbf_core_theorem]
-theorem qpn_lower_bound_unconditional {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    77379531702745773596473317010 ≤ N := by
-  by_cases h3 : 3 ∣ N
-  · exact qpn_lower_bound_div_3 h_qpn h3
-  · have h_cop3 : N.gcd 3 = 1 :=
-      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
-    have hc3 := qpn_lower_bound_coprime_3 h_qpn h_cop3
-    omega
 
 /-! ### `k`-Exempt-Prime Reflective Checkers and Mod-9 / Mod-27 Lower Bounds -/
 
