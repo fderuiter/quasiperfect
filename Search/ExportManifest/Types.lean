@@ -290,6 +290,8 @@ structure VerifiedBoundsBundle where
   lpfN : VerifiedNatBound
   secondLpfN : VerifiedNatBound
   lpfProduct : VerifiedNatBound
+  thirdLpfN : VerifiedNatBound
+  lpfTripleProduct : VerifiedNatBound
   lpfSigma : VerifiedSigmaPrimeBound
   -- Multiplicity bounds
   bigOmegaN : VerifiedBranchedNatBound

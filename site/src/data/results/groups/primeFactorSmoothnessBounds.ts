@@ -36,24 +36,29 @@ export const primeFactorSmoothnessBoundsGroup: NarrativeGroup = {
     },
     {
       id: 'largest-two-prime-factors-n',
-      title: 'Largest & Second-Largest Prime Factors of N',
+      title: 'Largest, Second-Largest & Third-Largest Prime Factors of N',
       whatItSays:
-        'Every quasiperfect number N has largest prime factor P^+(N) >= {{bound:lpf_n}}, second-largest prime factor P_2(N) >= {{bound:second_lpf_n}}, and product P^+(N) * P_2(N) >= {{bound:lpf_product}}.',
+        'Every quasiperfect number N has largest prime factor P^+(N) >= {{bound:lpf_n}}, second-largest prime factor P_2(N) >= {{bound:second_lpf_n}}, third-largest prime factor P_3(N) >= {{bound:third_lpf_n}}, pair product P^+(N) * P_2(N) >= {{bound:lpf_product}}, and triple product P^+(N) * P_2(N) * P_3(N) >= {{bound:lpf_triple_product}}.',
       proofIntuition:
-        'If all prime factors of N lay below the smoothness threshold, every prime power p^(2e) would be constrained by mod-8 obstructions on sigma(p^(2e)) and by the finite pool of admissible primes. Sharded pure-kernel smoothness certificates refute all combinations below the threshold.',
+        'If all prime factors of N (or all prime factors remaining after stripping P^+(N) and P_2(N)) lay below the smoothness threshold, every prime power p^(2e) would be constrained by mod-8 obstructions on sigma(p^(2e)), two-sided cofactor abundancy trapping, and the finite pool of admissible primes. Pure-kernel smoothness certificates refute all combinations below the threshold.',
       whyItMatters:
         'Smoothness exclusions prevent quasiperfect numbers from being built solely from small primes and directly strengthen analytical lower bounds on N.',
-      mathTex: String.raw`P^+(N) \ge {{bound:lpf_n}}, \qquad P_2(N) \ge {{bound:second_lpf_n}}, \qquad P^+(N)\,P_2(N) \ge {{bound:lpf_product}}`,
-      mathLabel: 'Lower bounds on the largest two prime factors of N and their product',
+      mathTex: String.raw`P^+(N) \ge {{bound:lpf_n}}, \quad P_2(N) \ge {{bound:second_lpf_n}}, \quad P_3(N) \ge {{bound:third_lpf_n}}, \quad P^+(N)\,P_2(N)\,P_3(N) \ge {{bound:lpf_triple_product}}`,
+      mathLabel: 'Lower bounds on the largest three prime factors of N and their product',
       theorems: [
         'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_97',
         'UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_53',
         'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_secondLargestPrimeFactor_ge_5141',
+        'UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor_ge_29',
+        'UALBF.QPN.LargestPrimeFactor.exists_three_primes_dvd_ge_29_53_97',
+        'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_second_mul_third_ge_149089',
       ],
       boundRefs: [
         { key: 'lpf_n', label: 'Largest prime factor P^+(N)' },
         { key: 'second_lpf_n', label: 'Second-largest prime factor P_2(N)' },
         { key: 'lpf_product', label: 'Product P^+(N) * P_2(N)' },
+        { key: 'third_lpf_n', label: 'Third-largest prime factor P_3(N)' },
+        { key: 'lpf_triple_product', label: 'Product P^+(N) * P_2(N) * P_3(N)' },
       ],
       kind: 'unconditional',
     },

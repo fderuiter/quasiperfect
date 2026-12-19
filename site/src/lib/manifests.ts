@@ -125,6 +125,8 @@ export interface BoundsManifest {
     largest_prime_factor_n: VerifiedNatBound;
     second_largest_prime_factor_n: VerifiedNatBound;
     largest_two_prime_factors_product: VerifiedNatBound;
+    third_largest_prime_factor_n: VerifiedNatBound;
+    largest_three_prime_factors_product: VerifiedNatBound;
     largest_prime_factor_sigma: VerifiedSigmaPrimeBound;
   };
   multiplicity_bounds: {

@@ -154,6 +154,122 @@ theorem abundancy_trap_small_cofactor {N P : ℕ} (h_qpn : IsQuasiperfect N)
         _ = 2 * N + 1 := hS_eq.symm
     omega
 
+/-- Two-sided abundancy trap for the small-prime cofactor `S = (N.primeFactors.erase P1).erase P2`
+    of a quasiperfect `N` after stripping two distinct prime factors `P1 ≥ 97` and `P2 ≥ 53`:
+    `9984 / 5141 < σ(N_small) / N_small < 2`. -/
+theorem abundancy_trap_cofactor_two_primes {N P1 P2 : ℕ} (h_qpn : IsQuasiperfect N)
+    (hP1 : P1 ∈ N.primeFactors) (hP2 : P2 ∈ N.primeFactors) (hne : P1 ≠ P2)
+    (hP1_ge : 97 ≤ P1) (hP2_ge : 53 ≤ P2) :
+    9984 * prodPow N ((N.primeFactors.erase P1).erase P2) <
+      5141 * prodSigma N ((N.primeFactors.erase P1).erase P2) ∧
+    prodSigma N ((N.primeFactors.erase P1).erase P2) <
+      2 * prodPow N ((N.primeFactors.erase P1).erase P2) := by
+  have hN_ne : N ≠ 0 := h_qpn.1.ne'
+  have hP1_prime : P1.Prime := Nat.prime_of_mem_primeFactors hP1
+  have hP2_prime : P2.Prime := Nat.prime_of_mem_primeFactors hP2
+  have ha1_ge2 : 2 ≤ N.factorization P1 := qpn_factorization_ge_two h_qpn hP1
+  have ha2_ge2 : 2 ≤ N.factorization P2 := qpn_factorization_ge_two h_qpn hP2
+  set S := (N.primeFactors.erase P1).erase P2
+  set N_s := prodPow N S
+  set S_s := prodSigma N S
+  set a1 := N.factorization P1
+  set a2 := N.factorization P2
+  have hS_sub : S ⊆ N.primeFactors :=
+    Finset.Subset.trans (Finset.erase_subset P2 _) (Finset.erase_subset P1 _)
+  have hP2_in_erase1 : P2 ∈ N.primeFactors.erase P1 :=
+    Finset.mem_erase.mpr ⟨hne.symm, hP2⟩
+  have hN_eq1 : N = prodPow N (N.primeFactors.erase P1) * P1 ^ a1 :=
+    prodPow_split_erase hN_ne hP1
+  have hS_eq1 : sigma N = prodSigma N (N.primeFactors.erase P1) * sigma (P1 ^ a1) :=
+    sigma_split_erase hN_ne hP1
+  have hN_eq2 : prodPow N (N.primeFactors.erase P1) = N_s * P2 ^ a2 := by
+    simp only [N_s, S, a2, prodPow]
+    rw [mul_comm]
+    exact (Finset.mul_prod_erase (N.primeFactors.erase P1)
+      (fun p => p ^ N.factorization p) hP2_in_erase1).symm
+  have hS_eq2 : prodSigma N (N.primeFactors.erase P1) = S_s * sigma (P2 ^ a2) := by
+    simp only [S_s, S, a2, prodSigma]
+    rw [mul_comm]
+    exact (Finset.mul_prod_erase (N.primeFactors.erase P1)
+      (fun p => sigma (p ^ N.factorization p)) hP2_in_erase1).symm
+  have hN_eq : N = N_s * (P1 ^ a1 * P2 ^ a2) := by
+    rw [hN_eq1, hN_eq2]; ring
+  have hS_eq : 2 * N + 1 = S_s * (sigma (P1 ^ a1) * sigma (P2 ^ a2)) := by
+    rw [← h_qpn.2, hS_eq1, hS_eq2]; ring
+  have hNs_pos : 0 < N_s := prodPow_pos _ hS_sub
+  have hsig1_ge : P1 ^ (a1 - 2) + P1 ^ (a1 - 1) + P1 ^ a1 ≤ sigma (P1 ^ a1) :=
+    sigma_prime_pow_ge_three_terms hP1_prime ha1_ge2
+  have hsig2_ge : P2 ^ (a2 - 2) + P2 ^ (a2 - 1) + P2 ^ a2 ≤ sigma (P2 ^ a2) :=
+    sigma_prime_pow_ge_three_terms hP2_prime ha2_ge2
+  have hP1a_pos : 0 < P1 ^ (a1 - 2) := Nat.pow_pos hP1_prime.pos
+  have hP2a_pos : 0 < P2 ^ (a2 - 2) := Nat.pow_pos hP2_prime.pos
+  have hsig1_gt : P1 ^ a1 + 1 ≤ sigma (P1 ^ a1) := by omega
+  have hsig2_gt : P2 ^ a2 + 1 ≤ sigma (P2 ^ a2) := by omega
+  have hsig1_pos : 0 < sigma (P1 ^ a1) := by omega
+  have hsig2_pos : 0 < sigma (P2 ^ a2) := by omega
+  constructor
+  · -- Lower bound: 9984 * N_s < 5141 * S_s
+    have heuler1 : sigma (P1 ^ a1) * (P1 - 1) < P1 ^ a1 * P1 := sigma_pp_lt_euler hP1_prime
+    have h96_97 : 96 * P1 ≤ 97 * (P1 - 1) := by omega
+    have hstep1 : 96 * P1 * sigma (P1 ^ a1) < 97 * P1 * P1 ^ a1 := by
+      calc 96 * P1 * sigma (P1 ^ a1)
+          ≤ 97 * (P1 - 1) * sigma (P1 ^ a1) := Nat.mul_le_mul_right _ h96_97
+        _ = 97 * (sigma (P1 ^ a1) * (P1 - 1)) := by ring
+        _ < 97 * (P1 ^ a1 * P1) := Nat.mul_lt_mul_of_pos_left heuler1 (by decide)
+        _ = 97 * P1 * P1 ^ a1 := by ring
+    have h96_lt : 96 * sigma (P1 ^ a1) < 97 * P1 ^ a1 := by
+      have hP1_pos : 0 < P1 := hP1_prime.pos
+      nlinarith
+    have heuler2 : sigma (P2 ^ a2) * (P2 - 1) < P2 ^ a2 * P2 := sigma_pp_lt_euler hP2_prime
+    have h52_53 : 52 * P2 ≤ 53 * (P2 - 1) := by omega
+    have hstep2 : 52 * P2 * sigma (P2 ^ a2) < 53 * P2 * P2 ^ a2 := by
+      calc 52 * P2 * sigma (P2 ^ a2)
+          ≤ 53 * (P2 - 1) * sigma (P2 ^ a2) := Nat.mul_le_mul_right _ h52_53
+        _ = 53 * (sigma (P2 ^ a2) * (P2 - 1)) := by ring
+        _ < 53 * (P2 ^ a2 * P2) := Nat.mul_lt_mul_of_pos_left heuler2 (by decide)
+        _ = 53 * P2 * P2 ^ a2 := by ring
+    have h52_lt : 52 * sigma (P2 ^ a2) < 53 * P2 ^ a2 := by
+      have hP2_pos : 0 < P2 := hP2_prime.pos
+      nlinarith
+    have hprod_lt :
+        4992 * (sigma (P1 ^ a1) * sigma (P2 ^ a2)) < 5141 * (P1 ^ a1 * P2 ^ a2) := by
+      have hmul_lt := Nat.mul_lt_mul'' h96_lt h52_lt
+      calc 4992 * (sigma (P1 ^ a1) * sigma (P2 ^ a2))
+          = (96 * sigma (P1 ^ a1)) * (52 * sigma (P2 ^ a2)) := by ring
+        _ < (97 * P1 ^ a1) * (53 * P2 ^ a2) := hmul_lt
+        _ = 5141 * (P1 ^ a1 * P2 ^ a2) := by ring
+    have hmul :
+        9984 * N_s * (sigma (P1 ^ a1) * sigma (P2 ^ a2)) <
+        5141 * S_s * (sigma (P1 ^ a1) * sigma (P2 ^ a2)) := by
+      calc 9984 * N_s * (sigma (P1 ^ a1) * sigma (P2 ^ a2))
+          = 2 * N_s * (4992 * (sigma (P1 ^ a1) * sigma (P2 ^ a2))) := by ring
+        _ < 2 * N_s * (5141 * (P1 ^ a1 * P2 ^ a2)) :=
+            Nat.mul_lt_mul_of_pos_left hprod_lt (by omega)
+        _ = 5141 * (2 * (N_s * (P1 ^ a1 * P2 ^ a2))) := by ring
+        _ = 5141 * (2 * N) := by rw [← hN_eq]
+        _ < 5141 * (2 * N + 1) := by omega
+        _ = 5141 * (S_s * (sigma (P1 ^ a1) * sigma (P2 ^ a2))) := by rw [hS_eq]
+        _ = 5141 * S_s * (sigma (P1 ^ a1) * sigma (P2 ^ a2)) := by ring
+    exact Nat.lt_of_mul_lt_mul_right hmul
+  · -- Upper bound: S_s < 2 * N_s
+    by_contra hge
+    have h2 : 2 * N_s ≤ S_s := by omega
+    have hsig_prod : P1 ^ a1 * P2 ^ a2 + 1 ≤ sigma (P1 ^ a1) * sigma (P2 ^ a2) := by
+      have hmul := Nat.mul_le_mul hsig1_gt hsig2_gt
+      have h1 : P1 ^ a1 * P2 ^ a2 + 1 ≤ (P1 ^ a1 + 1) * (P2 ^ a2 + 1) := by
+        have hexp : (P1 ^ a1 + 1) * (P2 ^ a2 + 1) = P1 ^ a1 * P2 ^ a2 + P1 ^ a1 + P2 ^ a2 + 1 := by
+          ring
+        omega
+      exact le_trans h1 hmul
+    have hbig : 2 * N + 2 ≤ 2 * N + 1 := by
+      calc 2 * N + 2
+          ≤ 2 * N + 2 * N_s := by omega
+        _ = 2 * (N_s * (P1 ^ a1 * P2 ^ a2)) + 2 * N_s := by rw [← hN_eq]
+        _ = 2 * N_s * (P1 ^ a1 * P2 ^ a2 + 1) := by ring
+        _ ≤ S_s * (sigma (P1 ^ a1) * sigma (P2 ^ a2)) := Nat.mul_le_mul h2 hsig_prod
+        _ = 2 * N + 1 := hS_eq.symm
+    omega
+
 /-- Exact finite `P`-interval trapping lemma: given rational bounds
     `1 < lN / lD ≤ σ(N_small) / N_small ≤ uN / uD < 2`,
     any prime factor `P ≥ 97` of `N` satisfies
@@ -362,14 +478,15 @@ lemma checkSecondLargestTree_sound {N P fuel : ℕ} {has3 : Bool} {chosen : List
   have htrap := abundancy_trap_small_cofactor h_qpn hP hP_ge
   have hchosen_pf_full : ∀ q ∈ chosen, q ∈ N.primeFactors := fun q hq =>
     Finset.mem_of_mem_erase (hchosen_pf q hq)
+  unfold checkSecondLargestTree at hcheck
   induction fuel generalizing entries t with
-  | zero => simp [checkSecondLargestTree] at hcheck
+  | zero => simp [checkMultiPrimeTree] at hcheck
   | succ fuel ih =>
     cases t with
     | leaf plugin =>
       cases plugin with
       | secondLargestStarve =>
-      unfold checkSecondLargestTree at hcheck
+      unfold checkMultiPrimeTree at hcheck
       simp only [Nat.ble_eq, nat_mul_eq] at hcheck
       have hle := prodSigma_uDenOf_le hv
       rw [hfull] at hle
@@ -387,7 +504,7 @@ lemma checkSecondLargestTree_sound {N P fuel : ℕ} {has3 : Bool} {chosen : List
       have h2 := Nat.le_of_mul_le_mul_right h1 hpos
       omega
       | secondLargestOverflow =>
-      unfold checkSecondLargestTree at hcheck
+      unfold checkMultiPrimeTree at hcheck
       simp only [Nat.ble_eq, nat_mul_eq] at hcheck
       have hlo := lNumOf_lDenOf_le hv
       rw [hfull] at hlo
@@ -403,9 +520,9 @@ lemma checkSecondLargestTree_sound {N P fuel : ℕ} {has3 : Bool} {chosen : List
           _ = prodSigma N (N.primeFactors.erase P) * lDenOf entries := by ring
       have h2 := Nat.le_of_mul_le_mul_right h1 hlD_pos
       omega
-      | _ => simp [checkSecondLargestTree] at hcheck
+      | _ => simp [checkMultiPrimeTree] at hcheck
     | pInterval pCands =>
-      unfold checkSecondLargestTree at hcheck
+      unfold checkMultiPrimeTree at hcheck
       dsimp only at hcheck
       simp only [Bool.and_eq_true, Nat.blt_eq, nat_mul_eq, nat_sub_eq, nat_div_eq, nat_add_eq] at hcheck
       have hlo := lNumOf_lDenOf_le hv
@@ -451,7 +568,7 @@ lemma checkSecondLargestTree_sound {N P fuel : ℕ} {has3 : Bool} {chosen : List
           simp only [cond_false]; exact hpLo_le
       exact checkPInterval_sound h_qpn hP h3 hchosen_pf hv hfull hstart_odd hstart_le hP_hi hcheck.2
     | splitExpGap idx nextE gapWits loFixed hiGe =>
-      unfold checkSecondLargestTree at hcheck
+      unfold checkMultiPrimeTree at hcheck
       cases hget : getEntry? idx entries with
       | none => rw [hget] at hcheck; cases hcheck
       | some ent =>
@@ -482,6 +599,6 @@ lemma checkSecondLargestTree_sound {N P fuel : ℕ} {has3 : Bool} {chosen : List
                 N.primeFactors.erase P := by
               rw [map_p_updateEntry]; exact hfull
             exact ih hv_hi hfull_hi hcheck.2
-    | _ => simp [checkSecondLargestTree] at hcheck
+    | _ => simp [checkMultiPrimeTree] at hcheck
 
 end UALBF.QPN.SecondLargest

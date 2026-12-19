@@ -63,6 +63,10 @@ export function resolveBoundValue(
       return String(bounds.prime_factor_bounds.second_largest_prime_factor_n.value);
     case 'lpf_product':
       return formatInt(bounds.prime_factor_bounds.largest_two_prime_factors_product.value);
+    case 'third_lpf_n':
+      return String(bounds.prime_factor_bounds.third_largest_prime_factor_n.value);
+    case 'lpf_triple_product':
+      return formatInt(bounds.prime_factor_bounds.largest_three_prime_factors_product.value);
     case 'lpf_sigma':
       return String(bounds.prime_factor_bounds.largest_prime_factor_sigma.value);
     case 'big_omega_n_unconditional':
@@ -146,6 +150,8 @@ export const VALID_BOUND_SELECTORS: ReadonlySet<string> = new Set<BoundSelectorI
   'lpf_n',
   'second_lpf_n',
   'lpf_product',
+  'third_lpf_n',
+  'lpf_triple_product',
   'lpf_sigma',
   'big_omega_n_unconditional',
   'big_omega_n_div_15',

@@ -104,6 +104,8 @@
             "largest_prime_factor_n",
             "second_largest_prime_factor_n",
             "largest_two_prime_factors_product",
+            "third_largest_prime_factor_n",
+            "largest_three_prime_factors_product",
             "largest_prime_factor_sigma"
           ],
           "properties": {
@@ -114,6 +116,12 @@
               "$ref": "#/definitions/verifiedNatBound"
             },
             "largest_two_prime_factors_product": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "third_largest_prime_factor_n": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "largest_three_prime_factors_product": {
               "$ref": "#/definitions/verifiedNatBound"
             },
             "largest_prime_factor_sigma": {
