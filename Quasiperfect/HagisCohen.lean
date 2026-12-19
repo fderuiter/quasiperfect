@@ -1,7 +1,7 @@
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
 import Quasiperfect.Valuation
-import Search.SieveSoundness
+import Quasiperfect.SieveSoundness
 import NumberTheory.Cyclotomic
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
@@ -26,7 +26,7 @@ open UALBF
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.Valuation
-open UALBF.Engine.SieveSoundness
+open UALBF.QPN.SieveSoundness
 
 /-! ### Part 1: Basic QPN Structural & Abundancy Lemmas -/
 

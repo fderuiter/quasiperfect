@@ -74,7 +74,7 @@ export const structuralReductionsGroup: NarrativeGroup = {
         'This lemma underpins the algebraic bipartition step of UALBF, allowing suffix candidates to be discarded soundly by modular congruence alone.',
       mathTex: String.raw`2 N_L N_R \equiv -1 \pmod{\sigma(N_L)}`,
       mathLabel: 'Bipartition congruence linking prefix and suffix',
-      theorems: ['UALBF.Engine.Bipartition.no_solution_no_qpn'],
+      theorems: ['UALBF.QPN.Bipartition.no_solution_no_qpn'],
       kind: 'unconditional',
     },
   ],

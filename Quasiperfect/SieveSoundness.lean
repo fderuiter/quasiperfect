@@ -1,47 +1,19 @@
 import Mathlib.Data.Nat.Factorization.Basic
 import Quasiperfect.Basic
 import NumberTheory.Arithmetic
-import Search.Bipartition
+import Quasiperfect.Bipartition
 import Quasiperfect.Obstruction
 /-!
-# Engine: Sieve Soundness
+# QPN: Sieve Soundness
 
-Exact valuation theorems that prove the Rust engine's valuation sieve
-is mathematically sound. The ExactValuation definition lives in Basic.lean.
+Exact valuation theorems proving modular and raycast sieve soundness for
+quasiperfect numbers. `ExactValuation` and `exact_val_sigma_dvd` live in
+`NumberTheory/Basic.lean`.
 -/
 
-namespace UALBF.Engine.SieveSoundness
+namespace UALBF.QPN.SieveSoundness
 
-open UALBF UALBF.QPN.Obstruction UALBF.Engine.Bipartition
-
-/--
-  Exact Divisibility implies Sigma Divisibility.
--/
-lemma exact_val_sigma_dvd {n p e : ℕ}
-  (hp_prime : p.Prime)
-  (h_exact : ExactValuation p (2*e) n) :
-  sigma (p^(2*e)) ∣ sigma n := by
-  have h_dvd : p^(2*e) ∣ n := h_exact.1
-  rcases h_dvd with ⟨k, hk⟩
-
-  have hk_not_dvd : ¬ (p ∣ k) := by
-    intro h_p_dvd_k
-    rcases h_p_dvd_k with ⟨m, hm⟩
-    have h_contra : p^(2*e+1) ∣ n := by
-      rw [hk, hm, pow_add, pow_one]
-      exact ⟨m, by rw [Nat.mul_assoc]⟩
-    exact h_exact.2 h_contra
-
-  have h_coprime_p_k : Nat.Coprime p k := (Nat.Prime.coprime_iff_not_dvd hp_prime).mpr hk_not_dvd
-  have h_coprime : Nat.Coprime (p^(2*e)) k := Nat.Coprime.pow_left (2*e) h_coprime_p_k
-
-  have h_sigma_mul : sigma n = sigma (p^(2*e)) * sigma k := by
-    rw [hk]
-    unfold sigma
-    exact Nat.Coprime.sum_divisors_mul h_coprime
-
-  rw [h_sigma_mul]
-  exact dvd_mul_right (sigma (p ^ (2 * e))) (sigma k)
+open UALBF UALBF.QPN.Obstruction UALBF.QPN.Bipartition
 
 /--
   The ModularSieve typeclass provides a generic framework for proving
@@ -778,4 +750,4 @@ theorem uint64_direct_reject_equiv (z pe pe1 : UInt64) :
       have h0' := congrArg UInt64.toNat h0
       simpa [UInt64.toNat_mod] using h0'
 
-end UALBF.Engine.SieveSoundness
+end UALBF.QPN.SieveSoundness

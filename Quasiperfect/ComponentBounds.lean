@@ -1,10 +1,10 @@
 import Mathlib.Data.Nat.Basic
 import Mathlib.Data.Nat.Factorization.Basic
 import Quasiperfect.Basic
-import Search.CyclotomicGraph
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Coprime3Omega9Cert
-namespace UALBF.Engine
+
+namespace UALBF.QPN.ComponentBounds
 
 /--
   Prasad-Sunitha Search Tree Component Bounding Theorem.
@@ -80,4 +80,4 @@ theorem prasad_sunitha_component_bound_hagis1982 {N : ℕ} {components : Finset 
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ components.card :=
   prasad_sunitha_component_bound h_sub (UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound h_qpn)
 
-end UALBF.Engine
+end UALBF.QPN.ComponentBounds

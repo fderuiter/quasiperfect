@@ -6,7 +6,6 @@ import NumberTheory.Ljunggren
 import NumberTheory.BHV
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
-import Search.SieveSoundness
 /-!
 # Compositional Cyclotomic Exclusion Graph & Mod-8 Obstruction Framework
 
@@ -19,7 +18,7 @@ factor `q ∣ |Φ_d(p)|` with `d ∣ (2e + 1)` therefore rules out `p^(2e) ‖ N
 either `q ≡ 5` or `7 (mod 8)` or `q ∣ N`.
 -/
 
-namespace UALBF.Engine.CyclotomicGraph
+namespace UALBF.QPN.CyclotomicGraph
 
 open Polynomial
 open UALBF
@@ -97,7 +96,7 @@ theorem prefix_exclusion_sound {N q : ℕ} {S : Finset (ℕ × ℕ)}
   have h_not_dvd : ¬ (q ∣ N) :=
     qpn_exact_val_sigma_not_dvd h_qpn hp_prime hq_prime h_exact hq_dvd_sigma_p
   have h_sigma_dvd : sigma (p ^ (2 * e)) ∣ sigma N :=
-    SieveSoundness.exact_val_sigma_dvd hp_prime h_exact
+    exact_val_sigma_dvd hp_prime h_exact
   have hq_dvd_sigma_N : q ∣ sigma N := dvd_trans hq_dvd_sigma_p h_sigma_dvd
   have hq_ne_two : q ≠ 2 := qpn_sigma_dvd_ne_two h_qpn hq_dvd_sigma_N
   have h_mod8 : q % 8 = 1 ∨ q % 8 = 3 :=
@@ -141,7 +140,7 @@ theorem cyclotomic_factor_excludes_and_mod8 {N p e d q : ℕ}
   have h_not_dvd : ¬ (q ∣ N) :=
     qpn_exact_val_sigma_not_dvd h_qpn hp_prime hq_prime h_exact hq_dvd_sigma_p
   have h_sigma_dvd : sigma (p ^ (2 * e)) ∣ sigma N :=
-    SieveSoundness.exact_val_sigma_dvd hp_prime h_exact
+    exact_val_sigma_dvd hp_prime h_exact
   have hq_dvd_sigma_N : q ∣ sigma N := dvd_trans hq_dvd_sigma_p h_sigma_dvd
   have hq_ne_two : q ≠ 2 := qpn_sigma_dvd_ne_two h_qpn hq_dvd_sigma_N
   have h_mod8 : q % 8 = 1 ∨ q % 8 = 3 :=
@@ -184,7 +183,7 @@ theorem zsigmondy_forced_exclusion {p e N : ℕ}
   obtain ⟨q, hq_prime, hq_dvd_sigma_p, _, hq_mod_2e1⟩ :=
     zsigmondy_theorem p e hp_prime hp_ge_3 h_2e1_ge_3
   have h_sigma_dvd : sigma (p ^ (2 * e)) ∣ sigma N :=
-    SieveSoundness.exact_val_sigma_dvd hp_prime h_exact
+    exact_val_sigma_dvd hp_prime h_exact
   have h_q_dvd_sigma_N : q ∣ sigma N := dvd_trans hq_dvd_sigma_p h_sigma_dvd
   have h_q_not_dvd_N : ¬ (q ∣ N) :=
     qpn_exact_val_sigma_not_dvd h_qpn hp_prime hq_prime h_exact hq_dvd_sigma_p
@@ -269,7 +268,7 @@ instance CyclotomicMod8RelationalObstruction : RelationalObstruction where
     ⟨hfac.1, dvd_trans hfac.2.2 (cyclotomic_eval_dvd_sigma_pp p e d hp hd hd1)⟩
   obstruction N _ _ _ q h_qpn h_bad hp h_exact _ hq_prime hq_dvd_sigma_p := by
     have hq_dvd_sigma_N : q ∣ sigma N :=
-      dvd_trans hq_dvd_sigma_p (SieveSoundness.exact_val_sigma_dvd hp h_exact)
+      dvd_trans hq_dvd_sigma_p (exact_val_sigma_dvd hp h_exact)
     have hq_ne_two : q ≠ 2 := qpn_sigma_dvd_ne_two h_qpn hq_dvd_sigma_N
     have h_mod8 := legendre_cattaneo_obstruction h_qpn hq_prime hq_ne_two hq_dvd_sigma_N
     omega
@@ -308,7 +307,7 @@ theorem ljunggren_qpn_odd_val_exclusion {N p e : ℕ}
   obtain ⟨q, hq_prime, hq_dvd_p, hq_odd_val⟩ :=
     ljunggren_sigma_prime_pow_exists_odd_val_prime hp_prime he hne
   have h_sigma_dvd : sigma (p ^ (2 * e)) ∣ sigma N :=
-    SieveSoundness.exact_val_sigma_dvd hp_prime h_exact
+    exact_val_sigma_dvd hp_prime h_exact
   have hq_dvd_N_sigma : q ∣ sigma N := dvd_trans hq_dvd_p h_sigma_dvd
   have hq_not_dvd_N : ¬ (q ∣ N) :=
     qpn_exact_val_sigma_not_dvd h_qpn hp_prime hq_prime h_exact hq_dvd_p
@@ -349,7 +348,7 @@ theorem bhv_fixed_support_exponent_tail_bound {N p e : ℕ} {S : Finset ℕ}
     rw [← hU_eq] at h1
     exact Int.ofNat_dvd.mp h1
   have h_sigma_dvd : sigma (p ^ (2 * e)) ∣ sigma N :=
-    SieveSoundness.exact_val_sigma_dvd hp_prime h_exact
+    exact_val_sigma_dvd hp_prime h_exact
   have hq_dvd_N_sigma : q ∣ sigma N := dvd_trans hq_dvd_p h_sigma_dvd
   have hq_not_dvd_N : ¬ (q ∣ N) :=
     qpn_exact_val_sigma_not_dvd h_qpn hp_prime hprim.1 h_exact hq_dvd_p
@@ -382,4 +381,4 @@ theorem bhv_bounded_prime_support_tail_exclusion {N p e B : ℕ}
   rw [← hU_eq] at hqd
   exact hbound q hq (Int.ofNat_dvd.mp hqd)
 
-end UALBF.Engine.CyclotomicGraph
+end UALBF.QPN.CyclotomicGraph

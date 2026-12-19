@@ -145,16 +145,19 @@ reflecting the logical dependency structure of the proofs:
     pure-kernel sharded 7-prime reflective verifier
     (\texttt{QPN/\allowbreak{}Div3Omega8Core.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Div3Omega8Verifier.\allowbreak{}lean}, and
-    \texttt{QPN/\allowbreak{}Div3Omega8Cert.\allowbreak{}lean}).
+    \texttt{QPN/\allowbreak{}Div3Omega8Cert.\allowbreak{}lean}), as well as the
+    search-space soundness and bipartition proofs
+    (\texttt{Quasiperfect/\allowbreak{}Bipartition.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}SieveSoundness.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}CyclotomicGraph.\allowbreak{}lean}, and
+    \texttt{Quasiperfect/\allowbreak{}ComponentBounds.\allowbreak{}lean}).
 
-  \item \textbf{Engine and Certificate layers:}
-    Soundness proofs governing the computational search space---including
-    \texttt{Engine/\allowbreak{}Bipartition.\allowbreak{}lean}, \texttt{Engine/\allowbreak{}SieveSoundness.\allowbreak{}lean},
-    \texttt{Engine/\allowbreak{}CyclotomicGraph.\allowbreak{}lean},
-    \texttt{Engine/\allowbreak{}SearchMonad.\allowbreak{}lean},
-    \texttt{Engine/\allowbreak{}TouchardBridge.\allowbreak{}lean}, and the
-    $\mathbb{Z}[\sqrt{-2}]$ LLL small-roots hunter
-    \texttt{Search/\allowbreak{}ZSqrt2Hunter.\allowbreak{}lean}---together with the compositional
+  \item \textbf{Certificate and Search layers:}
+    Certificate-instantiated bound modules under \texttt{QuasiperfectCerts/}---including
+    \texttt{QuasiperfectCerts/\allowbreak{}SigmaSmoothness139Cert.\allowbreak{}lean},
+    \texttt{QuasiperfectCerts/\allowbreak{}LargestPrimeFactorCert.\allowbreak{}lean},
+    \texttt{QuasiperfectCerts/\allowbreak{}MultiplicityBoundsCert.\allowbreak{}lean}, and
+    \texttt{QuasiperfectCerts/\allowbreak{}AnalyticalLowerBoundCert.\allowbreak{}lean}---together with the compositional
     sharded proof-tree certificate checker
     (\texttt{Certificate/\allowbreak{}Soundness.\allowbreak{}lean}), the pure-Init
     primality and compositeness witness checkers
@@ -164,8 +167,9 @@ reflecting the logical dependency structure of the proofs:
     (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}FarkasLP.\allowbreak{}lean}), the
     pure-kernel verified RUP/LRAT refutation bridge
     (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge.\allowbreak{}lean}), and
-    the native witness emitter
-    (\texttt{Search/\allowbreak{}CertEmitter.\allowbreak{}lean}).
+    the non-TCB search executables in \texttt{Search/}
+    (\texttt{Search/\allowbreak{}ZSqrt2Hunter.\allowbreak{}lean} and
+    \texttt{Search/\allowbreak{}CertEmitter.\allowbreak{}lean}).
 \end{enumerate}
 Finally, \texttt{Search/\allowbreak{}Export\allowbreak{}Manifest.lean} traverses the
 compiled \texttt{Lean.\allowbreak{}Environment} via \texttt{Lean.\allowbreak{}collectAxioms} to emit
@@ -383,7 +387,7 @@ $\mathcal{O}(1)$ prime-factor check on $\sigma(p^{2e})$ never discards a
 legitimate QPN candidate.  It justifies the aggressive pruning that makes
 the exhaustive search computationally tractable.  In the Lean formalisation,
 this is \texttt{rust\_\allowbreak{}sieve\_\allowbreak{}soundness} in
-\texttt{Engine/SieveSoundness.lean}.
+\texttt{Quasiperfect/\allowbreak{}SieveSoundness.\allowbreak{}lean}.
 
 
 %% -------------------------------------------------------------------

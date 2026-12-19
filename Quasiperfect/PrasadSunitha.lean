@@ -5,7 +5,6 @@ import NumberTheory.Zsigmondy
 import Quasiperfect.Obstruction
 import NumberTheory.Cyclotomic
 import NumberTheory.EulerProduct
-import Search.SieveSoundness
 import Mathlib.Data.Nat.Factorization.Basic
 import Quasiperfect.Constants
 import Quasiperfect.HagisCohenCert

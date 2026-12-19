@@ -3,13 +3,13 @@ import Mathlib.Data.ZMod.Basic
 import Mathlib.NumberTheory.ArithmeticFunction.Misc
 import Quasiperfect.Basic
 /-!
-# Engine: Bipartition Verification
+# QPN: Bipartition Verification
 
-Prefix-Suffix bipartition theorems for the Rust search engine.
-The Bipartition structure is defined in Basic.lean.
+Prefix-Suffix bipartition theorems for quasiperfect numbers.
+The Bipartition structure is defined in Quasiperfect/Basic.lean.
 -/
 
-namespace UALBF.Engine.Bipartition
+namespace UALBF.QPN.Bipartition
 
 open UALBF
 
@@ -143,4 +143,4 @@ theorem disjoint_by_construction («prefix» suffix new_factor : ℕ)
   · exact Nat.Coprime.mul_right h1 h2
   · exact Nat.Coprime.mul_left h1 (by rwa [Nat.coprime_comm] at h3)
 
-end UALBF.Engine.Bipartition
+end UALBF.QPN.Bipartition

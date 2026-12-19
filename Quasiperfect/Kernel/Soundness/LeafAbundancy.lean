@@ -1,6 +1,6 @@
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.AbundancyBound
-import Search.SearchMonad
+import Quasiperfect.ComponentBounds
 import Quasiperfect.Kernel.Soundness.Context
 /-!
 # Certificate Soundness: Abundancy, Structural & Terminal Leaf Refutation Rules
@@ -15,7 +15,7 @@ individual soundness lemmas for `prasadSunitha`, `eulerCeiling`,
 namespace UALBF.Certificate.Soundness
 
 open UALBF UALBF.Certificate UALBF.QPN.BasicProperties UALBF.QPN.AbundancyBound
-open UALBF.Engine
+open UALBF.QPN.ComponentBounds
 
 attribute [local simp] nat_add_eq nat_sub_eq nat_mul_eq nat_div_eq nat_mod_eq nat_pow_eq
   nat_beq_eq_beq nat_ble_eq_decide nat_blt_eq_decide cond_eq_ite

@@ -2,7 +2,7 @@ import NumberTheory.Cyclotomic
 import NumberTheory.MultiplicativeOrder
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
-import Search.SieveSoundness
+import Quasiperfect.SieveSoundness
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Tactic
@@ -28,7 +28,7 @@ open NumberTheory.Cyclotomic
 open NumberTheory.MultiplicativeOrder
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
-open UALBF.Engine.SieveSoundness
+open UALBF.QPN.SieveSoundness
 
 /-! ### Part 1: Divisor-Sum Helpers for Prime Powers -/
 
