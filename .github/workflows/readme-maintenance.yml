@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           lake build NumberTheory Quasiperfect QuasiperfectCerts Search
-          lake build export-manifest
+          lake build export-manifest zsqrt2-hunter cert-emitter
           lake exe export-manifest --output manifest.json
 
       - name: Setup Node.js

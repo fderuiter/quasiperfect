@@ -319,6 +319,11 @@ jobs:
             exit 1
           fi
 
+      - name: Run ExportManifest MetaM Adversarial Gate Tests
+        run: |
+          set -euo pipefail
+          lake env lean -DwarningAsError=true Search/ExportManifest/Tests.lean
+
       - name: Export Build-Time Manifest & Enforce Axiom, TCB, and Literal Gates
         run: |
           set -euo pipefail
