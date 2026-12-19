@@ -410,6 +410,7 @@ def _paper_module_candidates(mod_file: str) -> tuple[str, ...]:
 _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
     {
         "NumberTheory/Basic.lean",
+        "NumberTheory/FactorCertSoundness.lean",
         "NumberTheory/PrimalityCert.lean",
         "NumberTheory/PrimalityCertSoundness.lean",
         "NumberTheory/ProductMinimization.lean",
@@ -434,14 +435,25 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
     }
 )
 
+_AUXILIARY_MANIFEST_PREFIXES: tuple[str, ...] = (
+    "QuasiperfectCerts/",
+    "Quasiperfect/Kernel/Core/",
+    "Quasiperfect/Kernel/Div3Omega8Core/",
+    "Quasiperfect/Kernel/Div3Omega8Verifier/",
+    "Quasiperfect/Kernel/FarkasLP/",
+    "Quasiperfect/Kernel/HagisCohenVerifier/",
+    "Quasiperfect/Kernel/ReflectiveCertSoundness/",
+    "Quasiperfect/Kernel/SecondLargestVerifier/",
+    "Quasiperfect/Kernel/SmoothnessStraddleVerifier/",
+    "Quasiperfect/Kernel/Soundness/",
+    "Quasiperfect/Kernel/SoundnessTests/",
+    "NumberTheory/ProductMinimization/",
+)
+
 
 def _is_auxiliary_manifest_module(mod_file: str) -> bool:
     """Return True for machine-generated certificate shards and internal helper modules."""
-    if mod_file.startswith("QuasiperfectCerts/"):
-        return True
-    if mod_file.startswith("Quasiperfect/Kernel/Soundness/"):
-        return True
-    if mod_file.startswith("NumberTheory/ProductMinimization/"):
+    if mod_file.startswith(_AUXILIARY_MANIFEST_PREFIXES):
         return True
     if re.fullmatch(r"Quasiperfect/HagisCohenCert\d+\.lean", mod_file):
         return True
