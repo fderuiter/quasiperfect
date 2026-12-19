@@ -419,6 +419,7 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
         "Quasiperfect/Basic.lean",
         "Quasiperfect/HagisCohen.lean",
         "Quasiperfect/Kernel/CompressionCore.lean",
+        "Quasiperfect/Kernel/Div15Omega20Core.lean",
         "Quasiperfect/Kernel/Div3Omega8Core.lean",
         "Quasiperfect/Kernel/HagisCohenCore.lean",
         "Quasiperfect/Kernel/HagisCohenVerifier.lean",

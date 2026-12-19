@@ -75,10 +75,10 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
 
   -- 4. Multiplicity bounds
   let bigOmegaUncond ←
-    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_20
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22
       (some `Nat.factorization) .unconditional
   let bigOmegaDiv15 ←
-    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_20_div_15
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_15
       (some `Nat.factorization) .div15
   let bigOmegaDiv3Not5 ←
     verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_3_not_div_5
@@ -122,10 +122,10 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
 
   -- 5. Divisor count bounds
   let tauUncond ←
-    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_8505
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_14175
       (some `Nat.divisors) .unconditional
   let tauDiv15 ←
-    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_8505_div_15
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_14175_div_15
       (some `Nat.divisors) .div15
   let tauDiv3Not5 ←
     verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_30375_div_3_not_div_5

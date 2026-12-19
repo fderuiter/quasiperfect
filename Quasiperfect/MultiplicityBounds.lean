@@ -11,6 +11,7 @@ import Quasiperfect.LagrangianMultiplicity
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Valuation
 import Quasiperfect.ValuationOrderCert
+import Quasiperfect.Kernel.Div15Omega20Verifier
 /-!
 # QPN Prime-Multiplicity and Divisor-Count Lower Bounds
 
@@ -32,7 +33,8 @@ for every quasiperfect number `N`:
    - `qpn_two_mul_add_one_bigOmega_ge_16_coprime_15`: `16 ≤ Ω(2N + 1)` when `gcd(N, 15) = 1`
    - `qpn_two_mul_add_one_bigOmega_ge_15_coprime_15`: `15 ≤ Ω(2N + 1)` when `gcd(N, 15) = 1` (corollary)
 3. **`Ω(N)` bounds**:
-   - `qpn_bigOmega_ge_20_div_15`: `20 ≤ Ω(N)` when `15 ∣ N`
+   - `qpn_bigOmega_ge_22_div_15`: `22 ≤ Ω(N)` when `15 ∣ N`
+   - `qpn_bigOmega_ge_20_div_15`: `20 ≤ Ω(N)` when `15 ∣ N` (corollary)
    - `qpn_bigOmega_ge_22_div_3_not_div_5`: `22 ≤ Ω(N)` when `3 ∣ N` and `¬(5 ∣ N)`
    - `qpn_bigOmega_ge_16_div_3`: `16 ≤ Ω(N)` when `3 ∣ N`
    - `qpn_bigOmega_ge_36_div_5_coprime_3`: `36 ≤ Ω(N)` when `gcd(N, 3) = 1` and `5 ∣ N`
@@ -41,10 +43,12 @@ for every quasiperfect number `N`:
    - `qpn_bigOmega_ge_84_coprime_15`: `84 ≤ Ω(N)` when `gcd(N, 15) = 1`
    - `qpn_bigOmega_ge_32_coprime_15`: `32 ≤ Ω(N)` when `gcd(N, 15) = 1` (corollary)
    - `qpn_bigOmega_ge_30_coprime_15`: `30 ≤ Ω(N)` when `gcd(N, 15) = 1` (corollary)
-   - `qpn_bigOmega_ge_20`: `20 ≤ Ω(N)` (unconditional)
+   - `qpn_bigOmega_ge_22`: `22 ≤ Ω(N)` (unconditional, in `MultiplicityBoundsCert`)
+   - `qpn_bigOmega_ge_20`: `20 ≤ Ω(N)` (unconditional corollary)
    - `qpn_bigOmega_ge_16`: `16 ≤ Ω(N)` (unconditional corollary)
 4. **`τ(N)` (`N.divisors.card`) bounds**:
-   - `qpn_tau_ge_8505_div_15`: `8505 ≤ τ(N)` when `15 ∣ N`
+   - `qpn_tau_ge_14175_div_15`: `14175 ≤ τ(N)` when `15 ∣ N`
+   - `qpn_tau_ge_8505_div_15`: `8505 ≤ τ(N)` when `15 ∣ N` (corollary)
    - `qpn_tau_ge_30375_div_3_not_div_5`: `30375 ≤ τ(N)` when `3 ∣ N` and `¬(5 ∣ N)`
    - `qpn_tau_ge_3645_div_3`: `3645 ≤ τ(N)` when `3 ∣ N`
    - `qpn_tau_ge_126413_div_5_coprime_3`: `126413 ≤ τ(N)` when `gcd(N, 3) = 1` and `5 ∣ N`
@@ -53,7 +57,8 @@ for every quasiperfect number `N`:
    - `qpn_tau_ge_342566866811_coprime_15`: `342566866811 ≤ τ(N)` when `gcd(N, 15) = 1`
    - `qpn_tau_ge_43046721_coprime_15`: `43046721 ≤ τ(N)` when `gcd(N, 15) = 1` (corollary)
    - `qpn_tau_ge_14348907_coprime_15`: `14348907 ≤ τ(N)` when `gcd(N, 15) = 1` (corollary)
-   - `qpn_tau_ge_8505`: `8505 ≤ τ(N)` (unconditional)
+   - `qpn_tau_ge_14175`: `14175 ≤ τ(N)` (unconditional, in `MultiplicityBoundsCert`)
+   - `qpn_tau_ge_8505`: `8505 ≤ τ(N)` (unconditional corollary)
    - `qpn_tau_ge_3645`: `3645 ≤ τ(N)` (unconditional corollary)
 -/
 
@@ -69,6 +74,7 @@ open UALBF.QPN.LagrangianMultiplicity
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.Valuation
 open UALBF.QPN.ValuationOrderCert
+open UALBF.QPN.Div15Omega20
 
 /-! ### Helper Lemmas -/
 
@@ -526,11 +532,50 @@ private lemma qpn_div_3_not_div_5_two_high_exp_of_omega_le_9 {N : ℕ}
 
 /-! ### Part 3: `Ω(N)` Bounds -/
 
-/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 20` (since `v_3(N) ≥ 4`, `v_5(N) ≥ 6`,
-    `v_p(N) ≥ 2` for all `p ∣ N`, and `ω(N) ≥ 7`, giving `4 + 6 + 5 * 2 = 20`). -/
+/-- Structural dichotomy for `15 ∣ N`: every quasiperfect number divisible by `15`
+    escapes the minimal 7-prime configuration (`ω = 7, v_3 = 4, v_5 = 6, v_p = 2`
+    for all five remaining primes), via `val_3_ne_4_imp_ge_12`, `val_5_ne_6_imp_ge_16`,
+    and the pure-kernel refutation `qpn_div15_omega20_refuted`. -/
+private lemma qpn_div_15_not_minimal_config {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    8 ≤ N.primeFactors.card ∨
+    12 ≤ N.factorization 3 ∨
+    16 ≤ N.factorization 5 ∨
+    ∃ p ∈ (N.primeFactors.erase 3).erase 5, 4 ≤ N.factorization p := by
+  by_contra hnone
+  push Not at hnone
+  obtain ⟨hcard_lt, hv3_lt, hv5_lt, hrest_lt⟩ := hnone
+  have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
+  have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
+  have h3_mem : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
+  have h5_mem : 5 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h5, h_qpn.1.ne'⟩
+  have h7 := qpn_hagis1982_omega_bound h_qpn
+  simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
+  have hcard : N.primeFactors.card = 7 := by omega
+  have hv3 : N.factorization 3 = 4 := by
+    by_contra hne
+    have := val_3_ne_4_imp_ge_12 h_qpn h3_mem hne
+    omega
+  have hv5 : N.factorization 5 = 6 := by
+    by_contra hne
+    have := val_5_ne_6_imp_ge_16 h_qpn h5_mem hne
+    omega
+  have hv_rest : ∀ p ∈ (N.primeFactors.erase 3).erase 5, N.factorization p = 2 := by
+    intro p hp
+    have hp_pf : p ∈ N.primeFactors := Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp)
+    have hge2 := qpn_factorization_ge_two h_qpn hp_pf
+    obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
+    have hlt4 := hrest_lt p hp
+    omega
+  exact qpn_div15_omega20_refuted h_qpn h3_mem h5_mem hcard hv3 hv5 hv_rest
+
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 22`.
+    Every subcase escaping the refuted minimal configuration `(ω = 7, v_3 = 4, v_5 = 6, v_p = 2)`
+    satisfies `Ω(N) ≥ min(4 + 6 + 6 * 2, 12 + 6 + 5 * 2, 4 + 16 + 5 * 2, 4 + 6 + 4 + 4 * 2) = 22`. -/
 @[ualbf_core_theorem]
-theorem qpn_bigOmega_ge_20_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
-    20 ≤ N.factorization.sum (fun _ k => k) := by
+theorem qpn_bigOmega_ge_22_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    22 ≤ N.factorization.sum (fun _ k => k) := by
   have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
   have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
   have h3_mem : 3 ∈ N.primeFactors :=
@@ -563,7 +608,35 @@ theorem qpn_bigOmega_ge_20_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15
           Finset.sum_le_sum fun p hp =>
             qpn_factorization_ge_two h_qpn
               (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp))
-  omega
+  rcases qpn_div_15_not_minimal_config h_qpn h15 with h8 | hv3_12 | hv5_16 | ⟨q, hqR, hvq4⟩
+  · have hR6 : 6 ≤ R.card := by
+      rw [Finset.card_erase_of_mem h5_mem_erase, Finset.card_erase_of_mem h3_mem]
+      omega
+    omega
+  · omega
+  · omega
+  · have hqR' : q ∈ R := hqR
+    have hq_split :
+        ∑ p ∈ R, N.factorization p = N.factorization q + ∑ p ∈ R.erase q, N.factorization p :=
+      (Finset.add_sum_erase R (fun p => N.factorization p) hqR').symm
+    have hRq_card : 4 ≤ (R.erase q).card := by
+      rw [Finset.card_erase_of_mem hqR']
+      omega
+    have h_rest_q : 2 * (R.erase q).card ≤ ∑ p ∈ R.erase q, N.factorization p := by
+      calc 2 * (R.erase q).card
+          = ∑ _p ∈ R.erase q, 2 := by simp [mul_comm]
+        _ ≤ ∑ p ∈ R.erase q, N.factorization p :=
+            Finset.sum_le_sum fun p hp =>
+              qpn_factorization_ge_two h_qpn
+                (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp)))
+    omega
+
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 20`
+    (backward-compatible corollary of `qpn_bigOmega_ge_22_div_15`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_20_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    20 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_22_div_15 h_qpn h15)
 
 /-- Branch `3 ∣ N` and `¬(5 ∣ N)`: `Ω(N) ≥ 22`.
     Uses `qpn_div_3_not_div_5_omega_ge_8` (`ω(N) ≥ 8`): if `ω(N) ≥ 10`, then
@@ -741,10 +814,12 @@ theorem qpn_bigOmega_ge_30_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-! ### Part 4: `τ(N)` (`N.divisors.card`) Bounds -/
 
-/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 8505 = 5 * 7 * 3^5`. -/
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 14175 = 5 * 7 * 5 * 3^4`.
+    Every subcase escaping the refuted minimal configuration `(ω = 7, v_3 = 4, v_5 = 6, v_p = 2)`
+    satisfies `τ(N) ≥ min(5 * 7 * 3^6, 13 * 7 * 3^5, 5 * 17 * 3^5, 5 * 7 * 5 * 3^4) = 14175`. -/
 @[ualbf_core_theorem]
-theorem qpn_tau_ge_8505_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
-    8505 ≤ N.divisors.card := by
+theorem qpn_tau_ge_14175_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    14175 ≤ N.divisors.card := by
   have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
   have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
   have h3_mem : 3 ∈ N.primeFactors :=
@@ -777,10 +852,50 @@ theorem qpn_tau_ge_8505_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 �
             have := qpn_factorization_ge_two h_qpn
               (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp))
             omega
-  have h_pow : 3 ^ 5 ≤ 3 ^ R.card := Nat.pow_le_pow_right (by omega) hR_card
-  have h_mul := Nat.mul_le_mul hv3 (Nat.mul_le_mul hv5 (le_trans h_pow h_rest))
-  norm_num at h_mul
-  exact h_mul
+  rcases qpn_div_15_not_minimal_config h_qpn h15 with h8 | hv3_12 | hv5_16 | ⟨q, hqR, hvq4⟩
+  · have hR6 : 6 ≤ R.card := by
+      rw [Finset.card_erase_of_mem h5_mem_erase, Finset.card_erase_of_mem h3_mem]
+      omega
+    have h_pow : 3 ^ 6 ≤ 3 ^ R.card := Nat.pow_le_pow_right (by omega) hR6
+    have h_mul := Nat.mul_le_mul hv3 (Nat.mul_le_mul hv5 (le_trans h_pow h_rest))
+    have h_le : 14175 ≤ 5 * (7 * 3 ^ 6) := by norm_num
+    exact le_trans h_le h_mul
+  · have hv3_13 : 13 ≤ N.factorization 3 + 1 := by omega
+    have h_pow : 3 ^ 5 ≤ 3 ^ R.card := Nat.pow_le_pow_right (by omega) hR_card
+    have h_mul := Nat.mul_le_mul hv3_13 (Nat.mul_le_mul hv5 (le_trans h_pow h_rest))
+    have h_le : 14175 ≤ 13 * (7 * 3 ^ 5) := by norm_num
+    exact le_trans h_le h_mul
+  · have hv5_17 : 17 ≤ N.factorization 5 + 1 := by omega
+    have h_pow : 3 ^ 5 ≤ 3 ^ R.card := Nat.pow_le_pow_right (by omega) hR_card
+    have h_mul := Nat.mul_le_mul hv3 (Nat.mul_le_mul hv5_17 (le_trans h_pow h_rest))
+    have h_le : 14175 ≤ 5 * (17 * 3 ^ 5) := by norm_num
+    exact le_trans h_le h_mul
+  · have hqR' : q ∈ R := hqR
+    rw [← Finset.mul_prod_erase R (fun p => N.factorization p + 1) hqR']
+    have hvq5 : 5 ≤ N.factorization q + 1 := by omega
+    have hRq_card : 4 ≤ (R.erase q).card := by
+      rw [Finset.card_erase_of_mem hqR']
+      omega
+    have h_rest_q : 3 ^ (R.erase q).card ≤ ∏ p ∈ R.erase q, (N.factorization p + 1) := by
+      calc 3 ^ (R.erase q).card
+          = ∏ _p ∈ R.erase q, 3 := by simp
+        _ ≤ ∏ p ∈ R.erase q, (N.factorization p + 1) :=
+            Finset.prod_le_prod' fun p hp => by
+              have := qpn_factorization_ge_two h_qpn
+                (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp)))
+              omega
+    have h_pow : 3 ^ 4 ≤ 3 ^ (R.erase q).card := Nat.pow_le_pow_right (by omega) hRq_card
+    have h_mul :=
+      Nat.mul_le_mul hv3 (Nat.mul_le_mul hv5 (Nat.mul_le_mul hvq5 (le_trans h_pow h_rest_q)))
+    norm_num at h_mul
+    exact h_mul
+
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 8505 = 5 * 7 * 3^5`
+    (backward-compatible corollary of `qpn_tau_ge_14175_div_15`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_8505_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    8505 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_14175_div_15 h_qpn h15)
 
 /-- Branch `3 ∣ N` and `¬(5 ∣ N)`: `τ(N) ≥ 30375 = 5 * 5 * 5 * 3^5`.
     If `ω(N) ≥ 10`, `τ(N) ≥ 5 * 3^9 = 98415 ≥ 30375`; if `ω(N) ∈ {8, 9}`,

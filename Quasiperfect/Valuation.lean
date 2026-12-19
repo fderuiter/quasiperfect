@@ -700,4 +700,23 @@ theorem val_5_mod_120 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N.primeF
     (by dsimp only; omega) (by dsimp only; omega) (by dsimp only; omega)
   simpa using hmem
 
+/-- If `3 ∣ N` and `v_3(N) ≠ 4`, then `v_3(N) ≥ 12` (direct consequence of `val_3_ge_4`
+    and `val_3_mod_12`). -/
+@[ualbf_core_theorem]
+theorem val_3_ne_4_imp_ge_12 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3 : 3 ∈ N.primeFactors)
+    (hne : N.factorization 3 ≠ 4) : 12 ≤ N.factorization 3 := by
+  have h4 := val_3_ge_4 h_qpn h_3
+  have h12 := val_3_mod_12 h_qpn h_3
+  omega
+
+/-- If `5 ∣ N` and `v_5(N) ≠ 6`, then `v_5(N) ≥ 16` (direct consequence of `val_5_ge_6`
+    and `val_5_mod_120`). -/
+@[ualbf_core_theorem]
+theorem val_5_ne_6_imp_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N.primeFactors)
+    (hne : N.factorization 5 ≠ 6) : 16 ≤ N.factorization 5 := by
+  have h6 := val_5_ge_6 h_qpn h_5
+  have h120 := val_5_mod_120 h_qpn h_5
+  simp only [Finset.mem_insert, Finset.mem_singleton] at h120
+  omega
+
 end UALBF.QPN.Valuation

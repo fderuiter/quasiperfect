@@ -32,6 +32,8 @@ import Quasiperfect.Kernel.Core
 import Quasiperfect.Kernel.Core.Context
 import Quasiperfect.Kernel.Core.Leaves
 import Quasiperfect.Kernel.Core.Tree
+import Quasiperfect.Kernel.Div15Omega20Core
+import Quasiperfect.Kernel.Div15Omega20Verifier
 import Quasiperfect.Kernel.Div3Omega8Core
 import Quasiperfect.Kernel.Div3Omega8Core.Leaves
 import Quasiperfect.Kernel.Div3Omega8Verifier
