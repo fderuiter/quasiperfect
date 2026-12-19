@@ -67,19 +67,23 @@ def noDivisorFrom (n d : Nat) : Nat → Bool
       (cond (Nat.beq (Nat.mod n d) 0) false
         (noDivisorFrom n (Nat.add d 1) fuel))
 
+/-- Upper threshold below which deterministic binary-tree trial division is used (`1026^2`). -/
+abbrev TRIAL_DIV_THRESHOLD : Nat :=
+  Nat.mul 1026 1026
+
 /-- Total computable primality test for `Nat` using binary-tree divisor checks
     for `q < 1026 * 1026` and pure `Init` fallback for larger inputs. -/
 def isPrimeBool (q : Nat) : Bool :=
   cond (Nat.ble q 1) false
     (cond (Nat.beq q 2) true
-      (cond (Nat.blt q (Nat.mul 1026 1026))
+      (cond (Nat.blt q TRIAL_DIV_THRESHOLD)
         (noDivRange q 10 2)
         (noDivisorFrom q 2 q)))
 
 /-- Fast binary-tree trial-division primality check strictly below `1026^2`. -/
 def isPrimeSmall (n : Nat) : Bool :=
   cond (Nat.blt n 2) false
-    (cond (Nat.blt n (Nat.mul 1026 1026))
+    (cond (Nat.blt n TRIAL_DIV_THRESHOLD)
       (noDivRange n 10 2)
       false)
 

@@ -29,14 +29,11 @@ open UALBF.QPN.SmoothnessStraddle
 
 /-! ### Part 1: Finite `P`-Interval Candidate & Straddle Trees -/
 
-/-- Pure-kernel refutation certificate for a single odd candidate `P ∈ [pLo, pHi]`:
-    - `composite d`: `d` is a nontrivial divisor (`1 < d < P ∧ P % d = 0`), ruling out `P.Prime`.
-    - `primeRefute eP wits tree`: advances `v_P(N)` from `minExpFor has3 P` to `eP` using
-      `checkExpGap` over `P :: chosen`, then refutes `S ∪ {P}` using `checkStraddle`. -/
-inductive PCandidateCert where
-  | composite (d : Nat) : PCandidateCert
-  | primeRefute (eP : Nat) (wits : List ExpWitness) (tree : StraddleTree) : PCandidateCert
-deriving Repr
+/-- Unified `PCandidateNode RefutationTree` alias for finite `P`-interval candidates. -/
+abbrev PCandidateCert := UALBF.Kernel.PCandidateNode UALBF.Kernel.RefutationTree
+abbrev PCandidateCert.composite : Nat → PCandidateCert := UALBF.Kernel.PCandidateNode.composite
+abbrev PCandidateCert.primeRefute : Nat → List ExpWitness → StraddleTree → PCandidateCert :=
+  UALBF.Kernel.PCandidateNode.primeRefute
 
 /-- Verifies a refutation certificate for a single odd integer `P ≥ 97`. -/
 def checkPCandidate (has3 : Bool) (chosen : List Nat) (entries : List Entry) (fuel : Nat)
@@ -60,31 +57,29 @@ def checkPInterval (has3 : Bool) (chosen : List Nat) (entries : List Entry) (fue
     checkPCandidate has3 chosen entries fuel cur c &&
     checkPInterval has3 chosen entries fuel (Nat.add cur 2) pHi cs
 
-/-- Recursive exponent-straddling refutation tree for the small-prime cofactor `S = N.primeFactors \ {P}`:
-    - `starve`: `uNum / uDen ≤ 192 / 97` (contradicting `σ(N_small) / N_small > 192 / 97`),
-    - `overflow`: `2 ≤ lNum / lDen` (contradicting `σ(N_small) / N_small < 2`),
-    - `pInterval pCands`: traps `P` into `[pLo, pHi]` and refutes every odd integer in `[pLo, pHi]`,
-    - `split`: splits an unfixed prime `p ∈ S` into `v_p = e` vs `v_p ≥ nextE`. -/
-inductive SecondLargestTree where
-  | starve : SecondLargestTree
-  | overflow : SecondLargestTree
-  | pInterval (pCands : List PCandidateCert) : SecondLargestTree
-  | split (idx : Nat) (nextE : Nat) (gapWits : List ExpWitness)
-      (loFixed : SecondLargestTree) (hiGe : SecondLargestTree) : SecondLargestTree
-deriving Repr
+/-- Unified `RefutationTree` alias for second-largest cofactor refutation trees. -/
+abbrev SecondLargestTree := UALBF.Kernel.RefutationTree
+
+abbrev SecondLargestTree.starve : SecondLargestTree := .leaf .secondLargestStarve
+abbrev SecondLargestTree.overflow : SecondLargestTree := .leaf .secondLargestOverflow
+abbrev SecondLargestTree.pInterval (pCands : List PCandidateCert) : SecondLargestTree :=
+  UALBF.Kernel.RefutationTree.pInterval pCands
+abbrev SecondLargestTree.split (idx nextE : Nat) (gapWits : List ExpWitness)
+    (loFixed hiGe : SecondLargestTree) : SecondLargestTree :=
+  .splitExpGap idx nextE gapWits loFixed hiGe
 
 /-- Pure-kernel checker for `SecondLargestTree` over `entries` representing `S = N.primeFactors \ {P}`. -/
 def checkSecondLargestTree (has3 : Bool) (chosen : List Nat) (entries : List Entry) :
     Nat → SecondLargestTree → Bool
   | 0, _ => false
-  | _ + 1, .starve =>
-    Nat.ble (Nat.mul 97 (uNumOfFast entries)) (Nat.mul 192 (uDenOf entries))
-  | _ + 1, .overflow =>
-    Nat.ble (Nat.mul 2 (lDenOf entries)) (lNumOfFast entries)
+  | _ + 1, .leaf .secondLargestStarve =>
+    Nat.ble (Nat.mul 97 (uNumOf entries)) (Nat.mul 192 (uDenOf entries))
+  | _ + 1, .leaf .secondLargestOverflow =>
+    Nat.ble (Nat.mul 2 (lDenOf entries)) (lNumOf entries)
   | fuel + 1, .pInterval pCands =>
-    let lN := lNumOfFast entries
+    let lN := lNumOf entries
     let lD := lDenOf entries
-    let uN := uNumOfFast entries
+    let uN := uNumOf entries
     let uD := uDenOf entries
     let twoLD := Nat.mul 2 lD
     let twoUD := Nat.mul 2 uD
@@ -96,7 +91,7 @@ def checkSecondLargestTree (has3 : Bool) (chosen : List Nat) (entries : List Ent
      let pHi := Nat.div (Nat.sub twoUD 1) (Nat.sub twoUD uN)
      let startOdd := cond (Nat.beq (Nat.mod pLo 2) 0) (Nat.add pLo 1) pLo
      checkPInterval has3 chosen entries fuel startOdd pHi pCands)
-  | fuel + 1, .split idx nextE gapWits loFixed hiGe =>
+  | fuel + 1, .splitExpGap idx nextE gapWits loFixed hiGe =>
     match getEntry? idx entries with
     | none => false
     | some ent =>
@@ -105,6 +100,7 @@ def checkSecondLargestTree (has3 : Bool) (chosen : List Nat) (entries : List Ent
          checkExpGap has3 chosen ent.p (Nat.add ent.e 2) nextE gapWits &&
          checkSecondLargestTree has3 chosen (updateEntry idx ent.e true entries) fuel loFixed &&
          checkSecondLargestTree has3 chosen (updateEntry idx nextE false entries) fuel hiGe)
+  | _ + 1, _ => false
 
 /-! ### Part 2: Subset Certificate and Reflective DFS Verifier -/
 

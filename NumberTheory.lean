@@ -8,6 +8,7 @@ import NumberTheory.Basic
 import NumberTheory.Cyclotomic
 import NumberTheory.DiophantinePower
 import NumberTheory.EulerProduct
+import NumberTheory.FactorCertSoundness
 import NumberTheory.Ljunggren
 import NumberTheory.MultiplicativeOrder
 import NumberTheory.PrimalityCert

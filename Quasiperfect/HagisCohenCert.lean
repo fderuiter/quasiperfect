@@ -78,7 +78,7 @@ private lemma verifyCert_splitExp_ok {fuel idx eNext : Nat} {wits : List (Nat ×
     (hEq : verifyCert fuel cEq (updateEntry idx x.e true es) lastP rem = true)
     (hGe : verifyCert fuel cGe (updateEntry idx eNext false es) lastP rem = true) :
     verifyCert (fuel + 1) (Cert.splitExp idx eNext wits cEq cGe) es lastP rem = true := by
-  simp only [verifyCert]
+  simp only [verifyCert, verifyCertWithCeiling] at hEq hGe ⊢
   rw [hget]
   dsimp only
   rw [hhead, hEq, hGe]
@@ -94,8 +94,9 @@ private lemma verifyCert_branchNext_ok {fuel T lastP rem : Nat}
     (hps : verifyBranchList (verifyCert fuel) ps es lastP T rem = true)
     (htail : verifyCert fuel cTail es (Nat.sub T 1) rem = true) :
     verifyCert (fuel + 1) (Cert.branchNext ps T cTail) es lastP rem = true := by
-  simp only [verifyCert]
-  rw [hmap, hhead, hcomp, hps, htail]
+  simp only [verifyCert, verifyCertWithCeiling] at hps htail ⊢
+  have hps' : verifyBranchList (verifyCertWithCeiling 0 0 fuel) ps es lastP T rem = true := hps
+  rw [hmap, hhead, hcomp, hps', htail]
   rfl
 
 
