@@ -166,26 +166,61 @@ function discoverFfiFiles(_leanProofsDir: string): Set<string> {
   return new Set<string>();
 }
 
+function collectSubmoduleFiles(
+  leanProofsDir: string,
+  dirRel: string,
+  parentFacade: string,
+  grouped: Map<string, string>,
+): void {
+  const fullDir = path.join(leanProofsDir, dirRel);
+  if (!fs.existsSync(fullDir)) {
+    return;
+  }
+  for (const entry of fs.readdirSync(fullDir, { withFileTypes: true })) {
+    const childRel = `${dirRel}/${entry.name}`;
+    if (entry.isDirectory()) {
+      collectSubmoduleFiles(leanProofsDir, childRel, parentFacade, grouped);
+    } else if (entry.isFile() && entry.name.endsWith('.lean')) {
+      grouped.set(childRel, parentFacade);
+    }
+  }
+}
+
 function discoverGroupedShardFiles(leanProofsDir: string): Map<string, string> {
   const grouped = new Map<string, string>();
   const certsDir = path.join(leanProofsDir, 'QuasiperfectCerts');
-  if (!fs.existsSync(certsDir)) {
-    return grouped;
-  }
-  for (const entry of fs.readdirSync(certsDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith('.lean')) continue;
-    const relFile = `QuasiperfectCerts/${entry.name}`;
-    const match = relFile.match(CERT_SHARD_RE);
-    if (!match) continue;
-    const stem = match[1];
-    const assemblyFile = `${stem}Assembly.lean`;
-    const certFile = `${stem}.lean`;
-    if (fs.existsSync(path.join(leanProofsDir, assemblyFile))) {
-      grouped.set(relFile, assemblyFile);
-    } else if (fs.existsSync(path.join(leanProofsDir, certFile))) {
-      grouped.set(relFile, certFile);
+  if (fs.existsSync(certsDir)) {
+    for (const entry of fs.readdirSync(certsDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.lean')) continue;
+      const relFile = `QuasiperfectCerts/${entry.name}`;
+      const match = relFile.match(CERT_SHARD_RE);
+      if (!match) continue;
+      const stem = match[1];
+      const assemblyFile = `${stem}Assembly.lean`;
+      const certFile = `${stem}.lean`;
+      if (fs.existsSync(path.join(leanProofsDir, assemblyFile))) {
+        grouped.set(relFile, assemblyFile);
+      } else if (fs.existsSync(path.join(leanProofsDir, certFile))) {
+        grouped.set(relFile, certFile);
+      }
     }
   }
+
+  // Group decomposed internal helper submodules under their parent facade file
+  // (e.g., Quasiperfect/Kernel/Soundness/**/*.lean -> Quasiperfect/Kernel/Soundness.lean)
+  // whenever the parent facade file exists on disk.
+  for (const baseDir of ['NumberTheory', 'Quasiperfect/Kernel']) {
+    const absBase = path.join(leanProofsDir, baseDir);
+    if (!fs.existsSync(absBase)) continue;
+    for (const entry of fs.readdirSync(absBase, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const parentFacade = `${baseDir}/${entry.name}.lean`;
+      if (fs.existsSync(path.join(leanProofsDir, parentFacade))) {
+        collectSubmoduleFiles(leanProofsDir, `${baseDir}/${entry.name}`, parentFacade, grouped);
+      }
+    }
+  }
+
   return grouped;
 }
 
