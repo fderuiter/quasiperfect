@@ -438,20 +438,25 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     build_block = content[build_idx:deploy_idx]
     deploy_block = content[deploy_idx:]
 
-    # build job must gate workflow_dispatch on refs/heads/main and workflow_run on successful non-PR main runs from this repo
+    # build job must gate workflow_dispatch on refs/heads/main and workflow_run on completed (success|failure) non-PR/non-schedule main runs from this repo
     dispatch_main_guard = (
         "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
     )
     assert dispatch_main_guard in build_block
-    assert "github.event.workflow_run.conclusion == 'success'" in build_block
+    assert (
+        "(github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')"
+        in build_block
+    )
     assert "github.event.workflow_run.event != 'pull_request'" in build_block
+    assert "github.event.workflow_run.event != 'pull_request_target'" in build_block
+    assert "github.event.workflow_run.event != 'schedule'" in build_block
     assert "github.event.workflow_run.head_branch == 'main'" in build_block
     assert (
         "github.event.workflow_run.head_repository.full_name == github.repository"
         in build_block
     )
 
-    # Semantically verify both build.if and deploy.if allow workflow_dispatch on main and reject non-main refs
+    # Semantically verify both build.if and deploy.if for workflow_dispatch and workflow_run edge cases
     pages_doc = _load_workflow_yaml(workflow_path)
     build_if = str(pages_doc["jobs"]["build"]["if"])
     deploy_if = str(pages_doc["jobs"]["deploy"]["if"])
@@ -487,6 +492,59 @@ def test_pages_workflow_checksums_and_provenance() -> None:
         is False
     )
 
+    base_wf_run_ctx: dict[str, Any] = {
+        "github.event_name": "workflow_run",
+        "github.ref": "refs/heads/main",
+        "github.repository": "fderuiter/quasiperfect",
+        "github.event.workflow_run.conclusion": "success",
+        "github.event.workflow_run.event": "push",
+        "github.event.workflow_run.head_branch": "main",
+        "github.event.workflow_run.head_repository.full_name": "fderuiter/quasiperfect",
+        "needs.build.outputs.should_deploy": "true",
+    }
+    for allowed_conclusion in ("success", "failure"):
+        ctx = {
+            **base_wf_run_ctx,
+            "github.event.workflow_run.conclusion": allowed_conclusion,
+        }
+        assert _eval_gha_expr(build_if, ctx) is True
+        assert _eval_gha_expr(deploy_if, ctx) is True
+    for blocked_conclusion in ("cancelled", "timed_out", "skipped", "neutral"):
+        ctx = {
+            **base_wf_run_ctx,
+            "github.event.workflow_run.conclusion": blocked_conclusion,
+        }
+        assert _eval_gha_expr(build_if, ctx) is False
+        assert _eval_gha_expr(deploy_if, ctx) is False
+    for blocked_event in ("schedule", "pull_request", "pull_request_target"):
+        ctx = {**base_wf_run_ctx, "github.event.workflow_run.event": blocked_event}
+        assert _eval_gha_expr(build_if, ctx) is False
+        assert _eval_gha_expr(deploy_if, ctx) is False
+    assert (
+        _eval_gha_expr(
+            build_if,
+            {**base_wf_run_ctx, "github.event.workflow_run.head_branch": "feature"},
+        )
+        is False
+    )
+    assert (
+        _eval_gha_expr(
+            build_if,
+            {
+                **base_wf_run_ctx,
+                "github.event.workflow_run.head_repository.full_name": "attacker/quasiperfect",
+            },
+        )
+        is False
+    )
+    assert (
+        _eval_gha_expr(
+            deploy_if,
+            {**base_wf_run_ctx, "needs.build.outputs.should_deploy": "false"},
+        )
+        is False
+    )
+
     # build job must declare least-privilege job-scoped permissions for attestation and artifact download
     build_perm_match = re.search(
         r"^    permissions:\n((?:      [^\n]+\n)+)", build_block, flags=re.MULTILINE
@@ -501,25 +559,53 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "pages: write" not in build_perm_block
     assert "actions: write" not in build_perm_block
 
-    # workflow_run path checks upstream artifacts, resolves counterpart artifacts on single-surface pushes,
-    # downloads static-site and compiled-paper via SHA-pinned action using resolved run IDs, and verifies checksums
+    # Freshness guard runs before check-artifacts on workflow_run without checking out the repository
     assert "outputs:\n      should_deploy:" in build_block
-    assert "- name: Check Upstream CI Artifacts\n" in build_block
+    assert (
+        "steps.check-freshness.outputs.is_fresh == 'true' && steps.check-artifacts.outputs.has_artifacts == 'true'"
+        in build_block
+    )
+    freshness_idx = build_block.index("- name: Skip Stale Workflow Run\n")
+    check_artifacts_idx = build_block.index("- name: Check Upstream CI Artifacts\n")
+    checkout_idx = build_block.index("- name: Checkout Repository\n")
+    assert freshness_idx < check_artifacts_idx < checkout_idx
+    wf_run_segment = build_block[:checkout_idx]
+    assert "actions/checkout" not in wf_run_segment
+    assert "id: check-freshness\n" in build_block
+    assert (
+        "gh api \"repos/${REPO}/git/ref/heads/main\" --jq '.object.sha'" in build_block
+    )
+    assert 'echo "is_fresh=false" >> "$GITHUB_OUTPUT"' in build_block
+    assert 'echo "is_fresh=true" >> "$GITHUB_OUTPUT"' in build_block
+
+    # workflow_run path verifies publication-gate via paginated jobs API, resolves counterpart artifacts,
+    # downloads static-site and compiled-paper via SHA-pinned action using resolved run IDs, and verifies checksums
     assert "id: check-artifacts\n" in build_block
+    assert (
+        "if: github.event_name == 'workflow_run' && steps.check-freshness.outputs.is_fresh == 'true'"
+        in build_block
+    )
     assert "RUN_SHA: ${{ github.event.workflow_run.head_sha }}" in build_block
     assert "WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}" in build_block
+    assert (
+        'gh api --paginate --slurp "repos/${REPO}/actions/runs/${target_run_id}/jobs?per_page=100"'
+        in build_block
+    )
+    assert '(.name == "Publication Gate" or .name == "publication-gate")' in build_block
     assert 'select(.name == "static-site" and .expired == false)' in build_block
     assert 'select(.name == "compiled-paper" and .expired == false)' in build_block
     assert 'echo "has_artifacts=false" >> "$GITHUB_OUTPUT"' in build_block
     assert 'echo "site_run_id=${SITE_RUN_ID}"' in build_block
     assert 'echo "paper_run_id=${PAPER_RUN_ID}"' in build_block
     assert (
-        "actions/workflows/${WORKFLOW_ID}/runs?branch=main&status=success&per_page=100"
+        "actions/workflows/${WORKFLOW_ID}/runs?branch=main&status=completed&per_page=100"
         in build_block
     )
     assert 'and .name == "Unified Publication & Verification Build"' in build_block
-    assert 'and .conclusion == "success"' in build_block
+    assert 'and (.conclusion == "success" or .conclusion == "failure")' in build_block
     assert 'and .event != "pull_request"' in build_block
+    assert 'and .event != "pull_request_target"' in build_block
+    assert 'and .event != "schedule"' in build_block
     assert 'and .head_branch == "main"' in build_block
     assert 'and (.head_repository.full_name // "") == $repo' in build_block
     assert "GITHUB_STEP_SUMMARY" in build_block
@@ -529,7 +615,7 @@ def test_pages_workflow_checksums_and_provenance() -> None:
         == 2
     )
     assert (
-        "if: github.event_name == 'workflow_run' && steps.check-artifacts.outputs.has_artifacts == 'true'"
+        "if: github.event_name == 'workflow_run' && steps.check-freshness.outputs.is_fresh == 'true' && steps.check-artifacts.outputs.has_artifacts == 'true'"
         in build_block
     )
     assert "name: static-site" in build_block
@@ -552,6 +638,11 @@ def test_pages_workflow_checksums_and_provenance() -> None:
         r"- name: Verify Social Preview SVG Against Build-Time Manifest\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Install Biome\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Build and Check Static Site\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Run Site-Audit Biome Formatting & Linting\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Cache Playwright Browsers\n        id: playwright-cache\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Install Locked Frontend Audit Dependencies\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Run Playwright WCAG 2\.1 AA, Keyboard & Reduced-Motion Audits\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Run Lighthouse CI Budgets \(3 runs / median\)\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Setup Python\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Run Paper Sync & Compliance Checks\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Generate Publication-Mode Telemetry Macros\n        if: github\.event_name == 'workflow_dispatch'",
@@ -576,8 +667,10 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert len(re.findall(r'if \[ "\$status" -ne 2 \]; then', build_block)) == 2
     assert "lake exe export-manifest --output manifest.json" in build_block
 
-    # Frontend verification: social preview SVG check, SHA-pinned Biome, lint, typecheck, build, check, and check:static
+    # Frontend verification: social preview SVG check, SHA-pinned Biome, lint, typecheck, build, check, check:static,
+    # plus Playwright browser cache, a11y, and Lighthouse parity on workflow_dispatch
     assert "uses: ./.github/actions/setup-node" in build_block
+    assert "site-audit/package-lock.json" in build_block
     assert "node scripts/capture-readme-assets.ts --check-svg-only" in build_block
     assert re.search(r"uses: taiki-e/install-action@[0-9a-f]{40}", build_block)
     assert "tool: biome@2.5.0" in build_block
@@ -588,8 +681,13 @@ def test_pages_workflow_checksums_and_provenance() -> None:
         "npm run build",
         "npm run check",
         "npm run check:static",
+        "npm run test:a11y",
+        "npm run test:lighthouse",
     ):
         assert site_cmd in build_block
+    assert "path: ~/.cache/ms-playwright" in build_block
+    assert "npx playwright install --with-deps chromium" in build_block
+    assert "npx playwright install-deps chromium" in build_block
 
     # Paper verification: Python dev dependencies, make check-paper, and validate_paper.py before ingest_cert.py and latex-action
     assert "uses: ./.github/actions/setup-python" in build_block
@@ -609,25 +707,34 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert check_paper_idx < ingest_idx < latex_idx
     assert validate_paper_idx < ingest_idx < latex_idx
 
-    # SHA256SUMS step must run after assembling/bundling main.pdf and before uploading Pages artifact
+    # Playwright/Lighthouse, assembling/bundling main.pdf, SHA256SUMS, attestation, and Pages upload ordering
     assemble_idx = build_block.index(
         "cp artifacts/compiled-paper/main.pdf _site/main.pdf"
     )
+    a11y_idx = build_block.index("npm run test:a11y")
+    lighthouse_idx = build_block.index("npm run test:lighthouse")
     copy_pdf_idx = build_block.index("cp ualbf-project/paper/main.pdf _site/main.pdf")
     checksum_idx = build_block.index("SHA256SUMS")
     upload_idx = build_block.index("actions/upload-pages-artifact@")
-    assert assemble_idx < copy_pdf_idx < checksum_idx < upload_idx
+    assert (
+        assemble_idx
+        < a11y_idx
+        < lighthouse_idx
+        < copy_pdf_idx
+        < checksum_idx
+        < upload_idx
+    )
 
-    # Deterministic sorted checksum generation excluding SHA256SUMS itself
+    # Deterministic sorted checksum generation excluding SHA256SUMS itself, gated on dispatch or fresh workflow_run
     assert "LC_ALL=C sort" in build_block
     assert "! -path './SHA256SUMS'" in build_block
     assert "sha256sum" in build_block
     assert "> SHA256SUMS" in build_block
 
-    # SHA-pinned provenance attestation gated on non-PR events and available artifacts
+    # SHA-pinned provenance attestation restricted strictly to workflow_dispatch (never re-sign workflow_run artifacts)
     attest_match = re.search(
         r"- name:[^\n]*Attest[^\n]*\n"
-        r"        if: github\.event_name != 'pull_request'[^\n]*\n"
+        r"        if: github\.event_name == 'workflow_dispatch'\n"
         r"        uses: actions/attest-build-provenance@[0-9a-f]{40}",
         build_block,
     )
@@ -641,7 +748,11 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "needs: build" in deploy_block
     assert "needs.build.outputs.should_deploy == 'true'" in deploy_block
     assert dispatch_main_guard in deploy_block
-    assert "github.event.workflow_run.conclusion == 'success'" in deploy_block
+    assert (
+        "(github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')"
+        in deploy_block
+    )
+    assert "github.event.workflow_run.event != 'schedule'" in deploy_block
     assert (
         "github.event.workflow_run.head_repository.full_name == github.repository"
         in deploy_block
@@ -652,23 +763,158 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "actions/deploy-pages@" in deploy_block
 
 
-def _extract_pages_check_artifacts_script() -> str:
-    """Extract the embedded bash script from pages.yml's Check Upstream CI Artifacts step."""
+def _extract_pages_step_script(step_id: str) -> str:
+    """Extract the embedded bash script from a step in pages.yml's build job."""
     doc = _load_workflow_yaml(WORKFLOWS_DIR / "pages.yml")
     steps = doc["jobs"]["build"]["steps"]
     for step in steps:
-        if isinstance(step, dict) and step.get("id") == "check-artifacts":
+        if isinstance(step, dict) and step.get("id") == step_id:
             run_script = step.get("run")
             assert isinstance(run_script, str)
             return run_script
-    raise AssertionError("Could not locate check-artifacts step in pages.yml")
+    raise AssertionError(f"Could not locate {step_id} step in pages.yml")
+
+
+def test_pages_workflow_check_freshness_script(tmp_path: Path) -> None:
+    """Verify Skip Stale Workflow Run handles fresh main tip, stale main tip, invalid SHA, and API errors."""
+    script = _extract_pages_step_script("check-freshness")
+    repo = "fderuiter/quasiperfect"
+    sha_a = "a" * 40
+    sha_b = "b" * 40
+
+    def run_freshness(
+        *,
+        case_name: str,
+        workflow_run_sha: str,
+        mock_stdout: str,
+        mock_returncode: int = 0,
+    ) -> tuple[subprocess.CompletedProcess[str], dict[str, str], str]:
+        case_dir = tmp_path / case_name
+        case_dir.mkdir(parents=True, exist_ok=True)
+        bin_dir = case_dir / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        github_output = case_dir / "github_output.txt"
+        github_summary = case_dir / "github_summary.md"
+        github_output.write_text("", encoding="utf-8")
+        github_summary.write_text("", encoding="utf-8")
+
+        mock_gh = bin_dir / "gh"
+        mock_gh.write_text(
+            textwrap.dedent(
+                f"""\
+                #!/usr/bin/env python3
+                import sys
+                args = sys.argv[1:]
+                assert args[0] == "api", f"unexpected gh command: {{args}}"
+                assert "repos/{repo}/git/ref/heads/main" in args, f"unexpected endpoint: {{args}}"
+                if {mock_returncode} != 0:
+                    print("API error", file=sys.stderr)
+                    sys.exit({mock_returncode})
+                print({mock_stdout!r})
+                """
+            ),
+            encoding="utf-8",
+        )
+        mock_gh.chmod(0o755)
+
+        env = {
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "GH_TOKEN": "test-token",
+            "REPO": repo,
+            "WORKFLOW_RUN_SHA": workflow_run_sha,
+            "GITHUB_OUTPUT": str(github_output),
+            "GITHUB_STEP_SUMMARY": str(github_summary),
+        }
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        outputs: dict[str, str] = {}
+        for line in github_output.read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                outputs[k] = v
+        summary = github_summary.read_text(encoding="utf-8")
+        return proc, outputs, summary
+
+    # 1. Fresh main tip: workflow_run.head_sha matches refs/heads/main
+    proc, outputs, summary = run_freshness(
+        case_name="fresh",
+        workflow_run_sha=sha_a,
+        mock_stdout=sha_a,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {"is_fresh": "true"}
+    assert summary == ""
+
+    # 2. Stale main tip: main has advanced past workflow_run.head_sha
+    proc, outputs, summary = run_freshness(
+        case_name="stale",
+        workflow_run_sha=sha_a,
+        mock_stdout=sha_b,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {"is_fresh": "false"}
+    assert "Stale Run" in summary
+    assert sha_a in summary and sha_b in summary
+
+    # 3. API error: fails closed with non-zero exit
+    proc, outputs, _ = run_freshness(
+        case_name="api_error",
+        workflow_run_sha=sha_a,
+        mock_stdout="",
+        mock_returncode=1,
+    )
+    assert proc.returncode != 0
+    assert outputs.get("is_fresh") != "true"
+
+    # 4. Invalid SHA returned by API: fails closed with non-zero exit
+    proc, outputs, _ = run_freshness(
+        case_name="invalid_sha",
+        workflow_run_sha=sha_a,
+        mock_stdout="not-a-sha",
+    )
+    assert proc.returncode != 0
+    assert outputs.get("is_fresh") != "true"
 
 
 def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
-    """Verify Check Upstream CI Artifacts handles dual-artifact, single-surface fallback, zero-artifact skip, and missing-counterpart failure."""
-    script = _extract_pages_check_artifacts_script()
+    """Verify Check Upstream CI Artifacts enforces publication-gate, handles dual-artifact, single-surface fallback, zero-artifact skip, and fail-closed errors."""
+    script = _extract_pages_step_script("check-artifacts")
     repo = "fderuiter/quasiperfect"
     workflow_id = "424242"
+
+    def passing_gate_jobs() -> list[list[dict[str, Any]]]:
+        return [
+            [
+                {
+                    "name": "Verify Lean 4 Proofs & Axioms",
+                    "status": "completed",
+                    "conclusion": "success",
+                }
+            ],
+            [
+                {
+                    "name": "Publication Gate",
+                    "status": "completed",
+                    "conclusion": "success",
+                }
+            ],
+        ]
+
+    def failing_gate_jobs() -> list[list[dict[str, Any]]]:
+        return [
+            [
+                {
+                    "name": "Publication Gate",
+                    "status": "completed",
+                    "conclusion": "failure",
+                }
+            ],
+        ]
 
     def run_check(
         *,
@@ -676,6 +922,8 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
         run_id: str,
         run_sha: str,
         artifacts_by_run: dict[str, list[dict[str, Any]]],
+        jobs_pages_by_run: dict[str, list[list[dict[str, Any]]]] | None = None,
+        jobs_error_runs: set[str] | None = None,
         workflow_runs_pages: dict[int, list[dict[str, Any]]] | None = None,
     ) -> tuple[subprocess.CompletedProcess[str], dict[str, str], str, list[str]]:
         case_dir = tmp_path / case_name
@@ -689,10 +937,16 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
         github_output.write_text("", encoding="utf-8")
         github_summary.write_text("", encoding="utf-8")
 
+        default_jobs = {rid: passing_gate_jobs() for rid in artifacts_by_run}
+        if jobs_pages_by_run is not None:
+            default_jobs.update(jobs_pages_by_run)
+
         gh_state.write_text(
             json.dumps(
                 {
                     "artifacts_by_run": artifacts_by_run,
+                    "jobs_pages_by_run": default_jobs,
+                    "jobs_error_runs": sorted(jobs_error_runs or set()),
                     "workflow_runs_pages": {
                         str(k): v for k, v in (workflow_runs_pages or {}).items()
                     },
@@ -724,6 +978,17 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
                 parsed = urlparse(endpoint)
                 qs = parse_qs(parsed.query)
 
+                m_jobs = re.fullmatch(r"repos/[^/]+/[^/]+/actions/runs/([^/]+)/jobs", parsed.path)
+                if m_jobs:
+                    rid = m_jobs.group(1)
+                    if rid in state["jobs_error_runs"]:
+                        print("simulated jobs API error", file=sys.stderr)
+                        sys.exit(1)
+                    pages = state["jobs_pages_by_run"].get(rid, [[]])
+                    payloads = [{"jobs": page_jobs} for page_jobs in pages]
+                    print(json.dumps(payloads if slurp else payloads[0]))
+                    sys.exit(0)
+
                 m_art = re.fullmatch(r"repos/[^/]+/[^/]+/actions/runs/([^/]+)/artifacts", parsed.path)
                 if m_art:
                     rid = m_art.group(1)
@@ -735,7 +1000,7 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
                 if m_runs:
                     page = qs.get("page", ["1"])[0]
                     assert qs.get("branch") == ["main"], f"unexpected branch filter: {qs}"
-                    assert qs.get("status") == ["success"], f"unexpected status filter: {qs}"
+                    assert qs.get("status") == ["completed"], f"unexpected status filter: {qs}"
                     payload = {"workflow_runs": state["workflow_runs_pages"].get(page, [])}
                     print(json.dumps(payload))
                     sys.exit(0)
@@ -798,7 +1063,7 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
             "head_repository": {"full_name": full_name},
         }
 
-    # 1. Dual-artifact triggering run: uses triggering run for both surfaces, no prior run lookup
+    # 1. Dual-artifact triggering run with paginated passing publication-gate: uses triggering run for both surfaces
     proc, outputs, summary, calls = run_check(
         case_name="dual_artifact",
         run_id="200",
@@ -817,9 +1082,41 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
         "paper_run_id": "200",
     }
     assert "200" in summary and "aaaa200" in summary
+    assert any("/runs/200/jobs" in c and "--paginate" in c for c in calls)
     assert all("/workflows/" not in c for c in calls)
 
-    # 2. Single-surface site-only push: ignores untrusted/expired/unrelated runs and reuses newest valid compiled-paper
+    # 1b. Triggering run whose publication-gate failed: skips cleanly without querying artifacts
+    proc, outputs, summary, calls = run_check(
+        case_name="trigger_gate_failed",
+        run_id="201",
+        run_sha="aaaa201",
+        artifacts_by_run={
+            "201": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": False},
+            ]
+        },
+        jobs_pages_by_run={"201": failing_gate_jobs()},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {"has_artifacts": "false"}
+    assert "GitHub Pages Deployment Skipped" in summary
+    assert all("/runs/201/artifacts" not in c for c in calls)
+
+    # 1c. Triggering run where jobs API fails: fails closed with non-zero exit
+    proc, outputs, summary, calls = run_check(
+        case_name="trigger_jobs_api_error",
+        run_id="202",
+        run_sha="aaaa202",
+        artifacts_by_run={"202": [{"name": "static-site", "expired": False}]},
+        jobs_error_runs={"202"},
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert all("/runs/202/artifacts" not in c for c in calls)
+
+    # 2. Single-surface site-only push: ignores untrusted/schedule/cancelled/failed-gate/expired runs and reuses newest valid compiled-paper (even from a run whose lint/python failed if publication-gate passed)
     proc, outputs, summary, calls = run_check(
         case_name="site_only_fallback",
         run_id="300",
@@ -832,11 +1129,18 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
                 {"name": "compiled-paper", "expired": False}
             ],  # pull_request_target
             "296": [{"name": "compiled-paper", "expired": False}],  # non-main
-            "295": [{"name": "compiled-paper", "expired": False}],  # failed
-            "294": [{"name": "compiled-paper", "expired": True}],  # expired
-            "293": [{"name": "static-site", "expired": False}],  # site only
-            "292": [{"name": "compiled-paper", "expired": False}],  # valid newest prior
-            "291": [{"name": "compiled-paper", "expired": False}],  # older valid prior
+            "295": [{"name": "compiled-paper", "expired": False}],  # cancelled
+            "294": [{"name": "compiled-paper", "expired": False}],  # schedule
+            "293": [{"name": "compiled-paper", "expired": False}],  # gate failed
+            "292": [{"name": "compiled-paper", "expired": True}],  # expired
+            "291": [{"name": "static-site", "expired": False}],  # site only
+            "290": [
+                {"name": "compiled-paper", "expired": False}
+            ],  # valid (lint failed, publication-gate passed)
+            "289": [{"name": "compiled-paper", "expired": False}],  # older valid prior
+        },
+        jobs_pages_by_run={
+            "293": failing_gate_jobs(),
         },
         workflow_runs_pages={
             1: [
@@ -845,11 +1149,13 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
                 make_run(298, "pr298", event="pull_request"),
                 make_run(297, "prt297", event="pull_request_target"),
                 make_run(296, "feat296", head_branch="feature"),
-                make_run(295, "fail295", conclusion="failure"),
-                make_run(294, "exp294"),
-                make_run(293, "site293"),
-                make_run(292, "paper292"),
-                make_run(291, "paper291"),
+                make_run(295, "canc295", conclusion="cancelled"),
+                make_run(294, "sched294", event="schedule"),
+                make_run(293, "gatefail293", conclusion="failure"),
+                make_run(292, "exp292"),
+                make_run(291, "site291"),
+                make_run(290, "paper290", conclusion="failure"),
+                make_run(289, "paper289"),
             ]
         },
     )
@@ -857,12 +1163,12 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
     assert outputs == {
         "has_artifacts": "true",
         "site_run_id": "300",
-        "paper_run_id": "292",
+        "paper_run_id": "290",
     }
     assert "300" in summary and "bbbb300" in summary
-    assert "292" in summary and "paper292" in summary
-    # Untrusted runs (299..295) must never have their artifacts queried
-    for blocked_id in ("299", "298", "297", "296", "295"):
+    assert "290" in summary and "paper290" in summary
+    # Untrusted, schedule, cancelled, and failed-gate runs must never have their artifacts queried
+    for blocked_id in ("299", "298", "297", "296", "295", "294", "293"):
         assert all(f"/runs/{blocked_id}/artifacts" not in c for c in calls)
 
     # 3. Single-surface paper-only push: reuses newest valid static-site from prior passing main run
@@ -1116,7 +1422,9 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     py_idx = content.index("\n  python:\n")
     paper_idx = content.index("\n  paper:\n")
     gate_idx = content.index("\n  ci-gate:\n")
+    pub_gate_idx = content.index("\n  publication-gate:\n")
     attest_idx = content.index("\n  attest-paper:\n")
+    attest_site_idx = content.index("\n  attest-site:\n")
     assert (
         detect_idx
         < lint_idx
@@ -1126,7 +1434,9 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         < py_idx
         < paper_idx
         < gate_idx
+        < pub_gate_idx
         < attest_idx
+        < attest_site_idx
     )
 
     detect_block = content[detect_idx:lint_idx]
@@ -1195,12 +1505,14 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "ruff format --check .",
         "ruff check .",
         "mypy .",
-        "scripts/validate_paper.py",
         "scripts/check_readme_humanization.py",
-        "check_lean_fmt.sh",
         "markdownlint-cli2",
     ):
         assert expected_check in lint_block
+    # Publication-critical Lean/paper checks live in lean and paper jobs, not lint
+    assert "check_lean_fmt.sh" not in lint_block
+    assert "check-code-quality.sh" not in lint_block
+    assert "scripts/validate_paper.py" not in lint_block
     assert "check_literals.py" not in lint_block
     assert "capture-readme-assets.ts" not in lint_block
     assert "if [ -f manifest.json ]" not in lint_block
@@ -1211,6 +1523,8 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "if: needs.detect-changes.outputs.core == 'true' || "
         "needs.detect-changes.outputs.paper == 'true'"
     ) in lean_block
+    assert "ualbf-project/scripts/check_lean_fmt.sh" in lean_block
+    assert "ualbf-project/scripts/check-code-quality.sh" in lean_block
     assert "uses: ./.github/actions/setup-lean" in lean_block
     assert "lake build NumberTheory Quasiperfect QuasiperfectCerts Search" in lean_block
     assert "lake build export-manifest zsqrt2-hunter cert-emitter" in lean_block
@@ -1286,12 +1600,13 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "SKIP_LITERALS_CHECK" not in content
     assert "check_literals.py" not in content
 
-    # paper job runs check-paper + latex-action + parse_latex_log.py and uploads compiled-paper
+    # paper job runs check-paper + validate_paper.py + latex-action + parse_latex_log.py and uploads compiled-paper
     paper_block = content[paper_idx:gate_idx]
     assert "needs: [detect-changes, lean]" in paper_block
     assert "if: needs.detect-changes.outputs.paper == 'true'" in paper_block
     assert "uses: ./.github/actions/setup-python" in paper_block
     assert "make check-paper" in paper_block
+    assert "python3 scripts/validate_paper.py" in paper_block
     assert re.search(r"uses: xu-cheng/latex-action@[0-9a-f]{40}", paper_block)
     assert "parse_latex_log.py" in paper_block
     assert "sha256sum main.pdf > main.pdf.sha256" in paper_block
@@ -1299,7 +1614,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
 
 
 def test_ci_workflow_paper_checksums_and_provenance() -> None:
-    """Verify ci.yml computes main.pdf.sha256 in read-only paper job and attests in attest-paper."""
+    """Verify ci.yml computes checksums in read-only jobs and attests paper & static-site via publication-gate."""
     repo_root = Path(__file__).resolve().parents[2]
     workflow_path = repo_root / ".github" / "workflows" / "ci.yml"
     content = workflow_path.read_text(encoding="utf-8")
@@ -1315,10 +1630,13 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
 
     paper_idx = content.index("\n  paper:\n")
     gate_idx = content.index("\n  ci-gate:\n")
+    pub_gate_idx = content.index("\n  publication-gate:\n")
     attest_idx = content.index("\n  attest-paper:\n")
-    assert paper_idx < gate_idx < attest_idx
+    attest_site_idx = content.index("\n  attest-site:\n")
+    assert paper_idx < gate_idx < pub_gate_idx < attest_idx < attest_site_idx
     paper_block = content[paper_idx:gate_idx]
-    attest_block = content[attest_idx:]
+    attest_block = content[attest_idx:attest_site_idx]
+    attest_site_block = content[attest_site_idx:]
 
     # paper remains read-only and computes + uploads main.pdf and main.pdf.sha256
     assert "permissions:" not in paper_block
@@ -1328,7 +1646,7 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     assert "main.pdf" in paper_block
     assert "main.pdf.sha256" in paper_block
 
-    # attest-paper depends on paper and ci-gate, skips pull requests, and has least-privilege permissions
+    # attest-paper depends on paper and publication-gate (not ci-gate), skips pull requests, and has least-privilege permissions
     workflow_doc = _load_workflow_yaml(workflow_path)
     jobs = workflow_doc.get("jobs")
     assert isinstance(jobs, dict)
@@ -1337,7 +1655,8 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     attest_needs = attest_job.get("needs")
     assert isinstance(attest_needs, list)
     assert "paper" in attest_needs
-    assert "ci-gate" in attest_needs
+    assert "publication-gate" in attest_needs
+    assert "ci-gate" not in attest_needs
     assert "if: github.event_name != 'pull_request'" in attest_block
     assert "always(" not in str(attest_job.get("if", ""))
     attest_perm_match = re.search(
@@ -1360,6 +1679,40 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
         r"uses: actions/attest-build-provenance@[0-9a-f]{40}", attest_block
     )
     assert "subject-path: main.pdf" in attest_block
+
+    # attest-site depends on frontend-static and publication-gate (not ci-gate), skips pull requests,
+    # has least-privilege permissions, avoids checkout, verifies site.sha256, and attests static-site
+    attest_site_job = jobs.get("attest-site")
+    assert isinstance(attest_site_job, dict)
+    assert attest_site_job.get("timeout-minutes") == 10
+    attest_site_needs = attest_site_job.get("needs")
+    assert isinstance(attest_site_needs, list)
+    assert "frontend-static" in attest_site_needs
+    assert "publication-gate" in attest_site_needs
+    assert "ci-gate" not in attest_site_needs
+    assert "if: github.event_name != 'pull_request'" in attest_site_block
+    assert "always(" not in str(attest_site_job.get("if", ""))
+    site_perm_match = re.search(
+        r"^    permissions:\n((?:      [^\n]+\n)+)",
+        attest_site_block,
+        flags=re.MULTILINE,
+    )
+    assert site_perm_match is not None
+    site_perm_block = site_perm_match.group(1)
+    assert "contents: read" in site_perm_block
+    assert "attestations: write" in site_perm_block
+    assert "id-token: write" in site_perm_block
+    assert "contents: write" not in site_perm_block
+    assert "pages: write" not in site_perm_block
+    assert "actions/checkout" not in attest_site_block
+    assert re.search(r"uses: actions/download-artifact@[0-9a-f]{40}", attest_site_block)
+    assert "name: static-site" in attest_site_block
+    assert "sha256sum -c --quiet ../site.sha256" in attest_site_block
+    assert re.search(
+        r"uses: actions/attest-build-provenance@[0-9a-f]{40}", attest_site_block
+    )
+    assert "dist/data/verified-manifests.json" in attest_site_block
+    assert "site.sha256" in attest_site_block
 
 
 def _extract_ci_gate_script(ci_gate_block: str) -> str:
@@ -1392,9 +1745,11 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     # ci-gate job exists after paper, named Verification Gate, read-only, no checkout
     paper_idx = content.index("\n  paper:\n")
     gate_idx = content.index("\n  ci-gate:\n")
+    pub_gate_idx = content.index("\n  publication-gate:\n")
     attest_idx = content.index("\n  attest-paper:\n")
-    assert paper_idx < gate_idx < attest_idx
-    gate_block = content[gate_idx:attest_idx]
+    assert paper_idx < gate_idx < pub_gate_idx < attest_idx
+    gate_block = content[gate_idx:pub_gate_idx]
+    pub_gate_block = content[pub_gate_idx:attest_idx]
 
     assert "    name: Verification Gate\n" in gate_block
     assert "    runs-on: ubuntu-latest\n" in gate_block
@@ -1556,6 +1911,100 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
                 "OUT_PAPER": "true",
                 "LEAN_RESULT": "skipped",
                 "PAPER_RESULT": "success",
+            }
+        ).returncode
+        != 0
+    )
+
+    # publication-gate evaluates only publication-critical jobs (excluding lint and python)
+    assert "    name: Publication Gate\n" in pub_gate_block
+    assert "    runs-on: ubuntu-latest\n" in pub_gate_block
+    assert "    if: always() && !cancelled()\n" in pub_gate_block
+    assert "actions/checkout" not in pub_gate_block
+    assert "permissions:" not in pub_gate_block
+    assert "write" not in pub_gate_block
+
+    expected_pub_needs = [
+        "detect-changes",
+        "lean",
+        "paper",
+        "frontend-static",
+        "frontend-full",
+    ]
+    pub_needs_match = re.search(
+        r"^    needs:\n((?:      - [^\n]+\n)+)", pub_gate_block, flags=re.MULTILINE
+    )
+    assert pub_needs_match is not None
+    actual_pub_needs = re.findall(
+        r"^\s+- ([A-Za-z0-9_-]+)$", pub_needs_match.group(1), re.M
+    )
+    assert actual_pub_needs == expected_pub_needs
+    assert "lint" not in actual_pub_needs
+    assert "python" not in actual_pub_needs
+
+    pub_script = _extract_ci_gate_script(pub_gate_block)
+
+    def run_pub_gate(overrides: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        base_env = {
+            "PATH": "/usr/bin:/bin",
+            "DETECT_CHANGES_RESULT": "success",
+            "LEAN_RESULT": "success",
+            "PAPER_RESULT": "success",
+            "FRONTEND_STATIC_RESULT": "success",
+            "FRONTEND_FULL_RESULT": "success",
+            "OUT_CORE": "true",
+            "OUT_PAPER": "true",
+            "OUT_FRONTEND_STATIC": "true",
+            "OUT_FRONTEND_FULL": "true",
+        }
+        base_env.update(overrides)
+        return subprocess.run(
+            ["bash", "-c", pub_script],
+            env=base_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    assert run_pub_gate({}).returncode == 0
+    pub_docs_only = {
+        "OUT_CORE": "false",
+        "OUT_PAPER": "false",
+        "OUT_FRONTEND_STATIC": "false",
+        "OUT_FRONTEND_FULL": "false",
+        "LEAN_RESULT": "skipped",
+        "PAPER_RESULT": "skipped",
+        "FRONTEND_STATIC_RESULT": "skipped",
+        "FRONTEND_FULL_RESULT": "skipped",
+    }
+    assert run_pub_gate(pub_docs_only).returncode == 0
+    assert (
+        run_pub_gate(
+            {
+                **pub_docs_only,
+                "OUT_PAPER": "true",
+                "LEAN_RESULT": "success",
+                "PAPER_RESULT": "success",
+            }
+        ).returncode
+        == 0
+    )
+    assert run_pub_gate({"DETECT_CHANGES_RESULT": "failure"}).returncode != 0
+    assert run_pub_gate({"LEAN_RESULT": "failure"}).returncode != 0
+    assert run_pub_gate({"PAPER_RESULT": "failure"}).returncode != 0
+    assert run_pub_gate({"FRONTEND_STATIC_RESULT": "failure"}).returncode != 0
+    assert run_pub_gate({"FRONTEND_FULL_RESULT": "failure"}).returncode != 0
+    assert run_pub_gate({"LEAN_RESULT": "skipped"}).returncode != 0
+    assert run_pub_gate({"PAPER_RESULT": "skipped"}).returncode != 0
+    assert run_pub_gate({"FRONTEND_STATIC_RESULT": "skipped"}).returncode != 0
+    assert run_pub_gate({"FRONTEND_FULL_RESULT": "skipped"}).returncode != 0
+    assert (
+        run_pub_gate(
+            {
+                **pub_docs_only,
+                "OUT_FRONTEND_STATIC": "true",
+                "LEAN_RESULT": "skipped",
+                "FRONTEND_STATIC_RESULT": "success",
             }
         ).returncode
         != 0
@@ -2667,19 +3116,19 @@ def test_agents_md_and_ci_workflow_verification_parity() -> None:
 
 
 def _extract_ci_python_lint_commands(ci_doc: dict[Any, Any]) -> list[str]:
-    """Extract commands from the `Run Python Static Linters & Paper Validators` step in ci.yml."""
+    """Extract commands from the `Run Python Static Linters & Repo Validators` step in ci.yml."""
     lint_steps = ci_doc["jobs"]["lint"]["steps"]
     target_step = next(
         (
             step
             for step in lint_steps
             if isinstance(step, dict)
-            and step.get("name") == "Run Python Static Linters & Paper Validators"
+            and step.get("name") == "Run Python Static Linters & Repo Validators"
         ),
         None,
     )
     assert isinstance(target_step, dict) and isinstance(target_step.get("run"), str), (
-        "Expected `Run Python Static Linters & Paper Validators` step in ci.yml lint job"
+        "Expected `Run Python Static Linters & Repo Validators` step in ci.yml lint job"
     )
 
     commands: list[str] = []
@@ -2694,10 +3143,10 @@ def _extract_ci_python_lint_commands(ci_doc: dict[Any, Any]) -> list[str]:
         commands.append(line)
 
     assert saw_cd_ualbf, (
-        "Expected `cd ualbf-project` in `Run Python Static Linters & Paper Validators`"
+        "Expected `cd ualbf-project` in `Run Python Static Linters & Repo Validators`"
     )
     assert commands, (
-        "Expected at least one command in `Run Python Static Linters & Paper Validators`"
+        "Expected at least one command in `Run Python Static Linters & Repo Validators`"
     )
     return commands
 
@@ -2751,8 +3200,17 @@ def test_ci_python_lint_parity_with_agents_md_and_pre_commit() -> None:
                 if isinstance(hook, dict):
                     local_hooks.append(hook)
 
+    paper_steps = ci_doc["jobs"]["paper"]["steps"]
+    paper_validator_cmds: list[str] = []
+    for step in paper_steps:
+        if isinstance(step, dict) and isinstance(step.get("run"), str):
+            for raw_line in step["run"].splitlines():
+                line = raw_line.strip()
+                if line.startswith("python3 scripts/"):
+                    paper_validator_cmds.append(line)
+
     ci_script_validators: list[list[str]] = []
-    for cmd in ci_commands:
+    for cmd in [*ci_commands, *paper_validator_cmds]:
         tokens = shlex.split(cmd)
         if (
             len(tokens) >= 2
