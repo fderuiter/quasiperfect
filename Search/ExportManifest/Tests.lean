@@ -226,14 +226,48 @@ private def testAxiomGate : MetaM Unit := do
   assertTrue "isCompilerAuxDecl true for ._proof_1" (isCompilerAuxDecl env auxProofName)
   assertTrue "isPublicManifestDecl false for private decl" (!isPublicManifestDecl env privName)
   assertTrue "isPublicManifestDecl true for public eq_* decl" (isPublicManifestDecl env pubEqName)
+  assertTrue "isCompilerAuxDecl true for ._sparseCasesOn_1.else_eq"
+    (isCompilerAuxDecl env `UALBF.QPN.Div3Omega8.beqEntries._sparseCasesOn_1.else_eq)
+  assertTrue "isPublicManifestDecl false for ._sparseCasesOn_1.else_eq"
+    (!isPublicManifestDecl env `UALBF.QPN.Div3Omega8.beqEntries._sparseCasesOn_1.else_eq)
+  assertTrue "isCompilerAuxDecl true for ._simp_1_2"
+    (isCompilerAuxDecl env `UALBF.QPN.foo._simp_1_2)
   assertTrue "isPublicManifestDecl false for ._simp_1_2"
     (!isPublicManifestDecl env `UALBF.QPN.foo._simp_1_2)
+  assertTrue "isCompilerAuxDecl true for ._sizeOf_2_eq"
+    (isCompilerAuxDecl env `UALBF.QPN.foo._sizeOf_2_eq)
   assertTrue "isPublicManifestDecl false for ._sizeOf_2_eq"
     (!isPublicManifestDecl env `UALBF.QPN.foo._sizeOf_2_eq)
-  assertTrue "isPublicManifestDecl false for ._sparseCasesOn_1.else_eq"
-    (!isPublicManifestDecl env `UALBF.QPN.foo._sparseCasesOn_1.else_eq)
+  assertTrue "isCompilerAuxDecl true for ._unary"
+    (isCompilerAuxDecl env `UALBF.QPN.foo._unary)
   assertTrue "isPublicManifestDecl false for ._unary"
     (!isPublicManifestDecl env `UALBF.QPN.foo._unary)
+  assertTrue "isCompilerAuxDecl true for ._redArg"
+    (isCompilerAuxDecl env `UALBF.QPN.foo._redArg)
+  assertTrue "isCompilerAuxDecl true for ._closed_1"
+    (isCompilerAuxDecl env `UALBF.QPN.foo._closed_1)
+  assertTrue "isCompilerAuxDecl true for ._lambda_1"
+    (isCompilerAuxDecl env `UALBF.QPN.foo._lambda_1)
+  assertTrue "isCompilerAuxDecl true for ._splitter"
+    (isCompilerAuxDecl env `UALBF.QPN.foo._splitter)
+
+  -- Deduplication prevents duplicate theorem records across modules/passes
+  let dupRec : TheoremRecord := {
+    name := "UALBF.QPN.eq_custom_user_lemma"
+    module := "Quasiperfect.SyntheticTest"
+    target := "Quasiperfect"
+    file := "Quasiperfect/SyntheticTest.lean"
+    status := "proven"
+    checksum := ""
+    hypothesisDependency := none
+    axioms := #[]
+    pureKernel := true
+    usesSorry := false
+    usesOfReduceBool := false
+    customAxioms := #[]
+  }
+  let deduped := dedupTheoremRecords #[dupRec, { dupRec with module := "Quasiperfect.Other" }]
+  assertTrue "dedupTheoremRecords collapses duplicate declaration names" (deduped.size == 1)
 
   -- Synthetic private theorem using sorryAx
   addSyntheticThm privName (Expr.const ``False []) (mkSorryValue (Expr.const ``False []))

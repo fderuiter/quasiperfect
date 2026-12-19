@@ -43,13 +43,25 @@ def hasNumericEqSuffix (s : String) : Bool :=
   | [] => false
 
 /-- Returns `true` ONLY for genuine Lean compiler-generated auxiliary declarations.
-    Deliberately does NOT call `Name.isInternal` or `Name.isInternalDetail`, so
-    every `_private.*` user declaration and every user `eq_*` lemma is audited. -/
+    Unwraps `_private.<mod>.0.` via `Lean.privateToUserName` before checking
+    `Name.isInternal` / `Name.isInternalDetail`, so:
+    - 100% of user `_private.*` declarations remain axiom-audited (never skipped
+      by `isCompilerAuxDecl`, while still excluded from public `manifest.json`
+      listings by `isPublicManifestDecl`).
+    - All public user-declared `eq_*` theorems remain audited and included.
+    - All compiler-generated internal auxiliaries (`._sparseCasesOn_*`,
+      `.else_eq`, `._simp_*`, `._sizeOf_*_eq`, `._unary`, `._proof_*`,
+      `._match_*`, `._cstage`, `._sunfold`, `._redArg`, `._closed_*`,
+      `._lambda_*`, `._splitter`, `._unsafe_rec`, `.eq_def`, `.eq_<digits>`)
+      are classified as compiler aux. -/
 def isCompilerAuxDecl (env : Environment) (n : Name) : Bool :=
+  let userName := if Lean.isPrivateName n then Lean.privateToUserName n else n
   Lean.isAuxRecursor env n ||
   Lean.isNoConfusion env n ||
   Lean.Meta.isMatcherCore env n ||
-  let s := n.toString
+  userName.isInternal ||
+  userName.isInternalDetail ||
+  let s := userName.toString
   containsSubstr s "._proof_" ||
   containsSubstr s "._match_" ||
   containsSubstr s "._cstage" ||
@@ -60,13 +72,37 @@ def isCompilerAuxDecl (env : Environment) (n : Name) : Bool :=
   hasNumericEqSuffix s
 
 /-- Returns `true` iff `n` should be listed in `manifest.json` (`theorems` /
-    `opaque_declarations`): non-auxiliary, non-private, and non-internal compiler
-    detail (excluding e.g. `._simp_*`, `._sizeOf_*_eq`, `._sparseCasesOn_*`,
-    `._unary`). Public `eq_*` user theorems are included; `_private.*`
-    declarations are audited via `isCompilerAuxDecl` but excluded from the
-    public manifest listings. -/
+    `opaque_declarations`): non-auxiliary and non-private. Public `eq_*` user
+    theorems are included; `_private.*` declarations are audited via
+    `isCompilerAuxDecl` but excluded from the public manifest listings. -/
 def isPublicManifestDecl (env : Environment) (n : Name) : Bool :=
-  !isCompilerAuxDecl env n && !Lean.isPrivateName n && !n.isInternal && !n.isInternalDetail
+  !isCompilerAuxDecl env n && !Lean.isPrivateName n
+
+/-- Deterministically sorts and deduplicates theorem records by declaration name
+    so realized constants recorded in multiple modules can never emit duplicate
+    entries in `manifest.json`. -/
+def dedupTheoremRecords (records : Array TheoremRecord) : Array TheoremRecord := Id.run do
+  let sorted := records.qsort fun a b =>
+    if a.name != b.name then a.name < b.name else a.module < b.module
+  let mut seen : Std.HashSet String := {}
+  let mut out : Array TheoremRecord := #[]
+  for r in sorted do
+    if !seen.contains r.name then
+      seen := seen.insert r.name
+      out := out.push r
+  return out
+
+/-- Deterministically sorts and deduplicates opaque records by declaration name. -/
+def dedupOpaqueRecords (records : Array OpaqueRecord) : Array OpaqueRecord := Id.run do
+  let sorted := records.qsort fun a b =>
+    if a.name != b.name then a.name < b.name else a.module < b.module
+  let mut seen : Std.HashSet String := {}
+  let mut out : Array OpaqueRecord := #[]
+  for r in sorted do
+    if !seen.contains r.name then
+      seen := seen.insert r.name
+      out := out.push r
+  return out
 
 def collectDeclAxioms (declName : Name) :
     CoreM (Array Name × Bool × Bool × Array Name) := do

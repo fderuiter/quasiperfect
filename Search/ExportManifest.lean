@@ -222,8 +222,8 @@ def run (args : List String) : IO UInt32 := do
       (targetAuditedCounts.getD "Search" 0 + modAudited)
     execEnvs := execEnvs.push (execMod, execEnv, execOwnedMods)
 
-  records := records.qsort (fun a b => a.name < b.name)
-  opaqueRecords := opaqueRecords.qsort (fun a b => a.name < b.name)
+  records := dedupTheoremRecords records
+  opaqueRecords := dedupOpaqueRecords opaqueRecords
   tcbViolations := tcbViolations.qsort (fun a b =>
     if a.name != b.name then a.name < b.name else a.category < b.category)
   layerViolations := layerViolations.qsort (fun a b =>
