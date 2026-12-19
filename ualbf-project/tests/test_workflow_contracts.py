@@ -1413,13 +1413,15 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert 'cron: "0 0 * * *"' in on_block
     assert "\n  workflow_dispatch:\n" in f"\n{on_block}"
 
-    # detect-changes outputs core, python, paper, frontend_static, frontend_full
+    # detect-changes outputs core, lean_core, lean_certs, python, paper, frontend_lint, frontend_static, frontend_full
     detect_idx = content.index("\n  detect-changes:\n")
     lint_idx = content.index("\n  lint:\n")
-    lean_idx = content.index("\n  lean:\n")
+    py_idx = content.index("\n  python:\n")
+    fe_lint_idx = content.index("\n  frontend-lint:\n")
+    lean_core_idx = content.index("\n  lean-core:\n")
+    lean_certs_idx = content.index("\n  lean-certs:\n")
     fe_static_idx = content.index("\n  frontend-static:\n")
     fe_full_idx = content.index("\n  frontend-full:\n")
-    py_idx = content.index("\n  python:\n")
     paper_idx = content.index("\n  paper:\n")
     gate_idx = content.index("\n  ci-gate:\n")
     pub_gate_idx = content.index("\n  publication-gate:\n")
@@ -1428,10 +1430,12 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert (
         detect_idx
         < lint_idx
-        < lean_idx
+        < py_idx
+        < fe_lint_idx
+        < lean_core_idx
+        < lean_certs_idx
         < fe_static_idx
         < fe_full_idx
-        < py_idx
         < paper_idx
         < gate_idx
         < pub_gate_idx
@@ -1442,8 +1446,11 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     detect_block = content[detect_idx:lint_idx]
     for output_name in (
         "core",
+        "lean_core",
+        "lean_certs",
         "python",
         "paper",
+        "frontend_lint",
         "frontend_static",
         "frontend_full",
     ):
@@ -1487,7 +1494,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "enable_full_verification" in detect_block
 
     # lint job runs unconditionally after detect-changes with native setup-python and absorbs readme-lint
-    lint_block = content[lint_idx:lean_idx]
+    lint_block = content[lint_idx:py_idx]
     assert "needs: [detect-changes]" in lint_block
     assert "permissions:" not in lint_block
     assert "uses: ./.github/actions/setup-python" in lint_block
@@ -1509,7 +1516,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "markdownlint-cli2",
     ):
         assert expected_check in lint_block
-    # Publication-critical Lean/paper checks live in lean and paper jobs, not lint
+    # Publication-critical Lean/paper checks live in lean-core/lean-certs and paper jobs, not lint
     assert "check_lean_fmt.sh" not in lint_block
     assert "check-code-quality.sh" not in lint_block
     assert "scripts/validate_paper.py" not in lint_block
@@ -1517,23 +1524,56 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "capture-readme-assets.ts" not in lint_block
     assert "if [ -f manifest.json ]" not in lint_block
 
-    # lean job runs when core == 'true' || paper == 'true' and enforces strict Lean 4 gates
-    lean_block = content[lean_idx:fe_static_idx]
-    assert (
-        "if: needs.detect-changes.outputs.core == 'true' || "
-        "needs.detect-changes.outputs.paper == 'true'"
-    ) in lean_block
-    assert "ualbf-project/scripts/check_lean_fmt.sh" in lean_block
-    assert "ualbf-project/scripts/check-code-quality.sh" in lean_block
-    assert "uses: ./.github/actions/setup-lean" in lean_block
-    assert "lake build NumberTheory Quasiperfect QuasiperfectCerts Search" in lean_block
-    assert "lake build export-manifest zsqrt2-hunter cert-emitter" in lean_block
+    # python job runs in Stage 1 without waiting for Lean or downloading lean-manifest
+    py_block = content[py_idx:fe_lint_idx]
+    assert "needs: [detect-changes]" in py_block
+    assert "if: needs.detect-changes.outputs.python == 'true'" in py_block
+    assert "uses: ./.github/actions/setup-python" in py_block
+    assert "name: lean-manifest" not in py_block
+    assert "make check-python SKIP_STATIC_LINTERS=1" in py_block
+    assert "SKIP_LITERALS_CHECK" not in py_block
+    assert "SKIP_LITERALS_CHECK" not in content
+    assert "check_literals.py" not in content
+
+    # frontend-lint runs fast Biome and Astro/TypeScript checks in Stage 1 without waiting for Lean
+    fe_lint_block = content[fe_lint_idx:lean_core_idx]
+    assert "needs: [detect-changes]" in fe_lint_block
+    assert "needs.detect-changes.outputs.frontend_lint == 'true'" in fe_lint_block
+    assert "uses: ./.github/actions/setup-node" in fe_lint_block
+    assert "tool: biome@2.5.0" in fe_lint_block
+    assert "working-directory: site" in fe_lint_block
+    assert "working-directory: site-audit" in fe_lint_block
+    assert "npm run lint" in fe_lint_block
+    assert "npm run typecheck" in fe_lint_block
+
+    # lean-core builds core libraries + standalone executables, runs fmt/quality/smoke-tests/ExportManifest tests
+    lean_core_block = content[lean_core_idx:lean_certs_idx]
+    assert "needs: [detect-changes]" in lean_core_block
+    assert "needs.detect-changes.outputs.lean_core == 'true'" in lean_core_block
+    assert "ualbf-project/scripts/check_lean_fmt.sh" in lean_core_block
+    assert "ualbf-project/scripts/check-code-quality.sh" in lean_core_block
+    assert "uses: ./.github/actions/setup-lean" in lean_core_block
+    assert "lake build NumberTheory Quasiperfect Search" in lean_core_block
+    assert "lake build export-manifest zsqrt2-hunter cert-emitter" in lean_core_block
     assert (
         "lake env lean -DwarningAsError=true Search/ExportManifest/Tests.lean"
-        in lean_block
+        in lean_core_block
     )
-    assert "lake exe export-manifest --output manifest.json" in lean_block
-    assert "Literal Gates" in lean_block
+
+    # lean-certs verifies QuasiperfectCerts, runs full pure-kernel MetaM export-manifest gate, and uploads lean-manifest
+    lean_certs_block = content[lean_certs_idx:fe_static_idx]
+    assert "needs: [detect-changes, lean-core]" in lean_certs_block
+    assert "needs.detect-changes.outputs.lean_certs == 'true'" in lean_certs_block
+    assert "ualbf-project/scripts/check_lean_fmt.sh" in lean_certs_block
+    assert "ualbf-project/scripts/check-code-quality.sh" in lean_certs_block
+    assert "uses: ./.github/actions/setup-lean" in lean_certs_block
+    assert (
+        "lake build NumberTheory Quasiperfect QuasiperfectCerts Search"
+        in lean_certs_block
+    )
+    assert "lake build export-manifest zsqrt2-hunter cert-emitter" in lean_certs_block
+    assert "lake exe export-manifest --output manifest.json" in lean_certs_block
+    assert "Literal Gates" in lean_certs_block
     export_manifest_files = [
         REPO_ROOT / "Search" / "ExportManifest.lean",
         *sorted((REPO_ROOT / "Search" / "ExportManifest").glob("*.lean")),
@@ -1560,49 +1600,44 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
             f"{wf_name} must run `{build_cmd}` before `{export_cmd}`"
         )
 
-    # frontend-static runs Biome, typecheck, Astro build, static checks, and uploads static-site on non-PR
+    # frontend-static builds Astro site, verifies static checks, and uploads static-site on both PR and non-PR runs
     fe_static_block = content[fe_static_idx:fe_full_idx]
+    assert "needs: [detect-changes, frontend-lint, lean-certs]" in fe_static_block
     assert (
-        "if: needs.detect-changes.outputs.frontend_static == 'true' || "
+        "needs.detect-changes.outputs.frontend_static == 'true' || "
         "needs.detect-changes.outputs.frontend_full == 'true'"
     ) in fe_static_block
     assert "uses: ./.github/actions/setup-node" in fe_static_block
     assert "node scripts/capture-readme-assets.ts --check-svg-only" in fe_static_block
-    assert "tool: biome@2.5.0" in fe_static_block
-    assert "working-directory: site-audit" in fe_static_block
-    assert "npm run lint" in fe_static_block
-    assert "npm run typecheck" in fe_static_block
     assert "npm run build" in fe_static_block
     assert "npm run check" in fe_static_block
     assert "npm run check:static" in fe_static_block
-    assert "if: github.event_name != 'pull_request'" in fe_static_block
+    assert "if: github.event_name != 'pull_request'" not in fe_static_block
     assert "LC_ALL=C sort -z" in fe_static_block
     assert "../site.sha256" in fe_static_block
     assert "name: static-site" in fe_static_block
-    assert "retention-days: 7" in fe_static_block
+    assert (
+        "retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}"
+        in fe_static_block
+    )
 
-    # frontend-full runs Playwright WCAG and Lighthouse CI when frontend_full == 'true'
-    fe_full_block = content[fe_full_idx:py_idx]
-    assert "needs: [detect-changes, lean, frontend-static]" in fe_full_block
+    # frontend-full reuses static-site artifact with checksum verification and zero duplicate site/ builds
+    fe_full_block = content[fe_full_idx:paper_idx]
+    assert "needs: [detect-changes, frontend-static]" in fe_full_block
     assert "if: needs.detect-changes.outputs.frontend_full == 'true'" in fe_full_block
+    assert "name: static-site" in fe_full_block
+    assert "sha256sum -c --quiet ../site.sha256" in fe_full_block
+    assert "SITE_DIST_DIR: ${{ runner.temp }}/static-site/dist" in fe_full_block
+    assert "working-directory: site\n" not in fe_full_block
+    assert "npm run build" not in fe_full_block
+    assert "name: lean-manifest" not in fe_full_block
     assert "uses: ./.github/actions/setup-node" in fe_full_block
-    assert "tool: biome@2.5.0" in fe_full_block
     assert "npm run test:a11y" in fe_full_block
     assert "npm run test:lighthouse" in fe_full_block
 
-    # python job uses setup-python + build-time lean-manifest
-    py_block = content[py_idx:paper_idx]
-    assert "needs: [detect-changes, lean]" in py_block
-    assert "if: needs.detect-changes.outputs.python == 'true'" in py_block
-    assert "uses: ./.github/actions/setup-python" in py_block
-    assert "make check-python SKIP_STATIC_LINTERS=1" in py_block
-    assert "SKIP_LITERALS_CHECK" not in py_block
-    assert "SKIP_LITERALS_CHECK" not in content
-    assert "check_literals.py" not in content
-
     # paper job runs check-paper + validate_paper.py + latex-action + parse_latex_log.py and uploads compiled-paper
     paper_block = content[paper_idx:gate_idx]
-    assert "needs: [detect-changes, lean]" in paper_block
+    assert "needs: [detect-changes, lean-certs]" in paper_block
     assert "if: needs.detect-changes.outputs.paper == 'true'" in paper_block
     assert "uses: ./.github/actions/setup-python" in paper_block
     assert "make check-paper" in paper_block
@@ -1758,15 +1793,17 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     assert "permissions:" not in gate_block
     assert "write" not in gate_block
 
-    # ci-gate must depend on all 7 upstream verification jobs
+    # ci-gate must depend on all 9 upstream verification jobs
     expected_needs = [
         "detect-changes",
         "lint",
-        "lean",
         "python",
-        "paper",
+        "frontend-lint",
+        "lean-core",
+        "lean-certs",
         "frontend-static",
         "frontend-full",
+        "paper",
     ]
     needs_match = re.search(
         r"^    needs:\n((?:      - [^\n]+\n)+)", gate_block, flags=re.MULTILINE
@@ -1780,8 +1817,11 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         assert f"${{{{ needs.{job_name}.result }}}}" in gate_block
     for output_name in (
         "core",
+        "lean_core",
+        "lean_certs",
         "python",
         "paper",
+        "frontend_lint",
         "frontend_static",
         "frontend_full",
     ):
@@ -1795,14 +1835,19 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
             "PATH": "/usr/bin:/bin",
             "DETECT_CHANGES_RESULT": "success",
             "LINT_RESULT": "success",
-            "LEAN_RESULT": "success",
             "PYTHON_RESULT": "success",
-            "PAPER_RESULT": "success",
+            "FRONTEND_LINT_RESULT": "success",
+            "LEAN_CORE_RESULT": "success",
+            "LEAN_CERTS_RESULT": "success",
             "FRONTEND_STATIC_RESULT": "success",
             "FRONTEND_FULL_RESULT": "success",
+            "PAPER_RESULT": "success",
             "OUT_CORE": "true",
+            "OUT_LEAN_CORE": "true",
+            "OUT_LEAN_CERTS": "true",
             "OUT_PYTHON": "true",
             "OUT_PAPER": "true",
+            "OUT_FRONTEND_LINT": "true",
             "OUT_FRONTEND_STATIC": "true",
             "OUT_FRONTEND_FULL": "true",
         }
@@ -1818,29 +1863,46 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     # 1. Full pipeline pass (e.g. merge_group or core+frontend PR)
     assert run_gate({}).returncode == 0
 
-    # 2. Docs-only PR: all 5 optional flags false, optional jobs skipped
+    # 2. Docs-only PR: all optional flags false, optional jobs skipped
     docs_only = {
         "OUT_CORE": "false",
+        "OUT_LEAN_CORE": "false",
+        "OUT_LEAN_CERTS": "false",
         "OUT_PYTHON": "false",
         "OUT_PAPER": "false",
+        "OUT_FRONTEND_LINT": "false",
         "OUT_FRONTEND_STATIC": "false",
         "OUT_FRONTEND_FULL": "false",
-        "LEAN_RESULT": "skipped",
         "PYTHON_RESULT": "skipped",
-        "PAPER_RESULT": "skipped",
+        "FRONTEND_LINT_RESULT": "skipped",
+        "LEAN_CORE_RESULT": "skipped",
+        "LEAN_CERTS_RESULT": "skipped",
         "FRONTEND_STATIC_RESULT": "skipped",
         "FRONTEND_FULL_RESULT": "skipped",
+        "PAPER_RESULT": "skipped",
     }
     assert run_gate(docs_only).returncode == 0
 
-    # 3. Paper-only PR: lean + paper + python succeed, frontend skipped
+    # 2b. Python-only PR: Stage 1 python succeeds while both Lean lanes stay skipped
+    assert (
+        run_gate(
+            {
+                **docs_only,
+                "OUT_PYTHON": "true",
+                "PYTHON_RESULT": "success",
+            }
+        ).returncode
+        == 0
+    )
+
+    # 3. Paper-only PR: lean-certs + paper + python succeed, lean-core & frontend skipped
     assert (
         run_gate(
             {
                 **docs_only,
                 "OUT_PAPER": "true",
                 "OUT_PYTHON": "true",
-                "LEAN_RESULT": "success",
+                "LEAN_CERTS_RESULT": "success",
                 "PAPER_RESULT": "success",
                 "PYTHON_RESULT": "success",
             }
@@ -1848,16 +1910,19 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         == 0
     )
 
-    # 4. Core/Lean PR: lean + python + paper + frontend-static succeed, frontend-full skipped
+    # 4. Shared Lean PR: lean-core + lean-certs + python + paper + frontend-static succeed
     assert (
         run_gate(
             {
                 **docs_only,
                 "OUT_CORE": "true",
+                "OUT_LEAN_CORE": "true",
+                "OUT_LEAN_CERTS": "true",
                 "OUT_PYTHON": "true",
                 "OUT_PAPER": "true",
                 "OUT_FRONTEND_STATIC": "true",
-                "LEAN_RESULT": "success",
+                "LEAN_CORE_RESULT": "success",
+                "LEAN_CERTS_RESULT": "success",
                 "PYTHON_RESULT": "success",
                 "PAPER_RESULT": "success",
                 "FRONTEND_STATIC_RESULT": "success",
@@ -1866,6 +1931,53 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         == 0
     )
 
+    # 4b. Cert-only PR: lean-core skipped while lean-certs + python + paper + frontend-static succeed
+    assert (
+        run_gate(
+            {
+                **docs_only,
+                "OUT_CORE": "true",
+                "OUT_LEAN_CORE": "false",
+                "OUT_LEAN_CERTS": "true",
+                "OUT_PYTHON": "true",
+                "OUT_PAPER": "true",
+                "OUT_FRONTEND_STATIC": "true",
+                "LEAN_CERTS_RESULT": "success",
+                "PYTHON_RESULT": "success",
+                "PAPER_RESULT": "success",
+                "FRONTEND_STATIC_RESULT": "success",
+            }
+        ).returncode
+        == 0
+    )
+
+    # 4c. PR-transition safety: base-branch main omits new outputs (empty strings) -> falls back to legacy flags
+    assert (
+        run_gate(
+            {
+                "OUT_LEAN_CORE": "",
+                "OUT_LEAN_CERTS": "",
+                "OUT_FRONTEND_LINT": "",
+            }
+        ).returncode
+        == 0
+    )
+    assert (
+        run_gate(
+            {
+                **docs_only,
+                "OUT_LEAN_CORE": "",
+                "OUT_LEAN_CERTS": "",
+                "OUT_FRONTEND_LINT": "",
+            }
+        ).returncode
+        == 0
+    )
+    # Non-boolean values in new flags still fail closed
+    assert run_gate({"OUT_LEAN_CORE": "yes"}).returncode != 0
+    assert run_gate({"OUT_LEAN_CERTS": "1"}).returncode != 0
+    assert run_gate({"OUT_FRONTEND_LINT": "invalid"}).returncode != 0
+
     # 5. Fail if detect-changes fails
     assert (
         run_gate(
@@ -1873,8 +1985,11 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
                 **docs_only,
                 "DETECT_CHANGES_RESULT": "failure",
                 "OUT_CORE": "",
+                "OUT_LEAN_CORE": "",
+                "OUT_LEAN_CERTS": "",
                 "OUT_PYTHON": "",
                 "OUT_PAPER": "",
+                "OUT_FRONTEND_LINT": "",
                 "OUT_FRONTEND_STATIC": "",
                 "OUT_FRONTEND_FULL": "",
             }
@@ -1888,7 +2003,9 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     assert run_gate({"LINT_RESULT": ""}).returncode != 0
 
     # 7. Fail if any upstream job fails or is cancelled
-    assert run_gate({"LEAN_RESULT": "failure"}).returncode != 0
+    assert run_gate({"LEAN_CORE_RESULT": "failure"}).returncode != 0
+    assert run_gate({"LEAN_CERTS_RESULT": "failure"}).returncode != 0
+    assert run_gate({"FRONTEND_LINT_RESULT": "failure"}).returncode != 0
     assert run_gate({"FRONTEND_STATIC_RESULT": "cancelled"}).returncode != 0
     assert run_gate({"FRONTEND_FULL_RESULT": "cancelled"}).returncode != 0
     assert (
@@ -1897,8 +2014,11 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     assert run_gate({**docs_only, "FRONTEND_FULL_RESULT": "cancelled"}).returncode != 0
 
     # 8. Fail if an enabled pipeline job is unexpectedly skipped or missing (empty)
-    assert run_gate({"LEAN_RESULT": "skipped"}).returncode != 0
-    assert run_gate({"LEAN_RESULT": ""}).returncode != 0
+    assert run_gate({"LEAN_CORE_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"LEAN_CORE_RESULT": ""}).returncode != 0
+    assert run_gate({"LEAN_CERTS_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"LEAN_CERTS_RESULT": ""}).returncode != 0
+    assert run_gate({"FRONTEND_LINT_RESULT": "skipped"}).returncode != 0
     assert run_gate({"PYTHON_RESULT": "skipped"}).returncode != 0
     assert run_gate({"PAPER_RESULT": "skipped"}).returncode != 0
     assert run_gate({"PAPER_RESULT": ""}).returncode != 0
@@ -1909,7 +2029,7 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
             {
                 **docs_only,
                 "OUT_PAPER": "true",
-                "LEAN_RESULT": "skipped",
+                "LEAN_CERTS_RESULT": "skipped",
                 "PAPER_RESULT": "success",
             }
         ).returncode
@@ -1926,10 +2046,12 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
 
     expected_pub_needs = [
         "detect-changes",
-        "lean",
-        "paper",
+        "frontend-lint",
+        "lean-core",
+        "lean-certs",
         "frontend-static",
         "frontend-full",
+        "paper",
     ]
     pub_needs_match = re.search(
         r"^    needs:\n((?:      - [^\n]+\n)+)", pub_gate_block, flags=re.MULTILINE
@@ -1948,12 +2070,17 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         base_env = {
             "PATH": "/usr/bin:/bin",
             "DETECT_CHANGES_RESULT": "success",
-            "LEAN_RESULT": "success",
-            "PAPER_RESULT": "success",
+            "FRONTEND_LINT_RESULT": "success",
+            "LEAN_CORE_RESULT": "success",
+            "LEAN_CERTS_RESULT": "success",
             "FRONTEND_STATIC_RESULT": "success",
             "FRONTEND_FULL_RESULT": "success",
+            "PAPER_RESULT": "success",
             "OUT_CORE": "true",
+            "OUT_LEAN_CORE": "true",
+            "OUT_LEAN_CERTS": "true",
             "OUT_PAPER": "true",
+            "OUT_FRONTEND_LINT": "true",
             "OUT_FRONTEND_STATIC": "true",
             "OUT_FRONTEND_FULL": "true",
         }
@@ -1969,13 +2096,18 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     assert run_pub_gate({}).returncode == 0
     pub_docs_only = {
         "OUT_CORE": "false",
+        "OUT_LEAN_CORE": "false",
+        "OUT_LEAN_CERTS": "false",
         "OUT_PAPER": "false",
+        "OUT_FRONTEND_LINT": "false",
         "OUT_FRONTEND_STATIC": "false",
         "OUT_FRONTEND_FULL": "false",
-        "LEAN_RESULT": "skipped",
-        "PAPER_RESULT": "skipped",
+        "FRONTEND_LINT_RESULT": "skipped",
+        "LEAN_CORE_RESULT": "skipped",
+        "LEAN_CERTS_RESULT": "skipped",
         "FRONTEND_STATIC_RESULT": "skipped",
         "FRONTEND_FULL_RESULT": "skipped",
+        "PAPER_RESULT": "skipped",
     }
     assert run_pub_gate(pub_docs_only).returncode == 0
     assert (
@@ -1983,18 +2115,34 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
             {
                 **pub_docs_only,
                 "OUT_PAPER": "true",
-                "LEAN_RESULT": "success",
+                "LEAN_CERTS_RESULT": "success",
                 "PAPER_RESULT": "success",
             }
         ).returncode
         == 0
     )
+    # PR-transition safety on publication-gate
+    assert (
+        run_pub_gate(
+            {
+                "OUT_LEAN_CORE": "",
+                "OUT_LEAN_CERTS": "",
+                "OUT_FRONTEND_LINT": "",
+            }
+        ).returncode
+        == 0
+    )
+    assert run_pub_gate({"OUT_LEAN_CORE": "bogus"}).returncode != 0
     assert run_pub_gate({"DETECT_CHANGES_RESULT": "failure"}).returncode != 0
-    assert run_pub_gate({"LEAN_RESULT": "failure"}).returncode != 0
+    assert run_pub_gate({"FRONTEND_LINT_RESULT": "failure"}).returncode != 0
+    assert run_pub_gate({"LEAN_CORE_RESULT": "failure"}).returncode != 0
+    assert run_pub_gate({"LEAN_CERTS_RESULT": "failure"}).returncode != 0
     assert run_pub_gate({"PAPER_RESULT": "failure"}).returncode != 0
     assert run_pub_gate({"FRONTEND_STATIC_RESULT": "failure"}).returncode != 0
     assert run_pub_gate({"FRONTEND_FULL_RESULT": "failure"}).returncode != 0
-    assert run_pub_gate({"LEAN_RESULT": "skipped"}).returncode != 0
+    assert run_pub_gate({"FRONTEND_LINT_RESULT": "skipped"}).returncode != 0
+    assert run_pub_gate({"LEAN_CORE_RESULT": "skipped"}).returncode != 0
+    assert run_pub_gate({"LEAN_CERTS_RESULT": "skipped"}).returncode != 0
     assert run_pub_gate({"PAPER_RESULT": "skipped"}).returncode != 0
     assert run_pub_gate({"FRONTEND_STATIC_RESULT": "skipped"}).returncode != 0
     assert run_pub_gate({"FRONTEND_FULL_RESULT": "skipped"}).returncode != 0
@@ -2003,7 +2151,7 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
             {
                 **pub_docs_only,
                 "OUT_FRONTEND_STATIC": "true",
-                "LEAN_RESULT": "skipped",
+                "LEAN_CERTS_RESULT": "skipped",
                 "FRONTEND_STATIC_RESULT": "success",
             }
         ).returncode
@@ -2880,25 +3028,60 @@ def test_setup_lean_action_disables_github_cache_by_default() -> None:
 
 def test_lean_build_cache_step_contract_across_workflows() -> None:
     """Verify ci.yml, pages.yml, and readme-maintenance.yml cache only .lake/build via SHA-pinned actions/cache."""
-    expected_prefix = (
+    expected_full_prefix = (
         "lean-build-${{ runner.os }}-${{ runner.arch }}-"
         "${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-"
     )
-    expected_key = (
-        expected_prefix
+    expected_full_key = (
+        expected_full_prefix
         + "${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', "
         "'Quasiperfect.lean', 'Quasiperfect/**/*.lean', "
         "'QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean', "
         "'Search.lean', 'Search/**/*.lean') }}"
     )
+    expected_core_prefix = (
+        "lean-core-${{ runner.os }}-${{ runner.arch }}-"
+        "${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-"
+    )
+    expected_core_key = (
+        expected_core_prefix
+        + "${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', "
+        "'Quasiperfect.lean', 'Quasiperfect/**/*.lean', "
+        "'Search.lean', 'Search/**/*.lean') }}"
+    )
 
     workflow_targets = [
-        ("ci.yml", "lean", False),
-        ("pages.yml", "build", True),
-        ("readme-maintenance.yml", "capture-readme-assets", True),
+        (
+            "ci.yml",
+            "lean-core",
+            False,
+            expected_core_key,
+            [expected_core_prefix, expected_full_prefix],
+        ),
+        (
+            "ci.yml",
+            "lean-certs",
+            False,
+            expected_full_key,
+            [expected_full_prefix, expected_core_prefix],
+        ),
+        ("pages.yml", "build", True, expected_full_key, [expected_full_prefix]),
+        (
+            "readme-maintenance.yml",
+            "capture-readme-assets",
+            True,
+            expected_full_key,
+            [expected_full_prefix],
+        ),
     ]
 
-    for workflow_name, job_id, require_dispatch_gate in workflow_targets:
+    for (
+        workflow_name,
+        job_id,
+        require_dispatch_gate,
+        expected_key,
+        expected_restore_keys,
+    ) in workflow_targets:
         doc = _load_workflow_yaml(WORKFLOWS_DIR / workflow_name)
         jobs = doc.get("jobs")
         assert isinstance(jobs, dict)
@@ -2957,7 +3140,10 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
         assert cache_with["key"] == expected_key
         restore_keys = cache_with.get("restore-keys")
         assert isinstance(restore_keys, str)
-        assert restore_keys.strip() == expected_prefix
+        actual_restore_keys = [
+            line.strip() for line in restore_keys.splitlines() if line.strip()
+        ]
+        assert actual_restore_keys == expected_restore_keys
 
         if require_dispatch_gate:
             assert cache_step.get("if") == "github.event_name == 'workflow_dispatch'", (
@@ -3054,8 +3240,8 @@ def test_agents_md_and_ci_workflow_verification_parity() -> None:
     ci_doc = _load_workflow_yaml(ci_path)
     jobs = ci_doc["jobs"]
 
-    # 1. Lean build targets and zsqrt2-hunter CLI flags parity
-    lean_steps = jobs["lean"]["steps"]
+    # 1. Lean build targets and zsqrt2-hunter CLI flags parity across lean-core and lean-certs
+    lean_steps = [*jobs["lean-core"]["steps"], *jobs["lean-certs"]["steps"]]
     lean_run_scripts = "\n".join(
         step["run"]
         for step in lean_steps
@@ -3063,7 +3249,9 @@ def test_agents_md_and_ci_workflow_verification_parity() -> None:
     )
     ci_build_targets = _extract_lake_build_targets(lean_run_scripts)
     agents_build_targets = _extract_lake_build_targets(agents_text)
-    assert ci_build_targets, "Expected `lake build` targets in ci.yml lean job"
+    assert ci_build_targets, (
+        "Expected `lake build` targets in ci.yml lean-core/lean-certs jobs"
+    )
     assert set(agents_build_targets) == set(ci_build_targets), (
         f"AGENTS.md lake build targets {agents_build_targets} do not match "
         f"ci.yml lean targets {ci_build_targets}"

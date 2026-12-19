@@ -52,7 +52,7 @@ Every job in the CI workflow (`.github/workflows/ci.yml`) has a matching local c
 
 ### Changed-Path Gate Classification (`ci.yml: detect-changes`)
 
-Run from the repository root to preview how `ualbf-project/scripts/classify_ci_paths.py` classifies a newline-delimited list of changed files into the five `detect-changes` outputs (`core`, `python`, `paper`, `frontend_static`, `frontend_full`). On `push` events to `main`, `detect-changes` resolves the diff base to the commit SHA of the last successful `push`-on-`main` `ci.yml` run (validated as a local ancestor of both `github.event.before` and `github.sha`), so surviving runs after merge bursts classify all commits across cancelled pending runs. API errors, force pushes, missing or non-ancestor base commits, unrecognized paths, and empty or invalid paths fail closed with all five pipeline gates enabled:
+Run from the repository root to preview how `ualbf-project/scripts/classify_ci_paths.py` classifies a newline-delimited list of changed files into the `detect-changes` outputs (`core`, `lean_core`, `lean_certs`, `python`, `paper`, `frontend_lint`, `frontend_static`, `frontend_full`). On `push` events to `main`, `detect-changes` resolves the diff base to the commit SHA of the last successful `push`-on-`main` `ci.yml` run (validated as a local ancestor of both `github.event.before` and `github.sha`), so surviving runs after merge bursts classify all commits across cancelled pending runs. API errors, force pushes, missing or non-ancestor base commits, unrecognized paths, and empty or invalid paths fail closed with all pipeline gates enabled:
 
 ```bash
 # Preview PR branch changes against origin/main
@@ -78,7 +78,7 @@ npm --prefix .github/tools/markdownlint ci --ignore-scripts
 (cd ualbf-project && python3 scripts/sync_env_reference.py --check && ruff format --check . && ruff check . && mypy . && python3 scripts/validate_paper.py && python3 scripts/check_readme_humanization.py)
 ```
 
-### Lean 4 Proof Library, Executables & Manifest Export (`ci.yml: lean`)
+### Lean 4 Proof Library, Executables & Manifest Export (`ci.yml: lean-core`, `lean-certs`)
 
 ```bash
 lake exe cache get
@@ -123,7 +123,7 @@ make all
 
 `make all` runs strict three-pass `pdflatex -shell-escape -interaction=nonstopmode -halt-on-error` and BibTeX without error suppression (`|| true`), followed by `ualbf-project/scripts/parse_latex_log.py` on `main.log` and `main.blg`.
 
-### Frontend Verification (`ci.yml: frontend`)
+### Frontend Verification (`ci.yml: frontend-lint`, `frontend-static`, `frontend-full`)
 
 For fast local static site builds, Biome linting, Astro/TypeScript strict typecheck (`npm run typecheck`, including `scripts/capture-readme-assets.ts` via `npm run typecheck:scripts`), and link/manifest/static budget checks (`npm run check` and `npm run check:static`):
 

@@ -2,14 +2,16 @@
 """
 Declarative, fail-closed CI path classifier for GitHub Actions `detect-changes`.
 
-Maps repository-relative changed file paths to the four optional CI pipeline
-gates (`core`, `python`, `paper`, `frontend`) using an ordered table of exact
-paths, directory prefixes, single-directory suffixes, and extension suffixes
+Maps repository-relative changed file paths to the optional CI pipeline
+gates (`core`, `lean_core`, `lean_certs`, `python`, `paper`, `frontend_lint`,
+`frontend_static`, `frontend_full`) using an ordered table of exact paths,
+directory prefixes, single-directory suffixes, and extension suffixes
 (never cross-directory `*` globs).
 
 Any empty file list, invalid/traversal path, or unrecognized path fails closed
-with all four pipelines enabled (`core=true`, `python=true`, `paper=true`,
-`frontend=true`). Uses only the Python standard library and `manifest_util`.
+with all pipelines enabled (`core=true`, `lean_core=true`, `lean_certs=true`,
+`python=true`, `paper=true`, `frontend_lint=true`, `frontend_static=true`,
+`frontend_full=true`). Uses only the Python standard library and `manifest_util`.
 """
 
 import argparse
@@ -27,37 +29,92 @@ import manifest_util  # noqa: E402
 
 @dataclass(frozen=True)
 class PipelineFlags:
-    """Boolean gate flags for the five optional CI pipelines."""
+    """Boolean gate flags for the optional CI pipelines."""
 
     core: bool = False
+    lean_core: bool = False
+    lean_certs: bool = False
     python: bool = False
     paper: bool = False
+    frontend_lint: bool = False
     frontend_static: bool = False
     frontend_full: bool = False
 
     def __or__(self, other: "PipelineFlags") -> "PipelineFlags":
+        lean_core = self.lean_core or other.lean_core
+        lean_certs = self.lean_certs or other.lean_certs
         return PipelineFlags(
-            core=self.core or other.core,
+            core=self.core or other.core or lean_core or lean_certs,
+            lean_core=lean_core,
+            lean_certs=lean_certs,
             python=self.python or other.python,
             paper=self.paper or other.paper,
+            frontend_lint=self.frontend_lint or other.frontend_lint,
             frontend_static=self.frontend_static or other.frontend_static,
             frontend_full=self.frontend_full or other.frontend_full,
         )
 
 
 FULL_FLAGS = PipelineFlags(
-    core=True, python=True, paper=True, frontend_static=True, frontend_full=True
+    core=True,
+    lean_core=True,
+    lean_certs=True,
+    python=True,
+    paper=True,
+    frontend_lint=True,
+    frontend_static=True,
+    frontend_full=True,
 )
 NONE_FLAGS = PipelineFlags(
-    core=False, python=False, paper=False, frontend_static=False, frontend_full=False
+    core=False,
+    lean_core=False,
+    lean_certs=False,
+    python=False,
+    paper=False,
+    frontend_lint=False,
+    frontend_static=False,
+    frontend_full=False,
 )
-FRONTEND_ONLY_FLAGS = PipelineFlags(frontend_static=True, frontend_full=True)
-FRONTEND_STATIC_ONLY_FLAGS = PipelineFlags(frontend_static=True)
+FRONTEND_ONLY_FLAGS = PipelineFlags(
+    frontend_lint=True, frontend_static=True, frontend_full=True
+)
+FRONTEND_STATIC_ONLY_FLAGS = PipelineFlags(frontend_lint=True, frontend_static=True)
 CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS = PipelineFlags(
-    core=True, python=True, paper=True, frontend_static=True, frontend_full=False
+    core=True,
+    lean_core=True,
+    lean_certs=True,
+    python=True,
+    paper=True,
+    frontend_lint=False,
+    frontend_static=True,
+    frontend_full=False,
 )
-CORE_PYTHON_PAPER_FLAGS = PipelineFlags(core=True, python=True, paper=True)
-CORE_PYTHON_FLAGS = PipelineFlags(core=True, python=True)
+LEAN_CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS = PipelineFlags(
+    core=True,
+    lean_core=True,
+    lean_certs=False,
+    python=True,
+    paper=True,
+    frontend_lint=False,
+    frontend_static=True,
+    frontend_full=False,
+)
+LEAN_CERTS_PYTHON_PAPER_FRONTEND_STATIC_FLAGS = PipelineFlags(
+    core=True,
+    lean_core=False,
+    lean_certs=True,
+    python=True,
+    paper=True,
+    frontend_lint=False,
+    frontend_static=True,
+    frontend_full=False,
+)
+CORE_PYTHON_PAPER_FLAGS = PipelineFlags(
+    core=True, lean_core=True, lean_certs=False, python=True, paper=True
+)
+CORE_PYTHON_FLAGS = PipelineFlags(
+    core=True, lean_core=True, lean_certs=False, python=True
+)
 PAPER_PYTHON_FLAGS = PipelineFlags(python=True, paper=True)
 PYTHON_ONLY_FLAGS = PipelineFlags(python=True)
 
@@ -133,7 +190,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         exact=frozenset({"scripts/capture-readme-assets.ts"}),
     ),
     PathRule(
-        name="lean_and_frontend_manifests",
+        name="lean_shared_and_root",
         flags=CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS,
         exact=frozenset(
             {
@@ -142,17 +199,33 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 "lean-toolchain",
                 "NumberTheory.lean",
                 "Quasiperfect.lean",
-                "QuasiperfectCerts.lean",
-                "Search.lean",
                 "manifest.json",
             }
         ),
         prefixes=(
             "NumberTheory/",
             "Quasiperfect/",
-            "QuasiperfectCerts/",
-            "Search/",
         ),
+    ),
+    PathRule(
+        name="lean_certs_only",
+        flags=LEAN_CERTS_PYTHON_PAPER_FRONTEND_STATIC_FLAGS,
+        exact=frozenset(
+            {
+                "QuasiperfectCerts.lean",
+            }
+        ),
+        prefixes=("QuasiperfectCerts/",),
+    ),
+    PathRule(
+        name="lean_core_only",
+        flags=LEAN_CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS,
+        exact=frozenset(
+            {
+                "Search.lean",
+            }
+        ),
+        prefixes=("Search/",),
     ),
     PathRule(
         name="lean_and_coverage_config",
@@ -289,12 +362,24 @@ class ClassificationResult:
         return self.flags.core
 
     @property
+    def lean_core(self) -> bool:
+        return self.flags.lean_core
+
+    @property
+    def lean_certs(self) -> bool:
+        return self.flags.lean_certs
+
+    @property
     def python(self) -> bool:
         return self.flags.python
 
     @property
     def paper(self) -> bool:
         return self.flags.paper
+
+    @property
+    def frontend_lint(self) -> bool:
+        return self.flags.frontend_lint
 
     @property
     def frontend_static(self) -> bool:
@@ -305,11 +390,14 @@ class ClassificationResult:
         return self.flags.frontend_full
 
     def to_github_outputs(self) -> dict[str, str]:
-        """Return the exact five GitHub Actions output key/value pairs."""
+        """Return the GitHub Actions output key/value pairs."""
         return {
             "core": _bool_str(self.core),
+            "lean_core": _bool_str(self.lean_core),
+            "lean_certs": _bool_str(self.lean_certs),
             "python": _bool_str(self.python),
             "paper": _bool_str(self.paper),
+            "frontend_lint": _bool_str(self.frontend_lint),
             "frontend_static": _bool_str(self.frontend_static),
             "frontend_full": _bool_str(self.frontend_full),
         }
@@ -474,8 +562,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         "Detected changes: "
         f"core={outputs['core']}, "
+        f"lean_core={outputs['lean_core']}, "
+        f"lean_certs={outputs['lean_certs']}, "
         f"python={outputs['python']}, "
         f"paper={outputs['paper']}, "
+        f"frontend_lint={outputs['frontend_lint']}, "
         f"frontend_static={outputs['frontend_static']}, "
         f"frontend_full={outputs['frontend_full']}"
     )

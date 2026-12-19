@@ -27,6 +27,12 @@ FRONTEND_STATIC_ONLY = classify_ci_paths.FRONTEND_STATIC_ONLY_FLAGS
 CORE_PYTHON_PAPER_FRONTEND_STATIC = (
     classify_ci_paths.CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS
 )
+LEAN_CORE_PYTHON_PAPER_FRONTEND_STATIC = (
+    classify_ci_paths.LEAN_CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS
+)
+LEAN_CERTS_PYTHON_PAPER_FRONTEND_STATIC = (
+    classify_ci_paths.LEAN_CERTS_PYTHON_PAPER_FRONTEND_STATIC_FLAGS
+)
 CORE_PYTHON_PAPER = classify_ci_paths.CORE_PYTHON_PAPER_FLAGS
 CORE_PYTHON = classify_ci_paths.CORE_PYTHON_FLAGS
 PAPER_PYTHON = classify_ci_paths.PAPER_PYTHON_FLAGS
@@ -72,8 +78,11 @@ def test_shared_full_pipeline_paths() -> None:
 
     for path in ("manifest.json",):
         match = classify_ci_paths.classify_path(path)
-        assert match.rule_name == "lean_and_frontend_manifests", path
+        assert match.rule_name == "lean_shared_and_root", path
         assert match.flags == CORE_PYTHON_PAPER_FRONTEND_STATIC, path
+        assert match.flags.lean_core is True
+        assert match.flags.lean_certs is True
+        assert match.flags.frontend_lint is False
         assert match.flags.frontend_static is True
         assert match.flags.frontend_full is False
 
@@ -139,20 +148,55 @@ def test_lean_and_core_config_paths_trigger_expected_ci_flags() -> None:
     assert match.flags.frontend_static is False
     assert match.flags.frontend_full is False
 
-    for rel_dir in (
-        "NumberTheory/",
-        "Quasiperfect/",
-        "QuasiperfectCerts/",
-        "Search/",
+    for path in (
+        "lakefile.toml",
+        "lake-manifest.json",
+        "lean-toolchain",
+        "NumberTheory.lean",
+        "Quasiperfect.lean",
     ):
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "lean_shared_and_root", path
+        assert match.flags == CORE_PYTHON_PAPER_FRONTEND_STATIC, path
+        assert match.flags.lean_core is True
+        assert match.flags.lean_certs is True
+
+    for rel_dir in ("NumberTheory/", "Quasiperfect/"):
         for tracked_path in _tracked_files_under(rel_dir):
             match = classify_ci_paths.classify_path(tracked_path)
             assert match.flags == CORE_PYTHON_PAPER_FRONTEND_STATIC, (
                 f"{tracked_path}: expected {CORE_PYTHON_PAPER_FRONTEND_STATIC}, got {match.flags}"
             )
+            assert match.flags.lean_core is True
+            assert match.flags.lean_certs is True
             assert match.flags.paper is True
+            assert match.flags.frontend_lint is False
             assert match.flags.frontend_static is True
             assert match.flags.frontend_full is False
+
+    for path in ("QuasiperfectCerts.lean", *_tracked_files_under("QuasiperfectCerts/")):
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "lean_certs_only", path
+        assert match.flags == LEAN_CERTS_PYTHON_PAPER_FRONTEND_STATIC, path
+        assert match.flags.core is True
+        assert match.flags.lean_core is False
+        assert match.flags.lean_certs is True
+        assert match.flags.paper is True
+        assert match.flags.frontend_lint is False
+        assert match.flags.frontend_static is True
+        assert match.flags.frontend_full is False
+
+    for path in ("Search.lean", *_tracked_files_under("Search/")):
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "lean_core_only", path
+        assert match.flags == LEAN_CORE_PYTHON_PAPER_FRONTEND_STATIC, path
+        assert match.flags.core is True
+        assert match.flags.lean_core is True
+        assert match.flags.lean_certs is False
+        assert match.flags.paper is True
+        assert match.flags.frontend_lint is False
+        assert match.flags.frontend_static is True
+        assert match.flags.frontend_full is False
 
 
 def test_frontend_paths_route_to_frontend_only() -> None:
@@ -171,17 +215,23 @@ def test_capture_readme_assets_routes_to_frontend_static_only() -> None:
     match = classify_ci_paths.classify_path("scripts/capture-readme-assets.ts")
     assert match.rule_name == "frontend_static_only"
     assert match.flags == FRONTEND_STATIC_ONLY
+    assert match.flags.frontend_lint is True
     assert match.flags.frontend_static is True
     assert match.flags.frontend_full is False
     assert match.flags.core is False
+    assert match.flags.lean_core is False
+    assert match.flags.lean_certs is False
     assert match.flags.python is False
     assert match.flags.paper is False
 
     result = classify_ci_paths.classify_paths(["scripts/capture-readme-assets.ts"])
     assert result.to_github_outputs() == {
         "core": "false",
+        "lean_core": "false",
+        "lean_certs": "false",
         "python": "false",
         "paper": "false",
+        "frontend_lint": "true",
         "frontend_static": "true",
         "frontend_full": "false",
     }
@@ -371,7 +421,8 @@ def test_cli_writes_github_output_from_stdin_and_file(
     rc = classify_ci_paths.main(["--github-output", str(gh_out)])
     assert rc == 0
     assert gh_out.read_text(encoding="utf-8") == (
-        "core=true\npython=true\npaper=false\nfrontend_static=false\nfrontend_full=false\n"
+        "core=true\nlean_core=true\nlean_certs=false\npython=true\n"
+        "paper=false\nfrontend_lint=false\nfrontend_static=false\nfrontend_full=false\n"
     )
 
     # Reading from a file path with unrecognized path fails closed with warning
@@ -381,7 +432,8 @@ def test_cli_writes_github_output_from_stdin_and_file(
     rc_2 = classify_ci_paths.main([str(files_txt), "--github-output", str(gh_out_2)])
     assert rc_2 == 0
     assert gh_out_2.read_text(encoding="utf-8") == (
-        "core=true\npython=true\npaper=true\nfrontend_static=true\nfrontend_full=true\n"
+        "core=true\nlean_core=true\nlean_certs=true\npython=true\n"
+        "paper=true\nfrontend_lint=true\nfrontend_static=true\nfrontend_full=true\n"
     )
 
     # Missing file returns non-zero without writing github output
@@ -543,22 +595,31 @@ def test_detect_changes_push_classification_and_fail_closed_edge_cases(
 
     full_outputs = {
         "core": "true",
+        "lean_core": "true",
+        "lean_certs": "true",
         "python": "true",
         "paper": "true",
+        "frontend_lint": "true",
         "frontend_static": "true",
         "frontend_full": "true",
     }
     none_outputs = {
         "core": "false",
+        "lean_core": "false",
+        "lean_certs": "false",
         "python": "false",
         "paper": "false",
+        "frontend_lint": "false",
         "frontend_static": "false",
         "frontend_full": "false",
     }
     python_only_outputs = {
         "core": "false",
+        "lean_core": "false",
+        "lean_certs": "false",
         "python": "true",
         "paper": "false",
+        "frontend_lint": "false",
         "frontend_static": "false",
         "frontend_full": "false",
     }
@@ -656,13 +717,16 @@ def test_detect_changes_push_classification_and_fail_closed_edge_cases(
     # 1. PNG-only push on main -> all optional gates false
     assert run_detect("png_only", {}) == none_outputs
 
-    # 2. Lean proof push on main -> core, python, paper, frontend_static true; frontend_full false
+    # 2. Lean proof push on main -> core, lean_core, lean_certs, python, paper, frontend_static true; frontend_lint & frontend_full false
     assert run_detect(
         "lean_push", {"PUSH_BEFORE": empty_sha, "PUSH_SHA": lean_sha}
     ) == {
         "core": "true",
+        "lean_core": "true",
+        "lean_certs": "true",
         "python": "true",
         "paper": "true",
+        "frontend_lint": "false",
         "frontend_static": "true",
         "frontend_full": "false",
     }

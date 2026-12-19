@@ -32,8 +32,11 @@ jobs:
       pull-requests: read
     outputs:
       core: ${{ steps.changes.outputs.core }}
+      lean_core: ${{ steps.changes.outputs.lean_core }}
+      lean_certs: ${{ steps.changes.outputs.lean_certs }}
       python: ${{ steps.changes.outputs.python }}
       paper: ${{ steps.changes.outputs.paper }}
+      frontend_lint: ${{ steps.changes.outputs.frontend_lint }}
       frontend_static: ${{ steps.changes.outputs.frontend_static }}
       frontend_full: ${{ steps.changes.outputs.frontend_full }}
     steps:
@@ -70,8 +73,11 @@ jobs:
             echo "${reason}"
             {
               echo "core=true"
+              echo "lean_core=true"
+              echo "lean_certs=true"
               echo "python=true"
               echo "paper=true"
+              echo "frontend_lint=true"
               echo "frontend_static=true"
               echo "frontend_full=true"
             } >> "$GITHUB_OUTPUT"
@@ -245,12 +251,78 @@ jobs:
             --config .markdownlint.json \
             README.md CONTRIBUTING.md SECURITY.md AGENTS.md
 
-  lean:
-    name: Verify Lean 4 Proofs & Axioms
+  python:
+    name: Run Python Quality & Coverage Checks
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     needs: [detect-changes]
-    if: needs.detect-changes.outputs.core == 'true' || needs.detect-changes.outputs.paper == 'true' || needs.detect-changes.outputs.python == 'true' || needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true'
+    if: needs.detect-changes.outputs.python == 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: ./.github/actions/setup-python
+
+      - name: Run Python Quality Checks
+        working-directory: ualbf-project
+        run: make check-python SKIP_STATIC_LINTERS=1
+
+      - name: Upload Python Coverage Report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-coverage-xml
+          path: ualbf-project/coverage.xml
+          retention-days: 7
+          if-no-files-found: ignore
+
+  frontend-lint:
+    name: Verify Frontend Lint & Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.frontend_lint == 'true' || (needs.detect-changes.outputs.frontend_lint == '' && (needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true'))
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: "22"
+          cache-dependency-path: |
+            site/package-lock.json
+
+      - name: Install Biome
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: biome@2.5.0
+
+      - name: Install Site Dependencies
+        working-directory: site
+        run: npm ci
+
+      - name: Run Site Biome Formatting & Linting
+        working-directory: site
+        run: npm run lint
+
+      - name: Run Site-Audit & Capture Script Biome Formatting & Linting
+        working-directory: site-audit
+        run: npm run lint
+
+      - name: Run Astro & TypeScript Typecheck
+        working-directory: site
+        run: npm run typecheck
+
+  lean-core:
+    name: Verify Lean 4 Core Proofs & Executables
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.lean_core == 'true' || (needs.detect-changes.outputs.lean_core == '' && needs.detect-changes.outputs.core == 'true')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -269,18 +341,19 @@ jobs:
           build: "false"
           use-mathlib-cache: "true"
 
-      - name: Cache Lean 4 Build Artifacts
+      - name: Cache Lean 4 Core Build Artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lake/build
-          key: lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}
+          key: lean-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}
           restore-keys: |
+            lean-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
             lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
 
-      - name: Build Lean 4 Proof Libraries & Executables (Warnings as Errors)
+      - name: Build Lean 4 Core Libraries & Executables (Warnings as Errors)
         run: |
           set -euo pipefail
-          lake build NumberTheory Quasiperfect QuasiperfectCerts Search
+          lake build NumberTheory Quasiperfect Search
           lake build export-manifest zsqrt2-hunter cert-emitter
 
       - name: Smoke-Test Lean 4 CLI Executables
@@ -323,6 +396,46 @@ jobs:
           set -euo pipefail
           lake env lean -DwarningAsError=true Search/ExportManifest/Tests.lean
 
+  # Stage 2: Certificate Verification, Manifest Export, Site Build, Audits & Paper
+  lean-certs:
+    name: Verify Lean 4 Certificates & Export Manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    needs: [detect-changes, lean-core]
+    if: always() && !cancelled() && needs.detect-changes.result == 'success' && (needs.lean-core.result == 'success' || needs.lean-core.result == 'skipped') && (needs.detect-changes.outputs.lean_certs == 'true' || (needs.detect-changes.outputs.lean_certs == '' && needs.detect-changes.outputs.core == 'true') || needs.detect-changes.outputs.paper == 'true' || needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true')
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Lean Formatting & Code Quality Checks
+        run: |
+          set -euo pipefail
+          ualbf-project/scripts/check_lean_fmt.sh
+          ualbf-project/scripts/check-code-quality.sh
+
+      - name: Setup Lean 4
+        uses: ./.github/actions/setup-lean
+        with:
+          lake-package-directory: .
+          build: "false"
+          use-mathlib-cache: "true"
+
+      - name: Cache Lean 4 Build Artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}
+          restore-keys: |
+            lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
+            lean-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
+
+      - name: Build Lean 4 Certificates & Proof Libraries (Warnings as Errors)
+        run: |
+          set -euo pipefail
+          lake build NumberTheory Quasiperfect QuasiperfectCerts Search
+          lake build export-manifest zsqrt2-hunter cert-emitter
+
       - name: Export Build-Time Manifest & Enforce Axiom, TCB, and Literal Gates
         run: |
           set -euo pipefail
@@ -342,8 +455,8 @@ jobs:
     name: Verify Frontend Static Build & Checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: [detect-changes, lean]
-    if: needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true'
+    needs: [detect-changes, frontend-lint, lean-certs]
+    if: always() && !cancelled() && needs.detect-changes.result == 'success' && (needs.frontend-lint.result == 'success' || needs.frontend-lint.result == 'skipped') && needs.lean-certs.result == 'success' && (needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -367,26 +480,9 @@ jobs:
           UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
         run: node scripts/capture-readme-assets.ts --check-svg-only
 
-      - name: Install Biome
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
-        with:
-          tool: biome@2.5.0
-
       - name: Install Site Dependencies
         working-directory: site
         run: npm ci
-
-      - name: Run Site Biome Formatting & Linting
-        working-directory: site
-        run: npm run lint
-
-      - name: Run Site-Audit & Capture Script Biome Formatting & Linting
-        working-directory: site-audit
-        run: npm run lint
-
-      - name: Run Astro & TypeScript Typecheck
-        working-directory: site
-        run: npm run typecheck
 
       - name: Build Static Site & Run Static Checks
         working-directory: site
@@ -401,7 +497,6 @@ jobs:
           npm run check:static
 
       - name: Package Static Site Artifact
-        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           rm -rf "${RUNNER_TEMP}/static-site"
@@ -417,58 +512,44 @@ jobs:
           )
 
       - name: Upload Static Site Artifact
-        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: static-site
           path: ${{ runner.temp }}/static-site
-          retention-days: 7
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
           if-no-files-found: error
 
   frontend-full:
     name: Verify Frontend (Playwright Axe & Lighthouse)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [detect-changes, lean, frontend-static]
+    needs: [detect-changes, frontend-static]
     if: needs.detect-changes.outputs.frontend_full == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Download Build-Time Manifest Artifact
+      - name: Download Static Site Artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: lean-manifest
-          path: .
+          name: static-site
+          path: ${{ runner.temp }}/static-site
+
+      - name: Verify Static Site SHA-256 Checksums
+        run: |
+          set -euo pipefail
+          (
+            cd "${RUNNER_TEMP}/static-site/dist"
+            sha256sum -c --quiet ../site.sha256
+          )
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-node
         with:
           node-version: "22"
           cache-dependency-path: |
-            site/package-lock.json
             site-audit/package-lock.json
-
-      - name: Install Biome
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
-        with:
-          tool: biome@2.5.0
-
-      - name: Run Site-Audit Biome Formatting & Linting
-        working-directory: site-audit
-        run: npm run lint
-
-      - name: Install Site Dependencies & Build Static Site
-        working-directory: site
-        env:
-          ASTRO_TELEMETRY_DISABLED: "1"
-          UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
-          UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}
-        run: |
-          set -euo pipefail
-          npm ci
-          npm run build
 
       - name: Cache Playwright Browsers
         id: playwright-cache
@@ -494,11 +575,15 @@ jobs:
       - name: Run Playwright WCAG 2.1 AA, Keyboard & Reduced-Motion Audits
         id: playwright
         working-directory: site-audit
+        env:
+          SITE_DIST_DIR: ${{ runner.temp }}/static-site/dist
         run: npm run test:a11y
 
       - name: Run Lighthouse CI Budgets (3 runs / median)
         id: lighthouse
         working-directory: site-audit
+        env:
+          SITE_DIST_DIR: ${{ runner.temp }}/static-site/dist
         run: |
           set -euo pipefail
           CHROME_BIN="$(node -e "import('@playwright/test').then(m => console.log(m.chromium.executablePath()))")"
@@ -528,45 +613,11 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Stage 2: Parallel Quality & Release Verification (Python, Paper)
-  python:
-    name: Run Python Quality & Coverage Checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: [detect-changes, lean]
-    if: needs.detect-changes.outputs.python == 'true'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Python
-        uses: ./.github/actions/setup-python
-
-      - name: Download Build-Time Manifest Artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: lean-manifest
-          path: .
-
-      - name: Run Python Quality Checks
-        working-directory: ualbf-project
-        run: make check-python SKIP_STATIC_LINTERS=1
-
-      - name: Upload Python Coverage Report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: python-coverage-xml
-          path: ualbf-project/coverage.xml
-          retention-days: 7
-          if-no-files-found: ignore
-
   paper:
     name: Verify Paper Sync & Compile LaTeX PDF
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [detect-changes, lean]
+    needs: [detect-changes, lean-certs]
     if: needs.detect-changes.outputs.paper == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -645,25 +696,32 @@ jobs:
     needs:
       - detect-changes
       - lint
-      - lean
       - python
-      - paper
+      - frontend-lint
+      - lean-core
+      - lean-certs
       - frontend-static
       - frontend-full
+      - paper
     if: always() && !cancelled()
     steps:
       - name: Evaluate Verification Results
         env:
           DETECT_CHANGES_RESULT: ${{ needs.detect-changes.result }}
           LINT_RESULT: ${{ needs.lint.result }}
-          LEAN_RESULT: ${{ needs.lean.result }}
           PYTHON_RESULT: ${{ needs.python.result }}
-          PAPER_RESULT: ${{ needs.paper.result }}
+          FRONTEND_LINT_RESULT: ${{ needs.frontend-lint.result }}
+          LEAN_CORE_RESULT: ${{ needs.lean-core.result }}
+          LEAN_CERTS_RESULT: ${{ needs.lean-certs.result }}
           FRONTEND_STATIC_RESULT: ${{ needs.frontend-static.result }}
           FRONTEND_FULL_RESULT: ${{ needs.frontend-full.result }}
+          PAPER_RESULT: ${{ needs.paper.result }}
           OUT_CORE: ${{ needs.detect-changes.outputs.core }}
+          OUT_LEAN_CORE: ${{ needs.detect-changes.outputs.lean_core }}
+          OUT_LEAN_CERTS: ${{ needs.detect-changes.outputs.lean_certs }}
           OUT_PYTHON: ${{ needs.detect-changes.outputs.python }}
           OUT_PAPER: ${{ needs.detect-changes.outputs.paper }}
+          OUT_FRONTEND_LINT: ${{ needs.detect-changes.outputs.frontend_lint }}
           OUT_FRONTEND_STATIC: ${{ needs.detect-changes.outputs.frontend_static }}
           OUT_FRONTEND_FULL: ${{ needs.detect-changes.outputs.frontend_full }}
         run: |
@@ -724,9 +782,40 @@ jobs:
             fi
           done
 
-          req_lean="false"
-          if [ "${OUT_CORE}" = "true" ] || [ "${OUT_PAPER}" = "true" ] || [ "${OUT_PYTHON}" = "true" ] || [ "${OUT_FRONTEND_STATIC}" = "true" ] || [ "${OUT_FRONTEND_FULL}" = "true" ]; then
-            req_lean="true"
+          # PR-transition safety: when base-branch classify_ci_paths.py has not yet
+          # added the new granular outputs, empty values fall back to legacy outputs,
+          # while any non-empty non-boolean value still fails closed.
+          eff_lean_core="${OUT_LEAN_CORE}"
+          if [ -z "${eff_lean_core}" ]; then
+            eff_lean_core="${OUT_CORE}"
+          elif [ "${eff_lean_core}" != "true" ] && [ "${eff_lean_core}" != "false" ]; then
+            echo "::error::Verification Gate failed: detect-changes output 'OUT_LEAN_CORE' has invalid value '${eff_lean_core}'."
+            failed=1
+          fi
+
+          eff_lean_certs="${OUT_LEAN_CERTS}"
+          if [ -z "${eff_lean_certs}" ]; then
+            eff_lean_certs="${OUT_CORE}"
+          elif [ "${eff_lean_certs}" != "true" ] && [ "${eff_lean_certs}" != "false" ]; then
+            echo "::error::Verification Gate failed: detect-changes output 'OUT_LEAN_CERTS' has invalid value '${eff_lean_certs}'."
+            failed=1
+          fi
+
+          eff_frontend_lint="${OUT_FRONTEND_LINT}"
+          if [ -z "${eff_frontend_lint}" ]; then
+            if [ "${OUT_FRONTEND_STATIC}" = "true" ] || [ "${OUT_FRONTEND_FULL}" = "true" ]; then
+              eff_frontend_lint="true"
+            else
+              eff_frontend_lint="false"
+            fi
+          elif [ "${eff_frontend_lint}" != "true" ] && [ "${eff_frontend_lint}" != "false" ]; then
+            echo "::error::Verification Gate failed: detect-changes output 'OUT_FRONTEND_LINT' has invalid value '${eff_frontend_lint}'."
+            failed=1
+          fi
+
+          req_lean_certs="false"
+          if [ "${eff_lean_certs}" = "true" ] || [ "${OUT_PAPER}" = "true" ] || [ "${OUT_FRONTEND_STATIC}" = "true" ] || [ "${OUT_FRONTEND_FULL}" = "true" ]; then
+            req_lean_certs="true"
           fi
 
           req_frontend_static="false"
@@ -734,11 +823,13 @@ jobs:
             req_frontend_static="true"
           fi
 
-          check_job "lean" "${req_lean}" "${LEAN_RESULT}"
           check_job "python" "${OUT_PYTHON}" "${PYTHON_RESULT}"
-          check_job "paper" "${OUT_PAPER}" "${PAPER_RESULT}"
+          check_job "frontend-lint" "${eff_frontend_lint}" "${FRONTEND_LINT_RESULT}"
+          check_job "lean-core" "${eff_lean_core}" "${LEAN_CORE_RESULT}"
+          check_job "lean-certs" "${req_lean_certs}" "${LEAN_CERTS_RESULT}"
           check_job "frontend-static" "${req_frontend_static}" "${FRONTEND_STATIC_RESULT}"
           check_job "frontend-full" "${OUT_FRONTEND_FULL}" "${FRONTEND_FULL_RESULT}"
+          check_job "paper" "${OUT_PAPER}" "${PAPER_RESULT}"
 
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             {
@@ -763,21 +854,28 @@ jobs:
     timeout-minutes: 10
     needs:
       - detect-changes
-      - lean
-      - paper
+      - frontend-lint
+      - lean-core
+      - lean-certs
       - frontend-static
       - frontend-full
+      - paper
     if: always() && !cancelled()
     steps:
       - name: Evaluate Publication Results
         env:
           DETECT_CHANGES_RESULT: ${{ needs.detect-changes.result }}
-          LEAN_RESULT: ${{ needs.lean.result }}
-          PAPER_RESULT: ${{ needs.paper.result }}
+          FRONTEND_LINT_RESULT: ${{ needs.frontend-lint.result }}
+          LEAN_CORE_RESULT: ${{ needs.lean-core.result }}
+          LEAN_CERTS_RESULT: ${{ needs.lean-certs.result }}
           FRONTEND_STATIC_RESULT: ${{ needs.frontend-static.result }}
           FRONTEND_FULL_RESULT: ${{ needs.frontend-full.result }}
+          PAPER_RESULT: ${{ needs.paper.result }}
           OUT_CORE: ${{ needs.detect-changes.outputs.core }}
+          OUT_LEAN_CORE: ${{ needs.detect-changes.outputs.lean_core }}
+          OUT_LEAN_CERTS: ${{ needs.detect-changes.outputs.lean_certs }}
           OUT_PAPER: ${{ needs.detect-changes.outputs.paper }}
+          OUT_FRONTEND_LINT: ${{ needs.detect-changes.outputs.frontend_lint }}
           OUT_FRONTEND_STATIC: ${{ needs.detect-changes.outputs.frontend_static }}
           OUT_FRONTEND_FULL: ${{ needs.detect-changes.outputs.frontend_full }}
         run: |
@@ -837,9 +935,37 @@ jobs:
             fi
           done
 
-          req_lean="false"
-          if [ "${OUT_CORE}" = "true" ] || [ "${OUT_PAPER}" = "true" ] || [ "${OUT_FRONTEND_STATIC}" = "true" ] || [ "${OUT_FRONTEND_FULL}" = "true" ]; then
-            req_lean="true"
+          eff_lean_core="${OUT_LEAN_CORE}"
+          if [ -z "${eff_lean_core}" ]; then
+            eff_lean_core="${OUT_CORE}"
+          elif [ "${eff_lean_core}" != "true" ] && [ "${eff_lean_core}" != "false" ]; then
+            echo "::error::Publication Gate failed: detect-changes output 'OUT_LEAN_CORE' has invalid value '${eff_lean_core}'."
+            failed=1
+          fi
+
+          eff_lean_certs="${OUT_LEAN_CERTS}"
+          if [ -z "${eff_lean_certs}" ]; then
+            eff_lean_certs="${OUT_CORE}"
+          elif [ "${eff_lean_certs}" != "true" ] && [ "${eff_lean_certs}" != "false" ]; then
+            echo "::error::Publication Gate failed: detect-changes output 'OUT_LEAN_CERTS' has invalid value '${eff_lean_certs}'."
+            failed=1
+          fi
+
+          eff_frontend_lint="${OUT_FRONTEND_LINT}"
+          if [ -z "${eff_frontend_lint}" ]; then
+            if [ "${OUT_FRONTEND_STATIC}" = "true" ] || [ "${OUT_FRONTEND_FULL}" = "true" ]; then
+              eff_frontend_lint="true"
+            else
+              eff_frontend_lint="false"
+            fi
+          elif [ "${eff_frontend_lint}" != "true" ] && [ "${eff_frontend_lint}" != "false" ]; then
+            echo "::error::Publication Gate failed: detect-changes output 'OUT_FRONTEND_LINT' has invalid value '${eff_frontend_lint}'."
+            failed=1
+          fi
+
+          req_lean_certs="false"
+          if [ "${eff_lean_certs}" = "true" ] || [ "${OUT_PAPER}" = "true" ] || [ "${OUT_FRONTEND_STATIC}" = "true" ] || [ "${OUT_FRONTEND_FULL}" = "true" ]; then
+            req_lean_certs="true"
           fi
 
           req_frontend_static="false"
@@ -847,10 +973,12 @@ jobs:
             req_frontend_static="true"
           fi
 
-          check_job "lean" "${req_lean}" "${LEAN_RESULT}"
-          check_job "paper" "${OUT_PAPER}" "${PAPER_RESULT}"
+          check_job "frontend-lint" "${eff_frontend_lint}" "${FRONTEND_LINT_RESULT}"
+          check_job "lean-core" "${eff_lean_core}" "${LEAN_CORE_RESULT}"
+          check_job "lean-certs" "${req_lean_certs}" "${LEAN_CERTS_RESULT}"
           check_job "frontend-static" "${req_frontend_static}" "${FRONTEND_STATIC_RESULT}"
           check_job "frontend-full" "${OUT_FRONTEND_FULL}" "${FRONTEND_FULL_RESULT}"
+          check_job "paper" "${OUT_PAPER}" "${PAPER_RESULT}"
 
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             {
