@@ -48,7 +48,7 @@ export const multiplicityDivisorBoundsGroup: NarrativeGroup = {
       theorems: [
         'UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_7',
         'UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_8_not_div_15',
-        'UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_9_coprime_3',
+        'UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_10_coprime_3',
         'UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_16_coprime_15',
       ],
       boundRefs: [
@@ -74,7 +74,7 @@ export const multiplicityDivisorBoundsGroup: NarrativeGroup = {
         'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_14175',
         'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_14175_div_15',
         'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_30375_div_3_not_div_5',
-        'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_45927_div_5_coprime_3',
+        'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_137781_div_5_coprime_3',
         'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_43046721_coprime_15',
       ],
       boundRefs: [

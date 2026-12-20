@@ -2,7 +2,7 @@ import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.Kernel.ReflectiveCertSoundness
 import Quasiperfect.Kernel.SmoothnessStraddleCore
 import Quasiperfect.AbundancyBound
-import Quasiperfect.Coprime3Omega9Cert
+import Quasiperfect.Coprime3Omega10Cert
 import Quasiperfect.HagisCohen
 import Quasiperfect.HagisCohenCert
 import Quasiperfect.Obstruction
@@ -38,7 +38,7 @@ Every rule is backed strictly by existing proven Lean 4 theorems:
 - Partitioned Euler ceilings: `AbundancyBound.qpn_totient_bound_div_3`,
   `AbundancyBound.qpn_totient_bound_coprime_3`, `AbundancyBound.prefix_euler_prod_le_totient_ratio`
 - Omega lower bounds: `HagisCohen.qpn_div_3_omega_bound`,
-  `HagisCohen.qpn_coprime_3_omega_ge_9`, `PrasadSunitha.qpn_coprime_15_omega_bound`
+  `HagisCohen.qpn_coprime_3_omega_ge_10`, `PrasadSunitha.qpn_coprime_15_omega_bound`
 - Internal straddling & relational exclusions: `Valuation.val_3_ge_4`, `Valuation.val_3_mod_12`,
   `Valuation.val_3_ge_6_of_div_33`, `Valuation.val_7_ge_4_of_div_19`
 - Local exponent filters: `Valuation.qpn_exp_mod8_3`, `Valuation.qpn_exp_mod8_5`,

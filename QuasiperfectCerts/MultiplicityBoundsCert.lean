@@ -17,7 +17,7 @@ open UALBF
 
 /-- Unconditional 8-factor lower bound whenever `15 ∤ N`: combines the pure-kernel
     `3 ∣ N ∧ ¬(5 ∣ N) → ω(N) ≥ 8` certificate (`qpn_div_3_not_div_5_omega_ge_8`) with
-    the coprime-to-3 9-factor bound (`qpn_coprime_3_omega_ge_9`). -/
+    the coprime-to-3 10-factor bound (`qpn_coprime_3_omega_ge_10`). -/
 @[ualbf_core_theorem]
 theorem qpn_not_div_15_omega_ge_8 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : ¬(15 ∣ N)) :
     8 ≤ N.primeFactors.card := by
@@ -28,7 +28,7 @@ theorem qpn_not_div_15_omega_ge_8 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : ¬
     exact UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5
   · have h_cop3 : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
-    have h9 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 h_qpn h_cop3
+    have h10 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_10 h_qpn h_cop3
     omega
 
 end UALBF.QPN.PrasadSunitha

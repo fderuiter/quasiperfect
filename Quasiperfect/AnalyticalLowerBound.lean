@@ -8,7 +8,7 @@ import Quasiperfect.PrasadSunitha
 import Quasiperfect.BaselineLowerBound
 import Quasiperfect.AbundancyBound
 import Quasiperfect.ValuationConservation
-import Quasiperfect.Coprime3Omega9Cert
+import Quasiperfect.Coprime3Omega10Cert
 import Quasiperfect.Constants
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
@@ -32,11 +32,11 @@ floors and prime-factor count bounds:
 - `improvedPrimeFloorTable_sound` (`ValuationOrderCert.lean`):
   70 pure-kernel certified unconditional prime valuation floors
   (including `v_11 ≥ 16`, `v_19 ≥ 16`, `v_23 ≥ 4`, `v_29 ≥ 22`, `v_37 ≥ 30`, `v_47 ≥ 6`, ...).
-- `qpn_hagis1982_omega_bound`, `qpn_coprime_3_omega_ge_9`, `qpn_coprime_15_omega_bound`
-  (`PrasadSunitha.lean` and `Coprime3Omega9Cert.lean`):
+- `qpn_hagis1982_omega_bound`, `qpn_coprime_3_omega_ge_10`, `qpn_coprime_15_omega_bound`
+  (`PrasadSunitha.lean` and `Coprime3Omega10Cert.lean`):
   - `3 ∣ N → ω(N) ≥ 7`
-  - `3 ∤ N → ω(N) ≥ 9`
-  - `gcd(N, 15) = 1 → ω(N) ≥ 15`
+  - `3 ∤ N → ω(N) ≥ 10`
+  - `gcd(N, 15) = 1 → ω(N) ≥ 16`
 - `qpn_two_lt_euler_prod` (`AbundancyBound.lean`):
   `2 < ∏ p ∈ N.primeFactors, p / (p - 1)` enforced via exact rational Lagrangian
   product minimization (`NumberTheory.ProductMinimization`).
@@ -4487,7 +4487,7 @@ private lemma bound_div5_mod9_nat :
 /-- **Mod-9 (`N % 9 ∈ {1, 7}`) analytical lower bound for `3 ∤ N ∧ 5 ∣ N`**:
     `N ≥ 1.41567 × 10^43` (`10^43.15`, `+1.86` orders over the unconditional `10^41.29`
     bound), coupling `qpn_mod_nine_one_or_seven_unique_prime` (`≤ 1` exempt prime, worst
-    `p₀ = 31`, drop `31^2 = 961`), `qpn_coprime_3_omega_ge_9` (`ω(N) ≥ 9`),
+    `p₀ = 31`, drop `31^2 = 961`), `qpn_coprime_3_omega_ge_10` (`ω(N) ≥ 10`),
     `improvedPrimeFloorTable_sound`, and `E(N) > 2` at `λ = 355`, `M = 100`. -/
 @[ualbf_core_theorem]
 theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
@@ -4496,8 +4496,8 @@ theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
     14156757337613863735623862681356158344643776 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
-  have h_omega : 9 ≤ N.primeFactors.card :=
-    UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 h_qpn h_cop3
+  have h_omega : 10 ≤ N.primeFactors.card :=
+    UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_10 h_qpn h_cop3
   set S := N.primeFactors.erase 5
   have hS_card : W_div5_mod9_list.toFinset.card ≤ S.card := by
     rw [W_div5_mod9_card, Finset.card_erase_of_mem h5_mem]

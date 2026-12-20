@@ -102,7 +102,7 @@ def boundsJson (modNames : Array Name)
       ("div_5_coprime_3", Json.mkObj [
         ("proof_bound", Json.num verified.omegaDiv5Coprime3.value),
         ("engine_justified_gap", Json.num 0),
-        ("justification", Json.str "Proved in Lean 4 by pure-kernel rfl reduction (UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9): every quasiperfect number coprime to 3 has at least 9 distinct prime factors."),
+        ("justification", Json.str "Proved in Lean 4 by pure-kernel reduction (UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_10): every quasiperfect number coprime to 3 has at least 10 distinct prime factors."),
         ("is_axiomatic", Json.bool false),
         ("theorem", Json.str verified.omegaDiv5Coprime3.theoremName.toString),
         ("module", Json.str verified.omegaDiv5Coprime3.moduleName.toString),

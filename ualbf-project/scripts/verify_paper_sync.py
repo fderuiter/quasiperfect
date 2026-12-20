@@ -458,6 +458,10 @@ def _is_auxiliary_manifest_module(mod_file: str) -> bool:
         return True
     if re.fullmatch(r"Quasiperfect/HagisCohenCert\d+\.lean", mod_file):
         return True
+    if re.fullmatch(
+        r"Quasiperfect/Coprime3Omega10Cert(?:Assembly|Shard\d+)\.lean", mod_file
+    ):
+        return True
     return mod_file in _AUXILIARY_MANIFEST_MODULES
 
 

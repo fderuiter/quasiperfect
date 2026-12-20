@@ -23,7 +23,7 @@ export const primeFactorSmoothnessBoundsGroup: NarrativeGroup = {
         'UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound',
         'UALBF.QPN.PrasadSunitha.qpn_not_div_15_omega_ge_8',
         'UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3',
-        'UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9',
+        'UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_10',
         'UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16',
       ],
       boundRefs: [

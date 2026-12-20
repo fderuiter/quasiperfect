@@ -314,7 +314,7 @@ lemma mp_dfs_pruning_contra {N strippedCount starveNum starveDen : ℕ}
           rw [hn5, cond_false] at homega
           simp only [Nat.blt_eq, nat_add_eq, hv.count_eq, hv.remLen_eq,
             UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at homega
-          have h9 := qpn_coprime_3_omega_ge_9 h_qpn hcop3
+          have h10 := qpn_coprime_3_omega_ge_10 h_qpn hcop3
           omega
   · exact mp_early_overflow_contra hovf_trap hv.chosen_pf hv.lDen_pos hv.l_bound hovf
 

@@ -143,28 +143,3 @@ theorem qpn_coprime_3_omega_ge_9 {N : ℕ} (h_qpn : IsQuasiperfect N)
     h_ceil 8 h_le8 16 coprime3Omega9Cert coprime3Omega9Cert_ok
 
 end UALBF.QPN.HagisCohen
-
-namespace UALBF.QPN.PrasadSunitha
-
-open UALBF
-
-/-- Proved purely by Lean 4 kernel reduction (`UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9`):
-    a quasiperfect number `N` coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 9)
-    distinct prime factors, with zero custom axioms, zero `sorry`, and zero `native_decide`. -/
-@[ualbf_core_theorem]
-theorem qpn_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) :
-    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
-  UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 h_qpn h_coprime
-
-/-- Proved here (not assumed) via `qpn_coprime_3_omega_bound`: a quasiperfect number `N`
-    divisible by 5 but coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 9)
-    distinct prime factors. (The hypothesis `5 ∈ N.primeFactors` is kept for interface
-    compatibility but is not needed by the proof.) -/
-@[ualbf_core_theorem]
-theorem qpn_div_5_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) (_h_div_5 : 5 ∈ N.primeFactors) :
-    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
-  qpn_coprime_3_omega_bound h_qpn h_coprime
-
-end UALBF.QPN.PrasadSunitha
