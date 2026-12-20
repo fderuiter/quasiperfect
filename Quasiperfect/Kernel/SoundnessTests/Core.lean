@@ -318,5 +318,26 @@ theorem positive_findShardSpecSorted_binary_search :
     checkShardedCert sampleShardedSkeleton100 100 sampleShardSpecs100.reverse sampleShardMap100 = true := by
   decide
 
+/-- Positive kernel check: `omegaCeiling` closes a branch whose `forcedDiv ≥ omegaUpperBound k`. -/
+theorem sampleOmegaCeiling_passes :
+    checkLeaf (.omegaCeiling 1 [3]) (BranchCtx.root.withExact 3 2) 100 = true := by
+  decide
+
+/-- Negative kernel check: `omegaCeiling` rejects when `forcedDiv < omegaUpperBound k`. -/
+theorem negative_omegaCeiling_small_forcedDiv_rejected :
+    checkLeaf (.omegaCeiling 1 [3]) (BranchCtx.root.withExact 3 1) 100 = false := by
+  decide
+
+/-- Positive kernel check: `cofactorPowDvd` closes a branch when `p^(2e) ∤ (σ(r) + p - 1)`. -/
+theorem sampleCofactorPowDvd_passes :
+    checkLeaf (.cofactorPowDvd 3 1) ((BranchCtx.root.withExact 3 1).withFixedSuffix 5) 1000 = true := by
+  decide
+
+/-- Negative kernel check: `cofactorPowDvd` rejects without a fixed suffix or exact valuation. -/
+theorem negative_cofactorPowDvd_rejected :
+    checkLeaf (.cofactorPowDvd 3 1) (BranchCtx.root.withExact 3 1) 1000 = false ∧
+    checkLeaf (.cofactorPowDvd 5 1) ((BranchCtx.root.withExact 3 1).withFixedSuffix 5) 1000 = false := by
+  decide
+
 
 end UALBF.Certificate.SoundnessTests

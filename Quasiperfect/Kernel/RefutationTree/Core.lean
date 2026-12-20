@@ -61,6 +61,8 @@ inductive OmegaLeafReason where
   | touchardMod24 : OmegaLeafReason
   | oddSpecialFactors : OmegaLeafReason
   | eulerCeiling : OmegaLeafReason
+  | omegaCeiling : OmegaLeafReason
+  | cofactorPowDvd (idx : Nat) : OmegaLeafReason
   deriving Repr, BEq
 
 /-- Refutation candidate for a single odd integer `P ∈ [pLo, pHi]` inside a

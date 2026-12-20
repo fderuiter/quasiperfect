@@ -255,4 +255,15 @@ def checkExpGap (has3 : Bool) (hasP : Nat → Bool) (p cur target : Nat) :
     checkExpWitness has3 hasP p cur w &&
     checkExpGap has3 hasP p (Nat.add cur 2) target ws
 
+/-- Pure-`Init` Nielsen-sharp doubly exponential unconditional upper bound `F(k)` on any
+    quasiperfect number `N` with `ω(N) ≤ k`:
+    - `k = 0 ↦ 1`
+    - `1 ≤ k ≤ 8 ↦ 2 ^ (4 ^ k)` (4,933 decimal digits at `k = 7`, 19,729 at `k = 8`)
+    - `k ≥ 9 ↦ (4 * k) ^ (2 ^ (2 * k - 1))`. -/
+def omegaUpperBoundCore (k : Nat) : Nat :=
+  cond (Nat.beq k 0) 1
+    (cond (Nat.ble k 8)
+      (Nat.pow 2 (Nat.pow 4 k))
+      (Nat.pow (Nat.mul 4 k) (Nat.pow 2 (Nat.sub (Nat.mul 2 k) 1))))
+
 end UALBF.QPN.ReflectiveCertCore

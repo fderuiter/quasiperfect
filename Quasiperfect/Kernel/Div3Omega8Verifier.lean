@@ -240,4 +240,40 @@ theorem test_conditional_rejects_low_exp :
         rem := 2 } = false := by
   decide
 
+/-- Positive test: `omegaCeiling` refutes a 1-prime state with `lDen ≥ omegaUpperBound 1 = 16`. -/
+theorem test_omegaCeiling_accepts :
+    checkLeaf .omegaCeiling
+      { entries := [{ p := 3, e := 4, fixed := true }]
+        lastP := 3
+        rem := 0 } = true := by
+  decide
+
+/-- Negative test: `omegaCeiling` rejects a 1-prime state with `lDen = 9 < omegaUpperBound 1 = 16`. -/
+theorem test_omegaCeiling_rejects_small :
+    checkLeaf .omegaCeiling
+      { entries := [{ p := 3, e := 2, fixed := true }]
+        lastP := 3
+        rem := 0 } = false := by
+  decide
+
+/-- Positive test: `cofactorPowDvd` refutes `{3^2, 5^2}` since `9 ∤ (σ(25) + 3 - 1) = 33`. -/
+theorem test_cofactorPowDvd_accepts :
+    checkLeaf (.cofactorPowDvd 0)
+      { entries := [{ p := 3, e := 2, fixed := true }, { p := 5, e := 2, fixed := true }]
+        lastP := 5
+        rem := 0 } = true := by
+  decide
+
+/-- Negative test: `cofactorPowDvd` rejects states with `rem ≠ 0` or unfixed entries. -/
+theorem test_cofactorPowDvd_rejects_incomplete :
+    checkLeaf (.cofactorPowDvd 0)
+      { entries := [{ p := 3, e := 2, fixed := true }, { p := 5, e := 2, fixed := true }]
+        lastP := 5
+        rem := 1 } = false ∧
+    checkLeaf (.cofactorPowDvd 0)
+      { entries := [{ p := 3, e := 2, fixed := true }, { p := 5, e := 2, fixed := false }]
+        lastP := 5
+        rem := 0 } = false := by
+  decide
+
 end UALBF.QPN.Div3Omega8
