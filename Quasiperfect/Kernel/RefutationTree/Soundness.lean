@@ -105,6 +105,16 @@ theorem checkStandaloneLeafPlugin_quadFormNeg2_obstruction_sound
     ∀ n : ℕ, IsQuasiperfect n → m0 ^ 2 ∣ n → Nat.Coprime m0 (n / m0 ^ 2) → False :=
   UALBF.Certificate.QuadFormNeg2Cert.checkQuadFormNeg2Cert_obstruction_sound h
 
+/-- Soundness bridge for the `.quadFormNeg2` leaf plugin (coprimality obstruction). -/
+@[ualbf_core_theorem]
+theorem checkStandaloneLeafPlugin_quadFormNeg2_coprime_obstruction_sound
+    {m0 D p : ℕ} {m0Cert : NumberTheory.PrimalityCert.FactorCert}
+    {pCert : UALBF.Certificate.QuadFormNeg2Cert.PrimeCert}
+    (h : checkStandaloneLeafPlugin
+      (.quadFormNeg2 (.coprimeObstruction m0 D m0Cert p pCert)) = true) :
+    ∀ n : ℕ, IsQuasiperfect n → m0 ^ 2 ∣ n → Nat.Coprime m0 (n / m0 ^ 2) → False :=
+  UALBF.Certificate.QuadFormNeg2Cert.checkQuadFormNeg2Cert_coprime_obstruction_sound h
+
 /-- Soundness bridge for the `.quadFormNeg2` leaf plugin (CRT lower bound). -/
 @[ualbf_core_theorem]
 theorem checkStandaloneLeafPlugin_quadFormNeg2_lower_bound_sound

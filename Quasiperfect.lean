@@ -29,6 +29,7 @@ import Quasiperfect.Coprime3Omega10CertShard9
 import Quasiperfect.Coprime3Omega8Cert
 import Quasiperfect.Coprime3Omega9Cert
 import Quasiperfect.CyclotomicGraph
+import Quasiperfect.EllipticClosure
 import Quasiperfect.Fixed64
 import Quasiperfect.HagisCohen
 import Quasiperfect.HagisCohenCert
@@ -66,6 +67,7 @@ import Quasiperfect.Kernel.HagisCohenVerifier.Primitives
 import Quasiperfect.Kernel.HagisCohenVerifier.Sweep
 import Quasiperfect.Kernel.HagisCohenVerifier.Verify
 import Quasiperfect.Kernel.LRATBridge
+import Quasiperfect.Kernel.QuadFormNeg2BottleneckCerts
 import Quasiperfect.Kernel.QuadFormNeg2CertCore
 import Quasiperfect.Kernel.QuadFormNeg2CertTests
 import Quasiperfect.Kernel.QuadFormNeg2CertVerifier

@@ -806,6 +806,7 @@ structure PrefixReport where
   modulusD : Nat
   omegaD : Nat
   obstructedMod8 : Bool
+  obstructedCoprime : Bool := false
   pinnedCount : Option Nat
   minValidResidue : Option Nat
   impliedLowerBound : Option Nat
@@ -823,6 +824,15 @@ def findMod8Obstruction (fc : FactorCert) : Option (Nat × PrimeCert) :=
       else go fs cs
     | _, _ => none
   go fc.factors fc.primeCerts
+
+/-- Find the first shared prime `(p, pCert)` dividing both `m0` and `D` (from `dCert`). -/
+def findCoprimeObstruction (m0 : Nat) (dCert : FactorCert) : Option (Nat × PrimeCert) :=
+  let rec go : List (Nat × Nat) → List PrimeCert → Option (Nat × PrimeCert)
+    | (p, _) :: fs, c :: cs =>
+      if p > 1 && m0 % p == 0 then some (p, c)
+      else go fs cs
+    | _, _ => none
+  go dCert.factors dCert.primeCerts
 
 /-- Compute the arithmetic-progression raycast candidates `m₁ = r₀ + k * D` for
     `r₀ ∈ residues` and `k ∈ [0, raycastLimit]`, filtered to odd coprime multipliers. -/
@@ -854,6 +864,18 @@ def analyzePrefixWithSplitter (splitter : Nat → Nat) (m0 : Nat) (lllBound : Na
       cert := some cert, verifiedByKernelChecker := verified
     }
   | none =>
+    match findCoprimeObstruction m0 dCert with
+    | some (p, pCert) =>
+      let cert : QuadFormNeg2Cert := .coprimeObstruction m0 D m0Cert p pCert
+      let verified := checkQuadFormNeg2Cert cert
+      .ok {
+        m0 := m0, modulusD := D, omegaD := omegaD, obstructedMod8 := false,
+        obstructedCoprime := true,
+        pinnedCount := some 0, minValidResidue := none, impliedLowerBound := none,
+        lllRoots := [], raycastTested := 0, qpnCandidates := [],
+        cert := some cert, verifiedByKernelChecker := verified
+      }
+    | none =>
     let pinnedOpt := enumerateMultiplierResidues m0 D dCert.factors
     let xBound := if lllBound > 0 then lllBound else max 2 (isqrt (isqrt D) + 1)
     let lll := lllSmallRoots m0 D xBound coppersmithM coppersmithT
@@ -914,6 +936,7 @@ def PrefixReport.toJson (r : PrefixReport) : Json :=
     ("D", Json.num r.modulusD),
     ("omega_D", Json.num r.omegaD),
     ("obstructed_mod8", Json.bool r.obstructedMod8),
+    ("obstructed_coprime", Json.bool r.obstructedCoprime),
     ("pinned_residue_count", match r.pinnedCount with | some c => Json.num c | none => Json.null),
     ("min_valid_residue", match r.minValidResidue with | some v => Json.num v | none => Json.null),
     ("implied_lower_bound", match r.impliedLowerBound with | some b => Json.num b | none => Json.null),
@@ -936,6 +959,10 @@ def renderLeanCert (r : PrefixReport) : String :=
 def defaultNearAbundantPrefixes : List Nat :=
   [7, 9, 15, 105, 441]
 
+/-- Real `3^4 * 5^6` bottleneck prefixes (`m₀ = 1125` and its 12 single/double-prime extensions). -/
+def bottleneck3_4_5_6Prefixes : List Nat :=
+  [1125, 19125, 46125, 784125, 7875, 34875, 12375, 14625, 21375, 25875, 32625, 41625, 48375]
+
 structure CliConfig where
   prefixes : List Nat := defaultNearAbundantPrefixes
   lllBound : Nat := 0
@@ -955,6 +982,9 @@ def parseArgs : List String → Except String CliConfig
   | "--emit-lean" :: rest => do
     let cfg ← parseArgs rest
     pure { cfg with emitLean := true }
+  | "--bottlenecks" :: rest => do
+    let cfg ← parseArgs rest
+    pure { cfg with prefixes := bottleneck3_4_5_6Prefixes }
   | "--prefix" :: val :: rest => do
     match val.toNat? with
     | none => .error s!"Invalid integer for --prefix: {val}"
@@ -993,6 +1023,7 @@ def parseArgs : List String → Except String CliConfig
 def usageText : String :=
   "Usage: lake exe zsqrt2-hunter [--prefix <m0>] [--bound <X>] [--raycast <K>] [--coppersmith-m <m>] [--coppersmith-t <t>] [--emit-lean] [--json] [--help]\n" ++
   "  --prefix <m0>        Analyze odd prefix m0 (may be repeated; default: [7, 9, 15, 105, 441])\n" ++
+  "  --bottlenecks        Analyze all 13 audited 3^4 * 5^6 bottleneck prefixes\n" ++
   "  --bound <X>          Small-root bound X for Coppersmith-LLL (default: floor(D^(1/4)) + 1)\n" ++
   "  --raycast <K>        Sweep m1 = r0 + k * D for k = 0..K per pinned residue (default: 0)\n" ++
   "  --coppersmith-m <m>  Coppersmith shift multiplicity m >= 1 (default: 2)\n" ++
@@ -1084,6 +1115,10 @@ def runSelfTests : Except String Unit := do
   let ray := buildRaycastCandidates 7 57 [5, 14, 43, 52] 1
   if ray != [5, 43, 71, 109] then
     throw s!"Self-test failed: unexpected raycast candidates {ray}"
+  -- 5. Coprimality obstruction emission and kernel verification for 3^4 * 5^6 * 7^2 (m0 = 7875)
+  let rep7875 ← analyzePrefix 7875 2
+  if !rep7875.obstructedCoprime || !rep7875.verifiedByKernelChecker then
+    throw "Self-test failed: expected verified coprimeObstruction for m0 = 7875"
   .ok ()
 
 end Search.ZSqrt2Hunter

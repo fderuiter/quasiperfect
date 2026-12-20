@@ -184,4 +184,70 @@ theorem refutationTree_quadFormNeg2_leaf_valid :
     UALBF.Kernel.checkStandaloneLeafPlugin (.quadFormNeg2 certPrefix15) = true := by
   decide
 
+/-! ### Part 3: Pure-Kernel `.coprimeObstruction` Positive and Negative Tests -/
+
+/-- Valid `.coprimeObstruction` certificate for `3^4 * 5^6 * 7^2` (`m₀ = 7875`, `p = 3`). -/
+def certCoprime7875 : QuadFormNeg2Cert :=
+  .coprimeObstruction 7875 134705307
+    { n := 7875, factors := [(3, 2), (5, 3), (7, 1)],
+      primeCerts := [.smallPrime 3, .smallPrime 5, .smallPrime 7] }
+    3 (.smallPrime 3)
+
+theorem certCoprime7875_valid : checkQuadFormNeg2Cert certCoprime7875 = true := by
+  decide
+
+/-- Valid `.coprimeObstruction` certificate for `3^4 * 5^6 * 31^2` (`m₀ = 34875`, `p = 3`). -/
+def certCoprime34875 : QuadFormNeg2Cert :=
+  .coprimeObstruction 34875 2346708243
+    { n := 34875, factors := [(3, 2), (5, 3), (31, 1)],
+      primeCerts := [.smallPrime 3, .smallPrime 5, .smallPrime 31] }
+    3 (.smallPrime 3)
+
+theorem certCoprime34875_valid : checkQuadFormNeg2Cert certCoprime34875 = true := by
+  decide
+
+/-- Unified `RefutationTree` leaf-plugin test wrapping `.coprimeObstruction`. -/
+theorem refutationTree_quadFormNeg2_coprime_leaf_valid :
+    UALBF.Kernel.checkStandaloneLeafPlugin (.quadFormNeg2 certCoprime7875) = true ∧
+    UALBF.Kernel.checkStandaloneLeafPlugin (.quadFormNeg2 certCoprime34875) = true := by
+  decide
+
+/-- Negative test: forged `.coprimeObstruction` with `p = 1` (non-prime) is rejected. -/
+theorem negative_coprime_p_eq_one_rejected :
+    checkQuadFormNeg2Cert
+      (.coprimeObstruction 7875 134705307
+        { n := 7875, factors := [(3, 2), (5, 3), (7, 1)],
+          primeCerts := [.smallPrime 3, .smallPrime 5, .smallPrime 7] }
+        1 (.smallPrime 1)) = false := by
+  decide
+
+/-- Negative test: forged `.coprimeObstruction` with composite `p = 9` is rejected. -/
+theorem negative_coprime_composite_p_rejected :
+    checkQuadFormNeg2Cert
+      (.coprimeObstruction 7875 134705307
+        { n := 7875, factors := [(3, 2), (5, 3), (7, 1)],
+          primeCerts := [.smallPrime 3, .smallPrime 5, .smallPrime 7] }
+        9 (.smallPrime 9)) = false := by
+  decide
+
+/-- Negative test: forged `.coprimeObstruction` where prime `p = 5` divides `m₀` but not `D`
+    is rejected. -/
+theorem negative_coprime_p_not_dvd_D_rejected :
+    checkQuadFormNeg2Cert
+      (.coprimeObstruction 7875 134705307
+        { n := 7875, factors := [(3, 2), (5, 3), (7, 1)],
+          primeCerts := [.smallPrime 3, .smallPrime 5, .smallPrime 7] }
+        5 (.smallPrime 5)) = false := by
+  decide
+
+/-- Negative test: forged `.coprimeObstruction` where prime `p = 11` divides `D` but not `m₀`
+    is rejected. -/
+theorem negative_coprime_p_not_dvd_m0_rejected :
+    checkQuadFormNeg2Cert
+      (.coprimeObstruction 7875 134705307
+        { n := 7875, factors := [(3, 2), (5, 3), (7, 1)],
+          primeCerts := [.smallPrime 3, .smallPrime 5, .smallPrime 7] }
+        11 (.smallPrime 11)) = false := by
+  decide
+
 end UALBF.Certificate.QuadFormNeg2CertTests
