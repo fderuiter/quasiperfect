@@ -160,8 +160,10 @@ reflecting the logical dependency structure of the proofs:
     search-space soundness and bipartition proofs
     (\texttt{Quasiperfect/\allowbreak{}Bipartition.\allowbreak{}lean},
     \texttt{Quasiperfect/\allowbreak{}SieveSoundness.\allowbreak{}lean},
-    \texttt{Quasiperfect/\allowbreak{}CyclotomicGraph.\allowbreak{}lean}, and
-    \texttt{Quasiperfect/\allowbreak{}ComponentBounds.\allowbreak{}lean}).
+    \texttt{Quasiperfect/\allowbreak{}CyclotomicGraph.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}ComponentBounds.\allowbreak{}lean}, and
+    the pure-kernel spoof factorization litmus barrier in
+    \texttt{Quasiperfect/\allowbreak{}Spoofs.\allowbreak{}lean}).
 
   \item \textbf{Certificate and Search layers:}
     Certificate-instantiated bound modules under \texttt{Quasiperfect\allowbreak{}Certs/}---including
@@ -1230,5 +1232,64 @@ Cattaneo modulo-8 and Hagis--Cohen modulo-3 valuation obstructions,
 Touchard modulo-24 congruences, odd special factors, coprimality
 $\gcd(N, \sigma(N)) = 1$, and abundancy overflow/starvation leaves.
 
+
+%% -------------------------------------------------------------------
+\subsection{Quasiperfect Spoof Factorizations and the Cattaneo Multiplicativity Barrier}
+\label{subsec:spoof_litmus}
+
+To separate purely multiplicative divisor-sum obstructions from arguments that
+genuinely require unique prime factorisation and coprimality (such as
+\cref{thm:qpn-odd-sq}), \texttt{Quasiperfect/\allowbreak{}Spoofs.\allowbreak{}lean}
+formalises \emph{generalised factorisations}
+(\texttt{Generalized\allowbreak{}Factorization}) as finite lists of integer-base,
+natural-exponent pairs $F = [(b_1, e_1), \dots, (b_r, e_r)] \in (\mathbb{Z} \times \mathbb{N})^*$,
+with formal value
+$\texttt{spoofVal}(F) = \prod_i b_i^{e_i}$ and formal divisor sum
+$\texttt{spoofSigma}(F) = \prod_i \sum_{j=0}^{e_i} b_i^j$.
+A generalised factorisation satisfies
+\texttt{IsQuasiperfect\allowbreak{}Spoof} if every pair obeys $|b_i| \ge 2$ and
+$e_i \ge 1$ (excluding trivial unit artifacts such as $[(1,2)]$ and $(-1, 2a)$),
+$\texttt{spoofVal}(F) > 0$, and $\texttt{spoofSigma}(F) = 2\,\texttt{spoofVal}(F) + 1$.
+
+\begin{theorem}[Infinite Even Spoof Family and Cattaneo Barrier]\label{thm:spoof-even-family}
+  For every integer $k \ge 1$, the two-factor generalised factorisation
+  $F_k = [(2, k),\, (2^{k+1} - 2, 1)]$ satisfies
+  \texttt{IsQuasiperfect\allowbreak{}Spoof}
+  (\texttt{spoof\_\allowbreak{}even\_\allowbreak{}family}).  In particular,
+  $k = 1$ yields the repeated-base factorisation $[(2, 1), (2, 1)]$ with
+  even perfect-square value $N = 4$ and $\tilde{\sigma}(F_1) = 9 = 2\cdot 4 + 1$
+  (\texttt{spoof\_\allowbreak{}cattaneo\_\allowbreak{}multiplicativity\_\allowbreak{}barrier}).
+\end{theorem}
+
+\noindent
+Thus Cattaneo's even-exclusion theorem (\cref{thm:qpn-odd-sq}) fails without
+primality and coprimality.  By contrast, odd-base parity conservation survives
+intact for arbitrary positive or negative odd bases: if every base $b_i$ in a
+quasiperfect spoof $F$ is odd, then every exponent $e_i$ is even
+(\texttt{spoof\_\allowbreak{}odd\_\allowbreak{}all\_\allowbreak{}even\_\allowbreak{}exp}),
+$\texttt{spoofVal}(F)$ is an odd perfect square
+(\texttt{spoof\_\allowbreak{}odd\_\allowbreak{}is\_\allowbreak{}square}), and
+$\texttt{spoofSigma}(F) \equiv 3 \pmod{16}$
+(\texttt{spoof\_\allowbreak{}odd\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}16}),
+matching \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}16}.
+Furthermore, exact cross-multiplied integer arithmetic inside the Lean~4 kernel
+eliminates all low-factor odd-square spoofs unconditionally:
+
+\begin{theorem}[Unconditional 2-Factor and 3-Factor Odd-Square Spoof Exclusions]\label{thm:spoof-low-factor}
+  \begin{enumerate}
+    \item No 2-factor all-odd-base quasiperfect spoof $[(b_1, e_1), (b_2, e_2)]$
+      exists for any odd integers $b_1, b_2$ with $|b_i| \ge 3$
+      (\texttt{spoof\_\allowbreak{}no\_\allowbreak{}two\_\allowbreak{}factor\_\allowbreak{}odd}),
+      closing positive $(3,3)$ ($\ge 169/81$), positive $b_2 \ge 5$ ($< 15/8$),
+      and signed bases ($< 3/2$).
+    \item No 3-factor positive odd-base quasiperfect spoof
+      $[(b_1, e_1), (b_2, e_2), (b_3, e_3)]$ exists for any odd integers
+      $3 \le b_1 \le b_2 \le b_3$
+      (\texttt{spoof\_\allowbreak{}no\_\allowbreak{}three\_\allowbreak{}factor\_\allowbreak{}pos\_\allowbreak{}odd}),
+      closing all outer regions together with the seven surviving triples
+      $(3,5,5)$, $(3,5,7)$, $(3,5,9)$, $(3,5,11)$, $(3,5,13)$, $(3,7,7)$, and
+      $(3,5,15)$ (via a six-case exponent partition) directly in the Lean~4 kernel.
+  \end{enumerate}
+\end{theorem}
 
 This component heavily relies on our core software dependencies, specifically Lean 4~\cite{moura2021}, Mathlib~\cite{mathlib2020}, Rayon~\cite{rayon2024}, bnum~\cite{bnum2024}, and ed25519-dalek~\cite{ed25519dalek2024}.
