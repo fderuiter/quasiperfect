@@ -42,6 +42,8 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
   | lastPrimeDiscriminant => exact checkLeaf_lastPrimeDiscriminant_sound hleaf hctx hN_le h_qpn
   | singlePrimeQuadratic => exact checkLeaf_singlePrimeQuadratic_sound hleaf hctx hN_le h_qpn
   | twoPrimeTerminal _ => exact checkLeaf_twoPrimeTerminal_sound hleaf hctx hN_le h_qpn
+  | omegaCeiling _ _ => exact checkLeaf_omegaCeiling_sound hleaf hctx hN_le h_qpn
+  | cofactorPowDvd _ _ _ => exact checkLeaf_cofactorPowDvd_sound hleaf hctx hN_le h_qpn
   | unsound _ => simp [checkLeaf] at hleaf
 
 end UALBF.Certificate.Soundness

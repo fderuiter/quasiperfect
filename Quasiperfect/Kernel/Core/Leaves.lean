@@ -246,6 +246,25 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
     noSinglePrimeSquareSolution ctx bound m &&
     cond (Nat.blt pMax m) true
       (checkTwoPrimeLoop ctx bound m pMax (Nat.add (Nat.div (Nat.sub pMax m) 2) 1))
+  | .omegaCeiling primeLimit components =>
+    let pl1 := Nat.add primeLimit 1
+    Nat.blt (Nat.div bound ctx.prefixProd) (Nat.mul pl1 pl1) &&
+    Nat.ble (UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore components.length) ctx.forcedDiv &&
+    ctx.exactVals.all (fun pe => components.any (fun c => Nat.beq c pe.1)) &&
+    allUnexcludedOddPrimesIn primeLimit ctx.excluded components
+  | .cofactorPowDvd p e zWitness =>
+    ctx.hasExactVal p e &&
+    match ctx.fixedSuffix with
+    | some z =>
+      match sigmaSquareWithWitness z zWitness with
+      | some sigZ2 =>
+        let sigP := sigmaPrimePow p (Nat.mul 2 e)
+        let pPow := Nat.pow p (Nat.mul 2 e)
+        Nat.blt 0 sigP &&
+        Nat.beq (Nat.mod ctx.sigmaPrefix sigP) 0 &&
+        !(Nat.beq (Nat.mod (Nat.sub (Nat.add (Nat.mul (Nat.div ctx.sigmaPrefix sigP) sigZ2) p) 1) pPow) 0)
+      | none => false
+    | none => false
   | .unsound _ => false
 
 /-- Check that every admissible suffix root `z ≤ zMax` appears in `zs`. -/

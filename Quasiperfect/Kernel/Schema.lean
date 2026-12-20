@@ -47,6 +47,8 @@ inductive LeafReason where
   | lastPrimeDiscriminant
   | singlePrimeQuadratic
   | twoPrimeTerminal (pMax : Nat)
+  | omegaCeiling (primeLimit : Nat) (components : List Nat)
+  | cofactorPowDvd (p e : Nat) (zWitness : Option FactorCert := none)
   | unsound (reason : String)
   deriving Repr, BEq, Inhabited
 

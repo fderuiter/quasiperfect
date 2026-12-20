@@ -153,6 +153,8 @@ abbrev LeafReason.coprime : Nat → Nat → LeafReason := UALBF.Kernel.OmegaLeaf
 abbrev LeafReason.touchardMod24 : LeafReason := UALBF.Kernel.OmegaLeafReason.touchardMod24
 abbrev LeafReason.oddSpecialFactors : LeafReason := UALBF.Kernel.OmegaLeafReason.oddSpecialFactors
 abbrev LeafReason.eulerCeiling : LeafReason := UALBF.Kernel.OmegaLeafReason.eulerCeiling
+abbrev LeafReason.omegaCeiling : LeafReason := UALBF.Kernel.OmegaLeafReason.omegaCeiling
+abbrev LeafReason.cofactorPowDvd : Nat → LeafReason := UALBF.Kernel.OmegaLeafReason.cofactorPowDvd
 
 /-- Unified `RefutationTree` alias for `3 ∣ N ∧ ω(N) = 7` certificates. -/
 abbrev Div3Cert := UALBF.Kernel.RefutationTree
@@ -313,5 +315,20 @@ def checkLeaf (reason : LeafReason) (st : PartitionState) : Bool :=
     Nat.beq (Nat.mod (specialFactorCount st.entries) 2) 0
   | .eulerCeiling =>
     isEulerCeilingExceeded (eNumOf st.entries) (eDenOf st.entries)
+  | .omegaCeiling =>
+    Nat.ble (UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore (Nat.add st.entries.length st.rem))
+      (lDenOf st.entries)
+  | .cofactorPowDvd idx =>
+    Nat.beq st.rem 0 &&
+    allFixed st.entries &&
+    match st.entries[idx]? with
+    | none => false
+    | some x =>
+      let sigP := sigmaPP x.p x.e
+      let pPow := Nat.pow x.p x.e
+      let sigAll := lNumOf st.entries
+      Nat.blt 0 sigP &&
+      Nat.beq (Nat.mod sigAll sigP) 0 &&
+      !(Nat.beq (Nat.mod (Nat.sub (Nat.add (Nat.div sigAll sigP) x.p) 1) pPow) 0)
 
 end UALBF.QPN.Div3Omega8

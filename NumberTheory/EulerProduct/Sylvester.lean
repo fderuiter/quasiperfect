@@ -332,5 +332,153 @@ lemma abundancy_gap_product_lt {Pr Af : ℚ} (hPr2 : 2 < Pr) (hPr3 : Pr < 3)
     field_simp [show Pr ≠ 0 by linarith]; ring
   linarith
 
+/-- Finset form of the union / Bernoulli lower bound:
+    `1 - ∑ p ∈ V, f p ≤ ∏ p ∈ V, (1 - f p)` for `0 ≤ f p ≤ 1`. -/
+lemma one_sub_sum_le_prod_one_sub_finset (V : Finset ℕ) (f : ℕ → ℚ)
+    (hf : ∀ p ∈ V, 0 ≤ f p ∧ f p ≤ 1) :
+    1 - ∑ p ∈ V, f p ≤ ∏ p ∈ V, (1 - f p) := by
+  classical
+  induction V using Finset.induction_on with
+  | empty => simp
+  | @insert a s ha ih =>
+    rw [Finset.sum_insert ha, Finset.prod_insert ha]
+    have hfa := hf a (Finset.mem_insert_self a s)
+    have hfs : ∀ p ∈ s, 0 ≤ f p ∧ f p ≤ 1 := fun p hp => hf p (Finset.mem_insert_of_mem hp)
+    have hsum_nonneg : 0 ≤ ∑ p ∈ s, f p := Finset.sum_nonneg fun p hp => (hfs p hp).1
+    have hmul := mul_le_mul_of_nonneg_left (ih hfs) (by linarith [hfa.2] : (0 : ℚ) ≤ 1 - f a)
+    nlinarith [mul_nonneg hfa.1 hsum_nonneg]
+
+private lemma sum_inv_odd_list_lt :
+    ∀ (L : List ℕ) (m : ℕ), 3 ≤ m → L.Pairwise (fun a b => a + 2 ≤ b) →
+      (∀ x ∈ L, m + 2 ≤ x) →
+      (L.map fun (p : ℕ) => (1 : ℚ) / ((p : ℚ) * ((p : ℚ) - 1))).sum < 1 / (2 * (m : ℚ))
+  | [], m, hm, _, _ => by
+    have : (0 : ℚ) < (m : ℚ) := by exact_mod_cast (by omega : 0 < m)
+    simp only [List.map_nil, List.sum_nil]; positivity
+  | a :: rest, m, hm, hpair, hhead => by
+    rw [List.map_cons, List.sum_cons]
+    have ha_ge : m + 2 ≤ a := hhead a (List.mem_cons_self ..)
+    have hpc := List.pairwise_cons.mp hpair
+    have ih := sum_inv_odd_list_lt rest a (by omega) hpc.2 hpc.1
+    have hm_q : (3 : ℚ) ≤ (m : ℚ) := by exact_mod_cast hm
+    have ha_q : (m : ℚ) + 2 ≤ (a : ℚ) := by exact_mod_cast ha_ge
+    have hsub : 1 / (2 * ((a : ℚ) - 2)) - 1 / (2 * (a : ℚ)) = 1 / ((a : ℚ) * ((a : ℚ) - 2)) := by
+      field_simp [show (a : ℚ) ≠ 0 by linarith, show (a : ℚ) - 2 ≠ 0 by linarith]; ring
+    have h1 : (1 : ℚ) / ((a : ℚ) * ((a : ℚ) - 1)) < 1 / ((a : ℚ) * ((a : ℚ) - 2)) := by
+      rw [div_lt_div_iff₀ (by nlinarith) (by nlinarith)]; nlinarith
+    have h2 : 1 / (2 * ((a : ℚ) - 2)) ≤ 1 / (2 * (m : ℚ)) :=
+      one_div_le_one_div_of_le (by linarith) (by linarith)
+    linarith
+
+/-- For any finite set `V` of odd integers `≥ 3`,
+    `∑ p ∈ V, 1 / (p * (p - 1)) < 1 / 3`. -/
+lemma sum_inv_odd_mul_pred_lt_third (V : Finset ℕ) (hV : ∀ p ∈ V, Odd p ∧ 3 ≤ p) :
+    ∑ p ∈ V, (1 : ℚ) / ((p : ℚ) * ((p : ℚ) - 1)) < 1 / 3 := by
+  classical
+  set V5 := V.erase 3
+  have hL_sum : ∑ p ∈ V5, (1 : ℚ) / ((p : ℚ) * ((p : ℚ) - 1)) < 1 / 6 := by
+    set L := V5.sort (· ≤ ·)
+    have hsum_eq : ∑ p ∈ V5, (1 : ℚ) / ((p : ℚ) * ((p : ℚ) - 1)) =
+        (L.map fun (p : ℕ) => (1 : ℚ) / ((p : ℚ) * ((p : ℚ) - 1))).sum := by
+      change (V5.val.map _).sum = ((↑L : Multiset ℕ).map _).sum; rw [Finset.sort_eq]
+    rw [hsum_eq]
+    have hmem_V5 : ∀ x ∈ L, x ∈ V5 := fun x hx => (Finset.mem_sort (· ≤ ·)).mp hx
+    have hpair_le := Finset.pairwise_sort V5 (· ≤ ·)
+    have hnodup := Finset.sort_nodup V5 (· ≤ ·)
+    have hpair_step : L.Pairwise (fun a b => a + 2 ≤ b) := by
+      rw [List.pairwise_iff_getElem]
+      intro i j hi hj hij
+      have hle : L[i] ≤ L[j] := List.pairwise_iff_getElem.mp hpair_le i j hi hj hij
+      have hne : L[i] ≠ L[j] := fun h =>
+        absurd ((List.Nodup.getElem_inj_iff hnodup).mp h) (by omega)
+      obtain ⟨ka, hka⟩ := (hV L[i] (Finset.mem_of_mem_erase (hmem_V5 _ (List.getElem_mem hi)))).1
+      obtain ⟨kb, hkb⟩ := (hV L[j] (Finset.mem_of_mem_erase (hmem_V5 _ (List.getElem_mem hj)))).1
+      omega
+    have hhead : ∀ x ∈ L, 3 + 2 ≤ x := fun x hx => by
+      have hx5 := hmem_V5 x hx
+      have hxne : x ≠ 3 := (Finset.mem_erase.mp hx5).1
+      have ⟨⟨k, hk⟩, hge3⟩ := hV x (Finset.mem_of_mem_erase hx5)
+      omega
+    have hlt := sum_inv_odd_list_lt L 3 le_rfl hpair_step hhead
+    linarith [show (1 : ℚ) / (2 * ((3 : ℕ) : ℚ)) = 1 / 6 by norm_num]
+  by_cases h3 : 3 ∈ V
+  · rw [← Finset.add_sum_erase V (fun p => (1 : ℚ) / ((p : ℚ) * ((p : ℚ) - 1))) h3]
+    linarith [show (1 : ℚ) / (((3 : ℕ) : ℚ) * (((3 : ℕ) : ℚ) - 1)) = 1 / 6 by norm_num]
+  · rw [← Finset.erase_eq_of_notMem h3]; linarith
+
+/-- Weighted pigeonhole principle over a finite set:
+    if `0 ≤ w p`, `∑ w p ≤ W` (`W > 0`), and `C < ∑ w p * y p` (`C > 0`),
+    then some `p ∈ V` satisfies `C / W < y p`. -/
+lemma exists_weighted_gt_of_sum_gt {V : Finset ℕ} {w y : ℕ → ℚ} {C W : ℚ}
+    (hW : 0 < W) (hC : 0 < C) (hw_nonneg : ∀ p ∈ V, 0 ≤ w p)
+    (hw_sum : ∑ p ∈ V, w p ≤ W) (hsum : C < ∑ p ∈ V, w p * y p) :
+    ∃ p ∈ V, C / W < y p := by
+  by_contra h_all
+  have h1 : ∑ p ∈ V, w p * y p ≤ (∑ p ∈ V, w p) * (C / W) := by
+    rw [Finset.sum_mul]
+    exact Finset.sum_le_sum fun p hp => mul_le_mul_of_nonneg_left
+      (by by_contra hgt; exact h_all ⟨p, hp, lt_of_not_ge hgt⟩) (hw_nonneg p hp)
+  have h2 := mul_le_mul_of_nonneg_right hw_sum (div_nonneg (le_of_lt hC) (le_of_lt hW))
+  rw [mul_div_cancel₀ C (ne_of_gt hW)] at h2; linarith
+
+/-- Weighted abundancy-gap extraction over odd integers `≥ 3`:
+    from `∏ p ∈ V, (1 - 1 / p^(v p + 1)) < 1 - 2 / (3 * num)`,
+    extracts `p ∈ V` satisfying the pure-`ℕ` bound `2 * p ^ (v p) < num * (p - 1)`. -/
+lemma extract_weighted_cofactor_pow {V : Finset ℕ} {v : ℕ → ℕ} {num : ℕ}
+    (hnum : 0 < num) (hV : ∀ p ∈ V, Odd p ∧ 3 ≤ p)
+    (hprod_lt : ∏ p ∈ V, (1 - 1 / ((p : ℚ) ^ (v p + 1))) <
+      1 - (2 : ℚ) / (3 * (num : ℚ))) :
+    ∃ p ∈ V, 2 * p ^ (v p) < num * (p - 1) := by
+  have hbern := one_sub_sum_le_prod_one_sub_finset V (fun p => 1 / ((p : ℚ) ^ (v p + 1)))
+    (fun p hp => by
+      have hp3 : (3 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hV p hp).2
+      have h1 : (1 : ℚ) ≤ (p : ℚ) ^ (v p + 1) := one_le_pow₀ (by linarith)
+      exact ⟨by positivity, div_le_one_of_le₀ h1 (by linarith)⟩)
+  have hrew : ∑ p ∈ V, 1 / ((p : ℚ) ^ (v p + 1)) =
+      ∑ p ∈ V, (1 / ((p : ℚ) * ((p : ℚ) - 1))) * (((p : ℚ) - 1) / ((p : ℚ) ^ (v p))) := by
+    refine Finset.sum_congr rfl fun p hp => ?_
+    have hp3 : (3 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hV p hp).2
+    rw [pow_succ]; field_simp [show (p : ℚ) ≠ 0 by linarith, show (p : ℚ) - 1 ≠ 0 by linarith]
+  have hnum_q : (0 : ℚ) < (num : ℚ) := by exact_mod_cast hnum
+  obtain ⟨p, hpV, hgt⟩ := exists_weighted_gt_of_sum_gt
+    (W := (1 : ℚ) / 3) (C := (2 : ℚ) / (3 * (num : ℚ))) (by norm_num) (by positivity)
+    (fun q hq => by
+      have hq3 : (3 : ℚ) ≤ (q : ℚ) := by exact_mod_cast (hV q hq).2
+      exact div_nonneg (by norm_num) (by nlinarith))
+    (le_of_lt (sum_inv_odd_mul_pred_lt_third V hV)) (by linarith)
+  refine ⟨p, hpV, ?_⟩
+  have hp3 : (3 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hV p hpV).2
+  have hdiv_eq : ((2 : ℚ) / (3 * (num : ℚ))) / ((1 : ℚ) / 3) = 2 / (num : ℚ) := by
+    field_simp [ne_of_gt hnum_q]
+  rw [hdiv_eq, div_lt_div_iff₀ hnum_q (by positivity)] at hgt
+  have hp1 : 1 ≤ p := by have := (hV p hpV).2; omega
+  exact_mod_cast (show ((2 * p ^ (v p) : ℕ) : ℚ) < ((num * (p - 1) : ℕ) : ℚ) by
+    rw [Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_mul, Nat.cast_sub hp1, Nat.cast_one]
+    linarith)
+
+/-- Pure algebraic gap-preserving Sylvester step:
+    `(num + g')^2 ≤ C * g' * b^2` whenever `1 ≤ g'`, `num + 1 ≤ b`, `1 ≤ C`,
+    and either `g' ≤ num^2` (sharp `C = 1` regime) or `1 ≤ w ≤ C` and `g' < w * num`. -/
+lemma sylvester_gap_step_le {num b g' C w : ℕ}
+    (hnum : 1 ≤ num) (hb : num + 1 ≤ b) (hg' : 1 ≤ g') (hC : 1 ≤ C)
+    (hcase : (g' ≤ num ^ 2) ∨ (1 ≤ w ∧ w ≤ C ∧ g' < w * num)) :
+    (num + g') ^ 2 ≤ C * g' * b ^ 2 := by
+  have hsharp : g' ≤ num ^ 2 → (num + g') ^ 2 ≤ C * g' * b ^ 2 := fun hle => by
+    have h1 : (num + g') ^ 2 ≤ g' * (num + 1) ^ 2 := by nlinarith
+    have h2 : g' * (num + 1) ^ 2 ≤ g' * b ^ 2 :=
+      Nat.mul_le_mul_left g' (Nat.pow_le_pow_left hb 2)
+    have h3 : g' * b ^ 2 ≤ C * (g' * b ^ 2) := Nat.le_mul_of_pos_left _ hC
+    nlinarith
+  rcases hcase with hle | ⟨hw1, hwC, hlt⟩
+  · exact hsharp hle
+  · by_cases hle : g' ≤ num ^ 2
+    · exact hsharp hle
+    · have hgt : num ^ 2 < g' := lt_of_not_ge hle
+      have h1 : (num + g') ^ 2 ≤ g' * (1 + (w + 2) * num) := by nlinarith
+      have h2 : 1 + (w + 2) * num ≤ w * (num + 1) ^ 2 := by
+        have : w = (w - 1) + 1 := by omega
+        nlinarith
+      have h3 : w * (num + 1) ^ 2 ≤ C * b ^ 2 := Nat.mul_le_mul hwC (Nat.pow_le_pow_left hb 2)
+      nlinarith
 
 end NumberTheory.EulerProduct
