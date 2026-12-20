@@ -132,6 +132,7 @@ import Quasiperfect.SieveSoundness
 import Quasiperfect.SigmaDiophantine
 import Quasiperfect.SmallestPrimeBound
 import Quasiperfect.SmoothnessBound
+import Quasiperfect.Spoofs
 import Quasiperfect.TouchardQPN
 import Quasiperfect.UpperBoundByOmega
 import Quasiperfect.Valuation
