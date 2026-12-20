@@ -8,13 +8,16 @@ Contains ONLY pure Lean 4 `Init` (`Nat`/`Bool`/`List`) certificate data types an
 executable verifier functions, with ZERO Mathlib imports and ZERO `Lean.Data.Json`
 imports so pure-kernel `decide` and `rfl` remain fast, deterministic, and auditable.
 
-Supports two certificate branches for exact prefix squares `m₀² ‖ n` with modulus
+Supports three certificate branches for exact prefix squares `m₀² ‖ n` with modulus
 `D = σ(m₀²)`:
 
 1. `mod8Obstruction`: certifies `D = σ(m₀²)` via `m0Cert : FactorCert` and exhibits
    an odd prime `q ∣ D` (with `qCert : PrimeCert`) satisfying `q % 8 ∈ {5, 7}`,
    refuting any quasiperfect number with `m₀² ‖ n`.
-2. `crtLowerBound`: certifies `D = σ(m₀²)`, the complete prime-power factorization
+2. `coprimeObstruction`: certifies `D = σ(m₀²)` via `m0Cert : FactorCert` and exhibits
+   a prime `p` (with `pCert : PrimeCert`) dividing both `m₀` and `D`, contradicting
+   `Nat.Coprime m₀ (σ(m₀²))` and refuting any quasiperfect number with `m₀² ‖ n`.
+3. `crtLowerBound`: certifies `D = σ(m₀²)`, the complete prime-power factorization
    `dCert : FactorCert` of `D`, per-prime-power roots `s_i < q_i^e_i` satisfying
    `q_i^e_i ∣ 2 s_i² + 1`, the modular inverse `m0Inv` of `m₀` mod `D`, and the
    exact `2^ω(D)` multiplier residues solving `2(m₀ r)² + 1 ≡ 0 (mod D)`, certifying
@@ -98,6 +101,14 @@ inductive QuadFormNeg2Cert where
       (m0Cert : FactorCert)
       (q : Nat)
       (qCert : PrimeCert)
+  /-- Coprimality obstruction witness: `p` is a prime dividing both `m₀` and `D = σ(m₀²)`,
+      contradicting `Nat.Coprime m₀ (σ(m₀²))`. -/
+  | coprimeObstruction
+      (m0 : Nat)
+      (D : Nat)
+      (m0Cert : FactorCert)
+      (p : Nat)
+      (pCert : PrimeCert)
   /-- CRT residue-enumeration lower-bound witness: certifies `D = σ(m₀²)`, the complete
       odd prime-power factorization `dCert` of `D`, per-prime-power roots `localRoots`,
       modular inverse `m0Inv` of `m₀` mod `D`, and all `2^ω(D)` multiplier residues
@@ -126,6 +137,20 @@ def checkQuadFormNeg2Cert : QuadFormNeg2Cert → Bool
                 (cond (Nat.beq (Nat.mod D q) 0)
                   (cond (Nat.beq (Nat.mod q 8) 5) true (Nat.beq (Nat.mod q 8) 7))
                   false)
+                false)
+              false)
+            false)
+          false)
+        false)
+      false
+  | .coprimeObstruction m0 D m0Cert p pCert =>
+    cond (Nat.beq m0Cert.n m0)
+      (cond (checkFactorCert m0Cert)
+        (cond (Nat.beq (sigmaSqOfFactors m0Cert.factors) D)
+          (cond (Nat.beq pCert.target p)
+            (cond (checkPrimeCert pCert)
+              (cond (Nat.beq (Nat.mod m0 p) 0)
+                (Nat.beq (Nat.mod D p) 0)
                 false)
               false)
             false)

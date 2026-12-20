@@ -2,6 +2,7 @@ import Quasiperfect.Basic
 import NumberTheory.ProductMinimization
 import Quasiperfect.BasicProperties
 import Quasiperfect.Valuation
+import Quasiperfect.Kernel.QuadFormNeg2BottleneckCerts
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.ValuationOrderCert
 import Quasiperfect.PrasadSunitha
@@ -1344,6 +1345,21 @@ private lemma bound_1ai_nat :
 theorem qpn_lower_bound_div_3_5_17 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : 5 ∣ N) (h17 : 17 ∣ N) :
     976533610236987417558671793354 ≤ N := by
+  by_cases h_exact_17_41 :
+      ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧
+      ExactValuation 17 2 N ∧ ExactValuation 41 2 N
+  · rcases h_exact_17_41 with ⟨h3e, h5e, h17e, h41e⟩
+    have h19125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
+      (by decide : Nat.Prime 17) (by decide) h3e h5e h17e
+    have h41' := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_sq_of_exactValuation
+      (k := 1) (by decide : Nat.Prime 41) h41e
+    rw [pow_one] at h41'
+    have h784125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_sq_mul
+      h19125.1 h19125.2 h41'.1 h41'.2 (by decide)
+    have hlb := UALBF.Certificate.QuadFormNeg2BottleneckCerts.qpn_lower_bound_prefix_784125
+      h_qpn (by simpa only [show 1125 * 17 * 41 = 784125 by decide] using h784125.1)
+      (by simpa only [show 1125 * 17 * 41 = 784125 by decide] using h784125.2)
+    exact le_trans (by norm_num) hlb
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
   have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
@@ -1432,6 +1448,15 @@ private lemma bound_1aii_nat :
 theorem qpn_lower_bound_div_3_5_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : 5 ∣ N) (h23 : 23 ∣ N) :
     438230450300573095642961227460 ≤ N := by
+  by_cases h_exact_23 :
+      ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 23 2 N
+  · rcases h_exact_23 with ⟨h3e, h5e, h23e⟩
+    have h25875 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
+      (by decide : Nat.Prime 23) (by decide) h3e h5e h23e
+    exfalso
+    exact UALBF.Certificate.QuadFormNeg2BottleneckCerts.no_qpn_exact_prefix_25875
+      h_qpn (by simpa only [show 1125 * 23 = 25875 by decide] using h25875.1)
+      (by simpa only [show 1125 * 23 = 25875 by decide] using h25875.2)
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
   have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
@@ -3168,11 +3193,29 @@ theorem qpn_lower_bound_div_3_5_not_17_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     rw [mul_assoc, Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
       Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
   by_cases h31 : 31 ∣ N
-  · by_cases h41 : 41 ∣ N
+  · by_cases h_exact_31 :
+        ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 31 2 N
+    · rcases h_exact_31 with ⟨h3e, h5e, h31e⟩
+      have h34875 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
+        (by decide : Nat.Prime 31) (by decide) h3e h5e h31e
+      exfalso
+      exact UALBF.Certificate.QuadFormNeg2BottleneckCerts.no_qpn_exact_prefix_34875
+        h_qpn (by simpa only [show 1125 * 31 = 34875 by decide] using h34875.1)
+        (by simpa only [show 1125 * 31 = 34875 by decide] using h34875.2)
+    by_cases h41 : 41 ∣ N
     · exact subcase_1aiii_31_41 h_qpn h3 h31 h41 h3_mem h5_mem h_omega hS_prime19
     · exact subcase_1aiii_31_no41 h_qpn h3 h31 h41 h3_mem h5_mem h_omega hS_prime19
   · by_cases h43 : p43 ∣ N
-    · by_cases h41 : 41 ∣ N
+    · by_cases h_exact_43 :
+          ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 43 2 N
+      · rcases h_exact_43 with ⟨h3e, h5e, h43e⟩
+        have h48375 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
+          (by decide : Nat.Prime 43) (by decide) h3e h5e h43e
+        exfalso
+        exact UALBF.Certificate.QuadFormNeg2BottleneckCerts.no_qpn_exact_prefix_48375
+          h_qpn (by simpa only [show 1125 * 43 = 48375 by decide] using h48375.1)
+          (by simpa only [show 1125 * 43 = 48375 by decide] using h48375.2)
+      by_cases h41 : 41 ∣ N
       · exact subcase_1aiii_43_41 h_qpn h3 h31 h43 h41 h3_mem h5_mem h_omega hS_prime19
       · exact subcase_1aiii_43_no41 h_qpn h3 h31 h43 h41 h3_mem h5_mem h_omega hS_prime19
     · by_cases hom8 : 8 ≤ N.primeFactors.card

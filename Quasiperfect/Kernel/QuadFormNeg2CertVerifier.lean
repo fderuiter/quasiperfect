@@ -202,6 +202,56 @@ theorem checkQuadFormNeg2Cert_obstruction_sound
   have hgood := legendre_cattaneo_obstruction h_qpn hq_prime hq_odd hq_dvd_sigma_n
   omega
 
+/-- Pure-kernel soundness of the coprimality obstruction branch of `checkQuadFormNeg2Cert`:
+    a passing `.coprimeObstruction` certificate exhibits a prime `p` dividing both `m₀` and
+    `D = σ(m₀²)`, contradicting `Nat.Coprime m₀ (σ(m₀²))` from
+    `qpn_prefix_sq_sigma_dvd_two_mul_sq_add_one` and proving that no quasiperfect number `n`
+    has exact prefix square `m₀² ‖ n`. -/
+@[ualbf_core_theorem]
+theorem checkQuadFormNeg2Cert_coprime_obstruction_sound
+    {m0 D p : ℕ} {m0Cert : FactorCert} {pCert : PrimeCert}
+    (hcheck : checkQuadFormNeg2Cert (.coprimeObstruction m0 D m0Cert p pCert) = true) :
+    ∀ n : ℕ, IsQuasiperfect n → m0 ^ 2 ∣ n → Nat.Coprime m0 (n / m0 ^ 2) → False := by
+  unfold checkQuadFormNeg2Cert at hcheck
+  rcases cond_false_true hcheck with ⟨hm0n, hcheck⟩
+  rcases cond_false_true hcheck with ⟨hm0fc, hcheck⟩
+  rcases cond_false_true hcheck with ⟨hD_eq, hcheck⟩
+  rcases cond_false_true hcheck with ⟨hp_target, hcheck⟩
+  rcases cond_false_true hcheck with ⟨hp_cert, hcheck⟩
+  rcases cond_false_true hcheck with ⟨hp_dvd_m0, hp_dvd_D⟩
+  simp only [nat_beq_eq_beq, nat_mod_eq, beq_iff_eq] at hm0n hD_eq hp_target hp_dvd_m0 hp_dvd_D
+  obtain ⟨hm0_prod, hm0_facs, hm0_pw⟩ := checkFactorCert_sound m0Cert hm0fc
+  have hD_sigma : sigma (m0 ^ 2) = D := by
+    rw [← hm0n, ← hm0_prod,
+      sigma_sq_prodPrimePows m0Cert.factors (fun pe h => (hm0_facs pe h).1) hm0_pw]
+    exact hD_eq
+  have hp_prime : p.Prime := by
+    rw [← hp_target]
+    exact checkPrimalityCert_sound pCert hp_cert
+  intro n h_qpn h_dvd h_cop
+  obtain ⟨_, m, hm_sq⟩ := qpn_is_odd_square h_qpn
+  have hm0_pos : 0 < m0 := by
+    rw [← hm0n, ← hm0_prod]
+    exact prodPrimePows_pos (fun pe h => (hm0_facs pe h).1)
+  have hm0_dvd_m : m0 ∣ m := by
+    rw [hm_sq] at h_dvd
+    exact (Nat.pow_dvd_pow_iff (by decide : 2 ≠ 0)).mp h_dvd
+  obtain ⟨m1, hm1⟩ := hm0_dvd_m
+  have hn_eq : n = m0 ^ 2 * m1 ^ 2 := by
+    rw [hm_sq, hm1, mul_pow]
+  have hdiv_eq : n / m0 ^ 2 = m1 ^ 2 := by
+    rw [hn_eq, Nat.mul_div_cancel_left _ (Nat.pow_pos hm0_pos)]
+  have hcop_m1 : Nat.Coprime m0 m1 := by
+    rw [hdiv_eq] at h_cop
+    exact h_cop.coprime_dvd_right (dvd_pow_self m1 (by decide : 2 ≠ 0))
+  have hcop_m0_D : Nat.Coprime m0 D := by
+    rw [← hD_sigma]
+    exact (qpn_prefix_sq_sigma_dvd_two_mul_sq_add_one (hn_eq ▸ h_qpn) hcop_m1).2.2.1
+  have hp_dvd_one : p ∣ 1 := by
+    rw [← hcop_m0_D.gcd_eq_one]
+    exact Nat.dvd_gcd (Nat.dvd_of_mod_eq_zero hp_dvd_m0) (Nat.dvd_of_mod_eq_zero hp_dvd_D)
+  exact hp_prime.not_dvd_one hp_dvd_one
+
 /-- Pure-kernel soundness of the CRT residue-enumeration branch of `checkQuadFormNeg2Cert`:
     a passing `.crtLowerBound` certificate discharges `qpn_lower_bound_of_exact_prefix_sq`
     in `O(ω(D) + 2^ω(D))` kernel steps without `O(D)` `Finset.range` evaluation. -/
