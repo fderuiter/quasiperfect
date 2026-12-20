@@ -30,7 +30,9 @@ const compactTheoremName = (name: string, label: string): string => {
   if (name.startsWith('UALBF.')) return `^${name.slice(6)}`;
   return name;
 };
-const defaultFileForLabel = (label: string): string => `UALBF/${label.replace(/\./g, '/')}.lean`;
+const FOUR_LAYER_LABEL_RE = /^(?:NumberTheory|Quasiperfect|QuasiperfectCerts|Search)\./;
+const defaultFileForLabel = (label: string): string =>
+  FOUR_LAYER_LABEL_RE.test(label) ? `${label.replace(/\./g, '/')}.lean` : `UALBF/${label.replace(/\./g, '/')}.lean`;
 const defaultIdForLabel = (label: string): string => label.split('.').pop() ?? label;
 
 const DEFAULT_GRAPH_NODE_ID = 'Soundness';
@@ -87,6 +89,7 @@ const witnessSoundnessUrl = theoremSourceUrl(primalityCertThm.file);
 const moduleOptions = buildModuleFilterOptions(proofManifest.theorems);
 const fileIndexMap = new Map<string, number>();
 const explorerFiles: FileModuleInfo[] = [];
+const ssrFileIndices = new Set<number>();
 const layerCounts = new Map<string, number>();
 const ssrTheoremLines: string[] = [];
 
@@ -110,6 +113,7 @@ proofManifest.theorems.forEach((thm, index) => {
   if (index >= SSR_THEOREM_PAGE_SIZE) {
     return;
   }
+  ssrFileIndices.add(fileIdx);
   const shortName = compactTheoremName(thm.name, fileEntry.moduleLabel);
   const statusCode = thm.status === 'conjectural' ? 'c' : 'p';
   const checksumOverride = thm.checksum === fileEntry.checksum ? '' : thm.checksum;
@@ -126,15 +130,18 @@ proofManifest.theorems.forEach((thm, index) => {
 const compactTheorems = ssrTheoremLines.join('\n');
 
 const compactExplorerFiles = explorerFiles
-  .map((f) =>
-    [
+  .map((f, idx) => {
+    const fields = [
       f.file === defaultFileForLabel(f.moduleLabel) ? '' : f.file,
       f.moduleId === defaultIdForLabel(f.moduleLabel) ? '' : f.moduleId,
       f.moduleLabel,
       layerIndexMap.get(f.layer) ?? 0,
-      f.checksum ?? '',
-    ].join('\t'),
-  )
+    ];
+    if (ssrFileIndices.has(idx) && f.checksum) {
+      fields.push(f.checksum);
+    }
+    return fields.join('\t');
+  })
   .join('\n');
 const compactModuleOptions = moduleOptions
   .map((m) =>

@@ -50,6 +50,8 @@ function decodeLayer(raw: string): ProofLayer {
   return raw as ProofLayer;
 }
 
+const FOUR_LAYER_LABEL_RE = /^(?:NumberTheory|Quasiperfect|QuasiperfectCerts|Search)\./;
+
 function parseCompactNodes(compactNodes: string): ParsedGraphNode[] {
   if (!compactNodes) return [];
   return compactNodes.split('\n').map((line) => {
@@ -68,7 +70,10 @@ function parseCompactNodes(compactNodes: string): ParsedGraphNode[] {
       theoremsStr = '',
     ] = line.split('\t');
     const id = rawId || label.split('.').pop() || label;
-    const file = rawFile || `UALBF/${label.replace(/\./g, '/')}.lean`;
+    const defaultFile = FOUR_LAYER_LABEL_RE.test(label)
+      ? `${label.replace(/\./g, '/')}.lean`
+      : `UALBF/${label.replace(/\./g, '/')}.lean`;
+    const file = rawFile || defaultFile;
     const layer = decodeLayer(rawLayer);
     const prefix = `UALBF.${label}.`;
     const theorems: TheoremSummary[] = theoremsStr
