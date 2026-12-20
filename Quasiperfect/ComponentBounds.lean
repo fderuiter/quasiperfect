@@ -2,7 +2,7 @@ import Mathlib.Data.Nat.Basic
 import Mathlib.Data.Nat.Factorization.Basic
 import Quasiperfect.Basic
 import Quasiperfect.PrasadSunitha
-import Quasiperfect.Coprime3Omega9Cert
+import Quasiperfect.Coprime3Omega10Cert
 
 namespace UALBF.QPN.ComponentBounds
 
@@ -34,7 +34,7 @@ theorem prasad_sunitha_component_bound_qpn {N : ℕ} {components : Finset ℕ}
 
 /--
   Corollary connecting a quasiperfect candidate integer N coprime to 3
-  and constructed from a component list to the 8-factor lower bound.
+  and constructed from a component list to the 10-factor lower bound.
 -/
 @[ualbf_core_theorem]
 theorem coprime_3_component_bound_qpn {N : ℕ} {components : Finset ℕ}
@@ -57,7 +57,7 @@ theorem baseline_component_bound_qpn {N : ℕ} {components : Finset ℕ}
 
 /--
   Corollary connecting a quasiperfect candidate integer N divisible by 5 and coprime to 3
-  and constructed from a component list to the div-5-coprime-3 bound (8).
+  and constructed from a component list to the div-5-coprime-3 bound (10).
 -/
 @[ualbf_core_theorem]
 theorem prasad_sunitha_component_bound_div_5_coprime_3 {N : ℕ} {components : Finset ℕ}

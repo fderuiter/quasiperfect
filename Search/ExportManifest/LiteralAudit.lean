@@ -32,7 +32,7 @@ def excludedLiteralBoundSections : Array String := #[
 ]
 
 def ignoredLiteralBounds : Std.HashSet Nat :=
-  #[0, 1, 3, 4, 5, 7, 8, 9, 11, 16, 19, 24, 30, 35, 37, 46, 59, 61, 67, 69, 128, 1155, 2973, 100000].foldl
+  #[0, 1, 3, 4, 5, 7, 8, 9, 10, 11, 16, 19, 24, 30, 35, 37, 46, 59, 61, 67, 69, 128, 1155, 2973, 100000].foldl
     (fun s n => s.insert n) {}
 
 def collectBoundsIntsAux : Nat → Json → Std.HashSet Nat → Std.HashSet Nat

@@ -1,6 +1,6 @@
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.AbundancyBound
-import Quasiperfect.Coprime3Omega9Cert
+import Quasiperfect.Coprime3Omega10Cert
 import Quasiperfect.HagisCohen
 import Quasiperfect.HagisCohenCert
 import Quasiperfect.Kernel.ReflectiveCertSoundness

@@ -220,7 +220,7 @@ All numerical bounds below are synchronized with `ualbf-project/bounds_manifest.
 | 3-divisible Euler ceiling | $N / \varphi(N) < 2.0092$ (20092/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
 | Sub-partition Euler ceilings | $33 \mid N: < 2.00171$; $\gcd(N, 105) = 1: < 2.00074$; $3 \nmid N, 19 \mid N: < 2.00088$ | Proven in Lean 4 (`Quasiperfect/AbundancyBound.lean`), synced in `bounds_manifest.json` |
 | Coprime-15 factor bound | $\omega(N) \ge 16$ when $\gcd(N, 15) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction (`Quasiperfect/Coprime15Omega16Cert.lean`, `Quasiperfect/PrasadSunitha.lean`) |
-| Coprime-3 factor bound | $\omega(N) \ge 8$ when $\gcd(N, 3) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction |
+| Coprime-3 factor bound | $\omega(N) \ge 10$ when $\gcd(N, 3) = 1$ | Proven in Lean 4 by pure-kernel reduction (`Quasiperfect/Coprime3Omega10Cert.lean`) |
 | Hagis-Cohen factor bound | $\omega(N) \ge 7$ unconditionally for all QPNs | Proven in Lean 4 (`qpn_hagis1982_omega_bound`) |
 | Overflow safety threshold | 2000001 / 1000000 | Synced in `bounds_manifest.json` |
 | **Search toward 10⁴⁶** | Target window $10^{37} < N < 10^{46}$ (dynamic sieve_limit = 0 and max_exponent = 0) | Prototype target in `bounds_manifest.json`, no lower bound claimed |

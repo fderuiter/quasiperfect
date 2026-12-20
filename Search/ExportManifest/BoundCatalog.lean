@@ -24,7 +24,7 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     "UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND"
     UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND
   let omegaDiv5Coprime3 ← verifyCrossCheckedConstant
-    (← verifyLeLowerBound auditedRecords `UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9
+    (← verifyLeLowerBound auditedRecords `UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_10
       (some `Nat.primeFactors) .coprime3)
     "UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND"
     UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND
@@ -113,7 +113,7 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_8_not_div_15
       (some `Nat.factorization) .notDiv15
   let bigOmega2N1Cop3 ←
-    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_9_coprime_3
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_10_coprime_3
       (some `Nat.factorization) .coprime3
   let bigOmega2N1Cop15 ←
     verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_two_mul_add_one_bigOmega_ge_16_coprime_15
@@ -138,7 +138,7 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_30375_div_3_not_div_5
       (some `Nat.divisors) .div3NotDiv5
   let tauDiv5Cop3 ←
-    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_45927_div_5_coprime_3
+    verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_137781_div_5_coprime_3
       (some `Nat.divisors) .div5Coprime3
   let tauCop15 ←
     verifyLeLowerBound auditedRecords `UALBF.QPN.MultiplicityBounds.qpn_tau_ge_43046721_coprime_15
