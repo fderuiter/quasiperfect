@@ -15,12 +15,13 @@ open UALBF.QPN.Valuation
 
 lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
     {ps : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 v3Fixed4 v7Fixed2 : Bool}
+    {has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen mask bit : ℕ}
     (h_qpn : IsQuasiperfect N)
-    (hv : ValidMPState N stripped (p :: ps) sufNum sufDen remLen chosen has3 has5 v3Fixed4 v7Fixed2
+    (hv : ValidMPState N stripped (p :: ps) sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
             count eNum eDen uNum uDen lNum lDen)
-    (F : List ℕ → ℕ → ℕ → ℕ → List ℕ → Bool → Bool → Bool → Bool →
+    (F : List ℕ → ℕ → ℕ → ℕ → List ℕ → Bool → Bool → Bool → Bool → Bool → Bool → Bool →
          ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool)
     (hstep :
       let pm1 := Nat.sub p 1
@@ -33,26 +34,26 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
       let nextENum := Nat.mul eNum p
       let nextEDen := Nat.mul eDen pm1
       (cond (Nat.beq p 3)
-        (F ps nextSufNum nextSufDen nextRemLen (3 :: chosen) true has5 true false
+        (F ps nextSufNum nextSufDen nextRemLen (3 :: chosen) true has5 has7 has11 has19 true false
            nextCount nextENum nextEDen
            (Nat.mul uNum SIGMA_3_4) (Nat.mul uDen POW_3_4)
            (Nat.mul lNum SIGMA_3_4) (Nat.mul lDen POW_3_4) nextMask nextBit &&
-         F ps nextSufNum nextSufDen nextRemLen (3 :: chosen) true has5 false false
+         F ps nextSufNum nextSufDen nextRemLen (3 :: chosen) true has5 has7 has11 has19 false false
            nextCount nextENum nextEDen
            (Nat.mul uNum 3) (Nat.mul uDen 2)
            (Nat.mul lNum SIGMA_3_12) (Nat.mul lDen POW_3_12) nextMask nextBit &&
-         F ps nextSufNum nextSufDen nextRemLen chosen false has5 false false
+         F ps nextSufNum nextSufDen nextRemLen chosen false has5 has7 has11 has19 false false
            count eNum eDen uNum uDen lNum lDen mask nextBit)
         (cond (Nat.beq p 7 && !has3)
-          (F ps nextSufNum nextSufDen nextRemLen (7 :: chosen) false has5 v3Fixed4 true
+          (F ps nextSufNum nextSufDen nextRemLen (7 :: chosen) false has5 true has11 has19 v3Fixed4 true
              nextCount nextENum nextEDen
              (Nat.mul uNum SIGMA_7_2) (Nat.mul uDen POW_7_2)
              (Nat.mul lNum SIGMA_7_2) (Nat.mul lDen POW_7_2) nextMask nextBit &&
-           F ps nextSufNum nextSufDen nextRemLen (7 :: chosen) false has5 v3Fixed4 false
+           F ps nextSufNum nextSufDen nextRemLen (7 :: chosen) false has5 true has11 has19 v3Fixed4 false
              nextCount nextENum nextEDen
              (Nat.mul uNum 7) (Nat.mul uDen 6)
              (Nat.mul lNum SIGMA_7_4) (Nat.mul lDen POW_7_4) nextMask nextBit &&
-           F ps nextSufNum nextSufDen nextRemLen chosen false has5 v3Fixed4 false
+           F ps nextSufNum nextSufDen nextRemLen chosen false has5 false has11 has19 v3Fixed4 false
              count eNum eDen uNum uDen lNum lDen mask nextBit)
           (let forbidden := (Nat.beq p 11 && v3Fixed4) || (Nat.beq p 19 && v7Fixed2)
            let incOk :=
@@ -60,16 +61,18 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
                (let e0 := minExpFor has3 p
                 let powP := Nat.pow p e0
                 let sigP := Nat.div (Nat.sub (Nat.mul powP p) 1) pm1
-                F ps nextSufNum nextSufDen nextRemLen (p :: chosen) has3 (has5 || Nat.beq p 5)
+                F ps nextSufNum nextSufDen nextRemLen (p :: chosen) has3
+                  (has5 || Nat.beq p 5) (has7 || Nat.beq p 7)
+                  (has11 || Nat.beq p 11) (has19 || Nat.beq p 19)
                   v3Fixed4 v7Fixed2 nextCount nextENum nextEDen
                   (Nat.mul uNum p) (Nat.mul uDen pm1)
                   (Nat.mul lNum sigP) (Nat.mul lDen powP) nextMask nextBit)
            incOk &&
-           F ps nextSufNum nextSufDen nextRemLen chosen has3 has5 v3Fixed4 v7Fixed2
+           F ps nextSufNum nextSufDen nextRemLen chosen has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
              count eNum eDen uNum uDen lNum lDen mask nextBit))) = true)
-    (hrec : ∀ {sn sd rl ch h3 h5 v3f v7f cnt en ed un ud ln ld m b},
-      ValidMPState N stripped ps sn sd rl ch h3 h5 v3f v7f cnt en ed un ud ln ld →
-      F ps sn sd rl ch h3 h5 v3f v7f cnt en ed un ud ln ld m b = true → False) :
+    (hrec : ∀ {sn sd rl ch h3 h5 h7 h11 h19 v3f v7f cnt en ed un ud ln ld m b},
+      ValidMPState N stripped ps sn sd rl ch h3 h5 h7 h11 h19 v3f v7f cnt en ed un ud ln ld →
+      F ps sn sd rl ch h3 h5 h7 h11 h19 v3f v7f cnt en ed un ud ln ld m b = true → False) :
     False := by
   dsimp only at hstep
   have hp_not_c : p ∉ chosen := hv.disj p List.mem_cons_self
@@ -104,9 +107,13 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
         have hpow4 : 3 ^ N.factorization 3 = POW_3_4 := by rw [hv3_eq4]; decide
         have hv' := validMPState_include_gen (uP := SIGMA_3_4) (uQ := POW_3_4)
           (lP := SIGMA_3_4) (lQ := POW_3_4)
-          (has3' := true) (has5' := has5) (v3Fixed4' := true) (v7Fixed2' := false)
+          (has3' := true) (has5' := has5) (has7' := has7) (has11' := has11) (has19' := has19)
+          (v3Fixed4' := true) (v7Fixed2' := false)
           hv h3_in (by simp)
           (by rw [List.mem_cons, hv.has5_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
+          (by rw [List.mem_cons, hv.has7_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
+          (by rw [List.mem_cons, hv.has11_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
+          (by rw [List.mem_cons, hv.has19_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
           (fun _ => ⟨fun _ => hv3_eq4, fun h => by cases h⟩)
           (fun _ h => by cases h)
           (fun _ => List.mem_cons_self)
@@ -122,9 +129,13 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
         have hpow12 : POW_3_12 = 3 ^ 12 := by decide
         have hv' := validMPState_include_gen (uP := 3) (uQ := 2)
           (lP := SIGMA_3_12) (lQ := POW_3_12)
-          (has3' := true) (has5' := has5) (v3Fixed4' := false) (v7Fixed2' := false)
+          (has3' := true) (has5' := has5) (has7' := has7) (has11' := has11) (has19' := has19)
+          (v3Fixed4' := false) (v7Fixed2' := false)
           hv h3_in (by simp)
           (by rw [List.mem_cons, hv.has5_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
+          (by rw [List.mem_cons, hv.has7_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
+          (by rw [List.mem_cons, hv.has11_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
+          (by rw [List.mem_cons, hv.has19_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
           (fun _ => ⟨(fun h => by cases h), fun _ => hv3_ge12⟩)
           (fun _ h => by cases h)
           (fun h => by cases h)
@@ -145,6 +156,10 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
       rw [hp7, cond_true] at hstep
       simp only [Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hp7 hstep
       rcases hp7 with ⟨rfl, hhas3_f⟩
+      have hhas7_f : has7 = false := by
+        cases h7b : has7 with
+        | false => rfl
+        | true => exact absurd (hv.has7_iff.mp h7b) hp_not_c
       have hv7f_f : v7Fixed2 = false := by
         cases h : v7Fixed2 with
         | false => rfl
@@ -159,10 +174,14 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
           have hpow2 : 7 ^ N.factorization 7 = POW_7_2 := by rw [hv7_eq2]; decide
           have hv' := validMPState_include_gen (uP := SIGMA_7_2) (uQ := POW_7_2)
             (lP := SIGMA_7_2) (lQ := POW_7_2)
-            (has3' := false) (has5' := has5) (v3Fixed4' := v3Fixed4) (v7Fixed2' := true)
+            (has3' := false) (has5' := has5) (has7' := true) (has11' := has11) (has19' := has19)
+            (v3Fixed4' := v3Fixed4) (v7Fixed2' := true)
             hv h7_in
             (by rw [List.mem_cons]; simp [← hv.has3_iff, hhas3_f])
             (by rw [List.mem_cons, hv.has5_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
+            (by simp)
+            (by rw [List.mem_cons, hv.has11_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
+            (by rw [List.mem_cons, hv.has19_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
             (fun h3m => by
               rcases List.mem_cons.mp h3m with h | h
               · omega
@@ -181,10 +200,14 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
           have hpow4 : POW_7_4 = 7 ^ 4 := by decide
           have hv' := validMPState_include_gen (uP := 7) (uQ := 6)
             (lP := SIGMA_7_4) (lQ := POW_7_4)
-            (has3' := false) (has5' := has5) (v3Fixed4' := v3Fixed4) (v7Fixed2' := false)
+            (has3' := false) (has5' := has5) (has7' := true) (has11' := has11) (has19' := has19)
+            (v3Fixed4' := v3Fixed4) (v7Fixed2' := false)
             hv h7_in
             (by rw [List.mem_cons]; simp [← hv.has3_iff, hhas3_f])
             (by rw [List.mem_cons, hv.has5_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
+            (by simp)
+            (by rw [List.mem_cons, hv.has11_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
+            (by rw [List.mem_cons, hv.has19_iff]; exact ⟨Or.inr, fun h => h.elim (by omega) id⟩)
             (fun h3m => by
               rcases List.mem_cons.mp h3m with h | h
               · omega
@@ -198,7 +221,7 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
             (by rw [hsig4, hpow4]; exact sigma_pp_mono (by decide) hv7_ge4)
           exact hrec hv' hstep.1.2
       · have hv' := validMPState_exclude hv h7_in
-        rw [hhas3_f, hv7f_f] at hv'
+        rw [hhas3_f, hhas7_f, hv7f_f] at hv'
         exact hrec hv' hstep.2
     | false =>
       rw [hp7, cond_false] at hstep
@@ -241,11 +264,26 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
             (lP := Nat.div (Nat.sub (Nat.mul (Nat.pow p (minExpFor has3 p)) p) 1) (Nat.sub p 1))
             (lQ := Nat.pow p (minExpFor has3 p))
             (has3' := has3) (has5' := has5 || Nat.beq p 5)
+            (has7' := has7 || Nat.beq p 7)
+            (has11' := has11 || Nat.beq p 11)
+            (has19' := has19 || Nat.beq p 19)
             (v3Fixed4' := v3Fixed4) (v7Fixed2' := v7Fixed2)
             hv hp_in
             (by rw [List.mem_cons, hv.has3_iff]; exact ⟨Or.inr, fun h => h.elim (fun he => absurd he.symm hp_ne3) id⟩)
             (by
               rw [Bool.or_eq_true, Nat.beq_eq, List.mem_cons, hv.has5_iff]
+              exact ⟨fun h => h.elim Or.inr (fun he => Or.inl he.symm),
+                fun h => h.elim (fun he => Or.inr he.symm) Or.inl⟩)
+            (by
+              rw [Bool.or_eq_true, Nat.beq_eq, List.mem_cons, hv.has7_iff]
+              exact ⟨fun h => h.elim Or.inr (fun he => Or.inl he.symm),
+                fun h => h.elim (fun he => Or.inr he.symm) Or.inl⟩)
+            (by
+              rw [Bool.or_eq_true, Nat.beq_eq, List.mem_cons, hv.has11_iff]
+              exact ⟨fun h => h.elim Or.inr (fun he => Or.inl he.symm),
+                fun h => h.elim (fun he => Or.inr he.symm) Or.inl⟩)
+            (by
+              rw [Bool.or_eq_true, Nat.beq_eq, List.mem_cons, hv.has19_iff]
               exact ⟨fun h => h.elim Or.inr (fun he => Or.inl he.symm),
                 fun h => h.elim (fun he => Or.inr he.symm) Or.inl⟩)
             (fun h3m => hv.v3_spec ((List.mem_cons.mp h3m).resolve_left (fun he => hp_ne3 he.symm)))
@@ -261,15 +299,15 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
       · exact hrec (validMPState_exclude hv hp_in) hstep.2
 
 lemma checkMultiPrimeDFS_sound
-    {N strippedCount starveNum starveDen fuel : ℕ} {useDiv3No5Omega8 : Bool}
+    {N strippedCount p1Min starveNum starveDen fuel : ℕ} {useDiv3No5Omega8 : Bool}
     {stripped : Finset ℕ} {certs : BTree SecondLargestSubsetCert}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 v3Fixed4 v7Fixed2 : Bool}
+    {has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen mask bit : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hstripped_sub : stripped ⊆ N.primeFactors)
     (hstripped_card : stripped.card = strippedCount)
-    (hstripped_gt5 : ∀ q ∈ stripped, 5 < q)
+    (hstripped_ge : ∀ q ∈ stripped, p1Min ≤ q)
     (hstarve : starveNum * prodPow N (N.primeFactors \ stripped) <
       starveDen * prodSigma N (N.primeFactors \ stripped))
     (hovf_trap : prodSigma N (N.primeFactors \ stripped) <
@@ -283,24 +321,28 @@ lemma checkMultiPrimeDFS_sound
       (∀ q ∈ ch, q ∈ N.primeFactors \ stripped) →
       ValidEntries N entries →
       (entries.map (·.p)).toFinset = N.primeFactors \ stripped →
-      checkMultiPrimeTree starveNum starveDen h3 ch entries fuel sc.tree = true →
+      checkMultiPrimeTree p1Min starveNum starveDen h3 ch entries fuel sc.tree = true →
       False)
-    (hv : ValidMPState N stripped rest sufNum sufDen remLen chosen has3 has5 v3Fixed4 v7Fixed2
+    (hv : ValidMPState N stripped rest sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
             count eNum eDen uNum uDen lNum lDen)
-    (hcheck : checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
-                rest sufNum sufDen remLen chosen has3 has5 v3Fixed4 v7Fixed2
+    (hcheck : checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
+                rest sufNum sufDen remLen chosen has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
                 count eNum eDen uNum uDen lNum lDen mask bit = true) :
     False := by
-  induction rest generalizing sufNum sufDen remLen chosen has3 has5 v3Fixed4 v7Fixed2
+  induction rest generalizing sufNum sufDen remLen chosen
+      has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
       count eNum eDen uNum uDen lNum lDen mask bit with
   | nil =>
     unfold checkMultiPrimeDFS at hcheck
     dsimp only at hcheck
-    have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_gt5
+    have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_ge
       hstarve hovf_trap hdiv3no5 hv
     dsimp only at hcontra
-    cases h1 : cond has3 (isEulerCeilingExceeded true eNum eDen)
-        (cond (!has3 && true) (isEulerCeilingExceeded false eNum eDen) false) with
+    cases h1 : isEulerCeilingExceeded5 has3
+        (!has3 && Nat.blt 3 p1Min && true)
+        (!has5 && Nat.blt 5 p1Min && true)
+        (!has7 && Nat.blt 7 p1Min && true) has11 has19 eNum eDen with
     | true => exact hcontra (Or.inl h1)
     | false =>
       rw [h1, cond_false] at hcheck
@@ -310,11 +352,11 @@ lemma checkMultiPrimeDFS_sound
       | false =>
         rw [h2, cond_false] at hcheck
         cases h3 : cond has3
-            (cond (useDiv3No5Omega8 && (!has5 && true))
+            (cond (useDiv3No5Omega8 && (!has5 && Nat.blt 5 p1Min && true))
               (Nat.blt (Nat.add (Nat.add count remLen) strippedCount) 8)
               (Nat.blt (Nat.add (Nat.add count remLen) strippedCount) UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND))
-            (cond (!has3 && true)
-              (cond (!has5 && true)
+            (cond (!has3 && Nat.blt 3 p1Min && true)
+              (cond (!has5 && Nat.blt 5 p1Min && true)
                 (Nat.blt (Nat.add (Nat.add count remLen) strippedCount) UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND)
                 (Nat.blt (Nat.add (Nat.add count remLen) strippedCount) UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND))
               false) with
@@ -351,11 +393,13 @@ lemma checkMultiPrimeDFS_sound
   | cons p ps ih =>
     unfold checkMultiPrimeDFS at hcheck
     dsimp only at hcheck
-    have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_gt5
+    have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_ge
       hstarve hovf_trap hdiv3no5 hv
     dsimp only at hcontra
-    cases h1 : cond has3 (isEulerCeilingExceeded true eNum eDen)
-        (cond (!has3 && Nat.blt 3 p) (isEulerCeilingExceeded false eNum eDen) false) with
+    cases h1 : isEulerCeilingExceeded5 has3
+        (!has3 && Nat.blt 3 p1Min && Nat.blt 3 p)
+        (!has5 && Nat.blt 5 p1Min && Nat.blt 5 p)
+        (!has7 && Nat.blt 7 p1Min && Nat.blt 7 p) has11 has19 eNum eDen with
     | true => exact hcontra (Or.inl h1)
     | false =>
       rw [h1, cond_false] at hcheck
@@ -365,11 +409,11 @@ lemma checkMultiPrimeDFS_sound
       | false =>
         rw [h2, cond_false] at hcheck
         cases h3 : cond has3
-            (cond (useDiv3No5Omega8 && (!has5 && Nat.blt 5 p))
+            (cond (useDiv3No5Omega8 && (!has5 && Nat.blt 5 p1Min && Nat.blt 5 p))
               (Nat.blt (Nat.add (Nat.add count remLen) strippedCount) 8)
               (Nat.blt (Nat.add (Nat.add count remLen) strippedCount) UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND))
-            (cond (!has3 && Nat.blt 3 p)
-              (cond (!has5 && Nat.blt 5 p)
+            (cond (!has3 && Nat.blt 3 p1Min && Nat.blt 3 p)
+              (cond (!has5 && Nat.blt 5 p1Min && Nat.blt 5 p)
                 (Nat.blt (Nat.add (Nat.add count remLen) strippedCount) UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND)
                 (Nat.blt (Nat.add (Nat.add count remLen) strippedCount) UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND))
               false) with
@@ -381,7 +425,7 @@ lemma checkMultiPrimeDFS_sound
           | false =>
             rw [h4, cond_false] at hcheck
             exact mp_dfs_branch_step h_qpn hv
-              (checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel)
+              (checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel)
               hcheck (fun hv' hrec => ih hv' hrec)
 
 end UALBF.QPN.SecondLargest

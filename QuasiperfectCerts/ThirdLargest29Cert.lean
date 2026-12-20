@@ -14,6 +14,6 @@ def thirdLargest29Primes : List Nat :=
 theorem thirdLargest29Pool_ok : checkOddPrimePool 29 thirdLargest29Primes = true := rfl
 
 theorem thirdLargest29DFS_ok :
-    checkMultiPrimeBound 2 9984 5141 true thirdLargest29Primes 0 BTree.empty = true := rfl
+    checkMultiPrimeBound 2 53 9984 5141 true thirdLargest29Primes 0 BTree.empty = true := rfl
 
 end UALBF.QPN.SecondLargest.ThirdLargest29Cert

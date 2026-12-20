@@ -56,18 +56,18 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     verifyLeLowerBound auditedRecords `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_97
       (some `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor) .unconditional
   let secondLpfN ←
-    verifyLeLowerBound auditedRecords `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_53
+    verifyLeLowerBound auditedRecords `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_67
       (some `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor) .unconditional
   let lpfProduct ←
     verifyLeLowerBound auditedRecords
-      `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_secondLargestPrimeFactor_ge_5141
+      `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_secondLargestPrimeFactor_ge_6499
       (some `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor) .unconditional
   let thirdLpfN ←
     verifyLeLowerBound auditedRecords `UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor_ge_29
       (some `UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor) .unconditional
   let lpfTripleProduct ←
     verifyLeLowerBound auditedRecords
-      `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_second_mul_third_ge_149089
+      `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_second_mul_third_ge_188471
       (some `UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor) .unconditional
   let lpfSigmaPrimary ←
     verifyExistsPrimeFactorGeBound auditedRecords `UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_281

@@ -11,15 +11,18 @@ and executable verifier functions, with ZERO Mathlib imports and ZERO `Lean.Data
 imports so kernel reduction via `rfl`/`decide` is fast and deterministic.
 
 Reuses the reflective primitives from `SmoothnessStraddleCore` (`checkOddPrimePool`,
-`minExpFor`, `sigmaPPFast`, `isEulerCeilingExceeded`, `Entry`, `ExpWitness`, `StraddleTree`,
+`minExpFor`, `sigmaPPFast`, `Entry`, `ExpWitness`, `StraddleTree`,
 `checkStraddle`, `buildInitEntries`, `BTree`, `leafKey`, `ShardState`, `SmoothnessShardSpec`)
 and adds:
-1. The `(192 / 97, 2)` two-sided abundancy trap for the small-prime cofactor `N_small`
-   obtained by stripping `P = P^+(N) ≥ 97` from `N`,
-2. Exact finite `P`-interval trapping (`pLo ≤ P ≤ pHi`) and odd-candidate closure via
-   `PCandidateCert` (either an `O(1)` compositeness divisor witness or full `checkStraddle`
-   refutation on `S ∪ {P}`),
-3. Prefix-sharded pure-kernel verification (`checkSecondLargestSkeleton` /
+1. Parameterized `(starveNum / starveDen, 2)` two-sided abundancy trap for the small-prime
+   cofactor `N_small` obtained by stripping prime factors `≥ p1Min` from `N`,
+2. Full five-partition Euler-ceiling pruning (`EULER_CEILING_DIV_33`, `EULER_CEILING_DIV_3`,
+   `EULER_CEILING_COPRIME_105`, `EULER_CEILING_COPRIME_3_DIV_19`, `EULER_CEILING_NUM`)
+   and `ω(N) ≥ 8` pruning on `3 ∣ N ∧ ¬(5 ∣ N)` branches,
+3. Exact finite `P`-interval trapping (`pLo ≤ P ≤ pHi` with `pLo ≥ p1Min`) and odd-candidate
+   closure via `PCandidateCert` (either an `O(1)` compositeness divisor witness or full
+   `checkStraddle` refutation on `S ∪ {P}`),
+4. Prefix-sharded pure-kernel verification (`checkSecondLargestSkeleton` /
    `checkSecondLargestShard`) for parallel `rfl` compilation.
 -/
 
@@ -27,7 +30,32 @@ namespace UALBF.QPN.SecondLargest
 
 open UALBF.QPN.SmoothnessStraddle
 
-/-! ### Part 1: Finite `P`-Interval Candidate & Straddle Trees -/
+/-! ### Part 1: Five-Partition Euler Ceiling & Finite `P`-Interval Trees -/
+
+/-- Full five-partition Euler ceiling check dispatching all five proven ceilings from
+    `Quasiperfect/Constants.lean`:
+    - `3 ∣ N ∧ 11 ∣ N`: `EULER_CEILING_DIV_33` (`200171 / 100000`)
+    - `3 ∣ N`: `EULER_CEILING_DIV_3` (`20092 / 10000`)
+    - `3 ∤ N ∧ 5 ∤ N ∧ 7 ∤ N`: `EULER_CEILING_COPRIME_105` (`200074 / 100000`)
+    - `3 ∤ N ∧ 19 ∣ N`: `EULER_CEILING_COPRIME_3_DIV_19` (`200088 / 100000`)
+    - `3 ∤ N`: `EULER_CEILING_NUM / EULER_CEILING_DEN` (`20067 / 10000`). -/
+def isEulerCeilingExceeded5 (has3 no3 no5 no7 has11 has19 : Bool) (eNum eDen : Nat) : Bool :=
+  cond has3
+    (cond has11
+      (Nat.ble (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_33_NUM eDen)
+        (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_33_DEN eNum))
+      (Nat.ble (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_3_NUM eDen)
+        (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_3_DEN eNum)))
+    (cond no3
+      (cond (no5 && no7)
+        (Nat.ble (Nat.mul UALBF.Manifest.EULER_CEILING_COPRIME_105_NUM eDen)
+          (Nat.mul UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN eNum))
+        (cond has19
+          (Nat.ble (Nat.mul UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_NUM eDen)
+            (Nat.mul UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_DEN eNum))
+          (Nat.ble (Nat.mul UALBF.Manifest.EULER_CEILING_NUM eDen)
+            (Nat.mul UALBF.Manifest.EULER_CEILING_DEN eNum))))
+      false)
 
 /-- Unified `PCandidateNode RefutationTree` alias for finite `P`-interval candidates. -/
 abbrev PCandidateCert := UALBF.Kernel.PCandidateNode UALBF.Kernel.RefutationTree
@@ -35,7 +63,7 @@ abbrev PCandidateCert.composite : Nat → PCandidateCert := UALBF.Kernel.PCandid
 abbrev PCandidateCert.primeRefute : Nat → List ExpWitness → StraddleTree → PCandidateCert :=
   UALBF.Kernel.PCandidateNode.primeRefute
 
-/-- Verifies a refutation certificate for a single odd integer `P ≥ 97`. -/
+/-- Verifies a refutation certificate for a single odd integer `P ≥ p1Min`. -/
 def checkPCandidate (has3 : Bool) (chosen : List Nat) (entries : List Entry) (fuel : Nat)
     (P : Nat) : PCandidateCert → Bool
   | .composite d =>
@@ -69,8 +97,8 @@ abbrev SecondLargestTree.split (idx nextE : Nat) (gapWits : List ExpWitness)
   .splitExpGap idx nextE gapWits loFixed hiGe
 
 /-- Pure-kernel checker for `SecondLargestTree` over `entries` representing a cofactor subset `S`
-    with generic `(starveNum / starveDen)` starvation floor. -/
-def checkMultiPrimeTree (starveNum starveDen : Nat) (has3 : Bool) (chosen : List Nat)
+    with parameterized lower prime bound `p1Min` and `(starveNum / starveDen)` starvation floor. -/
+def checkMultiPrimeTree (p1Min starveNum starveDen : Nat) (has3 : Bool) (chosen : List Nat)
     (entries : List Entry) : Nat → SecondLargestTree → Bool
   | 0, _ => false
   | _ + 1, .leaf .secondLargestStarve =>
@@ -88,7 +116,7 @@ def checkMultiPrimeTree (starveNum starveDen : Nat) (has3 : Bool) (chosen : List
     Nat.blt lN twoLD &&
     Nat.blt uN twoUD &&
     (let pLoRaw := Nat.add (Nat.div lN (Nat.sub twoLD lN)) 1
-     let pLo := cond (Nat.ble 97 pLoRaw) pLoRaw 97
+     let pLo := cond (Nat.ble p1Min pLoRaw) pLoRaw p1Min
      let pHi := Nat.div (Nat.sub twoUD 1) (Nat.sub twoUD uN)
      let startOdd := cond (Nat.beq (Nat.mod pLo 2) 0) (Nat.add pLo 1) pLo
      checkPInterval has3 chosen entries fuel startOdd pHi pCands)
@@ -99,14 +127,14 @@ def checkMultiPrimeTree (starveNum starveDen : Nat) (has3 : Bool) (chosen : List
       cond ent.fixed false
         (Nat.blt ent.e nextE &&
          checkExpGap has3 chosen ent.p (Nat.add ent.e 2) nextE gapWits &&
-         checkMultiPrimeTree starveNum starveDen has3 chosen (updateEntry idx ent.e true entries) fuel loFixed &&
-         checkMultiPrimeTree starveNum starveDen has3 chosen (updateEntry idx nextE false entries) fuel hiGe)
+         checkMultiPrimeTree p1Min starveNum starveDen has3 chosen (updateEntry idx ent.e true entries) fuel loFixed &&
+         checkMultiPrimeTree p1Min starveNum starveDen has3 chosen (updateEntry idx nextE false entries) fuel hiGe)
   | _ + 1, _ => false
 
-/-- Backward-compatible 1-prime `(192/97)` wrapper for `checkMultiPrimeTree`. -/
-def checkSecondLargestTree (has3 : Bool) (chosen : List Nat) (entries : List Entry)
-    (fuel : Nat) (t : SecondLargestTree) : Bool :=
-  checkMultiPrimeTree 192 97 has3 chosen entries fuel t
+/-- Parameterized 1-prime wrapper for `checkMultiPrimeTree`. -/
+def checkSecondLargestTree (p1Min starveNum starveDen : Nat) (has3 : Bool) (chosen : List Nat)
+    (entries : List Entry) (fuel : Nat) (t : SecondLargestTree) : Bool :=
+  checkMultiPrimeTree p1Min starveNum starveDen has3 chosen entries fuel t
 
 /-! ### Part 2: Subset Certificate and Reflective DFS Verifier -/
 
@@ -116,43 +144,45 @@ structure SecondLargestSubsetCert where
   tree : SecondLargestTree
 deriving Repr
 
-/-- Verifies a surviving small-prime subset leaf `chosen` against generic `(starveNum / starveDen)`. -/
-def checkMultiPrimeSubset (starveNum starveDen : Nat) (has3 v3Fixed4 v7Fixed2 : Bool)
+/-- Verifies a surviving small-prime subset leaf `chosen` against parameterized
+    `(p1Min, starveNum, starveDen)`. -/
+def checkMultiPrimeSubset (p1Min starveNum starveDen : Nat) (has3 v3Fixed4 v7Fixed2 : Bool)
     (chosen : List Nat) (fuel : Nat) (sc : SecondLargestSubsetCert) : Bool :=
   match buildInitEntries has3 v3Fixed4 v7Fixed2 chosen chosen sc.initExps with
   | none => false
-  | some entries => checkMultiPrimeTree starveNum starveDen has3 chosen entries fuel sc.tree
+  | some entries => checkMultiPrimeTree p1Min starveNum starveDen has3 chosen entries fuel sc.tree
 
-/-- Backward-compatible 1-prime `(192/97)` wrapper for `checkMultiPrimeSubset`. -/
-def checkSecondLargestSubset (has3 v3Fixed4 v7Fixed2 : Bool) (chosen : List Nat) (fuel : Nat)
-    (sc : SecondLargestSubsetCert) : Bool :=
-  checkMultiPrimeSubset 192 97 has3 v3Fixed4 v7Fixed2 chosen fuel sc
+/-- Parameterized 1-prime wrapper for `checkMultiPrimeSubset`. -/
+def checkSecondLargestSubset (p1Min starveNum starveDen : Nat) (has3 v3Fixed4 v7Fixed2 : Bool)
+    (chosen : List Nat) (fuel : Nat) (sc : SecondLargestSubsetCert) : Bool :=
+  checkMultiPrimeSubset p1Min starveNum starveDen has3 v3Fixed4 v7Fixed2 chosen fuel sc
 
 /-- Early overflow check for `N_small`: `2 * lDen ≤ lNum`, contradicting `σ(N_small) < 2 * N_small`. -/
 def isSmallCofactorOverflow (lNum lDen : Nat) : Bool :=
   Nat.ble (Nat.mul 2 lDen) lNum
 
 /-- Generalized reflective DFS over all subsets of `rest` (covering `S = N.primeFactors \ stripped`
-    with `stripped.card = strippedCount`), pruning by:
-    1. Partitioned Euler ceiling (`20092/10000` for `3 ∈ S`, `20067/10000` for `3 ∉ S`),
+    with `stripped.card = strippedCount` and every `q ∈ stripped` satisfying `p1Min ≤ q`),
+    pruning by:
+    1. All five proven Euler ceilings (`isEulerCeilingExceeded5`),
     2. Incremental `(starveNum / starveDen)` starvation floor
        (`starveDen * uNum * sufNum ≤ starveNum * uDen * sufDen`),
     3. Proven `ω(N)` lower bounds using `maxCount = count + remLen + strippedCount`,
-       optionally including the `3 ∣ N ∧ ¬(5 ∣ N) → ω(N) ≥ 8` branch when `useDiv3No5Omega8 = true`,
+       including the `3 ∣ N ∧ ¬(5 ∣ N) → ω(N) ≥ 8` branch when `useDiv3No5Omega8 = true`,
     4. Early cofactor overflow (`2 * lDen ≤ lNum`),
     with internal 1-step straddling on `p = 3` and `p = 7` (when `3 ∉ S`),
     dispatching surviving leaves to `checkMultiPrimeSubset` via `leafKey` lookup in `certs`. -/
-def checkMultiPrimeDFS (strippedCount starveNum starveDen : Nat) (useDiv3No5Omega8 : Bool)
+def checkMultiPrimeDFS (strippedCount p1Min starveNum starveDen : Nat) (useDiv3No5Omega8 : Bool)
     (certs : BTree SecondLargestSubsetCert) (fuel : Nat) :
-    List Nat → Nat → Nat → Nat → List Nat → Bool → Bool → Bool → Bool →
+    List Nat → Nat → Nat → Nat → List Nat → Bool → Bool → Bool → Bool → Bool → Bool → Bool →
     Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Bool
-  | rest, sufNum, sufDen, remLen, chosen, has3, has5, v3Fixed4, v7Fixed2,
+  | rest, sufNum, sufDen, remLen, chosen, has3, has5, has7, has11, has19, v3Fixed4, v7Fixed2,
     count, eNum, eDen, uNum, uDen, lNum, lDen, mask, bit =>
-    let no3 := !has3 && match rest with | [] => true | p :: _ => Nat.blt 3 p
-    let no5 := !has5 && match rest with | [] => true | p :: _ => Nat.blt 5 p
-    -- 1. Partitioned Euler ceiling check
-    cond (cond has3 (isEulerCeilingExceeded true eNum eDen)
-           (cond no3 (isEulerCeilingExceeded false eNum eDen) false)) true
+    let no3 := !has3 && Nat.blt 3 p1Min && match rest with | [] => true | p :: _ => Nat.blt 3 p
+    let no5 := !has5 && Nat.blt 5 p1Min && match rest with | [] => true | p :: _ => Nat.blt 5 p
+    let no7 := !has7 && Nat.blt 7 p1Min && match rest with | [] => true | p :: _ => Nat.blt 7 p
+    -- 1. Five-partition Euler ceiling check
+    cond (isEulerCeilingExceeded5 has3 no3 no5 no7 has11 has19 eNum eDen) true
       -- 2. Incremental (starveNum / starveDen) starvation check
       (cond (Nat.ble (Nat.mul starveDen (Nat.mul uNum sufNum))
               (Nat.mul starveNum (Nat.mul uDen sufDen))) true
@@ -175,7 +205,7 @@ def checkMultiPrimeDFS (strippedCount starveNum starveDen : Nat) (useDiv3No5Omeg
                 match lookupBTree (leafKey mask v3Fixed4 v7Fixed2) certs with
                 | none => false
                 | some sc =>
-                  checkMultiPrimeSubset starveNum starveDen has3 v3Fixed4 v7Fixed2 chosen fuel sc
+                  checkMultiPrimeSubset p1Min starveNum starveDen has3 v3Fixed4 v7Fixed2 chosen fuel sc
               | p :: ps =>
                 let pm1 := Nat.sub p 1
                 let nextSufNum := Nat.div sufNum p
@@ -187,42 +217,42 @@ def checkMultiPrimeDFS (strippedCount starveNum starveDen : Nat) (useDiv3No5Omeg
                 let nextENum := Nat.mul eNum p
                 let nextEDen := Nat.mul eDen pm1
                 cond (Nat.beq p 3)
-                  (checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
+                  (checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
                      ps nextSufNum nextSufDen nextRemLen
-                     (3 :: chosen) true has5 true false
+                     (3 :: chosen) true has5 has7 has11 has19 true false
                      nextCount nextENum nextEDen
                      (Nat.mul uNum SIGMA_3_4) (Nat.mul uDen POW_3_4)
                      (Nat.mul lNum SIGMA_3_4) (Nat.mul lDen POW_3_4)
                      nextMask nextBit &&
-                   checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
+                   checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
                      ps nextSufNum nextSufDen nextRemLen
-                     (3 :: chosen) true has5 false false
+                     (3 :: chosen) true has5 has7 has11 has19 false false
                      nextCount nextENum nextEDen
                      (Nat.mul uNum 3) (Nat.mul uDen 2)
                      (Nat.mul lNum SIGMA_3_12) (Nat.mul lDen POW_3_12)
                      nextMask nextBit &&
-                   checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
+                   checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
                      ps nextSufNum nextSufDen nextRemLen
-                     chosen false has5 false false
+                     chosen false has5 has7 has11 has19 false false
                      count eNum eDen uNum uDen lNum lDen mask nextBit)
                   (cond (Nat.beq p 7 && !has3)
-                    (checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
+                    (checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
                        ps nextSufNum nextSufDen nextRemLen
-                       (7 :: chosen) false has5 v3Fixed4 true
+                       (7 :: chosen) false has5 true has11 has19 v3Fixed4 true
                        nextCount nextENum nextEDen
                        (Nat.mul uNum SIGMA_7_2) (Nat.mul uDen POW_7_2)
                        (Nat.mul lNum SIGMA_7_2) (Nat.mul lDen POW_7_2)
                        nextMask nextBit &&
-                     checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
+                     checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
                        ps nextSufNum nextSufDen nextRemLen
-                       (7 :: chosen) false has5 v3Fixed4 false
+                       (7 :: chosen) false has5 true has11 has19 v3Fixed4 false
                        nextCount nextENum nextEDen
                        (Nat.mul uNum 7) (Nat.mul uDen 6)
                        (Nat.mul lNum SIGMA_7_4) (Nat.mul lDen POW_7_4)
                        nextMask nextBit &&
-                     checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
+                     checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
                        ps nextSufNum nextSufDen nextRemLen
-                       chosen false has5 v3Fixed4 false
+                       chosen false has5 false has11 has19 v3Fixed4 false
                        count eNum eDen uNum uDen lNum lDen mask nextBit)
                     (let forbidden := (Nat.beq p 11 && v3Fixed4) || (Nat.beq p 19 && v7Fixed2)
                      let incOk :=
@@ -230,49 +260,51 @@ def checkMultiPrimeDFS (strippedCount starveNum starveDen : Nat) (useDiv3No5Omeg
                          (let e0 := minExpFor has3 p
                           let powP := Nat.pow p e0
                           let sigP := Nat.div (Nat.sub (Nat.mul powP p) 1) pm1
-                          checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
+                          checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
                             ps nextSufNum nextSufDen nextRemLen
-                            (p :: chosen) has3 (has5 || Nat.beq p 5) v3Fixed4 v7Fixed2
+                            (p :: chosen) has3 (has5 || Nat.beq p 5) (has7 || Nat.beq p 7)
+                            (has11 || Nat.beq p 11) (has19 || Nat.beq p 19) v3Fixed4 v7Fixed2
                             nextCount nextENum nextEDen
                             (Nat.mul uNum p) (Nat.mul uDen pm1)
                             (Nat.mul lNum sigP) (Nat.mul lDen powP)
                             nextMask nextBit)
                      incOk &&
-                     checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
+                     checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
                        ps nextSufNum nextSufDen nextRemLen
-                       chosen has3 has5 v3Fixed4 v7Fixed2
+                       chosen has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
                        count eNum eDen uNum uDen lNum lDen mask nextBit))))))
 
-/-- Backward-compatible 1-prime `(192/97)` wrapper for `checkMultiPrimeDFS`. -/
-def checkSecondLargestDFS (certs : BTree SecondLargestSubsetCert) (fuel : Nat)
+/-- Parameterized 1-prime wrapper for `checkMultiPrimeDFS` with `ω ≥ 8` pruning enabled. -/
+def checkSecondLargestDFS (p1Min starveNum starveDen : Nat)
+    (certs : BTree SecondLargestSubsetCert) (fuel : Nat)
     (rest : List Nat) (sufNum sufDen remLen : Nat) (chosen : List Nat)
-    (has3 has5 v3Fixed4 v7Fixed2 : Bool)
+    (has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool)
     (count eNum eDen uNum uDen lNum lDen mask bit : Nat) : Bool :=
-  checkMultiPrimeDFS 1 192 97 false certs fuel rest sufNum sufDen remLen chosen
-    has3 has5 v3Fixed4 v7Fixed2 count eNum eDen uNum uDen lNum lDen mask bit
+  checkMultiPrimeDFS 1 p1Min starveNum starveDen true certs fuel rest sufNum sufDen remLen chosen
+    has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 count eNum eDen uNum uDen lNum lDen mask bit
 
 /-- Unsharded pure-kernel verifier running `checkMultiPrimeDFS` from the root state
     (for 0-leaf certificates pass `certs := BTree.empty` and `fuel := 0`). -/
-def checkMultiPrimeBound (strippedCount starveNum starveDen : Nat) (useDiv3No5Omega8 : Bool)
+def checkMultiPrimeBound (strippedCount p1Min starveNum starveDen : Nat) (useDiv3No5Omega8 : Bool)
     (primes : List Nat) (fuel : Nat) (certs : BTree SecondLargestSubsetCert) : Bool :=
-  checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
+  checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
     primes (prodList primes) (prodPredList primes) primes.length
-    [] false false false false 0 1 1 1 1 1 1 0 1
+    [] false false false false false false false 0 1 1 1 1 1 1 0 1
 
 /-! ### Part 3: Prefix-Sharded Pure-Kernel Verification -/
 
 /-- Walks the prefix DFS down to `splitDepth`, checking that every unpruned branch
     at depth 0 matches a declared `SmoothnessShardSpec` in `specs`. -/
-def checkMultiPrimeSkeletonAux (strippedCount starveNum starveDen : Nat) (useDiv3No5Omega8 : Bool)
-    (specs : List SmoothnessShardSpec) :
-    Nat → List Nat → Nat → Nat → Nat → List Nat → Bool → Bool → Bool → Bool →
+def checkMultiPrimeSkeletonAux (strippedCount p1Min starveNum starveDen : Nat)
+    (useDiv3No5Omega8 : Bool) (specs : List SmoothnessShardSpec) :
+    Nat → List Nat → Nat → Nat → Nat → List Nat → Bool → Bool → Bool → Bool → Bool → Bool → Bool →
     Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Bool
-  | depth, rest, sufNum, sufDen, remLen, chosen, has3, has5, v3Fixed4, v7Fixed2,
+  | depth, rest, sufNum, sufDen, remLen, chosen, has3, has5, has7, has11, has19, v3Fixed4, v7Fixed2,
     count, eNum, eDen, uNum, uDen, lNum, lDen, mask, bit =>
-    let no3 := !has3 && match rest with | [] => true | p :: _ => Nat.blt 3 p
-    let no5 := !has5 && match rest with | [] => true | p :: _ => Nat.blt 5 p
-    cond (cond has3 (isEulerCeilingExceeded true eNum eDen)
-           (cond no3 (isEulerCeilingExceeded false eNum eDen) false)) true
+    let no3 := !has3 && Nat.blt 3 p1Min && match rest with | [] => true | p :: _ => Nat.blt 3 p
+    let no5 := !has5 && Nat.blt 5 p1Min && match rest with | [] => true | p :: _ => Nat.blt 5 p
+    let no7 := !has7 && Nat.blt 7 p1Min && match rest with | [] => true | p :: _ => Nat.blt 7 p
+    cond (isEulerCeilingExceeded5 has3 no3 no5 no7 has11 has19 eNum eDen) true
       (cond (Nat.ble (Nat.mul starveDen (Nat.mul uNum sufNum))
               (Nat.mul starveNum (Nat.mul uDen sufDen))) true
         (let maxCount := Nat.add (Nat.add count remLen) strippedCount
@@ -309,42 +341,42 @@ def checkMultiPrimeSkeletonAux (strippedCount starveNum starveDen : Nat) (useDiv
                   let nextENum := Nat.mul eNum p
                   let nextEDen := Nat.mul eDen pm1
                   cond (Nat.beq p 3)
-                    (checkMultiPrimeSkeletonAux strippedCount starveNum starveDen useDiv3No5Omega8 specs d
+                    (checkMultiPrimeSkeletonAux strippedCount p1Min starveNum starveDen useDiv3No5Omega8 specs d
                        ps nextSufNum nextSufDen nextRemLen
-                       (3 :: chosen) true has5 true false
+                       (3 :: chosen) true has5 has7 has11 has19 true false
                        nextCount nextENum nextEDen
                        (Nat.mul uNum SIGMA_3_4) (Nat.mul uDen POW_3_4)
                        (Nat.mul lNum SIGMA_3_4) (Nat.mul lDen POW_3_4)
                        nextMask nextBit &&
-                     checkMultiPrimeSkeletonAux strippedCount starveNum starveDen useDiv3No5Omega8 specs d
+                     checkMultiPrimeSkeletonAux strippedCount p1Min starveNum starveDen useDiv3No5Omega8 specs d
                        ps nextSufNum nextSufDen nextRemLen
-                       (3 :: chosen) true has5 false false
+                       (3 :: chosen) true has5 has7 has11 has19 false false
                        nextCount nextENum nextEDen
                        (Nat.mul uNum 3) (Nat.mul uDen 2)
                        (Nat.mul lNum SIGMA_3_12) (Nat.mul lDen POW_3_12)
                        nextMask nextBit &&
-                     checkMultiPrimeSkeletonAux strippedCount starveNum starveDen useDiv3No5Omega8 specs d
+                     checkMultiPrimeSkeletonAux strippedCount p1Min starveNum starveDen useDiv3No5Omega8 specs d
                        ps nextSufNum nextSufDen nextRemLen
-                       chosen false has5 false false
+                       chosen false has5 has7 has11 has19 false false
                        count eNum eDen uNum uDen lNum lDen mask nextBit)
                     (cond (Nat.beq p 7 && !has3)
-                      (checkMultiPrimeSkeletonAux strippedCount starveNum starveDen useDiv3No5Omega8 specs d
+                      (checkMultiPrimeSkeletonAux strippedCount p1Min starveNum starveDen useDiv3No5Omega8 specs d
                          ps nextSufNum nextSufDen nextRemLen
-                         (7 :: chosen) false has5 v3Fixed4 true
+                         (7 :: chosen) false has5 true has11 has19 v3Fixed4 true
                          nextCount nextENum nextEDen
                          (Nat.mul uNum SIGMA_7_2) (Nat.mul uDen POW_7_2)
                          (Nat.mul lNum SIGMA_7_2) (Nat.mul lDen POW_7_2)
                          nextMask nextBit &&
-                       checkMultiPrimeSkeletonAux strippedCount starveNum starveDen useDiv3No5Omega8 specs d
+                       checkMultiPrimeSkeletonAux strippedCount p1Min starveNum starveDen useDiv3No5Omega8 specs d
                          ps nextSufNum nextSufDen nextRemLen
-                         (7 :: chosen) false has5 v3Fixed4 false
+                         (7 :: chosen) false has5 true has11 has19 v3Fixed4 false
                          nextCount nextENum nextEDen
                          (Nat.mul uNum 7) (Nat.mul uDen 6)
                          (Nat.mul lNum SIGMA_7_4) (Nat.mul lDen POW_7_4)
                          nextMask nextBit &&
-                       checkMultiPrimeSkeletonAux strippedCount starveNum starveDen useDiv3No5Omega8 specs d
+                       checkMultiPrimeSkeletonAux strippedCount p1Min starveNum starveDen useDiv3No5Omega8 specs d
                          ps nextSufNum nextSufDen nextRemLen
-                         chosen false has5 v3Fixed4 false
+                         chosen false has5 false has11 has19 v3Fixed4 false
                          count eNum eDen uNum uDen lNum lDen mask nextBit)
                       (let forbidden := (Nat.beq p 11 && v3Fixed4) || (Nat.beq p 19 && v7Fixed2)
                        let incOk :=
@@ -352,50 +384,54 @@ def checkMultiPrimeSkeletonAux (strippedCount starveNum starveDen : Nat) (useDiv
                            (let e0 := minExpFor has3 p
                             let powP := Nat.pow p e0
                             let sigP := Nat.div (Nat.sub (Nat.mul powP p) 1) pm1
-                            checkMultiPrimeSkeletonAux strippedCount starveNum starveDen useDiv3No5Omega8 specs d
+                            checkMultiPrimeSkeletonAux strippedCount p1Min starveNum starveDen useDiv3No5Omega8 specs d
                               ps nextSufNum nextSufDen nextRemLen
-                              (p :: chosen) has3 (has5 || Nat.beq p 5) v3Fixed4 v7Fixed2
+                              (p :: chosen) has3 (has5 || Nat.beq p 5) (has7 || Nat.beq p 7)
+                              (has11 || Nat.beq p 11) (has19 || Nat.beq p 19) v3Fixed4 v7Fixed2
                               nextCount nextENum nextEDen
                               (Nat.mul uNum p) (Nat.mul uDen pm1)
                               (Nat.mul lNum sigP) (Nat.mul lDen powP)
                               nextMask nextBit)
                        incOk &&
-                       checkMultiPrimeSkeletonAux strippedCount starveNum starveDen useDiv3No5Omega8 specs d
+                       checkMultiPrimeSkeletonAux strippedCount p1Min starveNum starveDen useDiv3No5Omega8 specs d
                          ps nextSufNum nextSufDen nextRemLen
-                         chosen has3 has5 v3Fixed4 v7Fixed2
+                         chosen has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
                          count eNum eDen uNum uDen lNum lDen mask nextBit))))))
 
 /-- Generalized pure-kernel skeleton verifier checking prefix shards down to `splitDepth`. -/
-def checkMultiPrimeSkeleton (strippedCount starveNum starveDen : Nat) (useDiv3No5Omega8 : Bool)
+def checkMultiPrimeSkeleton (strippedCount p1Min starveNum starveDen : Nat) (useDiv3No5Omega8 : Bool)
     (primes : List Nat) (splitDepth : Nat) (specs : List SmoothnessShardSpec) : Bool :=
-  checkMultiPrimeSkeletonAux strippedCount starveNum starveDen useDiv3No5Omega8 specs splitDepth
+  checkMultiPrimeSkeletonAux strippedCount p1Min starveNum starveDen useDiv3No5Omega8 specs splitDepth
     primes (prodList primes) (prodPredList primes) primes.length
-    [] false false false false 0 1 1 1 1 1 1 0 1
+    [] false false false false false false false 0 1 1 1 1 1 1 0 1
 
 /-- Generalized pure-kernel shard verifier invoked by each independent shard module via `rfl`. -/
-def checkMultiPrimeShard (strippedCount starveNum starveDen : Nat) (useDiv3No5Omega8 : Bool)
+def checkMultiPrimeShard (strippedCount p1Min starveNum starveDen : Nat) (useDiv3No5Omega8 : Bool)
     (fuel : Nat) (st : ShardState) (certs : BTree SecondLargestSubsetCert) : Bool :=
-  checkMultiPrimeDFS strippedCount starveNum starveDen useDiv3No5Omega8 certs fuel
+  checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel
     st.restPrimes (prodList st.restPrimes) (prodPredList st.restPrimes)
-    st.restPrimes.length st.chosen st.has3 st.has5 st.v3Fixed4 st.v7Fixed2 st.count
+    st.restPrimes.length st.chosen st.has3 st.has5
+    (memNat 7 st.chosen) (memNat 11 st.chosen) (memNat 19 st.chosen)
+    st.v3Fixed4 st.v7Fixed2 st.count
     st.eNum st.eDen st.uNum st.uDen st.lNum st.lDen st.mask st.bit
 
-/-- Backward-compatible 1-prime `(192/97)` wrapper for `checkMultiPrimeSkeletonAux`. -/
-def checkSecondLargestSkeletonAux (specs : List SmoothnessShardSpec)
+/-- Parameterized 1-prime wrapper for `checkMultiPrimeSkeletonAux` with `ω ≥ 8` pruning enabled. -/
+def checkSecondLargestSkeletonAux (p1Min starveNum starveDen : Nat)
+    (specs : List SmoothnessShardSpec)
     (depth : Nat) (rest : List Nat) (sufNum sufDen remLen : Nat) (chosen : List Nat)
-    (has3 has5 v3Fixed4 v7Fixed2 : Bool)
+    (has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool)
     (count eNum eDen uNum uDen lNum lDen mask bit : Nat) : Bool :=
-  checkMultiPrimeSkeletonAux 1 192 97 false specs depth rest sufNum sufDen remLen chosen
-    has3 has5 v3Fixed4 v7Fixed2 count eNum eDen uNum uDen lNum lDen mask bit
+  checkMultiPrimeSkeletonAux 1 p1Min starveNum starveDen true specs depth rest sufNum sufDen remLen chosen
+    has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 count eNum eDen uNum uDen lNum lDen mask bit
 
-/-- Pure-kernel skeleton verifier checking prefix shards down to `splitDepth`. -/
-def checkSecondLargestSkeleton (primes : List Nat) (splitDepth : Nat)
-    (specs : List SmoothnessShardSpec) : Bool :=
-  checkMultiPrimeSkeleton 1 192 97 false primes splitDepth specs
+/-- Parameterized pure-kernel skeleton verifier checking prefix shards down to `splitDepth`. -/
+def checkSecondLargestSkeleton (p1Min starveNum starveDen : Nat)
+    (primes : List Nat) (splitDepth : Nat) (specs : List SmoothnessShardSpec) : Bool :=
+  checkMultiPrimeSkeleton 1 p1Min starveNum starveDen true primes splitDepth specs
 
-/-- Pure-kernel shard verifier invoked by each independent shard module via `rfl`. -/
-def checkSecondLargestShard (fuel : Nat) (st : ShardState)
+/-- Parameterized pure-kernel shard verifier invoked by each independent shard module via `rfl`. -/
+def checkSecondLargestShard (p1Min starveNum starveDen : Nat) (fuel : Nat) (st : ShardState)
     (certs : BTree SecondLargestSubsetCert) : Bool :=
-  checkMultiPrimeShard 1 192 97 false fuel st certs
+  checkMultiPrimeShard 1 p1Min starveNum starveDen true fuel st certs
 
 end UALBF.QPN.SecondLargest

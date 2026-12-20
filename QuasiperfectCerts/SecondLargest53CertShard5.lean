@@ -109,7 +109,7 @@ noncomputable def shard5Certs : BTree SecondLargestSubsetCert :=
           be
           be))))
 
-theorem shard5_ok : checkSecondLargestShard 14 shard5State shard5Certs = true :=
+theorem shard5_ok : checkSecondLargestShard 97 192 97 14 shard5State shard5Certs = true :=
   rfl
 
 end UALBF.QPN.SecondLargest.SecondLargest53Cert

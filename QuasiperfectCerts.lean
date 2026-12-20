@@ -7,6 +7,7 @@ import QuasiperfectCerts.Div3Omega8CertAssembly
 import QuasiperfectCerts.LargestPrimeFactorCert
 import QuasiperfectCerts.MultiplicityBoundsCert
 import QuasiperfectCerts.SecondLargest53CertAssembly
+import QuasiperfectCerts.SecondLargest67CertAssembly
 import QuasiperfectCerts.SigmaSmoothness139Cert
 import QuasiperfectCerts.SigmaSmoothness139CertAssembly
 import QuasiperfectCerts.SigmaSmoothness281Cert
