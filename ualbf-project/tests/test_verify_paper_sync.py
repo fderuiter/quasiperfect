@@ -589,6 +589,28 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
                 "UALBF/Certificate/WitnessSoundness.lean", captured_err.getvalue()
             )
 
+    def test_is_auxiliary_manifest_module_coprime3_omega10_shards(self):
+        self.assertTrue(
+            verify_paper_sync._is_auxiliary_manifest_module(
+                "Quasiperfect/Coprime3Omega10CertAssembly.lean"
+            )
+        )
+        self.assertTrue(
+            verify_paper_sync._is_auxiliary_manifest_module(
+                "Quasiperfect/Coprime3Omega10CertShard0.lean"
+            )
+        )
+        self.assertTrue(
+            verify_paper_sync._is_auxiliary_manifest_module(
+                "Quasiperfect/Coprime3Omega10CertShard11.lean"
+            )
+        )
+        self.assertFalse(
+            verify_paper_sync._is_auxiliary_manifest_module(
+                "Quasiperfect/Coprime3Omega10Cert.lean"
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
