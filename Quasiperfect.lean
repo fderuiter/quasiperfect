@@ -11,7 +11,9 @@ import Quasiperfect.Bipartition
 import Quasiperfect.CofactorIdentity
 import Quasiperfect.ComponentBounds
 import Quasiperfect.Constants
+import Quasiperfect.Coprime1155Omega42Cert
 import Quasiperfect.Coprime15Omega16Cert
+import Quasiperfect.Coprime21Omega12Cert
 import Quasiperfect.Coprime3Omega10Cert
 import Quasiperfect.Coprime3Omega10CertAssembly
 import Quasiperfect.Coprime3Omega10CertShard0
@@ -28,6 +30,7 @@ import Quasiperfect.Coprime3Omega10CertShard8
 import Quasiperfect.Coprime3Omega10CertShard9
 import Quasiperfect.Coprime3Omega8Cert
 import Quasiperfect.Coprime3Omega9Cert
+import Quasiperfect.CoprimePartitionOmega
 import Quasiperfect.CyclotomicGraph
 import Quasiperfect.EllipticClosure
 import Quasiperfect.Fixed64

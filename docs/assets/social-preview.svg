@@ -64,9 +64,9 @@
   <!-- 4 Verified Metric Cards -->
   <g transform="translate(108, 360)">
     <rect class="stat-card" x="0" y="0" width="248" height="128" rx="12" />
-    <text id="social-theorems-ratio" class="stat-val" x="22" y="54">4045 / 4071</text>
+    <text id="social-theorems-ratio" class="stat-val" x="22" y="54">4061 / 4087</text>
     <text class="stat-lbl" x="22" y="86">Proven Lean 4 theorems</text>
-    <text id="social-proof-files" class="stat-lbl" x="22" y="108">across 492 proof files</text>
+    <text id="social-proof-files" class="stat-lbl" x="22" y="108">across 495 proof files</text>
 
     <rect class="stat-card" x="272" y="0" width="248" height="128" rx="12" />
     <text id="social-euler-coprime3" class="stat-val" x="294" y="54">2.0067</text>
