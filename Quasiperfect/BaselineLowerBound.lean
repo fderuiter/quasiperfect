@@ -47,11 +47,11 @@ lemma qpn_prod_primeFactors_sq_le {N : ℕ} (h_qpn : IsQuasiperfect N) :
 /-- `isLowerPrimeChain lb qs` holds when every gap `[lb, q₀)`, `[q₀ + 1, q₁)`, ...
     contains no primes, guaranteeing that any strictly increasing list of primes
     `≥ lb` dominates `qs` elementwise. -/
-private def isLowerPrimeChain : ℕ → List ℕ → Prop
+def isLowerPrimeChain : ℕ → List ℕ → Prop
   | _, [] => True
   | lb, q :: rest => (∀ n ∈ Finset.Ico lb q, ¬ n.Prime) ∧ isLowerPrimeChain (q + 1) rest
 
-private instance instDecidableIsLowerPrimeChain :
+instance instDecidableIsLowerPrimeChain :
     ∀ (lb : ℕ) (qs : List ℕ), Decidable (isLowerPrimeChain lb qs)
   | _, [] => isTrue trivial
   | _, q :: rest =>
@@ -91,6 +91,27 @@ private lemma prod_sq_le_of_chain :
           omega)
       exact Nat.mul_le_mul (Nat.pow_le_pow_left hqp 2) h_rest
 
+/-- Monotone prime-square product lemma for any finite set `S` of primes `≥ lb`:
+    if `qs` is a consecutive prime chain starting at `lb` with `qs.length ≤ S.card`,
+    then `(qs.map (· ^ 2)).prod ≤ ∏ p ∈ S, p ^ 2`. -/
+lemma finset_prod_sq_ge_of_prime_chain {S : Finset ℕ} {lb : ℕ}
+    (qs : List ℕ) (h_chain : isLowerPrimeChain lb qs)
+    (h_card : qs.length ≤ S.card)
+    (h_prime : ∀ p ∈ S, p.Prime)
+    (h_lb : ∀ p ∈ S, lb ≤ p) :
+    (qs.map (· ^ 2)).prod ≤ ∏ p ∈ S, p ^ 2 := by
+  let ps := S.sort (· ≤ ·)
+  have h_len : qs.length ≤ ps.length := by simpa [ps] using h_card
+  have h_prod_eq : (ps.map (· ^ 2)).prod = ∏ p ∈ S, p ^ 2 := by
+    rw [← Multiset.prod_coe, ← Multiset.map_coe, Finset.sort_eq]; rfl
+  calc (qs.map (· ^ 2)).prod
+      ≤ (ps.map (· ^ 2)).prod :=
+        prod_sq_le_of_chain qs ps lb h_chain h_len
+          (Finset.pairwise_sort S (· ≤ ·)) (Finset.sort_nodup S (· ≤ ·))
+          (fun p hp => h_prime p ((Finset.mem_sort (· ≤ ·)).mp hp))
+          (fun p hp => h_lb p ((Finset.mem_sort (· ≤ ·)).mp hp))
+    _ = ∏ p ∈ S, p ^ 2 := h_prod_eq
+
 /-- Monotone odd-prime square product lemma: if a quasiperfect number `N` has
     every prime factor `≥ lb` and at least `qs.length` distinct prime factors,
     where `qs` is a consecutive prime chain starting at `lb`, then
@@ -99,19 +120,11 @@ lemma qpn_prod_sq_ge_of_prime_chain {N lb : ℕ} (h_qpn : IsQuasiperfect N)
     (qs : List ℕ) (h_chain : isLowerPrimeChain lb qs)
     (h_card : qs.length ≤ N.primeFactors.card)
     (h_lb : ∀ p ∈ N.primeFactors, lb ≤ p) :
-    (qs.map (· ^ 2)).prod ≤ N := by
-  let ps := N.primeFactors.sort (· ≤ ·)
-  have h_len : qs.length ≤ ps.length := by simpa [ps] using h_card
-  have h_prod_eq : (ps.map (· ^ 2)).prod = ∏ p ∈ N.primeFactors, p ^ 2 := by
-    rw [← Multiset.prod_coe, ← Multiset.map_coe, Finset.sort_eq]; rfl
-  calc (qs.map (· ^ 2)).prod
-      ≤ (ps.map (· ^ 2)).prod :=
-        prod_sq_le_of_chain qs ps lb h_chain h_len
-          (Finset.pairwise_sort N.primeFactors (· ≤ ·)) (Finset.sort_nodup N.primeFactors (· ≤ ·))
-          (fun p hp => (Nat.mem_primeFactors.mp ((Finset.mem_sort (· ≤ ·)).mp hp)).1)
-          (fun p hp => h_lb p ((Finset.mem_sort (· ≤ ·)).mp hp))
-    _ = ∏ p ∈ N.primeFactors, p ^ 2 := h_prod_eq
-    _ ≤ N := qpn_prod_primeFactors_sq_le h_qpn
+    (qs.map (· ^ 2)).prod ≤ N :=
+  le_trans
+    (finset_prod_sq_ge_of_prime_chain qs h_chain h_card
+      (fun _ hp => (Nat.mem_primeFactors.mp hp).1) h_lb)
+    (qpn_prod_primeFactors_sq_le h_qpn)
 
 /-- Unconditional pure odd-square baseline lower bound on any quasiperfect number `N`:
     `N ≥ 23520996524025` (`3^2 * 5^2 * 7^2 * 11^2 * 13^2 * 17^2 * 19^2`),

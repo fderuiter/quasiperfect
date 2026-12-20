@@ -65,11 +65,16 @@ function decodeLayer(raw: string): ProofLayer {
   return raw as ProofLayer;
 }
 
+const FOUR_LAYER_LABEL_RE = /^(?:NumberTheory|Quasiperfect|QuasiperfectCerts|Search)\./;
+
 function parseCompactFiles(compactFiles: string): FileModuleInfo[] {
   if (!compactFiles) return [];
   return compactFiles.split('\n').map((line) => {
     const [rawFile, rawModuleId, moduleLabel, rawLayer, checksum = ''] = line.split('\t');
-    const file = rawFile || `UALBF/${moduleLabel.replace(/\./g, '/')}.lean`;
+    const defaultFile = FOUR_LAYER_LABEL_RE.test(moduleLabel)
+      ? `${moduleLabel.replace(/\./g, '/')}.lean`
+      : `UALBF/${moduleLabel.replace(/\./g, '/')}.lean`;
+    const file = rawFile || defaultFile;
     const moduleId = rawModuleId || moduleLabel.split('.').pop() || moduleLabel;
     return { file, moduleId, moduleLabel, layer: decodeLayer(rawLayer), checksum };
   });
