@@ -74,8 +74,8 @@ export const primeFactorSmoothnessBoundsGroup: NarrativeGroup = {
       mathTex: String.raw`P^+(\sigma(N)) = P^+(2N + 1) \ge {{bound:lpf_sigma}}`,
       mathLabel: 'Lower bound on the largest prime factor of sigma(N) = 2N + 1',
       theorems: [
-        'UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_139',
-        'UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139',
+        'UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_281',
+        'UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_281',
       ],
       boundRefs: [{ key: 'lpf_sigma', label: 'Largest prime factor P^+(sigma(N))' }],
       kind: 'unconditional',

@@ -70,9 +70,9 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
       `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_second_mul_third_ge_149089
       (some `UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor) .unconditional
   let lpfSigmaPrimary ←
-    verifyExistsPrimeFactorGeBound auditedRecords `UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_139
+    verifyExistsPrimeFactorGeBound auditedRecords `UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_281
   let lpfSigmaEquiv ←
-    verifyExistsPrimeFactorGeBound auditedRecords `UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139
+    verifyExistsPrimeFactorGeBound auditedRecords `UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_281
   if lpfSigmaPrimary.value != lpfSigmaEquiv.value then
     throwError "Bound verification failed: {lpfSigmaPrimary.theoremName} ({lpfSigmaPrimary.value}) != {lpfSigmaEquiv.theoremName} ({lpfSigmaEquiv.value})"
   let lpfSigma : VerifiedSigmaPrimeBound := {

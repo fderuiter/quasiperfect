@@ -115,6 +115,15 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
     summary:
       'Soundness bridge for the 32-shard pure-kernel certificate (sigma_smoothness_139_small_primes) establishing only (7, 3) and (3, 5) are D_r-smooth below 65539.',
   },
+  'UALBF/QPN/SigmaSmoothness281Core.lean': {
+    includeWithoutTheorems: true,
+    summary:
+      'Zero-Mathlib pure-kernel reflective checker for 280-smooth sigma(p^(r-1)) below per-bucket cutoffs (1048579, 262147, 65539) across all 12 odd primes r in R(Q_{<281}) with 88-shard rfl verification.',
+  },
+  'UALBF/QPN/SigmaSmoothness281Verifier.lean': {
+    summary:
+      'Soundness bridge for the 88-shard pure-kernel certificate (sigma_smoothness_281_small_primes) establishing only (7, 3) and (3, 5) are D_r-smooth below per-bucket cutoffs.',
+  },
   'UALBF/QPN/Div3Omega8Core.lean': {
     includeWithoutTheorems: true,
     summary:

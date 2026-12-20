@@ -78,7 +78,8 @@ reflecting the logical dependency structure of the proofs:
     \texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Telescoping.\allowbreak{}lean},
     \texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Weierstrass.\allowbreak{}lean},
     \texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Mod6\allowbreak{}Tail.\allowbreak{}lean},
-    and \texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Geometric\allowbreak{}Rankin.\allowbreak{}lean}), and pure
+    \texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Geometric\allowbreak{}Rankin.\allowbreak{}lean},
+    and \texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Geometric\allowbreak{}RankinGen.\allowbreak{}lean}), and pure
     radical and rational ABC inequalities
     (\texttt{Pure/\allowbreak{}ABCConjecture.\allowbreak{}lean}, aggregating
     \texttt{Pure/\allowbreak{}ABCConjecture/\allowbreak{}Radical.\allowbreak{}lean},
@@ -122,6 +123,7 @@ reflecting the logical dependency structure of the proofs:
     prime-factor bounds
     (\texttt{QPN/\allowbreak{}SmoothnessBound.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Sigma\allowbreak{}Smoothness139\allowbreak{}Verifier.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Sigma\allowbreak{}Smoothness281\allowbreak{}Verifier.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Smoothness\allowbreak{}Straddle\allowbreak{}Verifier.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Second\allowbreak{}Largest\allowbreak{}Verifier.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Smallest\allowbreak{}PrimeBound.\allowbreak{}lean}, and
@@ -157,6 +159,7 @@ reflecting the logical dependency structure of the proofs:
   \item \textbf{Certificate and Search layers:}
     Certificate-instantiated bound modules under \texttt{Quasiperfect\allowbreak{}Certs/}---including
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Sigma\allowbreak{}Smoothness139\allowbreak{}Cert.\allowbreak{}lean},
+    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Sigma\allowbreak{}Smoothness281\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Largest\allowbreak{}Prime\allowbreak{}Factor\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Multiplicity\allowbreak{}Bounds\allowbreak{}Cert.\allowbreak{}lean}, and
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Analytical\allowbreak{}Lower\allowbreak{}Bound\allowbreak{}Cert.\allowbreak{}lean}---together with the compositional
@@ -530,6 +533,18 @@ unconditionally to $P^{+}(2N+1) \ge 139$
 \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}largest\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}ge\_\allowbreak{}139},
 and \texttt{largestPrimeFactor\_\allowbreak{}sigma\_\allowbreak{}ge\_\allowbreak{}139}
 in \texttt{QPN/\allowbreak{}LargestPrimeFactor.\allowbreak{}lean}).
+Generalizing the rational Rankin tail bound to per-bucket cutoffs and
+combining it with a per-fiber Weierstrass product
+(\texttt{Pure/\allowbreak{}RationalBounds/\allowbreak{}Geometric\allowbreak{}RankinGen.\allowbreak{}lean},
+\texttt{QPN/\allowbreak{}Sigma\allowbreak{}Smoothness281\allowbreak{}Core.\allowbreak{}lean},
+\texttt{QPN/\allowbreak{}Sigma\allowbreak{}Smoothness281\allowbreak{}Cert\allowbreak{}Assembly.\allowbreak{}lean},
+\texttt{QPN/\allowbreak{}Sigma\allowbreak{}Smoothness281\allowbreak{}Verifier.\allowbreak{}lean},
+and \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Sigma\allowbreak{}Smoothness281\allowbreak{}Cert.\allowbreak{}lean})
+further strengthens this unconditionally to $P^{+}(2N+1) \ge 281$
+(\texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}not\_\allowbreak{}280\_\allowbreak{}smooth},
+\texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}largest\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}ge\_\allowbreak{}281},
+\texttt{qpn\_\allowbreak{}two\_\allowbreak{}mul\_\allowbreak{}add\_\allowbreak{}one\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}ge\_\allowbreak{}281},
+and \texttt{largestPrimeFactor\_\allowbreak{}sigma\_\allowbreak{}ge\_\allowbreak{}281}).
 
 
 %% -------------------------------------------------------------------

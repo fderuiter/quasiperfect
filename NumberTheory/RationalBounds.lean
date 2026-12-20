@@ -2,6 +2,7 @@ import NumberTheory.RationalBounds.Telescoping
 import NumberTheory.RationalBounds.Weierstrass
 import NumberTheory.RationalBounds.Mod6Tail
 import NumberTheory.RationalBounds.GeometricRankin
+import NumberTheory.RationalBounds.GeometricRankinGen
 
 /-!
 # Pure Rational Bounds — Re-Export Module
