@@ -72,6 +72,8 @@ import Quasiperfect.Kernel.SecondLargestVerifier.DFSState
 import Quasiperfect.Kernel.SecondLargestVerifier.Trap
 import Quasiperfect.Kernel.SigmaSmoothness139Core
 import Quasiperfect.Kernel.SigmaSmoothness139Verifier
+import Quasiperfect.Kernel.SigmaSmoothness281Core
+import Quasiperfect.Kernel.SigmaSmoothness281Verifier
 import Quasiperfect.Kernel.SmoothnessStraddleCore
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.DFS

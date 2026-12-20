@@ -4,6 +4,7 @@ import Quasiperfect.Kernel.SmoothnessStraddleVerifier
 import QuasiperfectCerts.Div3Omega8Cert
 import QuasiperfectCerts.SecondLargest53CertAssembly
 import QuasiperfectCerts.SigmaSmoothness139Cert
+import QuasiperfectCerts.SigmaSmoothness281Cert
 import QuasiperfectCerts.Smoothness97CertAssembly
 import QuasiperfectCerts.ThirdLargest29Cert
 /-!
@@ -13,7 +14,8 @@ Instantiates the sharded and unsharded pure-kernel `rfl` smoothness-straddle,
 second-largest prime factor, third-largest prime factor, and `σ(N)` smoothness
 certificates into the unconditional `P^+(N) ≥ 97`, `P_2^+(N) ≥ 53`,
 `P^+(N) * P_2^+(N) ≥ 5,141`, `P_3^+(N) ≥ 29`,
-`P^+(N) * P_2^+(N) * P_3^+(N) ≥ 149,089`, and `P^+(2N + 1) ≥ 139` theorems.
+`P^+(N) * P_2^+(N) * P_3^+(N) ≥ 149,089`, `P^+(2N + 1) ≥ 139`, and
+`P^+(2N + 1) ≥ 281` theorems.
 
 Zero `sorry`, zero custom axioms, zero `native_decide`.
 -/
@@ -129,6 +131,26 @@ theorem exists_prime_dvd_sigma_ge_139 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ q : ℕ, q.Prime ∧ q ∣ 2 * N + 1 ∧ 139 ≤ q := by
   obtain ⟨q, hq_mem, hq_ge⟩ :=
     UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139 h_qpn
+  exact ⟨q, Nat.prime_of_mem_primeFactors hq_mem, Nat.dvd_of_mem_primeFactors hq_mem, hq_ge⟩
+
+/-- Unconditional lower bound `P^+(2N + 1) ≥ 281` for every quasiperfect number `N`,
+    via prime-`minFac` reduction, the `3 ∣ N` coprimality split, per-bucket rational
+    Rankin tail bounds, per-fiber Weierstrass products, and the 88-shard pure-kernel
+    `rfl` verifier. -/
+@[ualbf_core_theorem]
+theorem largestPrimeFactor_sigma_ge_281 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    281 ≤ largestPrimeFactor (2 * N + 1) := by
+  obtain ⟨q, hq_mem, hq_ge⟩ :=
+    UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_281 h_qpn
+  exact le_trans hq_ge (largestPrimeFactor_ge_of_mem hq_mem)
+
+/-- Unconditional existential prime witness for `P^+(2N + 1) ≥ 281`:
+    every quasiperfect number `N` has a prime `q ∣ 2 * N + 1` with `281 ≤ q`. -/
+@[ualbf_core_theorem]
+theorem exists_prime_dvd_sigma_ge_281 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ q : ℕ, q.Prime ∧ q ∣ 2 * N + 1 ∧ 281 ≤ q := by
+  obtain ⟨q, hq_mem, hq_ge⟩ :=
+    UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_281 h_qpn
   exact ⟨q, Nat.prime_of_mem_primeFactors hq_mem, Nat.dvd_of_mem_primeFactors hq_mem, hq_ge⟩
 
 /-- Unconditional lower bound `53 ≤ P_2^+(N)` for every quasiperfect number `N`,
