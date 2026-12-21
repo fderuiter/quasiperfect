@@ -27,9 +27,6 @@ FRONTEND_STATIC_ONLY = classify_ci_paths.FRONTEND_STATIC_ONLY_FLAGS
 CORE_PYTHON_PAPER_FRONTEND_STATIC = (
     classify_ci_paths.CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS
 )
-LEAN_CORE_PYTHON_PAPER_FRONTEND_STATIC = (
-    classify_ci_paths.LEAN_CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS
-)
 LEAN_CERTS_PYTHON_PAPER_FRONTEND_STATIC = (
     classify_ci_paths.LEAN_CERTS_PYTHON_PAPER_FRONTEND_STATIC_FLAGS
 )
@@ -186,16 +183,46 @@ def test_lean_and_core_config_paths_trigger_expected_ci_flags() -> None:
         assert match.flags.frontend_static is True
         assert match.flags.frontend_full is False
 
-    for path in ("Search.lean", *_tracked_files_under("Search/")):
+    tracked_search = _tracked_files_under("Search/")
+    exporter_paths = [
+        path
+        for path in tracked_search
+        if path == "Search/ExportManifest.lean"
+        or path.startswith("Search/ExportManifest/")
+    ]
+    non_exporter_search_paths = [
+        "Search.lean",
+        *[path for path in tracked_search if path not in exporter_paths],
+    ]
+    assert exporter_paths, "Expected tracked Search/ExportManifest* files"
+    assert len(non_exporter_search_paths) > 1, (
+        "Expected tracked non-exporter Search/ files"
+    )
+
+    for path in exporter_paths:
         match = classify_ci_paths.classify_path(path)
-        assert match.rule_name == "lean_core_only", path
-        assert match.flags == LEAN_CORE_PYTHON_PAPER_FRONTEND_STATIC, path
+        assert match.rule_name == "lean_manifest_exporter", path
+        assert match.flags == CORE_PYTHON_PAPER_FRONTEND_STATIC, path
         assert match.flags.core is True
         assert match.flags.lean_core is True
-        assert match.flags.lean_certs is False
+        assert match.flags.lean_certs is True
+        assert match.flags.python is True
         assert match.flags.paper is True
         assert match.flags.frontend_lint is False
         assert match.flags.frontend_static is True
+        assert match.flags.frontend_full is False
+
+    for path in non_exporter_search_paths:
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "lean_core_only", path
+        assert match.flags == CORE_PYTHON, path
+        assert match.flags.core is True
+        assert match.flags.lean_core is True
+        assert match.flags.lean_certs is False
+        assert match.flags.python is True
+        assert match.flags.paper is False
+        assert match.flags.frontend_lint is False
+        assert match.flags.frontend_static is False
         assert match.flags.frontend_full is False
 
 

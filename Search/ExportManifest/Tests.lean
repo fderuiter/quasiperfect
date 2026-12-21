@@ -366,6 +366,43 @@ private def testOrphanModuleGate : MetaM Unit := do
   assertTrue "Search.ExportManifest.Tests is literal-audit exempt"
     (isLiteralAuditExemptModule `Search.ExportManifest.Tests)
 
+/-- 7. Core-only CLI parsing: accepts `--core-only`, rejects `--core-only` combined
+       with `--output` or `-o`, and returns exit code 2 from `run`. -/
+private def testCoreOnlyCliParsing : MetaM Unit := do
+  let isOkMode (res : Except String CliMode) (expected : CliMode) : Bool :=
+    match res with
+    | .ok mode => mode == expected
+    | .error _ => false
+
+  assertTrue "parseCliArgs [] == .ok (.full none)"
+    (isOkMode (parseCliArgs []) (.full none))
+  assertTrue "parseCliArgs [--output, manifest.json] == .ok (.full (some manifest.json))"
+    (isOkMode (parseCliArgs ["--output", "manifest.json"]) (.full (some "manifest.json")))
+  assertTrue "parseCliArgs [-o, out.json] == .ok (.full (some out.json))"
+    (isOkMode (parseCliArgs ["-o", "out.json"]) (.full (some "out.json")))
+  assertTrue "parseCliArgs [--core-only] == .ok .coreOnly"
+    (isOkMode (parseCliArgs ["--core-only"]) .coreOnly)
+
+  for badArgs in [
+    ["--core-only", "--output", "manifest.json"],
+    ["--output", "manifest.json", "--core-only"],
+    ["--core-only", "-o", "manifest.json"],
+    ["-o", "manifest.json", "--core-only"],
+    ["--core-only", "--output"],
+    ["--unknown-flag"]
+  ] do
+    match parseCliArgs badArgs with
+    | .error _ => pure ()
+    | .ok _ => throwError "TEST FAILED: expected parseCliArgs to reject {badArgs}"
+
+  let rc1 ← Search.ExportManifest.run ["--core-only", "--output", "/tmp/should-never-write.json"]
+  assertTrue "run [--core-only, --output, ...] returns exit code 2" (rc1 == 2)
+  let rc2 ← Search.ExportManifest.run ["-o", "/tmp/should-never-write.json", "--core-only"]
+  assertTrue "run [-o, ..., --core-only] returns exit code 2" (rc2 == 2)
+
+  assertTrue "coreLibraryTargets covers NumberTheory, Quasiperfect, Search only"
+    (coreLibraryTargets == #["NumberTheory", "Quasiperfect", "Search"])
+
 private def runAllTests : MetaM Unit := do
   let savedEnv ← getEnv
   try
@@ -378,6 +415,7 @@ private def runAllTests : MetaM Unit := do
     testLiteralGate
     testMissingOleanDetection
     testOrphanModuleGate
+    testCoreOnlyCliParsing
   finally
     setEnv savedEnv
   IO.println "Search.ExportManifest.Tests: ALL MetaM adversarial gate tests passed."

@@ -89,16 +89,6 @@ CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS = PipelineFlags(
     frontend_static=True,
     frontend_full=False,
 )
-LEAN_CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS = PipelineFlags(
-    core=True,
-    lean_core=True,
-    lean_certs=False,
-    python=True,
-    paper=True,
-    frontend_lint=False,
-    frontend_static=True,
-    frontend_full=False,
-)
 LEAN_CERTS_PYTHON_PAPER_FRONTEND_STATIC_FLAGS = PipelineFlags(
     core=True,
     lean_core=False,
@@ -218,8 +208,18 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         prefixes=("QuasiperfectCerts/",),
     ),
     PathRule(
+        name="lean_manifest_exporter",
+        flags=CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS,
+        exact=frozenset(
+            {
+                "Search/ExportManifest.lean",
+            }
+        ),
+        prefixes=("Search/ExportManifest/",),
+    ),
+    PathRule(
         name="lean_core_only",
-        flags=LEAN_CORE_PYTHON_PAPER_FRONTEND_STATIC_FLAGS,
+        flags=CORE_PYTHON_FLAGS,
         exact=frozenset(
             {
                 "Search.lean",
