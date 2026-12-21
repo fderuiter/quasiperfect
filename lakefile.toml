@@ -10,9 +10,11 @@ rev = "v4.30.0"
 
 [[lean_lib]]
 name = "NumberTheory"
+globs = ["NumberTheory", "NumberTheory.+"]
 
 [[lean_lib]]
 name = "Quasiperfect"
+globs = ["Quasiperfect", "Quasiperfect.+"]
 
 [[lean_lib]]
 name = "QuasiperfectCerts"
@@ -20,10 +22,7 @@ globs = ["QuasiperfectCerts", "QuasiperfectCerts.+"]
 
 [[lean_lib]]
 name = "Search"
-
-[[lean_lib]]
-name = "ExportManifest"
-roots = ["Search.ExportManifest"]
+globs = ["Search", "Search.+"]
 
 [[lean_exe]]
 name = "export-manifest"

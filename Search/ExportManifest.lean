@@ -11,10 +11,11 @@ import Search.ExportManifest.ManifestJson
 # MetaM Manifest Exporter (`lake exe export-manifest`)
 
 Thin CLI orchestrator that:
-1. Fails closed if any required library, certificate, or standalone executable
-   `.olean` file is missing.
-2. Imports each standalone executable in `standaloneSearchExecutables` once
-   into an isolated `Environment` (avoiding `_root_.main` collisions) and
+1. Fails closed if any library, certificate, root aggregator, or isolated
+   module `.olean` file is missing or absent from `auditedModuleSet`.
+2. Imports each isolated Search module in `isolatedSearchModules` once
+   into an isolated `Environment` (avoiding `_root_.main` collisions and
+   keeping test declarations out of `theorems` / `opaque_declarations`) and
    reuses it for axiom, TCB, classification, layering, and literal audits.
 3. Verifies all published bounds and certificate milestones directly from
    compiled Lean 4 `Expr` types via `BoundVerifier`.
@@ -43,27 +44,31 @@ private def discoverLeanModulesAux (dir : System.FilePath) (modPrefix : Name) :
           found := found.push (modPrefix.str stem)
     return found
 
-private def discoverLeanFilesAux (dir : System.FilePath) (relPrefix : String) :
-    Nat → IO (Array String)
-  | 0 => return #[]
-  | fuel + 1 => do
-    if !(← dir.isDir) then
-      return #[]
-    let entries ← dir.readDir
-    let mut found : Array String := #[]
-    for entry in entries do
-      let path := entry.path
-      let rel := if relPrefix.isEmpty then entry.fileName else s!"{relPrefix}/{entry.fileName}"
-      if ← path.isDir then
-        let sub ← discoverLeanFilesAux path rel fuel
-        found := found ++ sub
-      else if entry.fileName.endsWith ".lean" then
-        found := found.push rel
-    return found
+/-- Discover every `.lean` module on disk under all `targets` directories
+    plus their root aggregator files (`<Target>.lean`). -/
+def discoverAllLibraryModules (targets : Array String := libraryTargets) : IO (Array Name) := do
+  let mut mods : Array Name := #[]
+  for t in targets do
+    let rootFile : System.FilePath := s!"{t}.lean"
+    if ← rootFile.pathExists then
+      mods := mods.push (Name.mkSimple t)
+    let sub ← discoverLeanModulesAux (t : System.FilePath) (Name.mkSimple t) 64
+    mods := mods ++ sub
+  let sorted := mods.qsort (fun a b => a.toString < b.toString)
+  let mut seen : Std.HashSet Name := {}
+  let mut deduped : Array Name := #[]
+  for m in sorted do
+    if !seen.contains m then
+      seen := seen.insert m
+      deduped := deduped.push m
+  return deduped
 
-private def discoverCertModules : IO (Array Name) := do
-  let mods ← discoverLeanModulesAux ("QuasiperfectCerts" : System.FilePath) `QuasiperfectCerts 64
-  return mods.qsort (fun a b => a.toString < b.toString)
+/-- Return all disk modules absent from `auditedModuleSet`, deterministically
+    sorted as `(moduleName, relativeLeanFilePath)` pairs. -/
+def findUnauditedDiskModules (diskModules : Array Name)
+    (auditedModuleSet : Std.HashSet Name) : Array (Name × String) :=
+  let orphans := diskModules.filter fun m => !auditedModuleSet.contains m
+  (orphans.qsort (fun a b => a.toString < b.toString)).map fun m => (m, moduleToFile m)
 
 def moduleOleanExists (modName : Name) : IO Bool := do
   try
@@ -111,27 +116,32 @@ def run (args : List String) : IO UInt32 := do
 
   initSearchPath (← findSysroot)
 
-  let certModules ← discoverCertModules
-  if certModules.isEmpty then
-    IO.eprintln "ERROR: No Lean certificate modules discovered under QuasiperfectCerts/."
+  let allDiskModules ← discoverAllLibraryModules
+  if allDiskModules.isEmpty then
+    IO.eprintln "ERROR: No Lean library modules discovered on disk."
     return 1
 
   let mut requiredModules : Array Name := coreTargets.map Name.mkSimple
-  for certMod in certModules do
-    if !requiredModules.contains certMod then
-      requiredModules := requiredModules.push certMod
+  let mut nonIsolatedDiskModules : Array Name := coreTargets.map Name.mkSimple
+  for diskMod in allDiskModules do
+    if !isolatedSearchModules.contains diskMod then
+      if !nonIsolatedDiskModules.contains diskMod then
+        nonIsolatedDiskModules := nonIsolatedDiskModules.push diskMod
+      if !diskMod.toString.startsWith "Search.ExportManifest." &&
+         !requiredModules.contains diskMod then
+        requiredModules := requiredModules.push diskMod
 
-  let missingLibOleans ← findMissingOleans requiredModules
-  let missingExecOleans ← findMissingOleans standaloneSearchExecutables
-  if !missingLibOleans.isEmpty || !missingExecOleans.isEmpty then
+  let missingLibOleans ← findMissingOleans nonIsolatedDiskModules
+  let missingIsolatedOleans ← findMissingOleans isolatedSearchModules
+  if !missingLibOleans.isEmpty || !missingIsolatedOleans.isEmpty then
     if !missingLibOleans.isEmpty then
       IO.eprintln s!"ERROR: Missing {missingLibOleans.size} compiled library .olean module(s); run `lake build NumberTheory Quasiperfect QuasiperfectCerts Search`:"
       for m in missingLibOleans do
-        IO.eprintln s!"  - {m}"
-    if !missingExecOleans.isEmpty then
-      IO.eprintln s!"ERROR: Missing {missingExecOleans.size} compiled standalone executable .olean module(s); run `lake build export-manifest zsqrt2-hunter cert-emitter`:"
-      for m in missingExecOleans do
-        IO.eprintln s!"  - {m}"
+        IO.eprintln s!"  - {moduleToFile m} ({m})"
+    if !missingIsolatedOleans.isEmpty then
+      IO.eprintln s!"ERROR: Missing {missingIsolatedOleans.size} compiled isolated Search .olean module(s); run `lake build Search export-manifest zsqrt2-hunter cert-emitter`:"
+      for m in missingIsolatedOleans do
+        IO.eprintln s!"  - {moduleToFile m} ({m})"
     return 1
 
   let imports : Array Import := requiredModules.map fun m => { module := m }
@@ -183,10 +193,11 @@ def run (args : List String) : IO UInt32 := do
     targetAuditedCounts := targetAuditedCounts.insert target
       (targetAuditedCounts.getD target 0 + res.auditedCount)
 
-  -- Import each standalone Search executable ONCE into an isolated environment
-  -- (avoiding `_root_.main` collisions) and reuse for axiom, TCB, layer, and literal audits.
+  -- Import each isolated Search module (standalone executables + test suite) ONCE into an
+  -- isolated environment (avoiding `_root_.main` collisions and keeping test declarations out of
+  -- `theorems` / `opaque_declarations`) and reuse for axiom, TCB, layer, and literal audits.
   let mut execEnvs : Array (Name × Environment × Array (Name × Array Name)) := #[]
-  for execMod in standaloneSearchExecutables do
+  for execMod in isolatedSearchModules do
     let execEnv ← importModules #[{ module := execMod }] {}
     let execCsimp := Compiler.CSimp.ext.getState execEnv
     let execModNames := execEnv.header.moduleNames
@@ -249,18 +260,25 @@ def run (args : List String) : IO UInt32 := do
         IO.eprintln s!"  - {v.module} [{v.sourceTarget}] imports {v.importedModule} [{v.importedTarget}]"
     return 1
 
-  -- Compute FIPS 180-4 SHA-256 digests for all Lean source files across all targets.
+  -- Fail-closed orphan gate: every `.lean` file on disk under all four libraries
+  -- and their root aggregators must be verified in `auditedModuleSet`.
+  let unauditedDiskModules := findUnauditedDiskModules allDiskModules auditedModuleSet
+  if !unauditedDiskModules.isEmpty then
+    IO.eprintln s!"ERROR: Orphan gate failed with {unauditedDiskModules.size} unaudited Lean source file(s) missing from auditedModuleSet:"
+    for (modName, filePath) in unauditedDiskModules do
+      IO.eprintln s!"  - {filePath} ({modName})"
+    return 1
+
+  -- Compute FIPS 180-4 SHA-256 digests strictly for modules verified in `auditedModuleSet`
+  -- (including the four root aggregators: NumberTheory.lean, Quasiperfect.lean,
+  -- QuasiperfectCerts.lean, Search.lean).
   let mut fileChecksums : Std.HashMap String String := {}
-  for t in libraryTargets do
-    let files ← discoverLeanFilesAux (t : System.FilePath) t 64
-    for rel in files do
-      if !fileChecksums.contains rel then
-        let digest ← sha256File (rel : System.FilePath)
-        fileChecksums := fileChecksums.insert rel digest
-  for r in records do
-    if !fileChecksums.contains r.file then
-      let digest ← sha256File (r.file : System.FilePath)
-      fileChecksums := fileChecksums.insert r.file digest
+  let sortedAuditedMods := auditedModuleSet.toArray.qsort (fun a b => a.toString < b.toString)
+  for modName in sortedAuditedMods do
+    let rel := moduleToFile modName
+    if !fileChecksums.contains rel then
+      let digest ← sha256File (rel : System.FilePath)
+      fileChecksums := fileChecksums.insert rel digest
 
   records := records.map fun r => { r with checksum := fileChecksums.getD r.file "" }
   let sortedProofFiles := (fileChecksums.toArray.qsort (fun a b => a.1 < b.1)).map fun (rel, csum) =>

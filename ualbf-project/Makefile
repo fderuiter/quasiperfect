@@ -48,6 +48,7 @@ ifneq ($(SKIP_LEAN_CACHE),1)
 	fi
 endif
 	cd .. && lake build NumberTheory Quasiperfect QuasiperfectCerts Search export-manifest zsqrt2-hunter cert-emitter
+	cd .. && lake env lean -DwarningAsError=true Search/ExportManifest/Tests.lean
 	cd .. && lake exe export-manifest --output manifest.json
 
 .PHONY: reference-proof-tree
@@ -67,6 +68,7 @@ else
 	./scripts/check_lean_fmt.sh
 endif
 	./scripts/check-code-quality.sh
+	cd .. && lake env lean -DwarningAsError=true Search/ExportManifest/Tests.lean
 
 .PHONY: check-python
 check-python: ## Run Python style checks, type-checking, and unit tests
