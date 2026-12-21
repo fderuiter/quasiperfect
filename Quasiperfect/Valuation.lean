@@ -543,6 +543,67 @@ theorem qpn_not_prime_dvd_val_succ_of_dvd_sub_one_of_dvd_N {N p q : ℕ}
     (prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one hp_prime hq hdvd).mpr hqdvd
   exact qpn_dvd_sigma_not_dvd h_qpn hq (dvd_trans hq_dvd_pp (qpn_sigma_pp_dvd_sigma h_qpn hp)) hq_dvd_N
 
+/-- Parametric periodic order-obstruction helper via a mod-8 forbidden prime witness `q`:
+    if `q` is prime with `q ≡ 5` or `7 (mod 8)`, `q ≠ p`, `q ∤ (p - 1)`, and `p ^ d % q = 1`,
+    then `orderOf (p : ZMod q) ∣ d` and hence `(v_p(N) + 1) % d ≠ 0`. -/
+@[ualbf_core_theorem]
+theorem qpn_not_dvd_val_succ_of_mod_pow_eq_one {N p d q : ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors)
+    (hq : q.Prime)
+    (hq_bad : q % 8 = 5 ∨ q % 8 = 7)
+    (hne : q ≠ p)
+    (hndvd : ¬ (q ∣ p - 1))
+    (hpow : p ^ d % q = 1) :
+    (N.factorization p + 1) % d ≠ 0 := by
+  have hnot_ord := qpn_not_orderOf_dvd_val_succ h_qpn hp hq hq_bad hne hndvd
+  have hord : orderOf (p : ZMod q) ∣ d := by
+    rw [orderOf_dvd_iff_pow_eq_one]
+    have h1 : ((p ^ d : ℕ) : ZMod q) = ((p ^ d % q : ℕ) : ZMod q) :=
+      (ZMod.natCast_mod (p ^ d) q).symm
+    rw [hpow] at h1
+    simpa [Nat.cast_pow] using h1
+  intro h0
+  exact hnot_ord (dvd_trans hord (Nat.dvd_of_mod_eq_zero h0))
+
+/-- Parametric periodic `q ∣ (p - 1)` obstruction helper in remainder form:
+    if `q` is prime with `q ≡ 5` or `7 (mod 8)` and `q ∣ (p - 1)`, then
+    `(v_p(N) + 1) % q ≠ 0`. -/
+@[ualbf_core_theorem]
+theorem qpn_not_dvd_val_succ_of_dvd_sub_one_mod {N p q : ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors)
+    (hq : q.Prime)
+    (hq_bad : q % 8 = 5 ∨ q % 8 = 7)
+    (hdvd : q ∣ p - 1) :
+    (N.factorization p + 1) % q ≠ 0 := by
+  have hnot := qpn_not_prime_dvd_val_succ_of_dvd_sub_one h_qpn hp hq hq_bad hdvd
+  intro h0
+  exact hnot (Nat.dvd_of_mod_eq_zero h0)
+
+/-- Parametric relational periodic order-obstruction helper via a prime divisor `q ∣ N`:
+    if `q` is prime with `q ∣ N`, `q ≠ p`, `q ∤ (p - 1)`, and `p ^ d % q = 1`,
+    then `(v_p(N) + 1) % d ≠ 0`. -/
+@[ualbf_core_theorem]
+theorem qpn_not_dvd_val_succ_of_dvd_N_mod_pow_eq_one {N p d q : ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors)
+    (hq : q.Prime)
+    (hq_dvd_N : q ∣ N)
+    (hne : q ≠ p)
+    (hndvd : ¬ (q ∣ p - 1))
+    (hpow : p ^ d % q = 1) :
+    (N.factorization p + 1) % d ≠ 0 := by
+  have hnot_ord := qpn_not_orderOf_dvd_val_succ_of_dvd_N h_qpn hp hq hq_dvd_N hne hndvd
+  have hord : orderOf (p : ZMod q) ∣ d := by
+    rw [orderOf_dvd_iff_pow_eq_one]
+    have h1 : ((p ^ d : ℕ) : ZMod q) = ((p ^ d % q : ℕ) : ZMod q) :=
+      (ZMod.natCast_mod (p ^ d) q).symm
+    rw [hpow] at h1
+    simpa [Nat.cast_pow] using h1
+  intro h0
+  exact hnot_ord (dvd_trans hord (Nat.dvd_of_mod_eq_zero h0))
+
 /-! ### Part 5: Infinite Arithmetic-Progression Valuation Families -/
 
 /-- Infinite family via `q = 7 ≡ 7 (mod 8)`: if `p ∈ N.primeFactors` with `p ≡ 2` or `4 (mod 7)`,

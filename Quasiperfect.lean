@@ -126,6 +126,7 @@ import Quasiperfect.LargestPrimeFactor
 import Quasiperfect.LjunggrenBridge
 import Quasiperfect.MultiplicityBounds
 import Quasiperfect.Obstruction
+import Quasiperfect.PeriodicValuation
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.QuadFormNeg2Bridge
 import Quasiperfect.SieveSoundness
@@ -133,6 +134,7 @@ import Quasiperfect.SigmaDiophantine
 import Quasiperfect.SmallestPrimeBound
 import Quasiperfect.SmoothnessBound
 import Quasiperfect.Spoofs
+import Quasiperfect.TouchardBridge
 import Quasiperfect.TouchardQPN
 import Quasiperfect.UpperBoundByOmega
 import Quasiperfect.Valuation
