@@ -23,6 +23,9 @@ def coreTargets : Array String :=
 def standaloneSearchExecutables : Array Name :=
   #[`Search.ExportManifest, `Search.CertEmitterMain, `Search.ZSqrt2HunterMain]
 
+def isolatedSearchModules : Array Name :=
+  standaloneSearchExecutables.push `Search.ExportManifest.Tests
+
 def standardAxioms : Array Name :=
   #[``propext, ``Classical.choice, ``Quot.sound]
 

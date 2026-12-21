@@ -336,6 +336,36 @@ private def testMissingOleanDetection : MetaM Unit := do
   let missing ← findMissingOleans #[`Search.NonExistentExecutableMain]
   assertTrue "missing executable .olean detected" (missing == #[`Search.NonExistentExecutableMain])
 
+/-- 6. Orphan-module detection helper rejects synthetic unaudited disk modules
+       and accepts complete audited module sets. -/
+private def testOrphanModuleGate : MetaM Unit := do
+  let completeDisk : Array Name := #[
+    `NumberTheory,
+    `NumberTheory.Basic,
+    `Quasiperfect,
+    `QuasiperfectCerts,
+    `Search,
+    `Search.ExportManifest.Tests
+  ]
+  let completeAudited : Std.HashSet Name :=
+    completeDisk.foldl (fun s m => s.insert m) {}
+  let noneOrphans := findUnauditedDiskModules completeDisk completeAudited
+  assertTrue "complete audited set has zero orphans" noneOrphans.isEmpty
+
+  let withOrphansDisk : Array Name :=
+    completeDisk ++ #[`Search.UnauditedOrphan, `NumberTheory.UnimportedHelper]
+  let detected := findUnauditedDiskModules withOrphansDisk completeAudited
+  assertTrue "detects both synthetic unaudited disk modules" (detected.size == 2)
+  assertTrue "first orphan is NumberTheory.UnimportedHelper with path"
+    (detected[0]! == (`NumberTheory.UnimportedHelper, "NumberTheory/UnimportedHelper.lean"))
+  assertTrue "second orphan is Search.UnauditedOrphan with path"
+    (detected[1]! == (`Search.UnauditedOrphan, "Search/UnauditedOrphan.lean"))
+
+  assertTrue "isolatedSearchModules includes Search.ExportManifest.Tests"
+    (isolatedSearchModules.contains `Search.ExportManifest.Tests)
+  assertTrue "Search.ExportManifest.Tests is literal-audit exempt"
+    (isLiteralAuditExemptModule `Search.ExportManifest.Tests)
+
 private def runAllTests : MetaM Unit := do
   let savedEnv ← getEnv
   try
@@ -347,6 +377,7 @@ private def runAllTests : MetaM Unit := do
     setEnv savedEnv
     testLiteralGate
     testMissingOleanDetection
+    testOrphanModuleGate
   finally
     setEnv savedEnv
   IO.println "Search.ExportManifest.Tests: ALL MetaM adversarial gate tests passed."
