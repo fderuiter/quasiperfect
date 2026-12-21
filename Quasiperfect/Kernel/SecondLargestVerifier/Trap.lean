@@ -98,11 +98,17 @@ lemma prodPow_le_prodSigma (N : ℕ) (T : Finset ℕ) (hT : T ⊆ N.primeFactors
   exact self_le_sigma hq_ne
 
 /-- Two-sided abundancy trap for the small-prime cofactor `N_small` of a quasiperfect `N`
-    after stripping a prime factor `P ≥ 97`:
-    `192 / 97 < σ(N_small) / N_small < 2`. -/
-theorem abundancy_trap_small_cofactor {N P : ℕ} (h_qpn : IsQuasiperfect N)
-    (hP : P ∈ N.primeFactors) (hP_ge : 97 ≤ P) :
-    192 * prodPow N (N.primeFactors.erase P) < 97 * prodSigma N (N.primeFactors.erase P) ∧
+    after stripping a prime factor `P ≥ p1Min`:
+    `starveNum / starveDen < σ(N_small) / N_small < 2` whenever
+    `2 ≤ p1Min`, `0 < starveDen`, and `starveNum * p1Min ≤ 2 * (p1Min - 1) * starveDen`. -/
+theorem abundancy_trap_small_cofactor {N P p1Min starveNum starveDen : ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hP : P ∈ N.primeFactors)
+    (hp1Min : 2 ≤ p1Min) (hP_ge : p1Min ≤ P)
+    (hstarveDen : 0 < starveDen)
+    (hstarve_ratio : starveNum * p1Min ≤ 2 * (p1Min - 1) * starveDen) :
+    starveNum * prodPow N (N.primeFactors.erase P) <
+      starveDen * prodSigma N (N.primeFactors.erase P) ∧
     prodSigma N (N.primeFactors.erase P) < 2 * prodPow N (N.primeFactors.erase P) := by
   have hN_ne : N ≠ 0 := h_qpn.1.ne'
   have hP_prime : P.Prime := Nat.prime_of_mem_primeFactors hP
@@ -120,27 +126,40 @@ theorem abundancy_trap_small_cofactor {N P : ℕ} (h_qpn : IsQuasiperfect N)
   have hsigP_gt : P ^ a + 1 ≤ sigma (P ^ a) := by omega
   have hsigP_pos : 0 < sigma (P ^ a) := by omega
   constructor
-  · -- Lower bound: 192 * N_s < 97 * S_s
+  · -- Lower bound: starveNum * N_s < starveDen * S_s
     have heuler : sigma (P ^ a) * (P - 1) < P ^ a * P := sigma_pp_lt_euler hP_prime
-    have h96_97 : 96 * P ≤ 97 * (P - 1) := by omega
-    have hstep1 : 96 * P * sigma (P ^ a) < 97 * P * P ^ a := by
-      calc 96 * P * sigma (P ^ a)
-          ≤ 97 * (P - 1) * sigma (P ^ a) := Nat.mul_le_mul_right _ h96_97
-        _ = 97 * (sigma (P ^ a) * (P - 1)) := by ring
-        _ < 97 * (P ^ a * P) := Nat.mul_lt_mul_of_pos_left heuler (by decide)
-        _ = 97 * P * P ^ a := by ring
-    have h96_lt : 96 * sigma (P ^ a) < 97 * P ^ a := by
-      have hP_pos : 0 < P := hP_prime.pos
-      nlinarith
-    have hmul : 192 * N_s * sigma (P ^ a) < 97 * S_s * sigma (P ^ a) := by
-      calc 192 * N_s * sigma (P ^ a)
-          = 2 * N_s * (96 * sigma (P ^ a)) := by ring
-        _ < 2 * N_s * (97 * P ^ a) := Nat.mul_lt_mul_of_pos_left h96_lt (by omega)
-        _ = 97 * (2 * (N_s * P ^ a)) := by ring
-        _ = 97 * (2 * N) := by rw [← hN_eq]
-        _ < 97 * (2 * N + 1) := by omega
-        _ = 97 * (S_s * sigma (P ^ a)) := by rw [hS_eq]
-        _ = 97 * S_s * sigma (P ^ a) := by ring
+    have h_p1_P : (p1Min - 1) * P ≤ p1Min * (P - 1) := by
+      rw [Nat.sub_mul, Nat.mul_sub, one_mul, mul_one]
+      omega
+    have hstep1 : starveNum * p1Min * P * sigma (P ^ a) <
+        2 * starveDen * p1Min * P * P ^ a := by
+      have h1 : starveNum * p1Min * P * sigma (P ^ a) ≤
+          2 * (p1Min - 1) * starveDen * P * sigma (P ^ a) :=
+        Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ hstarve_ratio)
+      have h2 : 2 * (p1Min - 1) * starveDen * P * sigma (P ^ a) ≤
+          2 * starveDen * p1Min * (P - 1) * sigma (P ^ a) := by
+        have hm := Nat.mul_le_mul_left (2 * starveDen) h_p1_P
+        have hm2 := Nat.mul_le_mul_right (sigma (P ^ a)) hm
+        linarith
+      have h3 : 2 * starveDen * p1Min * (P - 1) * sigma (P ^ a) <
+          2 * starveDen * p1Min * P * P ^ a := by
+        have hpos : 0 < 2 * starveDen * p1Min := Nat.mul_pos (Nat.mul_pos (by decide) hstarveDen) (by omega)
+        have hlt := Nat.mul_lt_mul_of_pos_left heuler hpos
+        linarith
+      exact lt_of_le_of_lt (le_trans h1 h2) h3
+    have hstarve_lt : starveNum * sigma (P ^ a) < 2 * starveDen * P ^ a := by
+      have hmul : (starveNum * sigma (P ^ a)) * (p1Min * P) <
+          (2 * starveDen * P ^ a) * (p1Min * P) := by linarith
+      exact Nat.lt_of_mul_lt_mul_right hmul
+    have hmul : starveNum * N_s * sigma (P ^ a) < starveDen * S_s * sigma (P ^ a) := by
+      calc starveNum * N_s * sigma (P ^ a)
+          = N_s * (starveNum * sigma (P ^ a)) := by ring
+        _ < N_s * (2 * starveDen * P ^ a) := Nat.mul_lt_mul_of_pos_left hstarve_lt hNs_pos
+        _ = starveDen * (2 * (N_s * P ^ a)) := by ring
+        _ = starveDen * (2 * N) := by rw [← hN_eq]
+        _ < starveDen * (2 * N + 1) := Nat.mul_lt_mul_of_pos_left (by omega) hstarveDen
+        _ = starveDen * (S_s * sigma (P ^ a)) := by rw [hS_eq]
+        _ = starveDen * S_s * sigma (P ^ a) := by ring
     exact Nat.lt_of_mul_lt_mul_right hmul
   · -- Upper bound: S_s < 2 * N_s
     by_contra hge
@@ -272,10 +291,10 @@ theorem abundancy_trap_cofactor_two_primes {N P1 P2 : ℕ} (h_qpn : IsQuasiperfe
 
 /-- Exact finite `P`-interval trapping lemma: given rational bounds
     `1 < lN / lD ≤ σ(N_small) / N_small ≤ uN / uD < 2`,
-    any prime factor `P ≥ 97` of `N` satisfies
-    `max 97 (lN / (2 * lD - lN) + 1) ≤ P ≤ (2 * uD - 1) / (2 * uD - uN)`. -/
-theorem p_interval_trap {N P lN lD uN uD : ℕ} (h_qpn : IsQuasiperfect N)
-    (hP : P ∈ N.primeFactors) (hP_ge : 97 ≤ P)
+    any prime factor `P ≥ p1Min` of `N` satisfies
+    `max p1Min (lN / (2 * lD - lN) + 1) ≤ P ≤ (2 * uD - 1) / (2 * uD - uN)`. -/
+theorem p_interval_trap {N P p1Min lN lD uN uD : ℕ} (h_qpn : IsQuasiperfect N)
+    (hP : P ∈ N.primeFactors) (hP_ge : p1Min ≤ P)
     (hl_bound : lN * prodPow N (N.primeFactors.erase P) ≤
       lD * prodSigma N (N.primeFactors.erase P))
     (hl_gt : lD < lN) (hl_lt : lN < 2 * lD)
@@ -283,7 +302,7 @@ theorem p_interval_trap {N P lN lD uN uD : ℕ} (h_qpn : IsQuasiperfect N)
     (hu_bound : prodSigma N (N.primeFactors.erase P) * uD ≤
       prodPow N (N.primeFactors.erase P) * uN)
     (hu_lt : uN < 2 * uD) :
-    max 97 (lN / (2 * lD - lN) + 1) ≤ P ∧ P ≤ (2 * uD - 1) / (2 * uD - uN) := by
+    max p1Min (lN / (2 * lD - lN) + 1) ≤ P ∧ P ≤ (2 * uD - 1) / (2 * uD - uN) := by
   have hN_ne : N ≠ 0 := h_qpn.1.ne'
   have hP_prime : P.Prime := Nat.prime_of_mem_primeFactors hP
   have ha_ge2 : 2 ≤ N.factorization P := qpn_factorization_ge_two h_qpn hP
@@ -373,8 +392,7 @@ theorem p_interval_trap {N P lN lD uN uD : ℕ} (h_qpn : IsQuasiperfect N)
         have hring2 : P * (2 * uD) = 2 * uD * P := by ring
         omega
       have h2uP : 2 * uD * (P - 1) + 2 * uD = 2 * uD * P := by
-        have hP1 : 1 ≤ P := by omega
-        have hle : 2 * uD ≤ 2 * uD * P := Nat.le_mul_of_pos_right (2 * uD) (by omega)
+        have hle : 2 * uD ≤ 2 * uD * P := Nat.le_mul_of_pos_right (2 * uD) hP_prime.pos
         rw [Nat.mul_sub_left_distrib, mul_one, Nat.sub_add_cancel hle]
       have hlt_2uD : P * (2 * uD - uN) < 2 * uD := by linarith
       omega
@@ -464,18 +482,20 @@ private lemma checkPInterval_sound {N P fuel cur pHi : ℕ} {has3 : Bool} {chose
       exact checkPCandidate_sound h_qpn hP h3 hchosen_pf hv hfull hcheck.1.2
     · exact ih (by omega) (by omega) hcheck.2
 
-lemma checkSecondLargestTree_sound {N P fuel : ℕ} {has3 : Bool} {chosen : List ℕ}
-    {entries : List Entry} {t : SecondLargestTree}
+lemma checkSecondLargestTree_sound {N P p1Min starveNum starveDen fuel : ℕ}
+    {has3 : Bool} {chosen : List ℕ} {entries : List Entry} {t : SecondLargestTree}
     (h_qpn : IsQuasiperfect N)
     (hP : P ∈ N.primeFactors)
-    (hP_ge : 97 ≤ P)
+    (hp1Min : 2 ≤ p1Min) (hP_ge : p1Min ≤ P)
+    (hstarveDen : 0 < starveDen)
+    (hstarve_ratio : starveNum * p1Min ≤ 2 * (p1Min - 1) * starveDen)
     (h3 : has3 = true → 3 ∣ N)
     (hchosen_pf : ∀ q ∈ chosen, q ∈ N.primeFactors.erase P)
     (hv : ValidEntries N entries)
     (hfull : (entries.map (·.p)).toFinset = N.primeFactors.erase P)
-    (hcheck : checkSecondLargestTree has3 chosen entries fuel t = true) :
+    (hcheck : checkSecondLargestTree p1Min starveNum starveDen has3 chosen entries fuel t = true) :
     False := by
-  have htrap := abundancy_trap_small_cofactor h_qpn hP hP_ge
+  have htrap := abundancy_trap_small_cofactor h_qpn hP hp1Min hP_ge hstarveDen hstarve_ratio
   have hchosen_pf_full : ∀ q ∈ chosen, q ∈ N.primeFactors := fun q hq =>
     Finset.mem_of_mem_erase (hchosen_pf q hq)
   unfold checkSecondLargestTree at hcheck
@@ -491,16 +511,16 @@ lemma checkSecondLargestTree_sound {N P fuel : ℕ} {has3 : Bool} {chosen : List
       have hle := prodSigma_uDenOf_le hv
       rw [hfull] at hle
       have hpos : 0 < uDenOf entries := uDenOf_pos hv
-      have h1 : 97 * prodSigma N (N.primeFactors.erase P) * uDenOf entries ≤
-          192 * prodPow N (N.primeFactors.erase P) * uDenOf entries := by
-        calc 97 * prodSigma N (N.primeFactors.erase P) * uDenOf entries
-            = 97 * (prodSigma N (N.primeFactors.erase P) * uDenOf entries) := by ring
-          _ ≤ 97 * (prodPow N (N.primeFactors.erase P) * uNumOf entries) :=
-              Nat.mul_le_mul_left 97 hle
-          _ = prodPow N (N.primeFactors.erase P) * (97 * uNumOf entries) := by ring
-          _ ≤ prodPow N (N.primeFactors.erase P) * (192 * uDenOf entries) :=
+      have h1 : starveDen * prodSigma N (N.primeFactors.erase P) * uDenOf entries ≤
+          starveNum * prodPow N (N.primeFactors.erase P) * uDenOf entries := by
+        calc starveDen * prodSigma N (N.primeFactors.erase P) * uDenOf entries
+            = starveDen * (prodSigma N (N.primeFactors.erase P) * uDenOf entries) := by ring
+          _ ≤ starveDen * (prodPow N (N.primeFactors.erase P) * uNumOf entries) :=
+              Nat.mul_le_mul_left starveDen hle
+          _ = prodPow N (N.primeFactors.erase P) * (starveDen * uNumOf entries) := by ring
+          _ ≤ prodPow N (N.primeFactors.erase P) * (starveNum * uDenOf entries) :=
               Nat.mul_le_mul_left _ hcheck
-          _ = 192 * prodPow N (N.primeFactors.erase P) * uDenOf entries := by ring
+          _ = starveNum * prodPow N (N.primeFactors.erase P) * uDenOf entries := by ring
       have h2 := Nat.le_of_mul_le_mul_right h1 hpos
       omega
       | secondLargestOverflow =>
@@ -532,18 +552,18 @@ lemma checkSecondLargestTree_sound {N P fuel : ℕ} {has3 : Bool} {chosen : List
         hcheck.1.1.1 hcheck.1.1.2 (uDenOf_pos hv) hu hcheck.1.2
       have hP_odd : P % 2 = 1 := qpn_prime_odd h_qpn hP
       set pLoRaw := lNumOf entries / (2 * lDenOf entries - lNumOf entries) + 1
-      set pLo := cond (Nat.ble 97 pLoRaw) pLoRaw 97
+      set pLo := cond (Nat.ble p1Min pLoRaw) pLoRaw p1Min
       set pHi := (2 * uDenOf entries - 1) / (2 * uDenOf entries - uNumOf entries)
       set startOdd := cond (Nat.beq (Nat.mod pLo 2) 0) (pLo + 1) pLo
-      have hpLo_eq : pLo = max 97 pLoRaw := by
+      have hpLo_eq : pLo = max p1Min pLoRaw := by
         dsimp only [pLo]
-        cases hble : Nat.ble 97 pLoRaw with
+        cases hble : Nat.ble p1Min pLoRaw with
         | true =>
-          have h97 : 97 ≤ pLoRaw := Nat.ble_eq.mp hble
+          have hp1 : p1Min ≤ pLoRaw := Nat.ble_eq.mp hble
           simp only [cond_true]
-          exact (max_eq_right h97).symm
+          exact (max_eq_right hp1).symm
         | false =>
-          have h97 : ¬ (97 ≤ pLoRaw) := by
+          have hp1 : ¬ (p1Min ≤ pLoRaw) := by
             intro h; have := Nat.ble_eq.mpr h; rw [this] at hble; cases hble
           simp only [cond_false]
           exact (max_eq_left (by omega)).symm

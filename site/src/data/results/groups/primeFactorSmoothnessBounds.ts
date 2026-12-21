@@ -47,11 +47,11 @@ export const primeFactorSmoothnessBoundsGroup: NarrativeGroup = {
       mathLabel: 'Lower bounds on the largest three prime factors of N and their product',
       theorems: [
         'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_97',
-        'UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_53',
-        'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_secondLargestPrimeFactor_ge_5141',
+        'UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_67',
+        'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_secondLargestPrimeFactor_ge_6499',
         'UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor_ge_29',
-        'UALBF.QPN.LargestPrimeFactor.exists_three_primes_dvd_ge_29_53_97',
-        'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_second_mul_third_ge_149089',
+        'UALBF.QPN.LargestPrimeFactor.exists_three_primes_dvd_ge_29_67_97',
+        'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_mul_second_mul_third_ge_188471',
       ],
       boundRefs: [
         { key: 'lpf_n', label: 'Largest prime factor P^+(N)' },

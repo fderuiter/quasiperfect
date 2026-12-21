@@ -17,7 +17,7 @@ open UALBF.QPN.Valuation
 
 structure ValidMPState (N : ℕ) (stripped : Finset ℕ)
     (rest : List ℕ) (sufNum sufDen remLen : ℕ) (chosen : List ℕ)
-    (has3 has5 v3Fixed4 v7Fixed2 : Bool)
+    (has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool)
     (count eNum eDen uNum uDen lNum lDen : ℕ) : Prop where
   rest_nd : rest.Nodup
   rest_pw : rest.Pairwise (· < ·)
@@ -29,6 +29,9 @@ structure ValidMPState (N : ℕ) (stripped : Finset ℕ)
   cov : ∀ p ∈ N.primeFactors \ stripped, p ∈ chosen ∨ p ∈ rest
   has3_iff : has3 = true ↔ 3 ∈ chosen
   has5_iff : has5 = true ↔ 5 ∈ chosen
+  has7_iff : has7 = true ↔ 7 ∈ chosen
+  has11_iff : has11 = true ↔ 11 ∈ chosen
+  has19_iff : has19 = true ↔ 19 ∈ chosen
   v3_spec : 3 ∈ chosen → (v3Fixed4 = true → N.factorization 3 = 4) ∧
                          (v3Fixed4 = false → 12 ≤ N.factorization 3)
   v7_spec : 7 ∈ chosen → has3 = false → (v7Fixed2 = true → N.factorization 7 = 2) ∧
@@ -167,27 +170,116 @@ lemma mp_coprime_of_not_mem {N q : ℕ} {stripped : Finset ℕ} {rest chosen : L
     · exact hnr hr
   exact ((hq.coprime_iff_not_dvd).mpr hndvd).symm
 
-lemma mp_dfs_pruning_contra {N strippedCount starveNum starveDen : ℕ}
+private lemma euler_ceil_nat_contra {N cNum cDen : ℕ} {chosen : List ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hchosen_nd : chosen.Nodup)
+    (hchosen_pf : ∀ p ∈ chosen, p ∈ N.primeFactors)
+    (hcDen_pos : 0 < cDen)
+    (htot : (N : ℚ) / (N.totient : ℚ) < (cNum : ℚ) / (cDen : ℚ))
+    (hble : Nat.ble (Nat.mul cNum (prodPredList chosen)) (Nat.mul cDen (prodList chosen)) = true) :
+    False := by
+  have hN_gt1 : N > 1 := qpn_gt_one h_qpn
+  have hsub : chosen.toFinset ⊆ N.primeFactors := fun p hp =>
+    hchosen_pf p (List.mem_toFinset.mp hp)
+  have hpr : ∀ p ∈ chosen, p.Prime := fun p hp =>
+    Nat.prime_of_mem_primeFactors (hchosen_pf p hp)
+  have hpref := prefix_euler_prod_le_totient_ratio hN_gt1 hsub
+  rw [euler_prod_rat_eq hchosen_nd hpr] at hpref
+  have hden_pos : (0 : ℚ) < (prodPredList chosen : ℚ) := by
+    exact_mod_cast NumberTheory.ReflectivePrimitives.prodPredList_pos (fun q hq => (hpr q hq).two_le)
+  have hlt : (prodList chosen : ℚ) / (prodPredList chosen : ℚ) < (cNum : ℚ) / (cDen : ℚ) :=
+    lt_of_le_of_lt hpref htot
+  have hcDen_q : (0 : ℚ) < (cDen : ℚ) := Nat.cast_pos.mpr hcDen_pos
+  rw [div_lt_div_iff₀ hden_pos hcDen_q] at hlt
+  simp only [Nat.ble_eq, nat_mul_eq] at hble
+  have hle_q : (cNum : ℚ) * (prodPredList chosen : ℚ) ≤ (cDen : ℚ) * (prodList chosen : ℚ) := by
+    exact_mod_cast hble
+  linarith
+
+lemma euler_ceil5_contra {N : ℕ} {chosen : List ℕ} {has3 no3 no5 no7 has11 has19 : Bool}
+    (h_qpn : IsQuasiperfect N)
+    (hchosen_nd : chosen.Nodup)
+    (hchosen_pf : ∀ p ∈ chosen, p ∈ N.primeFactors)
+    (h3 : has3 = true → 3 ∣ N)
+    (h11 : has11 = true → 11 ∣ N)
+    (h19 : has19 = true → 19 ∣ N)
+    (hno3 : no3 = true → N.gcd 3 = 1)
+    (hno5 : no5 = true → Nat.Coprime N 5)
+    (hno7 : no7 = true → Nat.Coprime N 7)
+    (hceil : isEulerCeilingExceeded5 has3 no3 no5 no7 has11 has19
+      (prodList chosen) (prodPredList chosen) = true) :
+    False := by
+  unfold isEulerCeilingExceeded5 at hceil
+  cases h3b : has3 with
+  | true =>
+    rw [h3b, cond_true] at hceil
+    cases h11b : has11 with
+    | true =>
+      rw [h11b, cond_true] at hceil
+      have h33 : 33 ∣ N :=
+        (by decide : Nat.Coprime 3 11).mul_dvd_of_dvd_of_dvd (h3 h3b) (h11 h11b)
+      exact euler_ceil_nat_contra h_qpn hchosen_nd hchosen_pf
+        (by decide : 0 < UALBF.Manifest.EULER_CEILING_DIV_33_DEN)
+        (qpn_totient_bound_div_33 h_qpn h33) hceil
+    | false =>
+      rw [h11b, cond_false] at hceil
+      exact euler_ceil_nat_contra h_qpn hchosen_nd hchosen_pf
+        (by decide : 0 < UALBF.Manifest.EULER_CEILING_DIV_3_DEN)
+        (qpn_totient_bound_div_3 h_qpn (h3 h3b)) hceil
+  | false =>
+    rw [h3b, cond_false] at hceil
+    cases hn3 : no3 with
+    | false => rw [hn3, cond_false] at hceil; cases hceil
+    | true =>
+      rw [hn3, cond_true] at hceil
+      have hcop3 : N.gcd 3 = 1 := hno3 hn3
+      cases hn57 : (no5 && no7) with
+      | true =>
+        rw [hn57, cond_true] at hceil
+        simp only [Bool.and_eq_true] at hn57
+        have hcop15 : Nat.Coprime N 15 :=
+          Nat.Coprime.mul_right (Nat.coprime_iff_gcd_eq_one.mpr hcop3) (hno5 hn57.1)
+        have hcop105 : N.gcd 105 = 1 :=
+          (Nat.Coprime.mul_right hcop15 (hno7 hn57.2)).gcd_eq_one
+        exact euler_ceil_nat_contra h_qpn hchosen_nd hchosen_pf
+          (by decide : 0 < UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN)
+          (qpn_totient_bound_coprime_105 h_qpn hcop105) hceil
+      | false =>
+        rw [hn57, cond_false] at hceil
+        cases h19b : has19 with
+        | true =>
+          rw [h19b, cond_true] at hceil
+          exact euler_ceil_nat_contra h_qpn hchosen_nd hchosen_pf
+            (by decide : 0 < UALBF.Manifest.EULER_CEILING_COPRIME_3_DIV_19_DEN)
+            (qpn_totient_bound_coprime_3_div_19 h_qpn hcop3 (h19 h19b)) hceil
+        | false =>
+          rw [h19b, cond_false] at hceil
+          exact euler_ceil_nat_contra h_qpn hchosen_nd hchosen_pf
+            (by decide : 0 < UALBF.Manifest.EULER_CEILING_DEN)
+            (qpn_totient_bound_coprime_3 h_qpn hcop3) hceil
+
+lemma mp_dfs_pruning_contra {N strippedCount p1Min starveNum starveDen : ℕ}
     {useDiv3No5Omega8 : Bool} {stripped : Finset ℕ}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 v3Fixed4 v7Fixed2 : Bool}
+    {has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hstripped_sub : stripped ⊆ N.primeFactors)
     (hstripped_card : stripped.card = strippedCount)
-    (hstripped_gt5 : ∀ q ∈ stripped, 5 < q)
+    (hstripped_ge : ∀ q ∈ stripped, p1Min ≤ q)
     (hstarve : starveNum * prodPow N (N.primeFactors \ stripped) <
       starveDen * prodSigma N (N.primeFactors \ stripped))
     (hovf_trap : prodSigma N (N.primeFactors \ stripped) <
       2 * prodPow N (N.primeFactors \ stripped))
     (hdiv3no5 : useDiv3No5Omega8 = true →
       3 ∣ N → ¬(5 ∣ N) → 8 ≤ N.primeFactors.card)
-    (hv : ValidMPState N stripped rest sufNum sufDen remLen chosen has3 has5 v3Fixed4 v7Fixed2
+    (hv : ValidMPState N stripped rest sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
             count eNum eDen uNum uDen lNum lDen) :
-    let no3 := !has3 && match rest with | [] => true | p :: _ => Nat.blt 3 p
-    let no5 := !has5 && match rest with | [] => true | p :: _ => Nat.blt 5 p
-    let ceilP := cond has3 (isEulerCeilingExceeded true eNum eDen)
-                   (cond no3 (isEulerCeilingExceeded false eNum eDen) false)
+    let no3 := !has3 && Nat.blt 3 p1Min && match rest with | [] => true | p :: _ => Nat.blt 3 p
+    let no5 := !has5 && Nat.blt 5 p1Min && match rest with | [] => true | p :: _ => Nat.blt 5 p
+    let no7 := !has7 && Nat.blt 7 p1Min && match rest with | [] => true | p :: _ => Nat.blt 7 p
+    let ceilP := isEulerCeilingExceeded5 has3 no3 no5 no7 has11 has19 eNum eDen
     let floorP := Nat.ble (Nat.mul starveDen (Nat.mul uNum sufNum))
                     (Nat.mul starveNum (Nat.mul uDen sufDen))
     let maxCount := Nat.add (Nat.add count remLen) strippedCount
@@ -201,20 +293,22 @@ lemma mp_dfs_pruning_contra {N strippedCount starveNum starveDen : ℕ}
                       false)
     let ovfP := isSmallCofactorOverflow lNum lDen
     (ceilP = true ∨ floorP = true ∨ omegaP = true ∨ ovfP = true) → False := by
-  intro no3 no5 ceilP floorP maxCount omegaP ovfP hpruned
+  intro no3 no5 no7 ceilP floorP maxCount omegaP ovfP hpruned
   have hchosen_pf_full : ∀ p ∈ chosen, p ∈ N.primeFactors := fun p hp =>
     (Finset.mem_sdiff.mp (hv.chosen_pf p hp)).1
-  have h3_not_stripped : 3 ∉ stripped := fun h => by
-    have := hstripped_gt5 3 h; omega
-  have h5_not_stripped : 5 ∉ stripped := fun h => by
-    have := hstripped_gt5 5 h; omega
   have h3_dvd : has3 = true → 3 ∣ N := fun h =>
     Nat.dvd_of_mem_primeFactors (hchosen_pf_full 3 (hv.has3_iff.mp h))
+  have h11_dvd : has11 = true → 11 ∣ N := fun h =>
+    Nat.dvd_of_mem_primeFactors (hchosen_pf_full 11 (hv.has11_iff.mp h))
+  have h19_dvd : has19 = true → 19 ∣ N := fun h =>
+    Nat.dvd_of_mem_primeFactors (hchosen_pf_full 19 (hv.has19_iff.mp h))
   have hno3_cop : no3 = true → N.gcd 3 = 1 := fun h => by
     dsimp only [no3] at h
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+    simp only [Bool.and_eq_true, Bool.not_eq_true', Nat.blt_eq] at h
+    have h3_not_stripped : 3 ∉ stripped := fun hs => by
+      have := hstripped_ge 3 hs; omega
     have h3_not_c : 3 ∉ chosen := fun hc => by
-      have := hv.has3_iff.mpr hc; rw [h.1] at this; cases this
+      have := hv.has3_iff.mpr hc; rw [h.1.1] at this; cases this
     have h3_not_r : 3 ∉ rest := by
       cases rest with
       | nil => simp
@@ -224,9 +318,11 @@ lemma mp_dfs_pruning_contra {N strippedCount starveNum starveDen : ℕ}
     exact (mp_coprime_of_not_mem h_qpn Nat.prime_three h3_not_stripped hv.cov h3_not_c h3_not_r).gcd_eq_one
   have hno5_cop : no5 = true → Nat.Coprime N 5 := fun h => by
     dsimp only [no5] at h
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+    simp only [Bool.and_eq_true, Bool.not_eq_true', Nat.blt_eq] at h
+    have h5_not_stripped : 5 ∉ stripped := fun hs => by
+      have := hstripped_ge 5 hs; omega
     have h5_not_c : 5 ∉ chosen := fun hc => by
-      have := hv.has5_iff.mpr hc; rw [h.1] at this; cases this
+      have := hv.has5_iff.mpr hc; rw [h.1.1] at this; cases this
     have h5_not_r : 5 ∉ rest := by
       cases rest with
       | nil => simp
@@ -234,22 +330,25 @@ lemma mp_dfs_pruning_contra {N strippedCount starveNum starveDen : ℕ}
         have hlt : 5 < p := Nat.blt_eq.mp h.2
         exact not_mem_of_lt_head hv.rest_pw hlt
     exact mp_coprime_of_not_mem h_qpn (by decide) h5_not_stripped hv.cov h5_not_c h5_not_r
+  have hno7_cop : no7 = true → Nat.Coprime N 7 := fun h => by
+    dsimp only [no7] at h
+    simp only [Bool.and_eq_true, Bool.not_eq_true', Nat.blt_eq] at h
+    have h7_not_stripped : 7 ∉ stripped := fun hs => by
+      have := hstripped_ge 7 hs; omega
+    have h7_not_c : 7 ∉ chosen := fun hc => by
+      have := hv.has7_iff.mpr hc; rw [h.1.1] at this; cases this
+    have h7_not_r : 7 ∉ rest := by
+      cases rest with
+      | nil => simp
+      | cons p ps =>
+        have hlt : 7 < p := Nat.blt_eq.mp h.2
+        exact not_mem_of_lt_head hv.rest_pw hlt
+    exact mp_coprime_of_not_mem h_qpn (by decide) h7_not_stripped hv.cov h7_not_c h7_not_r
   rcases hpruned with hceil | hfloor | homega | hovf
-  · change cond has3 (isEulerCeilingExceeded true eNum eDen)
-      (cond no3 (isEulerCeilingExceeded false eNum eDen) false) = true at hceil
-    cases h3b : has3 with
-    | true =>
-      rw [h3b, cond_true, hv.eNum_eq, hv.eDen_eq] at hceil
-      exact euler_ceil_contra (has3 := true) h_qpn hv.chosen_nd hchosen_pf_full
-        (fun _ => h3_dvd h3b) (fun h => by cases h) hceil
-    | false =>
-      rw [h3b, cond_false] at hceil
-      cases hn3 : no3 with
-      | false => rw [hn3, cond_false] at hceil; cases hceil
-      | true =>
-        rw [hn3, cond_true, hv.eNum_eq, hv.eDen_eq] at hceil
-        exact euler_ceil_contra (has3 := false) h_qpn hv.chosen_nd hchosen_pf_full
-          (fun h => by cases h) (fun _ => hno3_cop hn3) hceil
+  · change isEulerCeilingExceeded5 has3 no3 no5 no7 has11 has19 eNum eDen = true at hceil
+    rw [hv.eNum_eq, hv.eDen_eq] at hceil
+    exact euler_ceil5_contra h_qpn hv.chosen_nd hchosen_pf_full
+      h3_dvd h11_dvd h19_dvd hno3_cop hno5_cop hno7_cop hceil
   · change Nat.ble (Nat.mul starveDen (Nat.mul uNum sufNum))
       (Nat.mul starveNum (Nat.mul uDen sufDen)) = true at hfloor
     simp only [Nat.ble_eq, nat_mul_eq] at hfloor
@@ -320,13 +419,14 @@ lemma mp_dfs_pruning_contra {N strippedCount starveNum starveDen : ℕ}
 
 lemma validMPState_exclude {N p : ℕ} {stripped : Finset ℕ}
     {ps : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 v3Fixed4 v7Fixed2 : Bool}
+    {has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen : ℕ}
-    (hv : ValidMPState N stripped (p :: ps) sufNum sufDen remLen chosen has3 has5 v3Fixed4 v7Fixed2
+    (hv : ValidMPState N stripped (p :: ps) sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
             count eNum eDen uNum uDen lNum lDen)
     (hp_not : p ∉ N.primeFactors \ stripped) :
     ValidMPState N stripped ps (Nat.div sufNum p) (Nat.div sufDen (Nat.sub p 1)) (Nat.sub remLen 1)
-      chosen has3 has5 v3Fixed4 v7Fixed2 count eNum eDen uNum uDen lNum lDen := by
+      chosen has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 count eNum eDen uNum uDen lNum lDen := by
   have hp_pr : p.Prime := hv.rest_pr p List.mem_cons_self
   have hp_pos : 0 < p := hp_pr.pos
   have hpm1_pos : 0 < p - 1 := by have := hp_pr.two_le; omega
@@ -346,6 +446,9 @@ lemma validMPState_exclude {N p : ℕ} {stripped : Finset ℕ}
         · exact Or.inr hps
     has3_iff := hv.has3_iff
     has5_iff := hv.has5_iff
+    has7_iff := hv.has7_iff
+    has11_iff := hv.has11_iff
+    has19_iff := hv.has19_iff
     v3_spec := hv.v3_spec
     v7_spec := hv.v7_spec
     v3f_has3 := hv.v3f_has3
@@ -372,13 +475,18 @@ lemma validMPState_exclude {N p : ℕ} {stripped : Finset ℕ}
 
 lemma validMPState_include_gen {N p uP uQ lP lQ : ℕ} {stripped : Finset ℕ}
     {ps : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 v3Fixed4 v7Fixed2 has3' has5' v3Fixed4' v7Fixed2' : Bool}
+    {has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool}
+    {has3' has5' has7' has11' has19' v3Fixed4' v7Fixed2' : Bool}
     {count eNum eDen uNum uDen lNum lDen : ℕ}
-    (hv : ValidMPState N stripped (p :: ps) sufNum sufDen remLen chosen has3 has5 v3Fixed4 v7Fixed2
+    (hv : ValidMPState N stripped (p :: ps) sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
             count eNum eDen uNum uDen lNum lDen)
     (hp_in : p ∈ N.primeFactors \ stripped)
     (hhas3' : has3' = true ↔ 3 ∈ p :: chosen)
     (hhas5' : has5' = true ↔ 5 ∈ p :: chosen)
+    (hhas7' : has7' = true ↔ 7 ∈ p :: chosen)
+    (hhas11' : has11' = true ↔ 11 ∈ p :: chosen)
+    (hhas19' : has19' = true ↔ 19 ∈ p :: chosen)
     (hv3' : 3 ∈ p :: chosen → (v3Fixed4' = true → N.factorization 3 = 4) ∧
                               (v3Fixed4' = false → 12 ≤ N.factorization 3))
     (hv7' : 7 ∈ p :: chosen → has3' = false → (v7Fixed2' = true → N.factorization 7 = 2) ∧
@@ -390,7 +498,7 @@ lemma validMPState_include_gen {N p uP uQ lP lQ : ℕ} {stripped : Finset ℕ}
     (hlQ_pos : 0 < lQ)
     (hl_step : lP * p ^ N.factorization p ≤ lQ * sigma (p ^ N.factorization p)) :
     ValidMPState N stripped ps (Nat.div sufNum p) (Nat.div sufDen (Nat.sub p 1)) (Nat.sub remLen 1)
-      (p :: chosen) has3' has5' v3Fixed4' v7Fixed2'
+      (p :: chosen) has3' has5' has7' has11' has19' v3Fixed4' v7Fixed2'
       (Nat.add count 1) (Nat.mul eNum p) (Nat.mul eDen (Nat.sub p 1))
       (Nat.mul uNum uP) (Nat.mul uDen uQ) (Nat.mul lNum lP) (Nat.mul lDen lQ) := by
   have hp_pr : p.Prime := hv.rest_pr p List.mem_cons_self
@@ -430,6 +538,9 @@ lemma validMPState_include_gen {N p uP uQ lP lQ : ℕ} {stripped : Finset ℕ}
         · exact Or.inr hps
     has3_iff := hhas3'
     has5_iff := hhas5'
+    has7_iff := hhas7'
+    has11_iff := hhas11'
+    has19_iff := hhas19'
     v3_spec := hv3'
     v7_spec := hv7'
     v3f_has3 := hv3f'

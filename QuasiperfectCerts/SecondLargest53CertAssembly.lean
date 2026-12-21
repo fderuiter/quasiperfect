@@ -59,11 +59,11 @@ noncomputable def secondLargest53ShardCerts : Nat → BTree SecondLargestSubsetC
 theorem secondLargest53Pool_ok : checkOddPrimePool 53 secondLargest53Primes = true := rfl
 
 theorem secondLargest53Skel_ok :
-    checkSecondLargestSkeleton secondLargest53Primes 4 secondLargest53Specs = true := rfl
+    checkSecondLargestSkeleton 97 192 97 secondLargest53Primes 4 secondLargest53Specs = true := rfl
 
 theorem secondLargest53Shards_ok :
     ∀ sp ∈ secondLargest53Specs,
-      checkSecondLargestShard 14 sp.state (secondLargest53ShardCerts sp.shardId) = true := by
+      checkSecondLargestShard 97 192 97 14 sp.state (secondLargest53ShardCerts sp.shardId) = true := by
   intro sp hsp
   dsimp only [secondLargest53Specs] at hsp
   cases hsp with
