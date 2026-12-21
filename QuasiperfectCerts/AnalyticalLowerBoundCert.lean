@@ -21,27 +21,25 @@ open UALBF.QPN.Div3Omega8.Div3Omega8Cert
 /-- Abundancy-coupled analytical lower bound for `3 ∣ N ∧ ¬(5 ∣ N)`. -/
 theorem qpn_lower_bound_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
-    526606562343401118387025142497 ≤ N :=
+    1120715823281223115632126515625 ≤ N :=
   qpn_lower_bound_div_3_not_div_5_of_omega h_qpn h3 h5
     (qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5)
 
 /-- Abundancy-coupled analytical lower bound for any 3-divisible quasiperfect number `N`:
-    `N ≥ 438230450300573095642961227460` (`> 4.3823 × 10^29`), coupling the proven Layer 2
+    `N ≥ 1120715823281223115632126515625` (`> 1.1207 × 10^30`), coupling the proven Layer 2
     Euler ceiling `qpn_totient_bound_div_3`, `val_3_mod_12`, the `p ≡ 1 (mod 24)` and
     `p ≡ 1 (mod 15)` valuation floors, all 70 certified floors in `improvedPrimeFloorTable`,
     and `qpn_div_3_not_div_5_omega_ge_8` across four exhaustive subcases. -/
 @[ualbf_core_theorem]
 theorem qpn_lower_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
-    438230450300573095642961227460 ≤ N := by
+    1120715823281223115632126515625 ≤ N := by
   by_cases h5 : 5 ∣ N
   · by_cases h17 : 17 ∣ N
-    · have h := qpn_lower_bound_div_3_5_17 h_qpn h3 h5 h17
-      omega
+    · exact qpn_lower_bound_div_3_5_17 h_qpn h3 h5 h17
     · by_cases h23 : 23 ∣ N
       · exact qpn_lower_bound_div_3_5_23 h_qpn h3 h5 h23
       · exact qpn_lower_bound_div_3_5_not_17_23 h_qpn h3 h5 h17 h23
-  · have h := qpn_lower_bound_div_3_not_div_5 h_qpn h3 h5
-    omega
+  · exact qpn_lower_bound_div_3_not_div_5 h_qpn h3 h5
 
 /-- Abundancy-coupled analytical lower bound for any quasiperfect number with
     `gcd(N, 3) = 1` and `5 ∣ N`:
@@ -70,14 +68,14 @@ theorem qpn_lower_bound_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     omega
 
 /-- Unconditional abundancy-coupled analytical lower bound for every quasiperfect number `N`:
-    `N ≥ 438230450300573095642961227460` (`> 4.3823 × 10^29`), combining all 70 certified
+    `N ≥ 1120715823281223115632126515625` (`> 1.1207 × 10^30`), combining all 70 certified
     valuation floors, the `p ≡ 1 (mod 24)` (`v_p ≥ 8`) and `p ≡ 1 (mod 15)` (`v_p ≥ 6`)
     exponent floors, dual upper-Euler Lagrangian minimization, `v_3` (`val_3_mod_12`)
     splitting, Subcase 1b prime splitting, LPF coupling (`exists_two_primes_dvd_ge_53_97`),
     and Euler-product abundancy (`E(N) > 2`). -/
 @[ualbf_core_theorem]
 theorem qpn_lower_bound_unconditional {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    438230450300573095642961227460 ≤ N := by
+    1120715823281223115632126515625 ≤ N := by
   by_cases h3 : 3 ∣ N
   · exact qpn_lower_bound_div_3 h_qpn h3
   · have h_cop3 : N.gcd 3 = 1 :=
