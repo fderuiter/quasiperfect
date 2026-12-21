@@ -524,7 +524,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [detect-changes, frontend-static]
-    if: needs.detect-changes.outputs.frontend_full == 'true'
+    if: always() && !cancelled() && needs.detect-changes.result == 'success' && needs.frontend-static.result == 'success' && needs.detect-changes.outputs.frontend_full == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -618,7 +618,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [detect-changes, lean-certs]
-    if: needs.detect-changes.outputs.paper == 'true'
+    if: always() && !cancelled() && needs.detect-changes.result == 'success' && needs.lean-certs.result == 'success' && needs.detect-changes.outputs.paper == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1002,7 +1002,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [paper, publication-gate]
-    if: github.event_name != 'pull_request'
+    if: always() && !cancelled() && github.event_name != 'pull_request' && needs.paper.result == 'success' && needs.publication-gate.result == 'success'
     permissions:
       contents: read
       attestations: write
@@ -1026,7 +1026,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [frontend-static, publication-gate]
-    if: github.event_name != 'pull_request'
+    if: always() && !cancelled() && github.event_name != 'pull_request' && needs.frontend-static.result == 'success' && needs.publication-gate.result == 'success'
     permissions:
       contents: read
       attestations: write
