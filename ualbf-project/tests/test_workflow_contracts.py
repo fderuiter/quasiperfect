@@ -164,6 +164,9 @@ def _eval_gha_expr(expr: str, context: dict[str, Any]) -> Any:
             right = _eval_gha_expr(cmp_parts[1], context)
             return (left == right) if op == "==" else (left != right)
 
+    if expr.startswith("!"):
+        return not _is_gha_truthy(_eval_gha_expr(expr[1:], context))
+
     if expr.startswith("format(") and expr.endswith(")"):
         inner = expr[len("format(") : -1]
         args = [_eval_gha_expr(arg, context) for arg in _split_top_level(inner, ",")]
@@ -175,8 +178,17 @@ def _eval_gha_expr(expr: str, context: dict[str, Any]) -> Any:
     if len(expr) >= 2 and expr[0] == "'" and expr[-1] == "'":
         return expr[1:-1]
 
+    lowered = expr.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+
     if expr in context:
         return context[expr]
+
+    if lowered in context:
+        return context[lowered]
 
     raise AssertionError(f"Unsupported GitHub Actions expression token: {expr!r}")
 
@@ -1624,7 +1636,11 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     # frontend-full reuses static-site artifact with checksum verification and zero duplicate site/ builds
     fe_full_block = content[fe_full_idx:paper_idx]
     assert "needs: [detect-changes, frontend-static]" in fe_full_block
-    assert "if: needs.detect-changes.outputs.frontend_full == 'true'" in fe_full_block
+    assert (
+        "if: always() && !cancelled() && needs.detect-changes.result == 'success' "
+        "&& needs.frontend-static.result == 'success' "
+        "&& needs.detect-changes.outputs.frontend_full == 'true'"
+    ) in fe_full_block
     assert "name: static-site" in fe_full_block
     assert "sha256sum -c --quiet ../site.sha256" in fe_full_block
     assert "SITE_DIST_DIR: ${{ runner.temp }}/static-site/dist" in fe_full_block
@@ -1638,7 +1654,11 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     # paper job runs check-paper + validate_paper.py + latex-action + parse_latex_log.py and uploads compiled-paper
     paper_block = content[paper_idx:gate_idx]
     assert "needs: [detect-changes, lean-certs]" in paper_block
-    assert "if: needs.detect-changes.outputs.paper == 'true'" in paper_block
+    assert (
+        "if: always() && !cancelled() && needs.detect-changes.result == 'success' "
+        "&& needs.lean-certs.result == 'success' "
+        "&& needs.detect-changes.outputs.paper == 'true'"
+    ) in paper_block
     assert "uses: ./.github/actions/setup-python" in paper_block
     assert "make check-paper" in paper_block
     assert "python3 scripts/validate_paper.py" in paper_block
@@ -1692,8 +1712,11 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     assert "paper" in attest_needs
     assert "publication-gate" in attest_needs
     assert "ci-gate" not in attest_needs
-    assert "if: github.event_name != 'pull_request'" in attest_block
-    assert "always(" not in str(attest_job.get("if", ""))
+    assert (
+        "if: always() && !cancelled() && github.event_name != 'pull_request' "
+        "&& needs.paper.result == 'success' "
+        "&& needs.publication-gate.result == 'success'"
+    ) in attest_block
     attest_perm_match = re.search(
         r"^    permissions:\n((?:      [^\n]+\n)+)", attest_block, flags=re.MULTILINE
     )
@@ -1725,8 +1748,11 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     assert "frontend-static" in attest_site_needs
     assert "publication-gate" in attest_site_needs
     assert "ci-gate" not in attest_site_needs
-    assert "if: github.event_name != 'pull_request'" in attest_site_block
-    assert "always(" not in str(attest_site_job.get("if", ""))
+    assert (
+        "if: always() && !cancelled() && github.event_name != 'pull_request' "
+        "&& needs.frontend-static.result == 'success' "
+        "&& needs.publication-gate.result == 'success'"
+    ) in attest_site_block
     site_perm_match = re.search(
         r"^    permissions:\n((?:      [^\n]+\n)+)",
         attest_site_block,
@@ -3506,4 +3532,332 @@ def test_contract_tested_configs_and_docs_route_to_python_ci() -> None:
         assert result.flags.python is True, (
             f"{rel_path} must enable the python CI job so workflow contract tests run, "
             f"got {result.flags}"
+        )
+
+
+_STATUS_CHECK_FUNC_RE = re.compile(
+    r"\b(?:always|success|failure|cancelled)\s*\(\s*\)",
+    re.IGNORECASE,
+)
+
+
+def _normalize_job_needs(job_cfg: dict[Any, Any]) -> list[str]:
+    """Normalize a GitHub Actions job `needs:` field into a list of job IDs."""
+    raw_needs = job_cfg.get("needs")
+    if raw_needs is None:
+        return []
+    if isinstance(raw_needs, str):
+        return [raw_needs]
+    if isinstance(raw_needs, list):
+        return [str(dep) for dep in raw_needs]
+    raise AssertionError(f"Unexpected `needs` value: {raw_needs!r}")
+
+
+def _toposort_workflow_jobs(
+    jobs: dict[str, dict[Any, Any]],
+) -> tuple[list[str], dict[str, list[str]], dict[str, set[str]]]:
+    """Return topological order, direct needs, and transitive ancestor sets for a workflow DAG."""
+    direct_needs: dict[str, list[str]] = {}
+    for job_id, job_cfg in jobs.items():
+        deps = _normalize_job_needs(job_cfg)
+        for dep in deps:
+            assert dep in jobs, f"Job {job_id!r} references unknown dependency {dep!r}"
+        direct_needs[job_id] = deps
+
+    order: list[str] = []
+    state: dict[str, int] = {}  # 0/absent=unvisited, 1=visiting, 2=visited
+
+    def _visit(node: str) -> None:
+        node_state = state.get(node, 0)
+        if node_state == 2:
+            return
+        if node_state == 1:
+            raise AssertionError(f"Cycle detected in workflow job DAG at {node!r}")
+        state[node] = 1
+        for dep in direct_needs[node]:
+            _visit(dep)
+        state[node] = 2
+        order.append(node)
+
+    for job_id in jobs:
+        _visit(job_id)
+
+    ancestors: dict[str, set[str]] = {}
+    for job_id in order:
+        anc: set[str] = set()
+        for dep in direct_needs[job_id]:
+            anc.add(dep)
+            anc.update(ancestors[dep])
+        ancestors[job_id] = anc
+
+    return order, direct_needs, ancestors
+
+
+def _simulate_workflow_dag(
+    workflow_doc: dict[Any, Any],
+    *,
+    event_name: str,
+    job_outputs: dict[str, dict[str, str]] | None = None,
+    injected_results: dict[str, str] | None = None,
+    workflow_cancelled: bool = False,
+    run_gate_scripts: bool = True,
+) -> dict[str, str]:
+    """Simulate GitHub Actions job evaluation with transitive-skip propagation.
+
+    Models GitHub Actions job-level `if:` semantics:
+    - Omitted `if:` defaults to `success()`.
+    - Any `if:` without a status check function (`always()`, `success()`, `failure()`,
+      `cancelled()`) is implicitly wrapped as `success() && (<expr>)`.
+    - `success()` is True iff the workflow is not cancelled and every transitive
+      ancestor in the `needs` DAG ended with `result == 'success'`.
+    - When `run_gate_scripts` is True, `ci-gate` and `publication-gate` execute their
+      embedded bash scripts from the workflow YAML to verify fail-closed gate verdicts.
+    """
+    raw_jobs = workflow_doc.get("jobs")
+    assert isinstance(raw_jobs, dict) and raw_jobs
+    jobs: dict[str, dict[Any, Any]] = {
+        str(job_id): job_cfg for job_id, job_cfg in raw_jobs.items()
+    }
+    order, direct_needs, ancestors = _toposort_workflow_jobs(jobs)
+
+    outputs_by_job = job_outputs or {}
+    injected = injected_results or {}
+    results: dict[str, str] = {}
+
+    for job_id in order:
+        job_cfg = jobs[job_id]
+        raw_if = job_cfg.get("if")
+
+        anc_results = {results[anc] for anc in ancestors[job_id]}
+        is_success = (not workflow_cancelled) and all(
+            results[anc] == "success" for anc in ancestors[job_id]
+        )
+        is_failure = "failure" in anc_results
+        is_cancelled = workflow_cancelled
+
+        context: dict[str, Any] = {
+            "github.event_name": event_name,
+            "always()": True,
+            "success()": is_success,
+            "failure()": is_failure,
+            "cancelled()": is_cancelled,
+        }
+        for dep in direct_needs[job_id]:
+            context[f"needs.{dep}.result"] = results[dep]
+            for out_key, out_val in outputs_by_job.get(dep, {}).items():
+                context[f"needs.{dep}.outputs.{out_key}"] = out_val
+
+        if raw_if is None:
+            should_run = is_success
+        elif isinstance(raw_if, bool):
+            should_run = raw_if
+        elif isinstance(raw_if, str):
+            expr = raw_if.strip()
+            if expr.startswith("${{") and expr.endswith("}}"):
+                expr = expr[3:-2].strip()
+            if not _STATUS_CHECK_FUNC_RE.search(_strip_single_quoted_strings(expr)):
+                expr = f"success() && ({expr})"
+            should_run = _is_gha_truthy(_eval_gha_expr(expr, context))
+        else:
+            raise AssertionError(f"Unsupported `if:` value on {job_id!r}: {raw_if!r}")
+
+        if not should_run:
+            results[job_id] = "skipped"
+            continue
+
+        if job_id in injected:
+            results[job_id] = injected[job_id]
+            continue
+
+        if run_gate_scripts and job_id in {"ci-gate", "publication-gate"}:
+            steps = job_cfg.get("steps")
+            assert isinstance(steps, list) and steps
+            gate_step = steps[0]
+            assert isinstance(gate_step, dict)
+            script = gate_step.get("run")
+            step_env_cfg = gate_step.get("env")
+            assert isinstance(script, str) and isinstance(step_env_cfg, dict)
+
+            resolved_env: dict[str, str] = {"PATH": "/usr/bin:/bin"}
+            for env_key, env_val in step_env_cfg.items():
+                val_str = str(env_val)
+
+                def _subst(
+                    match: re.Match[str],
+                    _ctx: dict[str, Any] = context,
+                ) -> str:
+                    evaluated = _eval_gha_expr(match.group(1), _ctx)
+                    return "" if evaluated is None else str(evaluated)
+
+                resolved_env[str(env_key)] = GHA_EXPR_RE.sub(_subst, val_str)
+
+            proc = subprocess.run(
+                ["bash", "-c", script],
+                env=resolved_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            results[job_id] = "success" if proc.returncode == 0 else "failure"
+            continue
+
+        results[job_id] = "success"
+
+    return results
+
+
+def _flags_to_detect_outputs(flags: classify_ci_paths.PipelineFlags) -> dict[str, str]:
+    """Convert a PipelineFlags profile into `detect-changes` GitHub Actions outputs."""
+    return {
+        "core": "true" if flags.core else "false",
+        "lean_core": "true" if flags.lean_core else "false",
+        "lean_certs": "true" if flags.lean_certs else "false",
+        "python": "true" if flags.python else "false",
+        "paper": "true" if flags.paper else "false",
+        "frontend_lint": "true" if flags.frontend_lint else "false",
+        "frontend_static": "true" if flags.frontend_static else "false",
+        "frontend_full": "true" if flags.frontend_full else "false",
+    }
+
+
+def test_ci_workflow_dag_transitive_skip_simulation() -> None:
+    """Simulate ci.yml DAG across all 13 ROUTING_RULES profiles and fault-injection cases."""
+    # 1. Self-check: verify the simulator reproduces GitHub Actions transitive-skip semantics
+    # when a downstream job omits `always()` while a transitive ancestor skips.
+    synthetic_unguarded_doc: dict[str, Any] = {
+        "jobs": {
+            "root": {},
+            "optional": {"needs": ["root"], "if": "false"},
+            "mid": {
+                "needs": ["root", "optional"],
+                "if": "always() && !cancelled() && needs.root.result == 'success'",
+            },
+            "downstream-unguarded": {
+                "needs": ["mid"],
+                "if": "github.event_name != 'pull_request'",
+            },
+            "downstream-guarded": {
+                "needs": ["mid"],
+                "if": "always() && !cancelled() && github.event_name != 'pull_request' && needs.mid.result == 'success'",
+            },
+        }
+    }
+    synthetic_results = _simulate_workflow_dag(
+        synthetic_unguarded_doc,
+        event_name="push",
+        run_gate_scripts=False,
+    )
+    assert synthetic_results["optional"] == "skipped"
+    assert synthetic_results["mid"] == "success"
+    assert synthetic_results["downstream-unguarded"] == "skipped"
+    assert synthetic_results["downstream-guarded"] == "success"
+
+    # 2. Load real ci.yml and simulate every ROUTING_RULES profile on pull_request and push.
+    ci_doc = _load_workflow_yaml(WORKFLOWS_DIR / "ci.yml")
+    assert len(classify_ci_paths.ROUTING_RULES) == 13
+
+    for rule in classify_ci_paths.ROUTING_RULES:
+        detect_outputs = _flags_to_detect_outputs(rule.flags)
+        for event_name in ("pull_request", "push"):
+            sim = _simulate_workflow_dag(
+                ci_doc,
+                event_name=event_name,
+                job_outputs={"detect-changes": detect_outputs},
+                run_gate_scripts=True,
+            )
+
+            # Zero gate deadlocks across all 13 profiles on both pull_request and push.
+            assert sim["ci-gate"] == "success", (
+                f"ci-gate failed for profile {rule.name!r} on {event_name}: {sim}"
+            )
+            assert sim["publication-gate"] == "success", (
+                f"publication-gate failed for profile {rule.name!r} on {event_name}: {sim}"
+            )
+
+            # Required downstream jobs run whenever their routing flags request them.
+            expected_frontend_full = (
+                "success" if rule.flags.frontend_full else "skipped"
+            )
+            expected_paper = "success" if rule.flags.paper else "skipped"
+            assert sim["frontend-full"] == expected_frontend_full, (
+                f"frontend-full mismatch for {rule.name!r} on {event_name}: {sim}"
+            )
+            assert sim["paper"] == expected_paper, (
+                f"paper mismatch for {rule.name!r} on {event_name}: {sim}"
+            )
+
+            # Attestations run whenever their producer succeeds on push, and always skip on PR.
+            if event_name == "pull_request":
+                assert sim["attest-paper"] == "skipped", (
+                    f"attest-paper must skip on pull_request for {rule.name!r}: {sim}"
+                )
+                assert sim["attest-site"] == "skipped", (
+                    f"attest-site must skip on pull_request for {rule.name!r}: {sim}"
+                )
+            else:
+                expected_attest_paper = (
+                    "success" if sim["paper"] == "success" else "skipped"
+                )
+                expected_attest_site = (
+                    "success" if sim["frontend-static"] == "success" else "skipped"
+                )
+                assert sim["attest-paper"] == expected_attest_paper, (
+                    f"attest-paper mismatch for {rule.name!r} on push: {sim}"
+                )
+                assert sim["attest-site"] == expected_attest_site, (
+                    f"attest-site mismatch for {rule.name!r} on push: {sim}"
+                )
+
+    # 3. Fault-injection: injecting failure, cancelled, or skipped into any direct upstream
+    # dependency must cause frontend-full, paper, attest-paper, and attest-site to skip.
+    full_outputs = _flags_to_detect_outputs(classify_ci_paths.FULL_FLAGS)
+    direct_dep_targets: dict[str, tuple[str, ...]] = {
+        "frontend-full": ("detect-changes", "frontend-static"),
+        "paper": ("detect-changes", "lean-certs"),
+        "attest-paper": ("paper", "publication-gate"),
+        "attest-site": ("frontend-static", "publication-gate"),
+    }
+    for target_job, direct_deps in direct_dep_targets.items():
+        for dep in direct_deps:
+            for fault in ("failure", "cancelled", "skipped"):
+                injected: dict[str, str] = {dep: fault}
+                # When faulting a producer of an attestation job, force publication-gate
+                # to succeed as well so we specifically verify the direct producer guard.
+                if (
+                    target_job in {"attest-paper", "attest-site"}
+                    and dep != "publication-gate"
+                ):
+                    injected["publication-gate"] = "success"
+                sim = _simulate_workflow_dag(
+                    ci_doc,
+                    event_name="push",
+                    job_outputs={"detect-changes": full_outputs},
+                    injected_results=injected,
+                    run_gate_scripts=True,
+                )
+                assert sim[target_job] == "skipped", (
+                    f"{target_job} must skip when direct dependency {dep!r} ends with "
+                    f"{fault!r}, got {sim[target_job]!r} (full results: {sim})"
+                )
+
+    # 4. Cancellation fault-injection: workflow cancellation skips all guarded jobs.
+    cancelled_sim = _simulate_workflow_dag(
+        ci_doc,
+        event_name="push",
+        job_outputs={"detect-changes": full_outputs},
+        workflow_cancelled=True,
+        run_gate_scripts=True,
+    )
+    for guarded_job in (
+        "lean-certs",
+        "frontend-static",
+        "frontend-full",
+        "paper",
+        "ci-gate",
+        "publication-gate",
+        "attest-paper",
+        "attest-site",
+    ):
+        assert cancelled_sim[guarded_job] == "skipped", (
+            f"{guarded_job} must skip when workflow is cancelled: {cancelled_sim}"
         )
