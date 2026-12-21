@@ -1525,12 +1525,12 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         "ruff check .",
         "mypy .",
         "scripts/check_readme_humanization.py",
+        "ualbf-project/scripts/check_lean_fmt.sh",
+        "ualbf-project/scripts/check-code-quality.sh",
         "markdownlint-cli2",
     ):
         assert expected_check in lint_block
-    # Publication-critical Lean/paper checks live in lean-core/lean-certs and paper jobs, not lint
-    assert "check_lean_fmt.sh" not in lint_block
-    assert "check-code-quality.sh" not in lint_block
+    # Paper/site/literal checks live in dedicated jobs, not lint
     assert "scripts/validate_paper.py" not in lint_block
     assert "check_literals.py" not in lint_block
     assert "capture-readme-assets.ts" not in lint_block
@@ -1558,26 +1558,27 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "npm run lint" in fe_lint_block
     assert "npm run typecheck" in fe_lint_block
 
-    # lean-core builds core libraries + standalone executables, runs fmt/quality/smoke-tests/ExportManifest tests
+    # lean-core builds core libraries + standalone executables, runs smoke-tests, ExportManifest tests, and --core-only MetaM gate
     lean_core_block = content[lean_core_idx:lean_certs_idx]
     assert "needs: [detect-changes]" in lean_core_block
     assert "needs.detect-changes.outputs.lean_core == 'true'" in lean_core_block
-    assert "ualbf-project/scripts/check_lean_fmt.sh" in lean_core_block
-    assert "ualbf-project/scripts/check-code-quality.sh" in lean_core_block
+    assert "check_lean_fmt.sh" not in lean_core_block
+    assert "check-code-quality.sh" not in lean_core_block
     assert "uses: ./.github/actions/setup-lean" in lean_core_block
     assert "lake build NumberTheory Quasiperfect Search" in lean_core_block
     assert "lake build export-manifest zsqrt2-hunter cert-emitter" in lean_core_block
-    assert (
-        "lake env lean -DwarningAsError=true Search/ExportManifest/Tests.lean"
-        in lean_core_block
-    )
+    tests_cmd = "lake env lean -DwarningAsError=true Search/ExportManifest/Tests.lean"
+    core_only_cmd = "lake exe export-manifest --core-only"
+    assert tests_cmd in lean_core_block
+    assert core_only_cmd in lean_core_block
+    assert lean_core_block.index(tests_cmd) < lean_core_block.index(core_only_cmd)
 
     # lean-certs verifies QuasiperfectCerts, runs full pure-kernel MetaM export-manifest gate, and uploads lean-manifest
     lean_certs_block = content[lean_certs_idx:fe_static_idx]
     assert "needs: [detect-changes, lean-core]" in lean_certs_block
     assert "needs.detect-changes.outputs.lean_certs == 'true'" in lean_certs_block
-    assert "ualbf-project/scripts/check_lean_fmt.sh" in lean_certs_block
-    assert "ualbf-project/scripts/check-code-quality.sh" in lean_certs_block
+    assert "check_lean_fmt.sh" not in lean_certs_block
+    assert "check-code-quality.sh" not in lean_certs_block
     assert "uses: ./.github/actions/setup-lean" in lean_certs_block
     assert (
         "lake build NumberTheory Quasiperfect QuasiperfectCerts Search"
@@ -3053,10 +3054,21 @@ def test_setup_lean_action_disables_github_cache_by_default() -> None:
 
 
 def test_lean_build_cache_step_contract_across_workflows() -> None:
-    """Verify ci.yml, pages.yml, and readme-maintenance.yml cache only .lake/build via SHA-pinned actions/cache."""
+    """Verify ci.yml two-tier disjoint caching and pages.yml/readme-maintenance.yml .lake/build caching via SHA-pinned actions/cache."""
+    toolchain_hash = (
+        "${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}"
+    )
+    core_hash = (
+        "${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', "
+        "'Quasiperfect.lean', 'Quasiperfect/**/*.lean', "
+        "'Search.lean', 'Search/**/*.lean') }}"
+    )
+    certs_hash = (
+        "${{ hashFiles('QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean') }}"
+    )
+
     expected_full_prefix = (
-        "lean-build-${{ runner.os }}-${{ runner.arch }}-"
-        "${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-"
+        f"lean-build-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{toolchain_hash}-"
     )
     expected_full_key = (
         expected_full_prefix
@@ -3066,30 +3078,22 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
         "'Search.lean', 'Search/**/*.lean') }}"
     )
     expected_core_prefix = (
-        "lean-core-${{ runner.os }}-${{ runner.arch }}-"
-        "${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-"
+        f"lean-core-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{toolchain_hash}-"
     )
-    expected_core_key = (
-        expected_core_prefix
-        + "${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', "
-        "'Quasiperfect.lean', 'Quasiperfect/**/*.lean', "
-        "'Search.lean', 'Search/**/*.lean') }}"
+    expected_core_key = expected_core_prefix + core_hash
+    expected_certs_toolchain_prefix = (
+        f"lean-certs-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{toolchain_hash}-"
     )
+    expected_certs_core_prefix = f"{expected_certs_toolchain_prefix}{core_hash}-"
+    expected_certs_key = f"{expected_certs_core_prefix}{certs_hash}"
 
-    workflow_targets = [
+    single_cache_targets = [
         (
             "ci.yml",
             "lean-core",
             False,
             expected_core_key,
-            [expected_core_prefix, expected_full_prefix],
-        ),
-        (
-            "ci.yml",
-            "lean-certs",
-            False,
-            expected_full_key,
-            [expected_full_prefix, expected_core_prefix],
+            [expected_core_prefix],
         ),
         ("pages.yml", "build", True, expected_full_key, [expected_full_prefix]),
         (
@@ -3107,7 +3111,7 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
         require_dispatch_gate,
         expected_key,
         expected_restore_keys,
-    ) in workflow_targets:
+    ) in single_cache_targets:
         doc = _load_workflow_yaml(WORKFLOWS_DIR / workflow_name)
         jobs = doc.get("jobs")
         assert isinstance(jobs, dict)
@@ -3175,6 +3179,87 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
             assert cache_step.get("if") == "github.event_name == 'workflow_dispatch'", (
                 f"{workflow_name}.{job_id}: .lake/build cache step must be gated on workflow_dispatch"
             )
+
+    # Verify ci.yml lean-certs uses two-tier disjoint caching:
+    # 1) actions/cache/restore for exact lean-core- .lake/build
+    # 2) actions/cache scoped exclusively to QuasiperfectCerts* artifacts
+    ci_doc = _load_workflow_yaml(WORKFLOWS_DIR / "ci.yml")
+    lean_certs_steps = ci_doc["jobs"]["lean-certs"]["steps"]
+    setup_indices = [
+        idx
+        for idx, step in enumerate(lean_certs_steps)
+        if isinstance(step, dict) and step.get("uses") == "./.github/actions/setup-lean"
+    ]
+    assert len(setup_indices) == 1
+    setup_idx = setup_indices[0]
+
+    restore_indices = [
+        idx
+        for idx, step in enumerate(lean_certs_steps)
+        if isinstance(step, dict)
+        and isinstance(step.get("uses"), str)
+        and step["uses"].startswith("actions/cache/restore@")
+    ]
+    assert len(restore_indices) == 1, (
+        "ci.yml.lean-certs: expected exactly one actions/cache/restore step for lean-core"
+    )
+    restore_idx = restore_indices[0]
+
+    certs_cache_indices = [
+        idx
+        for idx, step in enumerate(lean_certs_steps)
+        if isinstance(step, dict)
+        and isinstance(step.get("uses"), str)
+        and step["uses"].startswith("actions/cache@")
+    ]
+    assert len(certs_cache_indices) == 1, (
+        "ci.yml.lean-certs: expected exactly one actions/cache step for QuasiperfectCerts"
+    )
+    certs_cache_idx = certs_cache_indices[0]
+
+    build_indices = [
+        idx
+        for idx, step in enumerate(lean_certs_steps)
+        if isinstance(step, dict)
+        and isinstance(step.get("run"), str)
+        and "lake build " in step["run"]
+    ]
+    assert build_indices
+    first_build_idx = build_indices[0]
+
+    assert setup_idx < restore_idx < certs_cache_idx < first_build_idx, (
+        "ci.yml.lean-certs: must restore lean-core before overlaying lean-certs cache and running lake build"
+    )
+
+    restore_step = lean_certs_steps[restore_idx]
+    assert re.fullmatch(r"actions/cache/restore@[0-9a-f]{40}", restore_step["uses"]), (
+        "ci.yml.lean-certs: actions/cache/restore must be pinned to a 40-char SHA"
+    )
+    restore_with = restore_step["with"]
+    assert restore_with["path"] == ".lake/build"
+    assert restore_with["key"] == expected_core_key
+    assert [
+        line.strip()
+        for line in restore_with["restore-keys"].splitlines()
+        if line.strip()
+    ] == [expected_core_prefix]
+
+    certs_cache_step = lean_certs_steps[certs_cache_idx]
+    assert re.fullmatch(r"actions/cache@[0-9a-f]{40}", certs_cache_step["uses"]), (
+        "ci.yml.lean-certs: actions/cache must be pinned to a 40-char SHA"
+    )
+    certs_with = certs_cache_step["with"]
+    certs_paths = [
+        line.strip() for line in certs_with["path"].splitlines() if line.strip()
+    ]
+    assert certs_paths == [
+        ".lake/build/lib/lean/QuasiperfectCerts*",
+        ".lake/build/ir/QuasiperfectCerts*",
+    ]
+    assert certs_with["key"] == expected_certs_key
+    assert [
+        line.strip() for line in certs_with["restore-keys"].splitlines() if line.strip()
+    ] == [expected_certs_core_prefix, expected_certs_toolchain_prefix]
 
 
 def _extract_lake_build_targets(text: str) -> list[str]:
@@ -3754,7 +3839,7 @@ def test_ci_workflow_dag_transitive_skip_simulation() -> None:
 
     # 2. Load real ci.yml and simulate every ROUTING_RULES profile on pull_request and push.
     ci_doc = _load_workflow_yaml(WORKFLOWS_DIR / "ci.yml")
-    assert len(classify_ci_paths.ROUTING_RULES) == 13
+    assert len(classify_ci_paths.ROUTING_RULES) == 14
 
     for rule in classify_ci_paths.ROUTING_RULES:
         detect_outputs = _flags_to_detect_outputs(rule.flags)
@@ -3766,7 +3851,7 @@ def test_ci_workflow_dag_transitive_skip_simulation() -> None:
                 run_gate_scripts=True,
             )
 
-            # Zero gate deadlocks across all 13 profiles on both pull_request and push.
+            # Zero gate deadlocks across all 14 profiles on both pull_request and push.
             assert sim["ci-gate"] == "success", (
                 f"ci-gate failed for profile {rule.name!r} on {event_name}: {sim}"
             )

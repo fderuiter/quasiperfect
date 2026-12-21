@@ -84,12 +84,22 @@ def findMissingOleans (mods : Array Name) : IO (Array Name) := do
       missing := missing.push modName
   return missing
 
-private def parseOutputPath (args : List String) : Except String (Option System.FilePath) :=
+inductive CliMode where
+  | full (outPath : Option System.FilePath)
+  | coreOnly
+  deriving BEq, Repr
+
+def parseCliArgs (args : List String) : Except String CliMode :=
   match args with
-  | [] => .ok none
-  | ["--output", p] => .ok (some p)
-  | ["-o", p] => .ok (some p)
-  | _ => .error "Usage: export-manifest [--output <path>]"
+  | [] => .ok (.full none)
+  | ["--output", p] => .ok (.full (some p))
+  | ["-o", p] => .ok (.full (some p))
+  | ["--core-only"] => .ok .coreOnly
+  | _ =>
+    if args.contains "--core-only" && (args.contains "--output" || args.contains "-o") then
+      .error "ERROR: --core-only cannot be combined with --output/-o (core-only mode never writes a manifest)."
+    else
+      .error "Usage: export-manifest [--core-only | --output <path>]"
 
 private def checkModuleLayerImports (modName : Name) (target : String)
     (imports : Array Import) : Array LayerViolation := Id.run do
@@ -108,21 +118,26 @@ private def checkModuleLayerImports (modName : Name) (target : String)
   return viols
 
 def run (args : List String) : IO UInt32 := do
-  let outPath ← match parseOutputPath args with
-    | .ok p => pure p
+  let cliMode ← match parseCliArgs args with
+    | .ok mode => pure mode
     | .error msg =>
       IO.eprintln msg
       return 2
 
+  let isCoreOnly := match cliMode with
+    | .coreOnly => true
+    | .full _ => false
+  let activeTargets := if isCoreOnly then coreLibraryTargets else libraryTargets
+
   initSearchPath (← findSysroot)
 
-  let allDiskModules ← discoverAllLibraryModules
+  let allDiskModules ← discoverAllLibraryModules activeTargets
   if allDiskModules.isEmpty then
     IO.eprintln "ERROR: No Lean library modules discovered on disk."
     return 1
 
-  let mut requiredModules : Array Name := coreTargets.map Name.mkSimple
-  let mut nonIsolatedDiskModules : Array Name := coreTargets.map Name.mkSimple
+  let mut requiredModules : Array Name := activeTargets.map Name.mkSimple
+  let mut nonIsolatedDiskModules : Array Name := activeTargets.map Name.mkSimple
   for diskMod in allDiskModules do
     if !isolatedSearchModules.contains diskMod then
       if !nonIsolatedDiskModules.contains diskMod then
@@ -135,7 +150,8 @@ def run (args : List String) : IO UInt32 := do
   let missingIsolatedOleans ← findMissingOleans isolatedSearchModules
   if !missingLibOleans.isEmpty || !missingIsolatedOleans.isEmpty then
     if !missingLibOleans.isEmpty then
-      IO.eprintln s!"ERROR: Missing {missingLibOleans.size} compiled library .olean module(s); run `lake build NumberTheory Quasiperfect QuasiperfectCerts Search`:"
+      let buildTargets := " ".intercalate activeTargets.toList
+      IO.eprintln s!"ERROR: Missing {missingLibOleans.size} compiled library .olean module(s); run `lake build {buildTargets}`:"
       for m in missingLibOleans do
         IO.eprintln s!"  - {moduleToFile m} ({m})"
     if !missingIsolatedOleans.isEmpty then
@@ -260,7 +276,7 @@ def run (args : List String) : IO UInt32 := do
         IO.eprintln s!"  - {v.module} [{v.sourceTarget}] imports {v.importedModule} [{v.importedTarget}]"
     return 1
 
-  -- Fail-closed orphan gate: every `.lean` file on disk under all four libraries
+  -- Fail-closed orphan gate: every `.lean` file on disk under all active libraries
   -- and their root aggregators must be verified in `auditedModuleSet`.
   let unauditedDiskModules := findUnauditedDiskModules allDiskModules auditedModuleSet
   if !unauditedDiskModules.isEmpty then
@@ -268,6 +284,12 @@ def run (args : List String) : IO UInt32 := do
     for (modName, filePath) in unauditedDiskModules do
       IO.eprintln s!"  - {filePath} ({modName})"
     return 1
+
+  let outPath ← match cliMode with
+    | .coreOnly =>
+      IO.eprintln s!"Core-only MetaM audit passed ({auditedModuleSet.size} modules, {totalAuditedDecls} audited declarations, 0 axiom violations, 0 TCB escapes, 0 classification conflicts, 0 layering violations, 0 orphan modules)"
+      return 0
+    | .full p => pure p
 
   -- Compute FIPS 180-4 SHA-256 digests strictly for modules verified in `auditedModuleSet`
   -- (including the four root aggregators: NumberTheory.lean, Quasiperfect.lean,

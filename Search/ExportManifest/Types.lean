@@ -14,6 +14,9 @@ open Lean
 def libraryTargets : Array String :=
   #["NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"]
 
+def coreLibraryTargets : Array String :=
+  #["NumberTheory", "Quasiperfect", "Search"]
+
 def gatedTargets : Array String :=
   #["NumberTheory", "Quasiperfect", "QuasiperfectCerts", "Search"]
 

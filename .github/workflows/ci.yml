@@ -241,6 +241,12 @@ jobs:
           mypy .
           python3 scripts/check_readme_humanization.py
 
+      - name: Run Lean Formatting & Code Quality Checks
+        run: |
+          set -euo pipefail
+          ualbf-project/scripts/check_lean_fmt.sh
+          ualbf-project/scripts/check-code-quality.sh
+
       - name: Run Markdownlint on Root Docs
         env:
           npm_config_ignore_scripts: "true"
@@ -328,12 +334,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run Lean Formatting & Code Quality Checks
-        run: |
-          set -euo pipefail
-          ualbf-project/scripts/check_lean_fmt.sh
-          ualbf-project/scripts/check-code-quality.sh
-
       - name: Setup Lean 4
         uses: ./.github/actions/setup-lean
         with:
@@ -348,7 +348,6 @@ jobs:
           key: lean-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}
           restore-keys: |
             lean-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
-            lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
 
       - name: Build Lean 4 Core Libraries & Executables (Warnings as Errors)
         run: |
@@ -396,6 +395,11 @@ jobs:
           set -euo pipefail
           lake env lean -DwarningAsError=true Search/ExportManifest/Tests.lean
 
+      - name: Run Core-Only MetaM Axiom, TCB & Layering Gate
+        run: |
+          set -euo pipefail
+          lake exe export-manifest --core-only
+
   # Stage 2: Certificate Verification, Manifest Export, Site Build, Audits & Paper
   lean-certs:
     name: Verify Lean 4 Certificates & Export Manifest
@@ -408,12 +412,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run Lean Formatting & Code Quality Checks
-        run: |
-          set -euo pipefail
-          ualbf-project/scripts/check_lean_fmt.sh
-          ualbf-project/scripts/check-code-quality.sh
-
       - name: Setup Lean 4
         uses: ./.github/actions/setup-lean
         with:
@@ -421,14 +419,24 @@ jobs:
           build: "false"
           use-mathlib-cache: "true"
 
-      - name: Cache Lean 4 Build Artifacts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Lean 4 Core Build Artifacts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lake/build
-          key: lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}
+          key: lean-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}
           restore-keys: |
-            lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
             lean-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
+
+      - name: Cache Lean 4 Certificate Build Artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .lake/build/lib/lean/QuasiperfectCerts*
+            .lake/build/ir/QuasiperfectCerts*
+          key: lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}-${{ hashFiles('QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean') }}
+          restore-keys: |
+            lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}-
+            lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
 
       - name: Build Lean 4 Certificates & Proof Libraries (Warnings as Errors)
         run: |
