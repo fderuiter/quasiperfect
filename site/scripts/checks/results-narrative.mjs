@@ -39,6 +39,22 @@ export async function loadResultsNarrativeData(siteDir) {
   };
 }
 
+const SHARDED_CERT_SOUNDNESS_THEOREMS = new Set([
+  'UALBF.Certificate.Soundness.checkCert_sound',
+  'UALBF.Certificate.Soundness.checkShardedCert_sound',
+]);
+
+function findRawEnglishMathToken(mathTex) {
+  const stripped = String(mathTex)
+    .replace(/\\(?:text|mathrm|operatorname|mathbf|mathit)\{[^{}]*\}/g, ' ')
+    .replace(/\\[a-zA-Z]+/g, ' ');
+  const match = stripped.match(/\b(?:or|and|with|for|if|then|is)\b/i);
+  return match ? match[0] : null;
+}
+
+const escapeHtmlText = (str) =>
+  String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 /**
  * Validate narrative schema, manifest bound interpolation, theorem existence,
  * pure-kernel axiom cleanliness for unconditional entries, and conjectural isolation.
@@ -138,9 +154,37 @@ export function validateResultsNarrativeData({
           fail(`Results narrative entry "${entry.id}" has an empty "mathTex" field.`);
         } else {
           try {
-            interpolateBounds(entry.mathTex, boundsManifest, 'tex');
+            const interpolatedMathTex = interpolateBounds(entry.mathTex, boundsManifest, 'tex');
+            const rawToken = findRawEnglishMathToken(interpolatedMathTex);
+            if (rawToken) {
+              fail(
+                `Results narrative entry "${entry.id}" mathTex contains raw English token "${rawToken}" outside \\text{...}: "${interpolatedMathTex}".`,
+              );
+            }
           } catch (err) {
             fail(`Results narrative entry "${entry.id}" field "mathTex" failed bound interpolation: ${err.message}`);
+          }
+        }
+      }
+
+      const citesShardedCertSoundness =
+        entry.id === 'proof-tree-and-sharded-soundness' ||
+        (Array.isArray(entry.theorems) && entry.theorems.some((t) => SHARDED_CERT_SOUNDNESS_THEOREMS.has(t)));
+      if (citesShardedCertSoundness) {
+        for (const field of ['title', 'whatItSays', 'proofIntuition', 'whyItMatters', 'mathTex']) {
+          if (typeof entry[field] === 'string' && entry[field].includes('{{bound:highest_verified_log10}}')) {
+            fail(
+              `Results narrative entry "${entry.id}" field "${field}" must use {{bound:highest_sharded_cert_log10}} rather than {{bound:highest_verified_log10}} to avoid conflating analytical and sharded certificate bounds.`,
+            );
+          }
+        }
+        if (Array.isArray(entry.boundRefs)) {
+          for (const ref of entry.boundRefs) {
+            if (ref && ref.key === 'highest_verified_log10') {
+              fail(
+                `Results narrative entry "${entry.id}" boundRefs must use "highest_sharded_cert_log10" rather than "highest_verified_log10" to avoid conflating analytical and sharded certificate bounds.`,
+              );
+            }
           }
         }
       }
@@ -261,6 +305,38 @@ export async function checkResultsNarrative({ siteDir, proofManifest, boundsMani
       for (const thmName of entry.theorems) {
         if (!resultsHtml.includes(`data-theorem-id="${thmName}"`)) {
           fail(`Proof card for theorem "${thmName}" missing from results/index.html.`);
+        }
+      }
+      for (const ref of entry.boundRefs ?? []) {
+        const resolvedVal = resolveBoundValue(ref.key, boundsManifest, 'plain');
+        if (!resultsHtml.includes(`${escapeHtmlText(ref.label)}:`)) {
+          fail(`Bound chip label "${ref.label}" for entry "${entry.id}" missing from results/index.html.`);
+        }
+        if (!resultsHtml.includes(`<code>${escapeHtmlText(resolvedVal)}</code>`)) {
+          fail(`Bound chip value "${resolvedVal}" for entry "${entry.id}" missing from results/index.html.`);
+        }
+      }
+    }
+  }
+
+  const shardedLog10 = boundsManifest.verified_bounds?.highest_sharded_cert_log10;
+  if (typeof shardedLog10 === 'number') {
+    const shardedCardStart = resultsHtml.indexOf('id="proof-tree-and-sharded-soundness"');
+    if (shardedCardStart >= 0) {
+      const shardedCardEnd = resultsHtml.indexOf('</article>', shardedCardStart);
+      const shardedCardHtml =
+        shardedCardEnd > shardedCardStart ? resultsHtml.slice(shardedCardStart, shardedCardEnd) : '';
+      if (!shardedCardHtml.includes(`10^${shardedLog10}`)) {
+        fail(
+          `Expected sharded certificate bound "10^${shardedLog10}" inside proof-tree-and-sharded-soundness card in results/index.html.`,
+        );
+      }
+      const analyticalLog10 = boundsManifest.verified_bounds?.highest_analytical_log10;
+      if (typeof analyticalLog10 === 'number' && analyticalLog10 !== shardedLog10) {
+        if (shardedCardHtml.includes(`10^${analyticalLog10}`)) {
+          fail(
+            `Sharded certificate card proof-tree-and-sharded-soundness erroneously displays analytical bound "10^${analyticalLog10}" in results/index.html.`,
+          );
         }
       }
     }

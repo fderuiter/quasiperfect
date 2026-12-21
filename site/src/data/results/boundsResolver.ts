@@ -44,7 +44,7 @@ export function resolveBoundValue(
     case 'touchard_modulus':
       return String(bounds.touchard_mod_24.modulus);
     case 'touchard_residues':
-      return bounds.touchard_mod_24.residues.join(' or ');
+      return bounds.touchard_mod_24.residues.join(format === 'tex' ? ' \\text{ or } ' : ' or ');
     case 'crt_moduli':
       return bounds.crt_obstruction.moduli.join(', ');
     case 'crt_modulus_product':
@@ -119,6 +119,10 @@ export function resolveBoundValue(
       return bounds.verified_bounds.highest_verified_log10 === null
         ? '0'
         : String(bounds.verified_bounds.highest_verified_log10);
+    case 'highest_sharded_cert_log10':
+      return bounds.verified_bounds.highest_sharded_cert_log10 === null
+        ? '0'
+        : String(bounds.verified_bounds.highest_sharded_cert_log10);
     case 'conjecture_name':
       return bounds.conjectural_bounds.conjecture_name;
     default: {
@@ -168,6 +172,7 @@ export const VALID_BOUND_SELECTORS: ReadonlySet<string> = new Set<BoundSelectorI
   'tau_n_div_5_coprime_3',
   'tau_n_coprime_15',
   'highest_verified_log10',
+  'highest_sharded_cert_log10',
   'conjecture_name',
 ]);
 

@@ -68,7 +68,11 @@ const baseBounds = {
       },
     },
   },
-  verified_bounds: { highest_verified_log10: 35 },
+  verified_bounds: {
+    highest_verified_log10: 35,
+    highest_sharded_cert_log10: 10,
+    highest_analytical_log10: 35,
+  },
   conjectural_bounds: { conjecture_name: 'ABC Conjecture' },
 };
 
@@ -188,4 +192,44 @@ assert.deepEqual(runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem]), []);
   );
 }
 
-console.log('Results narrative negative-fixture tests passed (7/7 cases verified).');
+// 8. Touchard residues resolve to valid TeX math mode in 'tex' format and plain English in 'plain' format
+assert.equal(resolveBoundValue('touchard_residues', baseBounds, 'plain'), '3 or 19');
+assert.equal(resolveBoundValue('touchard_residues', baseBounds, 'tex'), '3 \\text{ or } 19');
+assert.equal(resolveBoundValue('highest_sharded_cert_log10', baseBounds, 'plain'), '10');
+
+// 9. Certificate-vs-analytical bound conflation in sharded soundness entry fails
+{
+  const certThm = { ...cleanTheorem, name: 'UALBF.Certificate.Soundness.checkShardedCert_sound' };
+  const errs = runCheck(
+    makeGroup([certThm.name], {
+      id: 'proof-tree-and-sharded-soundness',
+      whatItSays: 'Bound is 10^{{bound:highest_verified_log10}}.',
+      boundRefs: [{ key: 'highest_verified_log10', label: 'Wrong bound' }],
+    }),
+    [certThm],
+  );
+  assert.ok(
+    errs.some((e) => /highest_sharded_cert_log10/.test(e) && /whatItSays/.test(e)),
+    `Expected whatItSays certificate bound separation error, got: ${errs}`,
+  );
+  assert.ok(
+    errs.some((e) => /highest_sharded_cert_log10/.test(e) && /boundRefs/.test(e)),
+    `Expected boundRefs certificate bound separation error, got: ${errs}`,
+  );
+}
+
+// 10. Raw English token in mathTex outside \text{...} fails
+{
+  const errs = runCheck(
+    makeGroup([cleanTheorem.name], {
+      mathTex: String.raw`\sigma(N) \equiv 3 or 19 \pmod{24}`,
+    }),
+    [cleanTheorem],
+  );
+  assert.ok(
+    errs.some((e) => /raw English token "or"/.test(e)),
+    `Expected raw English mathTex token error, got: ${errs}`,
+  );
+}
+
+console.log('Results narrative negative-fixture tests passed (10/10 cases verified).');

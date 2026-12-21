@@ -12,7 +12,7 @@ export const pureKernelCertificatesGroup: NarrativeGroup = {
       id: 'proof-tree-and-sharded-soundness',
       title: 'Bounded Proof-Tree & Sharded Certificate Soundness',
       whatItSays:
-        'If the pure-kernel checker checkCert (or compositional sharded checker checkShardedCert) returns true for a bound B, then no quasiperfect number N <= B exists. Current highest manifest-verified log10 bound: 10^{{bound:highest_verified_log10}}.',
+        'If the pure-kernel checker checkCert (or compositional sharded checker checkShardedCert) returns true for a bound B, then no quasiperfect number N <= B exists. Current highest verified sharded certificate bound: 10^{{bound:highest_sharded_cert_log10}}.',
       proofIntuition:
         'Each leaf of a certificate tree must justify pruning via a formally proven mathematical obstruction (abundancy overflow, starvation, mod-8 infeasibility, or prime-power exhaustion). Structural induction over the tree lifts local leaf soundness to global non-existence up to B.',
       whyItMatters:
@@ -20,7 +20,7 @@ export const pureKernelCertificatesGroup: NarrativeGroup = {
       mathTex: String.raw`\operatorname{checkShardedCert}(\text{root}, B) = \mathrm{true} \implies \forall N \le B,\; \neg \operatorname{IsQuasiperfect}(N)`,
       mathLabel: 'Soundness of sharded proof-tree certificate verification',
       theorems: ['UALBF.Certificate.Soundness.checkCert_sound', 'UALBF.Certificate.Soundness.checkShardedCert_sound'],
-      boundRefs: [{ key: 'highest_verified_log10', label: 'Highest verified log10 bound' }],
+      boundRefs: [{ key: 'highest_sharded_cert_log10', label: 'Highest verified sharded certificate log10 bound' }],
       kind: 'unconditional',
     },
     {

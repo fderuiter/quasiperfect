@@ -18,14 +18,21 @@ def deriveVerifiedBoundsJson (modNames : Array Name)
     (fileChecksums : Std.HashMap String String) (verified : VerifiedBoundsBundle) : Json := Id.run do
   let analyticalLog10 := log10Floor verified.lbUnconditional.value
   let mut highestLog10 : Nat := analyticalLog10
+  let mut highestShardedCertLog10 : Option Nat := none
   if let some (_, certLog10) := verified.optionalBound10Cert then
     highestLog10 := Nat.max highestLog10 certLog10
+    highestShardedCertLog10 := some (match highestShardedCertLog10 with
+      | some prev => Nat.max prev certLog10
+      | none => certLog10)
 
   let mut milestones : Array Json := #[]
 
   for m in verified.discoveredCertMilestones do
     let k := m.log10
     highestLog10 := Nat.max highestLog10 k
+    highestShardedCertLog10 := some (match highestShardedCertLog10 with
+      | some prev => Nat.max prev k
+      | none => k)
     let shardPrefix := s!"QuasiperfectCerts.Bound{k}CertShard"
     let shardCount := (modNames.filter fun mod => mod.toString.startsWith shardPrefix).size
     let rootHash := fileChecksums.getD m.file ""
@@ -35,6 +42,7 @@ def deriveVerifiedBoundsJson (modNames : Array Name)
       ("target_log10", Json.num k),
       ("reference", Json.str m.theoremName.toString),
       ("status", Json.str "verified"),
+      ("verification_method", Json.str "sharded_certificate"),
       ("artifact_url", Json.null),
       ("bundle_sha256", Json.null),
       ("root_sha256", if rootHash.isEmpty then Json.null else Json.str rootHash),
@@ -49,6 +57,7 @@ def deriveVerifiedBoundsJson (modNames : Array Name)
     ("target_log10", Json.num analyticalLog10),
     ("reference", Json.str verified.lbUnconditional.theoremName.toString),
     ("status", Json.str "verified"),
+    ("verification_method", Json.str "analytical_proof"),
     ("artifact_url", Json.null),
     ("bundle_sha256", Json.null),
     ("root_sha256", if analyticalHash.isEmpty then Json.null else Json.str analyticalHash),
@@ -69,14 +78,20 @@ def deriveVerifiedBoundsJson (modNames : Array Name)
       ("target_log10", Json.num targetLog10),
       ("reference", Json.str mref),
       ("status", Json.str mstatus),
+      ("verification_method", Json.str "roadmap_target"),
       ("artifact_url", Json.null),
       ("bundle_sha256", Json.null),
       ("root_sha256", Json.null),
       ("shard_count", Json.null)
     ])
 
+  let highestShardedJson : Json := match highestShardedCertLog10 with
+    | some k => Json.num k
+    | none => Json.null
   Json.mkObj [
     ("highest_verified_log10", Json.num highestLog10),
+    ("highest_sharded_cert_log10", highestShardedJson),
+    ("highest_analytical_log10", Json.num analyticalLog10),
     ("milestones", Json.arr milestones)
   ]
 

@@ -272,6 +272,17 @@ const proofAnchor = (name: string) => `${withBase('/proofs/')}#${theoremSlug(nam
                   <MathFormula tex={entry.mathTex} display={true} label={entry.mathLabel ?? entry.title} />
                 )}
 
+                {entry.boundChips.length > 0 && (
+                  <div class="results-bound-chips" aria-label="Manifest-interpolated bounds">
+                    {entry.boundChips.map((chip) => (
+                      <span class="results-bound-chip">
+                        <span class="results-bound-chip-label">{chip.label}:</span>{' '}
+                        <code>{chip.value}</code>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <dl class="results-narrative-dl">
                   <div class="results-narrative-item">
                     <dt>What it says</dt>

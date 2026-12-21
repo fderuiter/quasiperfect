@@ -408,9 +408,22 @@
         "verified_bounds": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["highest_verified_log10", "milestones"],
+          "required": [
+            "highest_verified_log10",
+            "highest_sharded_cert_log10",
+            "highest_analytical_log10",
+            "milestones"
+          ],
           "properties": {
             "highest_verified_log10": {
+              "type": ["integer", "null"],
+              "minimum": 1
+            },
+            "highest_sharded_cert_log10": {
+              "type": ["integer", "null"],
+              "minimum": 1
+            },
+            "highest_analytical_log10": {
               "type": ["integer", "null"],
               "minimum": 1
             },
@@ -764,6 +777,7 @@
         "target_log10",
         "reference",
         "status",
+        "verification_method",
         "artifact_url",
         "bundle_sha256",
         "root_sha256",
@@ -789,6 +803,10 @@
         "status": {
           "type": "string",
           "minLength": 1
+        },
+        "verification_method": {
+          "type": "string",
+          "enum": ["sharded_certificate", "analytical_proof", "roadmap_target"]
         },
         "artifact_url": {
           "type": ["string", "null"]

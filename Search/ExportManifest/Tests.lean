@@ -403,6 +403,71 @@ private def testCoreOnlyCliParsing : MetaM Unit := do
   assertTrue "coreLibraryTargets covers NumberTheory, Quasiperfect, Search only"
     (coreLibraryTargets == #["NumberTheory", "Quasiperfect", "Search"])
 
+/-- 8. Typed milestone bounds: verify `highest_sharded_cert_log10`,
+       `highest_analytical_log10`, backward-compatible `highest_verified_log10`,
+       and per-milestone `verification_method` values. -/
+private def testTypedMilestoneBounds : MetaM Unit := do
+  let dummyNat : VerifiedNatBound :=
+    { theoremName := `T, moduleName := `M, pureKernel := true, value := 1 }
+  let dummySigma : VerifiedSigmaPrimeBound :=
+    { primary := dummyNat, equivalentTheorem := `T }
+  let dummyBranched : VerifiedBranchedNatBound :=
+    { unconditional := dummyNat, branches := [] }
+  let dummyRef : VerifiedTheoremRef :=
+    { theoremName := `T, moduleName := `M, pureKernel := true }
+  let mkBundle (optCert : Option (VerifiedNatBound × Nat))
+      (certs : Array VerifiedCertMilestone) : VerifiedBoundsBundle := {
+    omegaPrasadSunitha := dummyNat, omegaDiv5Coprime3 := dummyNat,
+    omegaHagis1982 := dummyNat, omegaNotDiv15 := dummyNat,
+    lbUnconditional := { dummyNat with
+      theoremName := `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional,
+      moduleName := `Quasiperfect.AnalyticalLowerBound,
+      value := 10 ^ 30 },
+    lbDiv3 := dummyNat, lbCoprime3 := dummyNat, lbCoprime15 := dummyNat,
+    lpfN := dummyNat, secondLpfN := dummyNat, lpfProduct := dummyNat,
+    thirdLpfN := dummyNat, lpfTripleProduct := dummyNat, lpfSigma := dummySigma,
+    bigOmegaN := dummyBranched, bigOmegaTwoNPlusOne := dummyBranched,
+    tauN := dummyBranched, upperByOmega := dummyRef,
+    upperOfOmegaLe := dummyRef, finiteOfOmegaLe := dummyRef,
+    optionalBound10Cert := optCert, discoveredCertMilestones := certs
+  }
+  let certM : VerifiedCertMilestone := {
+    theoremName := `UALBF.Certificate.Bound10Cert.no_qpn_le_10_10,
+    moduleName := `QuasiperfectCerts.Bound10Cert,
+    file := "QuasiperfectCerts/Bound10Cert.lean",
+    boundValue := 10 ^ 10, log10 := 10
+  }
+  let mods := #[`QuasiperfectCerts.Bound10CertShard0, `QuasiperfectCerts.Bound10CertShard1]
+  let hashes : Std.HashMap String String :=
+    Std.HashMap.emptyWithCapacity 2
+      |>.insert "QuasiperfectCerts/Bound10Cert.lean" "aaa"
+      |>.insert "Quasiperfect/AnalyticalLowerBound.lean" "bbb"
+  let hasField (j : Json) (k : String) (expected : Json) : Bool :=
+    match j.getObjVal? k with
+    | .ok v => v == expected
+    | .error _ => false
+  let jWithCert := deriveVerifiedBoundsJson mods hashes (mkBundle none #[certM])
+  assertTrue "highest_verified_log10 == 30" (hasField jWithCert "highest_verified_log10" (Json.num 30))
+  assertTrue "highest_sharded_cert_log10 == 10" (hasField jWithCert "highest_sharded_cert_log10" (Json.num 10))
+  assertTrue "highest_analytical_log10 == 30" (hasField jWithCert "highest_analytical_log10" (Json.num 30))
+  let .ok (Json.arr ms) := jWithCert.getObjVal? "milestones"
+    | throwError "milestones array missing"
+  assertTrue "4 milestones emitted" (ms.size == 4)
+  assertTrue "ms[0] verification_method == sharded_certificate"
+    (hasField ms[0]! "verification_method" (Json.str "sharded_certificate"))
+  assertTrue "ms[0] shard_count == 2" (hasField ms[0]! "shard_count" (Json.num 2))
+  assertTrue "ms[1] verification_method == analytical_proof"
+    (hasField ms[1]! "verification_method" (Json.str "analytical_proof"))
+  assertTrue "ms[2] verification_method == roadmap_target"
+    (hasField ms[2]! "verification_method" (Json.str "roadmap_target"))
+  assertTrue "ms[3] verification_method == roadmap_target"
+    (hasField ms[3]! "verification_method" (Json.str "roadmap_target"))
+  let jNoCert := deriveVerifiedBoundsJson #[] hashes (mkBundle none #[])
+  assertTrue "no-cert highest_sharded_cert_log10 == null"
+    (hasField jNoCert "highest_sharded_cert_log10" Json.null)
+  assertTrue "no-cert highest_analytical_log10 == 30"
+    (hasField jNoCert "highest_analytical_log10" (Json.num 30))
+
 private def runAllTests : MetaM Unit := do
   let savedEnv ← getEnv
   try
@@ -416,6 +481,7 @@ private def runAllTests : MetaM Unit := do
     testMissingOleanDetection
     testOrphanModuleGate
     testCoreOnlyCliParsing
+    testTypedMilestoneBounds
   finally
     setEnv savedEnv
   IO.println "Search.ExportManifest.Tests: ALL MetaM adversarial gate tests passed."
