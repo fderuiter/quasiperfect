@@ -6,6 +6,7 @@ import QuasiperfectCerts.SecondLargest53CertAssembly
 import QuasiperfectCerts.SecondLargest67CertAssembly
 import QuasiperfectCerts.SigmaSmoothness139Cert
 import QuasiperfectCerts.SigmaSmoothness281Cert
+import QuasiperfectCerts.Smoothness101CertAssembly
 import QuasiperfectCerts.Smoothness97CertAssembly
 import QuasiperfectCerts.ThirdLargest29Cert
 /-!
@@ -357,5 +358,35 @@ theorem largestPrimeFactor_mul_second_mul_third_ge_149089 {N : ℕ}
     149089 ≤ largestPrimeFactor N * secondLargestPrimeFactor N * thirdLargestPrimeFactor N :=
   le_trans (by decide : 149089 ≤ 188471)
     (largestPrimeFactor_mul_second_mul_third_ge_188471 h_qpn)
+
+/-- Unconditional lower bound `101 ≤ P^+(N)` for every quasiperfect number `N`,
+    proved purely by Lean 4 kernel reduction (`rfl`) via the incremental fixed-max-prime
+    verifier refuting `P^+(N) = 97` given `P^+(N) ≥ 97` and `P_2^+(N) ≥ 67` over 78
+    prefix-sharded certificates (2,302 leaves, zero custom axioms, zero `sorry`,
+    zero `native_decide`). -/
+@[ualbf_core_theorem]
+theorem largestPrimeFactor_ge_101 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    101 ≤ largestPrimeFactor N :=
+  verifyFixedMaxPrimeSharded_sound 97 101 67
+    Smoothness101Cert.smoothness101Primes 11 7
+    Smoothness101Cert.smoothness101Specs
+    Smoothness101Cert.smoothness101ShardCerts
+    (by decide : 1 ≤ 67)
+    Smoothness101Cert.smoothness101Pool_ok
+    Smoothness101Cert.smoothness101Gap_ok
+    Smoothness101Cert.smoothness101Skel_ok
+    Smoothness101Cert.smoothness101Shards_ok
+    (fun _ hq h3 h5 => UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_not_div_5_omega_ge_8 hq h3 h5)
+    N h_qpn (largestPrimeFactor_ge_97 h_qpn) (secondLargestPrimeFactor_ge_67 h_qpn)
+
+/-- Unconditional existential prime witness for `P^+(N) ≥ 101`:
+    every quasiperfect number `N` has a prime factor `p ∣ N` with `101 ≤ p`. -/
+@[ualbf_core_theorem]
+theorem exists_prime_dvd_ge_101 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ p : ℕ, p.Prime ∧ p ∣ N ∧ 101 ≤ p := by
+  have h101 : 101 ≤ largestPrimeFactor N := largestPrimeFactor_ge_101 h_qpn
+  obtain ⟨p, hp_mem, hp_eq⟩ :=
+    exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 101) h101)
+  exact ⟨p, Nat.prime_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hp_mem, hp_eq.symm ▸ h101⟩
 
 end UALBF.QPN.LargestPrimeFactor

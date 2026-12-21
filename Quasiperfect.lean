@@ -93,10 +93,14 @@ import Quasiperfect.Kernel.SigmaSmoothness139Core
 import Quasiperfect.Kernel.SigmaSmoothness139Verifier
 import Quasiperfect.Kernel.SigmaSmoothness281Core
 import Quasiperfect.Kernel.SigmaSmoothness281Verifier
+import Quasiperfect.Kernel.SmoothnessIncrementalCore
 import Quasiperfect.Kernel.SmoothnessStraddleCore
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.DFS
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.DFSState
+import Quasiperfect.Kernel.SmoothnessStraddleVerifier.Incremental
+import Quasiperfect.Kernel.SmoothnessStraddleVerifier.IncrementalState
+import Quasiperfect.Kernel.SmoothnessStraddleVerifier.IncrementalStep
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.Primitives
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.Straddle
 import Quasiperfect.Kernel.Soundness
