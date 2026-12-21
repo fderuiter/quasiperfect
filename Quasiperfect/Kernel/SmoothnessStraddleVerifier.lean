@@ -1,4 +1,5 @@
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.DFS
+import Quasiperfect.Kernel.SmoothnessStraddleVerifier.Incremental
 
 namespace UALBF.QPN.SmoothnessStraddle
 
@@ -15,41 +16,6 @@ open UALBF.QPN.ValuationOrder
 open UALBF.QPN.ValuationOrderCert
 
 /-! ### Part 7: Prefix-Sharded Skeleton Soundness -/
-
-private lemma beqNatList_eq {xs ys : List ℕ} (h : beqNatList xs ys = true) : xs = ys := by
-  induction xs generalizing ys with
-  | nil =>
-    cases ys with
-    | nil => rfl
-    | cons _ _ => simp [beqNatList] at h
-  | cons a as ih =>
-    cases ys with
-    | nil => simp [beqNatList] at h
-    | cons b bs =>
-      unfold beqNatList at h
-      simp only [Bool.and_eq_true, Nat.beq_eq] at h
-      rw [h.1, ih h.2]
-
-private lemma beqShardState_eq {a b : ShardState} (h : beqShardState a b = true) : a = b := by
-  cases a; cases b
-  unfold beqShardState at h
-  simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at h
-  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩
-  rw [beqNatList_eq h1, beqNatList_eq h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15]
-
-lemma memShardSpec_sound {st : ShardState} {specs : List SmoothnessShardSpec}
-    (h : memShardSpec st specs = true) :
-    ∃ sp ∈ specs, st = sp.state := by
-  induction specs with
-  | nil => simp [memShardSpec] at h
-  | cons sp rest ih =>
-    unfold memShardSpec at h
-    cases heq : beqShardState st sp.state with
-    | true => exact ⟨sp, List.mem_cons_self, beqShardState_eq heq⟩
-    | false =>
-      rw [heq, cond_false] at h
-      obtain ⟨sp', hmem, hst⟩ := ih h
-      exact ⟨sp', List.mem_cons_of_mem sp hmem, hst⟩
 
 private lemma checkSmoothnessSkeletonAux_sound
     {N fuel depth : ℕ} {specs : List SmoothnessShardSpec}
@@ -261,5 +227,47 @@ theorem verifySmoothnessBoundSharded_sound (B : ℕ) (primes : List ℕ) (fuel s
   push Not at h_no
   exact checkSmoothnessSkeletonAux_sound h_qpn hshards
     (validDFSState_root h_qpn hpool h_no) hskel
+
+/-- Pure-kernel soundness theorem for prefix-sharded incremental fixed-max-prime refutation:
+    given explicit non-circular lower bounds `hP1 : pTarget ≤ largestPrimeFactor N` and
+    `hP2 : p2Min ≤ secondLargestPrimeFactor N` (with `1 ≤ p2Min`), if
+    `checkOddPrimePool pTarget primes = true`, `checkNoPrimesBetween pTarget pNext = true`,
+    `checkFixedMaxPrimeSkeleton pTarget p2Min primes splitDepth specs = true`, and every
+    shard `sp ∈ specs` passes `checkFixedMaxPrimeShard`, then `pNext ≤ largestPrimeFactor N`. -/
+@[ualbf_core_theorem]
+theorem verifyFixedMaxPrimeSharded_sound (pTarget pNext p2Min : ℕ)
+    (primes : List ℕ) (fuel splitDepth : ℕ)
+    (specs : List SmoothnessShardSpec)
+    (shardCerts : ℕ → BTree SubsetStraddleCert)
+    (hp2Min_pos : 1 ≤ p2Min)
+    (hpool : checkOddPrimePool pTarget primes = true)
+    (hgap : checkNoPrimesBetween pTarget pNext = true)
+    (hskel : checkFixedMaxPrimeSkeleton pTarget p2Min primes splitDepth specs = true)
+    (hshards : ∀ sp ∈ specs,
+      checkFixedMaxPrimeShard pTarget p2Min fuel sp.state (shardCerts sp.shardId) = true)
+    (hdiv3no5 : ∀ N : ℕ, IsQuasiperfect N → 3 ∣ N → ¬(5 ∣ N) → 8 ≤ N.primeFactors.card) :
+    ∀ N : ℕ, IsQuasiperfect N →
+      pTarget ≤ UALBF.QPN.LargestPrimeFactor.largestPrimeFactor N →
+      p2Min ≤ UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor N →
+      pNext ≤ UALBF.QPN.LargestPrimeFactor.largestPrimeFactor N := by
+  unfold checkFixedMaxPrimeSkeleton at hskel
+  simp only [Bool.and_eq_true, Nat.blt_eq] at hskel
+  obtain ⟨⟨⟨hgt19, _⟩, _⟩, hskelAux⟩ := hskel
+  obtain ⟨hgap_lt, hgap_comp⟩ := checkNoPrimesBetween_sound hgap
+  intro N h_qpn hP1 hP2
+  have hne : UALBF.QPN.LargestPrimeFactor.largestPrimeFactor N ≠ pTarget := by
+    intro heq
+    exact checkFixedMaxPrimeSkeletonAux_sound h_qpn heq hp2Min_pos hP2
+      (hdiv3no5 N h_qpn) hshards (fun h => memShardSpec_sound h)
+      (validIncDFSState_root h_qpn hgt19 heq hpool) hskelAux
+  have hgt : pTarget < UALBF.QPN.LargestPrimeFactor.largestPrimeFactor N := by omega
+  by_contra hlt
+  push Not at hlt
+  have hpos : 1 ≤ UALBF.QPN.LargestPrimeFactor.largestPrimeFactor N := by omega
+  obtain ⟨q, hq_pf, hq_eq⟩ :=
+    UALBF.QPN.LargestPrimeFactor.exists_mem_primeFactors_eq_largestPrimeFactor hpos
+  have hq_pr : q.Prime := Nat.prime_of_mem_primeFactors hq_pf
+  rw [hq_eq] at hq_pr
+  exact hgap_comp _ hgt hlt hq_pr
 
 end UALBF.QPN.SmoothnessStraddle

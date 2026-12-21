@@ -5,7 +5,7 @@ import Quasiperfect.HagisCohen
 import Quasiperfect.HagisCohenCert
 import Quasiperfect.Kernel.ReflectiveCertSoundness
 import Quasiperfect.Kernel.SecondLargestCore
-import Quasiperfect.Kernel.SmoothnessStraddleVerifier
+import Quasiperfect.Kernel.SmoothnessStraddleVerifier.DFS
 import Quasiperfect.Obstruction
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Valuation

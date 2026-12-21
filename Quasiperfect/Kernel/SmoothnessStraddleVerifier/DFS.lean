@@ -345,5 +345,39 @@ lemma checkSmoothnessDFS_sound
             exact dfs_branch_step h_qpn hv (checkSmoothnessDFS certs fuel) hcheck
               (fun hv' hrec => ih hv' hrec)
 
+private lemma beqNatList_eq {xs ys : List ℕ} (h : beqNatList xs ys = true) : xs = ys := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => rfl
+    | cons _ _ => simp [beqNatList] at h
+  | cons a as ih =>
+    cases ys with
+    | nil => simp [beqNatList] at h
+    | cons b bs =>
+      unfold beqNatList at h
+      simp only [Bool.and_eq_true, Nat.beq_eq] at h
+      rw [h.1, ih h.2]
+
+private lemma beqShardState_eq {a b : ShardState} (h : beqShardState a b = true) : a = b := by
+  cases a; cases b
+  unfold beqShardState at h
+  simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at h
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩
+  rw [beqNatList_eq h1, beqNatList_eq h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15]
+
+lemma memShardSpec_sound {st : ShardState} {specs : List SmoothnessShardSpec}
+    (h : memShardSpec st specs = true) :
+    ∃ sp ∈ specs, st = sp.state := by
+  induction specs with
+  | nil => simp [memShardSpec] at h
+  | cons sp rest ih =>
+    unfold memShardSpec at h
+    cases heq : beqShardState st sp.state with
+    | true => exact ⟨sp, List.mem_cons_self, beqShardState_eq heq⟩
+    | false =>
+      rw [heq, cond_false] at h
+      obtain ⟨sp', hmem, hst⟩ := ih h
+      exact ⟨sp', List.mem_cons_of_mem sp hmem, hst⟩
 
 end UALBF.QPN.SmoothnessStraddle

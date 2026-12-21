@@ -53,7 +53,7 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
 
   -- 3. Prime factor bounds
   let lpfN ←
-    verifyLeLowerBound auditedRecords `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_97
+    verifyLeLowerBound auditedRecords `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_101
       (some `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor) .unconditional
   let secondLpfN ←
     verifyLeLowerBound auditedRecords `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_67
