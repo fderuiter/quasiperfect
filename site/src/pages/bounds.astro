@@ -140,15 +140,23 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
   </section>
 
   <section aria-labelledby="milestones-heading">
-    <h2 id="milestones-heading">Verified Proof-Tree Milestones</h2>
+    <h2 id="milestones-heading">Verified Bounds &amp; Proof-Tree Milestones</h2>
     <p>
-      Staged sharded proof-tree verification targets tracked in <code>verified_bounds.milestones</code>. Highest
-      independently verified bound:{' '}
+      Machine-checked verification milestones tracked in <code>verified_bounds.milestones</code> across both
+      pure-kernel sharded certificates and unconditional analytical lower bounds. Highest verified sharded certificate
+      bound:{' '}
       {
-        bounds.verified_bounds.highest_verified_log10 !== null ? (
-          <strong><MathFormula tex={`10^{${bounds.verified_bounds.highest_verified_log10}}`} /></strong>
+        bounds.verified_bounds.highest_sharded_cert_log10 !== null ? (
+          <strong><MathFormula tex={`10^{${bounds.verified_bounds.highest_sharded_cert_log10}}`} /></strong>
         ) : (
-          <strong>None yet (all staged milestones pending)</strong>
+          <strong>None yet</strong>
+        )
+      }; highest verified analytical lower bound:{' '}
+      {
+        bounds.verified_bounds.highest_analytical_log10 !== null ? (
+          <strong><MathFormula tex={`10^{${bounds.verified_bounds.highest_analytical_log10}}`} /></strong>
+        ) : (
+          <strong>None yet</strong>
         )
       }.
     </p>
@@ -157,44 +165,70 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
         <thead>
           <tr>
             <th scope="col">Milestone</th>
-            <th scope="col">Target Bound</th>
-            <th scope="col">Literature Reference</th>
+            <th scope="col">Method</th>
+            <th scope="col">Bound</th>
+            <th scope="col">Theorem / Reference</th>
             <th scope="col">Status</th>
-            <th scope="col">Artifact &amp; Shards</th>
+            <th scope="col">Verification Metadata &amp; Shards</th>
           </tr>
         </thead>
         <tbody>
           {
-            bounds.verified_bounds.milestones.map((milestone) => (
-              <tr>
-                <td>
-                  <strong>{milestone.label}</strong>
-                  <div class="hash"><code>{milestone.id}</code></div>
-                </td>
-                <td><MathFormula tex={`10^{${milestone.target_log10}}`} /></td>
-                <td>{milestone.reference}</td>
-                <td>
-                  <span class={milestone.status === 'verified' ? 'pill pill-proven' : 'pill pill-neutral'}>
-                    {milestone.status}
-                  </span>
-                </td>
-                <td>
-                  {
-                    milestone.artifact_url ? (
-                      <div>
-                        <a href={milestone.artifact_url} rel="noopener noreferrer">Proof-tree bundle</a>
-                        {milestone.shard_count !== null && <span> ({milestone.shard_count} shards)</span>}
-                        {milestone.bundle_sha256 && (
-                          <div class="hash">SHA-256: {milestone.bundle_sha256.slice(0, 16)}…</div>
-                        )}
-                      </div>
-                    ) : (
-                      <span>Not yet published</span>
-                    )
-                  }
-                </td>
-              </tr>
-            ))
+            bounds.verified_bounds.milestones.map((milestone) => {
+              const hasMetadata =
+                Boolean(milestone.artifact_url) ||
+                milestone.shard_count !== null ||
+                Boolean(milestone.bundle_sha256) ||
+                Boolean(milestone.root_sha256);
+              return (
+                <tr>
+                  <td>
+                    <strong>{milestone.label}</strong>
+                    <div class="hash"><code>{milestone.id}</code></div>
+                  </td>
+                  <td style="white-space: nowrap;">
+                    <code>{milestone.verification_method}</code>
+                  </td>
+                  <td><MathFormula tex={`10^{${milestone.target_log10}}`} /></td>
+                  <td style="overflow-wrap: anywhere;">{milestone.reference}</td>
+                  <td>
+                    <span class={milestone.status === 'verified' ? 'pill pill-proven' : 'pill pill-neutral'}>
+                      {milestone.status}
+                    </span>
+                  </td>
+                  <td>
+                    {
+                      hasMetadata ? (
+                        <div>
+                          {milestone.artifact_url && (
+                            <div>
+                              <a href={milestone.artifact_url} rel="noopener noreferrer">Proof-tree bundle</a>
+                            </div>
+                          )}
+                          {milestone.shard_count !== null && (
+                            <div>
+                              {milestone.shard_count} {milestone.shard_count === 1 ? 'shard' : 'shards'}
+                            </div>
+                          )}
+                          {milestone.root_sha256 && (
+                            <div class="hash" title={milestone.root_sha256}>
+                              Root SHA-256: <code>{milestone.root_sha256.slice(0, 16)}…</code>
+                            </div>
+                          )}
+                          {milestone.bundle_sha256 && (
+                            <div class="hash" title={milestone.bundle_sha256}>
+                              Bundle SHA-256: <code>{milestone.bundle_sha256.slice(0, 16)}…</code>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span>{milestone.status === 'verified' ? 'Lean-compiled theorem' : 'Pending target'}</span>
+                      )
+                    }
+                  </td>
+                </tr>
+              );
+            })
           }
         </tbody>
       </table>

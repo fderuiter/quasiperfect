@@ -201,6 +201,22 @@ if (!fs.existsSync(generatedDataPath)) {
       `verified-manifests.json milestones count (${generated.bounds?.verified_bounds?.milestones?.length}) != bounds_manifest.json (${boundsManifest.verified_bounds.milestones.length})`,
     );
   }
+  if (
+    generated.bounds?.verified_bounds?.highest_sharded_cert_log10 !==
+    boundsManifest.verified_bounds.highest_sharded_cert_log10
+  ) {
+    fail(
+      `verified-manifests.json highest_sharded_cert_log10 (${String(generated.bounds?.verified_bounds?.highest_sharded_cert_log10)}) != manifest.json (${String(boundsManifest.verified_bounds.highest_sharded_cert_log10)})`,
+    );
+  }
+  if (
+    generated.bounds?.verified_bounds?.highest_analytical_log10 !==
+    boundsManifest.verified_bounds.highest_analytical_log10
+  ) {
+    fail(
+      `verified-manifests.json highest_analytical_log10 (${String(generated.bounds?.verified_bounds?.highest_analytical_log10)}) != manifest.json (${String(boundsManifest.verified_bounds.highest_analytical_log10)})`,
+    );
+  }
 }
 
 const SSR_THEOREM_PAGE_SIZE = 25;
@@ -264,6 +280,26 @@ for (const milestone of boundsManifest.verified_bounds.milestones || []) {
   if (!boundsHtml.includes(escapeHtml(milestone.reference))) {
     fail(`Expected verified_bounds.milestones reference "${milestone.reference}" missing from bounds/index.html`);
   }
+  if (!boundsHtml.includes(`<code>${escapeHtml(milestone.verification_method)}</code>`)) {
+    fail(
+      `Expected verified_bounds.milestones verification_method "${milestone.verification_method}" missing from bounds/index.html`,
+    );
+  }
+  if (milestone.shard_count !== null) {
+    const shardText = `${milestone.shard_count} ${milestone.shard_count === 1 ? 'shard' : 'shards'}`;
+    if (!boundsHtml.includes(shardText)) {
+      fail(`Expected shard count "${shardText}" for milestone "${milestone.id}" missing from bounds/index.html`);
+    }
+  }
+  if (milestone.root_sha256) {
+    const prefix = milestone.root_sha256.slice(0, 16);
+    if (!boundsHtml.includes(prefix)) {
+      fail(`Expected root_sha256 prefix "${prefix}" for milestone "${milestone.id}" missing from bounds/index.html`);
+    }
+  }
+}
+if (boundsHtml.includes('Not yet published')) {
+  fail('bounds/index.html must not hide verified milestones behind "Not yet published"');
 }
 
 // 3. Verify zero client JavaScript on static-only overview and explainer pages and milestone claim traceability

@@ -101,12 +101,21 @@ export interface VerifiedBranchedNatBound extends VerifiedNatBound {
   branches: Record<string, VerifiedNatBound>;
 }
 
+export type VerificationMethod = 'sharded_certificate' | 'analytical_proof' | 'roadmap_target';
+
+const VALID_VERIFICATION_METHODS: ReadonlySet<string> = new Set<VerificationMethod>([
+  'sharded_certificate',
+  'analytical_proof',
+  'roadmap_target',
+]);
+
 export interface VerifiedMilestone {
   id: string;
   label: string;
   target_log10: number;
   reference: string;
   status: string;
+  verification_method: VerificationMethod;
   artifact_url: string | null;
   bundle_sha256: string | null;
   root_sha256: string | null;
@@ -186,6 +195,8 @@ export interface BoundsManifest {
   lattice_precision_tolerance: number;
   verified_bounds: {
     highest_verified_log10: number | null;
+    highest_sharded_cert_log10: number | null;
+    highest_analytical_log10: number | null;
     milestones: VerifiedMilestone[];
   };
 }
@@ -414,6 +425,21 @@ export function loadBoundsManifest(): BoundsManifest {
     data.verified_bounds.milestones.length === 0
   ) {
     throw new Error('manifest.json bounds is missing a non-empty "verified_bounds.milestones" array');
+  }
+  const isNullableInt = (val: unknown): val is number | null =>
+    val === null || (typeof val === 'number' && Number.isInteger(val) && val >= 1);
+  if (!isNullableInt(data.verified_bounds.highest_sharded_cert_log10)) {
+    throw new Error('manifest.json bounds is missing valid "verified_bounds.highest_sharded_cert_log10"');
+  }
+  if (!isNullableInt(data.verified_bounds.highest_analytical_log10)) {
+    throw new Error('manifest.json bounds is missing valid "verified_bounds.highest_analytical_log10"');
+  }
+  for (const milestone of data.verified_bounds.milestones) {
+    if (!VALID_VERIFICATION_METHODS.has(milestone.verification_method)) {
+      throw new Error(
+        `manifest.json milestone "${milestone.id}" has invalid verification_method "${String(milestone.verification_method)}"`,
+      );
+    }
   }
   cachedBoundsManifest = data;
   return data;

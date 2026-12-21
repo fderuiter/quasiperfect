@@ -36,6 +36,7 @@ export type BoundSelectorId =
   | 'tau_n_div_5_coprime_3'
   | 'tau_n_coprime_15'
   | 'highest_verified_log10'
+  | 'highest_sharded_cert_log10'
   | 'conjecture_name';
 
 export interface BoundReference {
