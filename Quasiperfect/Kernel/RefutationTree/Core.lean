@@ -150,6 +150,8 @@ inductive RefutationTree where
       (exceptions : BTree (Nat × List (Nat × ExpWitness) × RefutationTree)) : RefutationTree
   /-- Finite largest-prime interval trap (`SecondLargest.pInterval`). -/
   | pInterval (pCands : List (PCandidateNode RefutationTree)) : RefutationTree
+  /-- Finite two-prime pair interval trap (`SecondLargest.p2Interval`). -/
+  | p2Interval (p2Hi : Nat) (p2Cands : List (PCandidateNode RefutationTree)) : RefutationTree
   deriving Repr
 
 instance : Inhabited RefutationTree :=

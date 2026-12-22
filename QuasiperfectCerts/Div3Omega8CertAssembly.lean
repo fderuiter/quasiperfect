@@ -390,6 +390,7 @@ private theorem checkConditionalSkeletonNodeFuel_mono
     | splitExpGap _ _ _ _ _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
     | liftExp _ _ _ _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
     | pInterval _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
+    | p2Interval _ _ => simp [checkConditionalSkeletonNodeFuel, checkTreeFuel] at h
 
 private theorem checkConditionalSkeletonNodeFuel_of_bst
     (fuel : Nat) (tree : Div3Cert) (st : PartitionState)

@@ -92,13 +92,17 @@ abbrev SecondLargestTree.starve : SecondLargestTree := .leaf .secondLargestStarv
 abbrev SecondLargestTree.overflow : SecondLargestTree := .leaf .secondLargestOverflow
 abbrev SecondLargestTree.pInterval (pCands : List PCandidateCert) : SecondLargestTree :=
   UALBF.Kernel.RefutationTree.pInterval pCands
+abbrev SecondLargestTree.p2Interval (p2Hi : Nat) (p2Cands : List PCandidateCert) :
+    SecondLargestTree :=
+  UALBF.Kernel.RefutationTree.p2Interval p2Hi p2Cands
 abbrev SecondLargestTree.split (idx nextE : Nat) (gapWits : List ExpWitness)
     (loFixed hiGe : SecondLargestTree) : SecondLargestTree :=
   .splitExpGap idx nextE gapWits loFixed hiGe
 
-/-- Pure-kernel checker for `SecondLargestTree` over `entries` representing a cofactor subset `S`
-    with parameterized lower prime bound `p1Min` and `(starveNum / starveDen)` starvation floor. -/
-def checkMultiPrimeTree (p1Min starveNum starveDen : Nat) (has3 : Bool) (chosen : List Nat)
+/-- Pure-kernel 1-prime checker for `SecondLargestTree` over `entries` representing a
+    cofactor subset `N.primeFactors.erase P` with `P ≥ p1Min` and `(starveNum / starveDen)`
+    starvation floor. -/
+def checkSecondLargestTree (p1Min starveNum starveDen : Nat) (has3 : Bool) (chosen : List Nat)
     (entries : List Entry) : Nat → SecondLargestTree → Bool
   | 0, _ => false
   | _ + 1, .leaf .secondLargestStarve =>
@@ -127,14 +131,76 @@ def checkMultiPrimeTree (p1Min starveNum starveDen : Nat) (has3 : Bool) (chosen 
       cond ent.fixed false
         (Nat.blt ent.e nextE &&
          checkExpGap has3 chosen ent.p (Nat.add ent.e 2) nextE gapWits &&
-         checkMultiPrimeTree p1Min starveNum starveDen has3 chosen (updateEntry idx ent.e true entries) fuel loFixed &&
-         checkMultiPrimeTree p1Min starveNum starveDen has3 chosen (updateEntry idx nextE false entries) fuel hiGe)
+         checkSecondLargestTree p1Min starveNum starveDen has3 chosen (updateEntry idx ent.e true entries) fuel loFixed &&
+         checkSecondLargestTree p1Min starveNum starveDen has3 chosen (updateEntry idx nextE false entries) fuel hiGe)
   | _ + 1, _ => false
 
-/-- Parameterized 1-prime wrapper for `checkMultiPrimeTree`. -/
-def checkSecondLargestTree (p1Min starveNum starveDen : Nat) (has3 : Bool) (chosen : List Nat)
-    (entries : List Entry) (fuel : Nat) (t : SecondLargestTree) : Bool :=
-  checkMultiPrimeTree p1Min starveNum starveDen has3 chosen entries fuel t
+/-- Verifies a refutation certificate for a single odd integer `P2` inside a 2-prime pair
+    interval trap (`.p2Interval`): either `P2` is composite (`1 < d < P2 ∧ P2 % d = 0`)
+    or `P2` is adjoined to `entries` and the remaining 1-prime cofactor `N.primeFactors.erase P1`
+    with `P1 ≥ P2 + 2` is refuted by `checkSecondLargestTree`. -/
+def checkP2Candidate (has3 : Bool) (chosen : List Nat) (entries : List Entry) (fuel : Nat)
+    (P2 : Nat) : PCandidateCert → Bool
+  | .composite d =>
+    Nat.blt 1 d && Nat.blt d P2 && Nat.beq (Nat.mod P2 d) 0
+  | .primeRefute eP2 wits subTree =>
+    let baseE := minExpFor has3 P2
+    let allPrimes := P2 :: chosen
+    let p1MinInner := Nat.add P2 2
+    let starveNumInner := Nat.mul 2 (Nat.add P2 1)
+    let starveDenInner := p1MinInner
+    Nat.ble baseE eP2 &&
+    checkExpGap has3 allPrimes P2 baseE eP2 wits &&
+    checkSecondLargestTree p1MinInner starveNumInner starveDenInner has3 allPrimes
+      ({ p := P2, e := eP2, fixed := false } :: entries) fuel subTree
+
+/-- Verifies every odd integer `cur, cur + 2, ..., ≤ p2Hi` against the corresponding
+    `PCandidateCert` in the list for a 2-prime pair interval trap. -/
+def checkP2Interval (has3 : Bool) (chosen : List Nat) (entries : List Entry) (fuel : Nat) :
+    Nat → Nat → List PCandidateCert → Bool
+  | cur, p2Hi, [] => Nat.blt p2Hi cur
+  | cur, p2Hi, c :: cs =>
+    Nat.ble cur p2Hi &&
+    checkP2Candidate has3 chosen entries fuel cur c &&
+    checkP2Interval has3 chosen entries fuel (Nat.add cur 2) p2Hi cs
+
+/-- Pure-kernel multi-prime checker for `SecondLargestTree` over `entries` representing a
+    cofactor subset `N.primeFactors \ stripped` with `stripped.card = strippedCount`,
+    lower prime bound `p1Min`, and `(starveNum / starveDen)` starvation floor.
+    Delegates `strippedCount = 1` to `checkSecondLargestTree`, and supports `.p2Interval`
+    when `strippedCount = 2`. -/
+def checkMultiPrimeTree (strippedCount p1Min starveNum starveDen : Nat) (has3 : Bool)
+    (chosen : List Nat) (entries : List Entry) (fuel : Nat) (t : SecondLargestTree) : Bool :=
+  match strippedCount with
+  | 1 => checkSecondLargestTree p1Min starveNum starveDen has3 chosen entries fuel t
+  | _ =>
+    match fuel, t with
+    | 0, _ => false
+    | _ + 1, .leaf .secondLargestStarve =>
+      Nat.ble (Nat.mul starveDen (uNumOf entries)) (Nat.mul starveNum (uDenOf entries))
+    | _ + 1, .leaf .secondLargestOverflow =>
+      Nat.ble (Nat.mul 2 (lDenOf entries)) (lNumOf entries)
+    | fuel + 1, .p2Interval p2Hi p2Cands =>
+      let uN := uNumOf entries
+      let uD := uDenOf entries
+      let startOdd := cond (Nat.beq (Nat.mod p1Min 2) 0) (Nat.add p1Min 1) p1Min
+      Nat.beq strippedCount 2 &&
+      Nat.blt 0 p2Hi &&
+      Nat.ble (Nat.mul uN (Nat.mul (Nat.add p2Hi 1) (Nat.add p2Hi 3)))
+        (Nat.mul 2 (Nat.mul uD (Nat.mul p2Hi (Nat.add p2Hi 2)))) &&
+      checkP2Interval has3 chosen entries fuel startOdd p2Hi p2Cands
+    | fuel + 1, .splitExpGap idx nextE gapWits loFixed hiGe =>
+      match getEntry? idx entries with
+      | none => false
+      | some ent =>
+        cond ent.fixed false
+          (Nat.blt ent.e nextE &&
+           checkExpGap has3 chosen ent.p (Nat.add ent.e 2) nextE gapWits &&
+           checkMultiPrimeTree strippedCount p1Min starveNum starveDen has3 chosen
+             (updateEntry idx ent.e true entries) fuel loFixed &&
+           checkMultiPrimeTree strippedCount p1Min starveNum starveDen has3 chosen
+             (updateEntry idx nextE false entries) fuel hiGe)
+    | _ + 1, _ => false
 
 /-! ### Part 2: Subset Certificate and Reflective DFS Verifier -/
 
@@ -145,33 +211,30 @@ structure SecondLargestSubsetCert where
 deriving Repr
 
 /-- Verifies a surviving small-prime subset leaf `chosen` against parameterized
-    `(p1Min, starveNum, starveDen)`. -/
-def checkMultiPrimeSubset (p1Min starveNum starveDen : Nat) (has3 v3Fixed4 v7Fixed2 : Bool)
-    (chosen : List Nat) (fuel : Nat) (sc : SecondLargestSubsetCert) : Bool :=
+    `(strippedCount, p1Min, starveNum, starveDen)`. -/
+def checkMultiPrimeSubset (strippedCount p1Min starveNum starveDen : Nat)
+    (has3 v3Fixed4 v7Fixed2 : Bool) (chosen : List Nat) (fuel : Nat)
+    (sc : SecondLargestSubsetCert) : Bool :=
   match buildInitEntries has3 v3Fixed4 v7Fixed2 chosen chosen sc.initExps with
   | none => false
-  | some entries => checkMultiPrimeTree p1Min starveNum starveDen has3 chosen entries fuel sc.tree
+  | some entries =>
+    checkMultiPrimeTree strippedCount p1Min starveNum starveDen has3 chosen entries fuel sc.tree
 
 /-- Parameterized 1-prime wrapper for `checkMultiPrimeSubset`. -/
 def checkSecondLargestSubset (p1Min starveNum starveDen : Nat) (has3 v3Fixed4 v7Fixed2 : Bool)
     (chosen : List Nat) (fuel : Nat) (sc : SecondLargestSubsetCert) : Bool :=
-  checkMultiPrimeSubset p1Min starveNum starveDen has3 v3Fixed4 v7Fixed2 chosen fuel sc
+  checkMultiPrimeSubset 1 p1Min starveNum starveDen has3 v3Fixed4 v7Fixed2 chosen fuel sc
 
 /-- Early overflow check for `N_small`: `2 * lDen ≤ lNum`, contradicting `σ(N_small) < 2 * N_small`. -/
 def isSmallCofactorOverflow (lNum lDen : Nat) : Bool :=
   Nat.ble (Nat.mul 2 lDen) lNum
 
 /-- Generalized reflective DFS over all subsets of `rest` (covering `S = N.primeFactors \ stripped`
-    with `stripped.card = strippedCount` and every `q ∈ stripped` satisfying `p1Min ≤ q`),
-    pruning by:
-    1. All five proven Euler ceilings (`isEulerCeilingExceeded5`),
-    2. Incremental `(starveNum / starveDen)` starvation floor
-       (`starveDen * uNum * sufNum ≤ starveNum * uDen * sufDen`),
-    3. Proven `ω(N)` lower bounds using `maxCount = count + remLen + strippedCount`,
-       including the `3 ∣ N ∧ ¬(5 ∣ N) → ω(N) ≥ 8` branch when `useDiv3No5Omega8 = true`,
-    4. Early cofactor overflow (`2 * lDen ≤ lNum`),
-    with internal 1-step straddling on `p = 3` and `p = 7` (when `3 ∉ S`),
-    dispatching surviving leaves to `checkMultiPrimeSubset` via `leafKey` lookup in `certs`. -/
+    with `stripped.card = strippedCount` and `∀ q ∈ stripped, p1Min ≤ q`), pruning by:
+    (1) five-partition Euler ceiling (`isEulerCeilingExceeded5`),
+    (2) incremental `starveNum / starveDen` starvation floor,
+    (3) proven `ω(N)` lower bounds (`maxCount = count + remLen + strippedCount`),
+    (4) early cofactor overflow (`2 * lDen ≤ lNum`), with 1-step straddling on `p = 3, 7`. -/
 def checkMultiPrimeDFS (strippedCount p1Min starveNum starveDen : Nat) (useDiv3No5Omega8 : Bool)
     (certs : BTree SecondLargestSubsetCert) (fuel : Nat) :
     List Nat → Nat → Nat → Nat → List Nat → Bool → Bool → Bool → Bool → Bool → Bool → Bool →
@@ -205,7 +268,7 @@ def checkMultiPrimeDFS (strippedCount p1Min starveNum starveDen : Nat) (useDiv3N
                 match lookupBTree (leafKey mask v3Fixed4 v7Fixed2) certs with
                 | none => false
                 | some sc =>
-                  checkMultiPrimeSubset p1Min starveNum starveDen has3 v3Fixed4 v7Fixed2 chosen fuel sc
+                  checkMultiPrimeSubset strippedCount p1Min starveNum starveDen has3 v3Fixed4 v7Fixed2 chosen fuel sc
               | p :: ps =>
                 let pm1 := Nat.sub p 1
                 let nextSufNum := Nat.div sufNum p

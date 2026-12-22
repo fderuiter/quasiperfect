@@ -1,6 +1,6 @@
 import Quasiperfect.Kernel.SecondLargestCore
-/-! Pure-kernel 77-node, 0-leaf certificate establishing `P_3^+(N) ≥ 29`
-    for every quasiperfect number `N`.
+/-! Pure-kernel 55-node, 0-leaf certificate establishing `P_3^+(N) ≥ 29`
+    for every quasiperfect number `N` (using `P_1 ≥ 97`, `P_2 ≥ 67`, floor `12672 / 6499`).
     Zero Mathlib imports; pool and DFS completeness verified strictly by `rfl`. -/
 
 namespace UALBF.QPN.SecondLargest.ThirdLargest29Cert
@@ -14,6 +14,6 @@ def thirdLargest29Primes : List Nat :=
 theorem thirdLargest29Pool_ok : checkOddPrimePool 29 thirdLargest29Primes = true := rfl
 
 theorem thirdLargest29DFS_ok :
-    checkMultiPrimeBound 2 53 9984 5141 true thirdLargest29Primes 0 BTree.empty = true := rfl
+    checkMultiPrimeBound 2 67 12672 6499 true thirdLargest29Primes 0 BTree.empty = true := rfl
 
 end UALBF.QPN.SecondLargest.ThirdLargest29Cert

@@ -321,7 +321,7 @@ lemma checkMultiPrimeDFS_sound
       (∀ q ∈ ch, q ∈ N.primeFactors \ stripped) →
       ValidEntries N entries →
       (entries.map (·.p)).toFinset = N.primeFactors \ stripped →
-      checkMultiPrimeTree p1Min starveNum starveDen h3 ch entries fuel sc.tree = true →
+      checkMultiPrimeTree strippedCount p1Min starveNum starveDen h3 ch entries fuel sc.tree = true →
       False)
     (hv : ValidMPState N stripped rest sufNum sufDen remLen chosen
             has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
