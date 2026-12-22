@@ -162,6 +162,50 @@ theorem thirdLargestPrimeFactor_lt_secondLargestPrimeFactor {n : ℕ}
     secondLargestPrimeFactor_ge_of_mem (Finset.mem_of_mem_erase hq_mem)
   omega
 
+/-- The fourth-largest prime factor `P_4^+(n)` of a natural number `n`, defined as the
+    supremum of
+    `((n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)).erase (thirdLargestPrimeFactor n)`
+    (returning `0` if `ω(n) ≤ 3`). -/
+def fourthLargestPrimeFactor (n : ℕ) : ℕ :=
+  (((n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)).erase
+    (thirdLargestPrimeFactor n)).sup id
+
+/-- Any prime factor `q` remaining after erasing the three largest prime factors of `n`
+    is at most `fourthLargestPrimeFactor n`. -/
+theorem fourthLargestPrimeFactor_ge_of_mem {n q : ℕ}
+    (hq : q ∈ ((n.primeFactors.erase (largestPrimeFactor n)).erase
+      (secondLargestPrimeFactor n)).erase (thirdLargestPrimeFactor n)) :
+    q ≤ fourthLargestPrimeFactor n :=
+  Finset.le_sup (f := id) hq
+
+/-- Whenever `1 ≤ fourthLargestPrimeFactor n`, the supremum is attained by a prime factor
+    remaining after erasing the three largest prime factors of `n`. -/
+theorem exists_mem_primeFactors_eq_fourthLargestPrimeFactor {n : ℕ}
+    (hpos : 1 ≤ fourthLargestPrimeFactor n) :
+    ∃ q ∈ ((n.primeFactors.erase (largestPrimeFactor n)).erase
+        (secondLargestPrimeFactor n)).erase (thirdLargestPrimeFactor n),
+      q = fourthLargestPrimeFactor n := by
+  have hne :
+      (((n.primeFactors.erase (largestPrimeFactor n)).erase
+        (secondLargestPrimeFactor n)).erase (thirdLargestPrimeFactor n)).Nonempty := by
+    by_contra h_empty
+    rw [Finset.not_nonempty_iff_eq_empty] at h_empty
+    have h0 : fourthLargestPrimeFactor n = 0 := by simp [fourthLargestPrimeFactor, h_empty]
+    omega
+  obtain ⟨q, hq_mem, hq_eq⟩ := Finset.exists_mem_eq_sup _ hne id
+  exact ⟨q, hq_mem, hq_eq.symm⟩
+
+/-- Whenever `1 ≤ fourthLargestPrimeFactor n`, strictly
+    `fourthLargestPrimeFactor n < thirdLargestPrimeFactor n`. -/
+theorem fourthLargestPrimeFactor_lt_thirdLargestPrimeFactor {n : ℕ}
+    (hpos : 1 ≤ fourthLargestPrimeFactor n) :
+    fourthLargestPrimeFactor n < thirdLargestPrimeFactor n := by
+  obtain ⟨q, hq_mem, hq_eq⟩ := exists_mem_primeFactors_eq_fourthLargestPrimeFactor hpos
+  have hq_ne : q ≠ thirdLargestPrimeFactor n := (Finset.mem_erase.mp hq_mem).1
+  have hq_le : q ≤ thirdLargestPrimeFactor n :=
+    thirdLargestPrimeFactor_ge_of_mem (Finset.mem_of_mem_erase hq_mem)
+  omega
+
 /-- Cofactor decomposition of `n` stripping its largest prime factor `P = largestPrimeFactor n`:
     `n = prodPow n (n.primeFactors.erase P) * P ^ (n.factorization P)`. -/
 theorem cofactor_decomp_largestPrimeFactor {n : ℕ} (hn : n ≠ 0)

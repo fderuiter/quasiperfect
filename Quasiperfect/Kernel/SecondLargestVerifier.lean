@@ -89,7 +89,7 @@ private lemma checkMultiPrimeSkeletonAux_sound
       (∀ q ∈ ch, q ∈ N.primeFactors \ stripped) →
       ValidEntries N entries →
       (entries.map (·.p)).toFinset = N.primeFactors \ stripped →
-      checkMultiPrimeTree p1Min starveNum starveDen h3 ch entries fuel sc.tree = true →
+      checkMultiPrimeTree strippedCount p1Min starveNum starveDen h3 ch entries fuel sc.tree = true →
       False)
     (hv : ValidMPState N stripped rest sufNum sufDen remLen chosen
             has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
@@ -364,7 +364,7 @@ theorem verifyMultiPrimeBoundSharded_sound (B strippedCount p1Min starveNum star
         (∀ q ∈ ch, q ∈ N.primeFactors \ stripped) →
         ValidEntries N entries →
         (entries.map (·.p)).toFinset = N.primeFactors \ stripped →
-        checkMultiPrimeTree p1Min starveNum starveDen h3 ch entries fuel sc.tree = true →
+        checkMultiPrimeTree strippedCount p1Min starveNum starveDen h3 ch entries fuel sc.tree = true →
         False) →
       ∃ p ∈ N.primeFactors \ stripped, B ≤ p := by
   intro N stripped h_qpn hsub hcard hge hstarve hovf hleaf
@@ -409,9 +409,51 @@ theorem verifySecondLargestBoundSharded_sound (B p1Min starveNum starveDen : ℕ
       (Finset.card_singleton P) hge (hsdiff.symm ▸ htrap.1) (hsdiff.symm ▸ htrap.2)
       (fun _ h3 hch hv hfull htree => by
         rw [hsdiff] at hch hfull
+        unfold checkMultiPrimeTree at htree
         exact checkSecondLargestTree_sound h_qpn hP hp1Min hP_ge hstarveDen hstarve_ratio
           h3 hch hv hfull htree)
   rw [hsdiff] at hp_mem
   exact ⟨p, hp_mem, hp_ge⟩
+
+/-- Pure-kernel soundness theorem for unsharded two-prime cofactor verification with
+    `.p2Interval` pair-trapping leaf certificates (`stripped = {P1, P2}` with `P2 < P1`). -/
+@[ualbf_core_theorem]
+theorem verifyTwoPrimeBound_sound (B p2Min starveNum starveDen : ℕ)
+    (useDiv3No5Omega8 : Bool) (primes : List ℕ) (fuel : ℕ)
+    (certs : BTree SecondLargestSubsetCert)
+    (hpool : checkOddPrimePool B primes = true)
+    (hdfs : checkMultiPrimeBound 2 p2Min starveNum starveDen useDiv3No5Omega8
+              primes fuel certs = true)
+    (hdiv3no5 : useDiv3No5Omega8 = true →
+      ∀ N : ℕ, IsQuasiperfect N → 3 ∣ N → ¬(5 ∣ N) → 8 ≤ N.primeFactors.card) :
+    ∀ N P1 P2 : ℕ,
+      IsQuasiperfect N →
+      P1 ∈ N.primeFactors →
+      P2 ∈ N.primeFactors →
+      P2 < P1 →
+      p2Min ≤ P2 →
+      starveNum * prodPow N (N.primeFactors \ {P1, P2}) <
+        starveDen * prodSigma N (N.primeFactors \ {P1, P2}) →
+      prodSigma N (N.primeFactors \ {P1, P2}) <
+        2 * prodPow N (N.primeFactors \ {P1, P2}) →
+      ∃ p ∈ N.primeFactors \ {P1, P2}, B ≤ p := by
+  intro N P1 P2 h_qpn hP1 hP2 hlt hp2Min hstarve hovf
+  have hne : P1 ≠ P2 := by omega
+  have hsub : ({P1, P2} : Finset ℕ) ⊆ N.primeFactors := by
+    intro q hq
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hq
+    rcases hq with rfl | rfl <;> assumption
+  have hcard : ({P1, P2} : Finset ℕ).card = 2 := Finset.card_pair hne
+  have hge : ∀ q ∈ ({P1, P2} : Finset ℕ), p2Min ≤ q := by
+    intro q hq
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hq
+    rcases hq with rfl | rfl <;> omega
+  by_contra h_no
+  push Not at h_no
+  exact checkMultiPrimeDFS_sound h_qpn hsub hcard hge hstarve hovf
+    (fun h => hdiv3no5 h N h_qpn)
+    (fun _ h3 hch hv hfull htree =>
+      checkTwoPrimeTree_sound h_qpn hP1 hP2 hlt hp2Min hstarve hovf h3 hch hv hfull htree)
+    (validMPState_root h_qpn hpool h_no) hdfs
 
 end UALBF.QPN.SecondLargest

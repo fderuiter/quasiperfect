@@ -319,7 +319,8 @@ theorem checkRefutationTreeWith_sound_of
   | UALBF.Kernel.RefutationTree.splitExp ..
   | UALBF.Kernel.RefutationTree.branchNext ..
   | UALBF.Kernel.RefutationTree.liftExp ..
-  | UALBF.Kernel.RefutationTree.pInterval .. =>
+  | UALBF.Kernel.RefutationTree.pInterval ..
+  | UALBF.Kernel.RefutationTree.p2Interval .. =>
     simp [checkRefutationTreeWith] at hcheck
 termination_by sizeOf tree
 decreasing_by
