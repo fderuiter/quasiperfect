@@ -3,6 +3,7 @@ import NumberTheory.RationalBounds.Weierstrass
 import NumberTheory.RationalBounds.Mod6Tail
 import NumberTheory.RationalBounds.GeometricRankin
 import NumberTheory.RationalBounds.GeometricRankinGen
+import NumberTheory.RationalBounds.GeometricRankinNonSquare
 
 /-!
 # Pure Rational Bounds — Re-Export Module
@@ -12,4 +13,5 @@ Re-exports the modularized rational bounds library in `NumberTheory/RationalBoun
 - `NumberTheory.RationalBounds.Weierstrass`: Weierstrass inverse product inequality and finite reciprocal cube sums.
 - `NumberTheory.RationalBounds.Mod6Tail`: Mod-6 prime tail bounds and tail correction factors.
 - `NumberTheory.RationalBounds.GeometricRankin`: Multi-variable geometric-series bounds and Rankin tail inequalities.
+- `NumberTheory.RationalBounds.GeometricRankinNonSquare`: Non-all-even geometric-series bounds subtracting the square subseries.
 -/

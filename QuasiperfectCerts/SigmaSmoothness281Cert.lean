@@ -1,12 +1,15 @@
 import Quasiperfect.Kernel.SigmaSmoothness281Verifier
+import Quasiperfect.Kernel.SigmaSmoothnessBHVVerifier
+import Quasiperfect.SmoothnessBHVLjunggren
 import Quasiperfect.SmoothnessBound
 import QuasiperfectCerts.SigmaSmoothness281CertAssembly
 /-!
 # Certified `P^+(σ(N)) ≥ 281` Smoothness Exclusion Theorems
 
 Instantiates the parameterized soundness theorems in
-`Quasiperfect/Kernel/SigmaSmoothness281Verifier.lean` and
-`Quasiperfect/SmoothnessBound.lean` with the 88-shard pure-kernel `rfl`
+`Quasiperfect/Kernel/SigmaSmoothness281Verifier.lean`,
+`Quasiperfect/Kernel/SigmaSmoothnessBHVVerifier.lean`, and
+`Quasiperfect/SmoothnessBHVLjunggren.lean` with the 88-shard pure-kernel `rfl`
 certificates assembled in `QuasiperfectCerts/SigmaSmoothness281CertAssembly.lean`.
 
 Zero `sorry`, zero custom axioms, zero `native_decide`.
@@ -16,6 +19,7 @@ namespace UALBF.QPN.SigmaSmoothness281Verifier
 
 open UALBF
 open UALBF.QPN.SigmaSmoothness281
+open UALBF.QPN.SigmaSmoothnessBHVVerifier
 
 /-- Exhaustive pure-kernel small-prime classification below per-bucket cutoffs `P_cut_281 r`
     (`1048579` for `{3, 5, 29}`, `262147` for `{7, 11, 89, 113}`, `65539` for `{13, 17, 23, 41, 53}`):
@@ -27,7 +31,8 @@ theorem sigma_smoothness_281_small_primes {p r : ℕ}
     (hr : r ∈ R281)
     (h_smooth : ∀ q ∈ (sigma (p ^ (r - 1))).primeFactors, q ∈ DForR281 r) :
     (p = 7 ∧ r = 3) ∨ (p = 3 ∧ r = 5) :=
-  sigma_smoothness_281_small_primes_of_cert
+  sigma_smoothness_281_bhv_small_primes_of_cert
+    bhv281_filter_summary_rfl
     t1_small_ok t1_hi0_ok t1_rest1_ok t1_rest2_ok t1_rest3_ok t1_rest4_ok
     t2a_ok t2b_ok t3a_ok t3b_ok
     hp hp_ge hp_lt hr h_smooth
@@ -43,7 +48,7 @@ open UALBF
 @[ualbf_core_theorem]
 theorem qpn_sigma_not_280_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ¬ (∀ q ∈ (sigma N).primeFactors, q < 281) :=
-  qpn_sigma_not_280_smooth_of_small_primes
+  UALBF.QPN.SmoothnessBHVLjunggren.qpn_sigma_not_280_smooth_bhv_ljunggren
     UALBF.QPN.SigmaSmoothness281Verifier.sigma_smoothness_281_small_primes h_qpn
 
 /-- Unconditional lower bound on the largest prime factor of `σ(N)`:
