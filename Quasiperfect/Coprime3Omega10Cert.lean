@@ -1,6 +1,6 @@
 import Quasiperfect.Kernel.HagisCohenVerifier
 import Quasiperfect.AbundancyBound
-import Quasiperfect.SmallestPrimeBound
+import Quasiperfect.CoprimePartitionOmega
 import Quasiperfect.Coprime3Omega9Cert
 import Quasiperfect.Coprime3Omega10CertAssembly
 import Quasiperfect.Constants
@@ -12,8 +12,9 @@ has at least `10` distinct prime factors (`10 ≤ N.primeFactors.card`), purely 
 Lean 4 kernel reduction (`rfl`/`decide`) with zero custom axioms, zero `sorry`,
 and zero `native_decide`.
 
-For `3 ∤ N` and `ω(N) ≤ 9`, `qpn_coprime_3_omega_ge_9` forces `ω(N) = 9`, and
-`qpn_coprime_3_omega_eq_9_dvd_35` forces `5 ∣ N` and `7 ∣ N`. Partitioning into
+For `3 ∤ N` and `ω(N) ≤ 9`, `qpn_coprime_3_omega_ge_9` forces `ω(N) = 9`, while
+`qpn_coprime_15_omega_bound` and `qpn_coprime_21_omega_ge_11` force `5 ∣ N` and
+`7 ∣ N`. Partitioning into
 the 16 subsets of `{11, 13, 17, 19}` dividing `N`, we apply the proven Euler
 ceilings `qpn_totient_bound_div_5_coprime_3` (`20067 / 10000` when `19 ∤ N`) and
 `qpn_totient_bound_coprime_3_div_19` (`200088 / 100000` when `19 ∣ N`), and
@@ -104,10 +105,23 @@ theorem qpn_coprime_3_omega_ge_10 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_le9 : N.primeFactors.card ≤ 9 := by omega
   have h_ge9 : 9 ≤ N.primeFactors.card := qpn_coprime_3_omega_ge_9 h_qpn h_coprime
   have h_eq9 : N.primeFactors.card = 9 := by omega
-  have h35 : 35 ∣ N :=
-    UALBF.QPN.SmallestPrimeBound.qpn_coprime_3_omega_eq_9_dvd_35 h_qpn h_coprime h_eq9
-  have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 35) h35
-  have h7 : 7 ∣ N := dvd_trans (by decide : 7 ∣ 35) h35
+  have h5 : 5 ∣ N := by
+    by_contra h5_not
+    have h_cop5 : N.Coprime 5 :=
+      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h5_not).symm
+    have h_cop3 : N.Coprime 3 := h_coprime
+    have h_cop15 : N.gcd 15 = 1 := h_cop3.mul_right h_cop5
+    have h15 := UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound h_qpn h_cop15
+    simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h15
+    omega
+  have h7 : 7 ∣ N := by
+    by_contra h7_not
+    have h_cop7 : N.Coprime 7 :=
+      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 7)).mpr h7_not).symm
+    have h_cop3 : N.Coprime 3 := h_coprime
+    have h_cop21 : N.gcd 21 = 1 := h_cop3.mul_right h_cop7
+    have h11 := UALBF.QPN.PrasadSunitha.qpn_coprime_21_omega_ge_11 h_qpn h_cop21
+    omega
   have hN_ne : N ≠ 0 := h_qpn.1.ne'
   have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
   have h7_mem : 7 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h7, hN_ne⟩
