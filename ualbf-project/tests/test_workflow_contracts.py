@@ -1,5 +1,6 @@
 """Contract tests for GitHub Actions workflow security, checksums, and provenance."""
 
+import hashlib
 import json
 import os
 import re
@@ -694,11 +695,21 @@ def test_pages_workflow_checksums_and_provenance() -> None:
         in build_block
     )
     assert '(.name == "Publication Gate" or .name == "publication-gate")' in build_block
+    assert (
+        '(.name == "Attest Static Site Provenance" or .name == "attest-site")'
+        in build_block
+    )
+    assert (
+        '(.name == "Attest Compiled Paper Provenance" or .name == "attest-paper")'
+        in build_block
+    )
     assert 'select(.name == "static-site" and .expired == false)' in build_block
     assert 'select(.name == "compiled-paper" and .expired == false)' in build_block
     assert 'echo "has_artifacts=false" >> "$GITHUB_OUTPUT"' in build_block
     assert 'echo "site_run_id=${SITE_RUN_ID}"' in build_block
     assert 'echo "paper_run_id=${PAPER_RUN_ID}"' in build_block
+    assert 'echo "site_sha=${SITE_SHA}"' in build_block
+    assert 'echo "paper_sha=${PAPER_SHA}"' in build_block
     assert (
         "actions/workflows/${WORKFLOW_ID}/runs?branch=main&status=completed&per_page=100"
         in build_block
@@ -724,6 +735,25 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "name: compiled-paper" in build_block
     assert "run-id: ${{ steps.check-artifacts.outputs.site_run_id }}" in build_block
     assert "run-id: ${{ steps.check-artifacts.outputs.paper_run_id }}" in build_block
+    assert "SITE_SHA: ${{ steps.check-artifacts.outputs.site_sha }}" in build_block
+    assert "PAPER_SHA: ${{ steps.check-artifacts.outputs.paper_sha }}" in build_block
+    assert "gh attestation verify" in build_block
+    assert '--signer-workflow "${REPO}/.github/workflows/ci.yml"' in build_block
+    assert (
+        'verify_attestation "artifacts/compiled-paper/main.pdf" "${PAPER_SHA}"'
+        in build_block
+    )
+    assert (
+        'verify_attestation "artifacts/static-site/site.sha256" "${SITE_SHA}"'
+        in build_block
+    )
+    assert (
+        'verify_attestation "artifacts/static-site/dist/data/verified-manifests.json" "${SITE_SHA}"'
+        in build_block
+    )
+    assert build_block.index("gh attestation verify") < build_block.index(
+        "sha256sum -c main.pdf.sha256"
+    )
     assert "sha256sum -c main.pdf.sha256" in build_block
     assert "sha256sum -c --quiet ../site.sha256" in build_block
     assert "cp artifacts/compiled-paper/main.pdf _site/main.pdf" in build_block
@@ -833,6 +863,10 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "sha256sum" in build_block
     assert "> SHA256SUMS" in build_block
 
+    # workflow_run verifies _site/SHA256SUMS digest binding after checksum generation and before dispatch-only attestation
+    binding_idx = build_block.index("- name: Verify _site/SHA256SUMS Digest Binding\n")
+    assert checksum_idx < binding_idx < upload_idx
+
     # SHA-pinned provenance attestation restricted strictly to workflow_dispatch (never re-sign workflow_run artifacts)
     attest_match = re.search(
         r"- name:[^\n]*Attest[^\n]*\n"
@@ -841,6 +875,7 @@ def test_pages_workflow_checksums_and_provenance() -> None:
         build_block,
     )
     assert attest_match is not None
+    assert binding_idx < attest_match.start() < upload_idx
     attest_block = build_block[attest_match.start() : upload_idx]
     assert "_site/main.pdf" in attest_block
     assert "_site/data/verified-manifests.json" in attest_block
@@ -984,12 +1019,19 @@ def test_pages_workflow_check_freshness_script(tmp_path: Path) -> None:
 
 
 def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
-    """Verify Check Upstream CI Artifacts enforces publication-gate, handles dual-artifact, single-surface fallback, zero-artifact skip, and fail-closed errors."""
+    """Verify Check Upstream CI Artifacts enforces publication-gate and attestation job gates, handles dual-artifact, single-surface fallback, zero-artifact skip, and fail-closed errors."""
     script = _extract_pages_step_script("check-artifacts")
     repo = "fderuiter/quasiperfect"
     workflow_id = "424242"
 
-    def passing_gate_jobs() -> list[list[dict[str, Any]]]:
+    def make_sha(prefix: str, suffix: str) -> str:
+        return (prefix * 40)[: 40 - len(suffix)] + suffix
+
+    def passing_gate_jobs(
+        *,
+        site_attest_conclusion: str = "success",
+        paper_attest_conclusion: str = "success",
+    ) -> list[list[dict[str, Any]]]:
         return [
             [
                 {
@@ -1003,7 +1045,17 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
                     "name": "Publication Gate",
                     "status": "completed",
                     "conclusion": "success",
-                }
+                },
+                {
+                    "name": "Attest Static Site Provenance",
+                    "status": "completed",
+                    "conclusion": site_attest_conclusion,
+                },
+                {
+                    "name": "Attest Compiled Paper Provenance",
+                    "status": "completed",
+                    "conclusion": paper_attest_conclusion,
+                },
             ],
         ]
 
@@ -1165,11 +1217,12 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
             "head_repository": {"full_name": full_name},
         }
 
-    # 1. Dual-artifact triggering run with paginated passing publication-gate: uses triggering run for both surfaces
+    # 1. Dual-artifact triggering run with paginated passing publication-gate & attestation jobs: uses triggering run for both surfaces
+    sha_200 = make_sha("a", "200")
     proc, outputs, summary, calls = run_check(
         case_name="dual_artifact",
         run_id="200",
-        run_sha="aaaa200",
+        run_sha=sha_200,
         artifacts_by_run={
             "200": [
                 {"name": "static-site", "expired": False},
@@ -1182,16 +1235,19 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
         "has_artifacts": "true",
         "site_run_id": "200",
         "paper_run_id": "200",
+        "site_sha": sha_200,
+        "paper_sha": sha_200,
     }
-    assert "200" in summary and "aaaa200" in summary
+    assert "200" in summary and sha_200 in summary
     assert any("/runs/200/jobs" in c and "--paginate" in c for c in calls)
     assert all("/workflows/" not in c for c in calls)
 
     # 1b. Triggering run whose publication-gate failed: skips cleanly without querying artifacts
+    sha_201 = make_sha("a", "201")
     proc, outputs, summary, calls = run_check(
         case_name="trigger_gate_failed",
         run_id="201",
-        run_sha="aaaa201",
+        run_sha=sha_201,
         artifacts_by_run={
             "201": [
                 {"name": "static-site", "expired": False},
@@ -1206,10 +1262,11 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
     assert all("/runs/201/artifacts" not in c for c in calls)
 
     # 1c. Triggering run where jobs API fails: fails closed with non-zero exit
+    sha_202 = make_sha("a", "202")
     proc, outputs, summary, calls = run_check(
         case_name="trigger_jobs_api_error",
         run_id="202",
-        run_sha="aaaa202",
+        run_sha=sha_202,
         artifacts_by_run={"202": [{"name": "static-site", "expired": False}]},
         jobs_error_runs={"202"},
     )
@@ -1218,11 +1275,97 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
     assert "GitHub Pages Deployment Failed" in summary
     assert all("/runs/202/artifacts" not in c for c in calls)
 
-    # 2. Single-surface site-only push: ignores untrusted/schedule/cancelled/failed-gate/expired runs and reuses newest valid compiled-paper (even from a run whose lint/python failed if publication-gate passed)
+    # 1d. Triggering run where both upstream attestation jobs were skipped (live incident regression): fails closed with recovery guidance
+    sha_203 = make_sha("a", "203")
+    proc, outputs, summary, calls = run_check(
+        case_name="trigger_both_attest_skipped",
+        run_id="203",
+        run_sha=sha_203,
+        artifacts_by_run={
+            "203": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": False},
+            ]
+        },
+        jobs_pages_by_run={
+            "203": passing_gate_jobs(
+                site_attest_conclusion="skipped",
+                paper_attest_conclusion="skipped",
+            )
+        },
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "203" in summary and sha_203 in summary
+    assert "Attest Static Site Provenance" in summary
+    assert "Attest Compiled Paper Provenance" in summary
+    assert "workflow_dispatch" in summary
+    assert all("/workflows/" not in c for c in calls)
+
+    # 1e. Triggering run where attest-site failed: fails closed
+    sha_204 = make_sha("a", "204")
+    proc, outputs, summary, _ = run_check(
+        case_name="trigger_site_attest_failed",
+        run_id="204",
+        run_sha=sha_204,
+        artifacts_by_run={"204": [{"name": "static-site", "expired": False}]},
+        jobs_pages_by_run={
+            "204": passing_gate_jobs(
+                site_attest_conclusion="failure",
+                paper_attest_conclusion="skipped",
+            )
+        },
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "204" in summary and "Attest Static Site Provenance" in summary
+    assert "workflow_dispatch" in summary
+
+    # 1f. Triggering run where attest-paper failed: fails closed
+    sha_205 = make_sha("a", "205")
+    proc, outputs, summary, _ = run_check(
+        case_name="trigger_paper_attest_failed",
+        run_id="205",
+        run_sha=sha_205,
+        artifacts_by_run={"205": [{"name": "compiled-paper", "expired": False}]},
+        jobs_pages_by_run={
+            "205": passing_gate_jobs(
+                site_attest_conclusion="skipped",
+                paper_attest_conclusion="failure",
+            )
+        },
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "205" in summary and "Attest Compiled Paper Provenance" in summary
+    assert "workflow_dispatch" in summary
+
+    # 1g. Invalid non-40-hex RUN_SHA fails closed
+    proc, outputs, summary, _ = run_check(
+        case_name="invalid_run_sha",
+        run_id="206",
+        run_sha="not-a-40-hex-sha",
+        artifacts_by_run={
+            "206": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": False},
+            ]
+        },
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+
+    # 2. Single-surface site-only push: ignores untrusted/schedule/cancelled/failed-gate/unattested/expired runs and reuses newest valid attested compiled-paper (even from a run whose lint/python failed if publication-gate and attest-paper passed)
+    sha_300 = make_sha("b", "300")
+    sha_290 = make_sha("b", "290")
     proc, outputs, summary, calls = run_check(
         case_name="site_only_fallback",
         run_id="300",
-        run_sha="bbbb300",
+        run_sha=sha_300,
         artifacts_by_run={
             "300": [{"name": "static-site", "expired": False}],
             "299": [{"name": "compiled-paper", "expired": False}],  # fork
@@ -1234,30 +1377,44 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
             "295": [{"name": "compiled-paper", "expired": False}],  # cancelled
             "294": [{"name": "compiled-paper", "expired": False}],  # schedule
             "293": [{"name": "compiled-paper", "expired": False}],  # gate failed
+            "2925": [
+                {"name": "compiled-paper", "expired": False}
+            ],  # attest-paper skipped
+            "2924": [
+                {"name": "compiled-paper", "expired": False}
+            ],  # attest-paper failed
             "292": [{"name": "compiled-paper", "expired": True}],  # expired
             "291": [{"name": "static-site", "expired": False}],  # site only
             "290": [
                 {"name": "compiled-paper", "expired": False}
-            ],  # valid (lint failed, publication-gate passed)
+            ],  # valid (lint failed, publication-gate & attest-paper passed)
             "289": [{"name": "compiled-paper", "expired": False}],  # older valid prior
         },
         jobs_pages_by_run={
+            "300": passing_gate_jobs(
+                site_attest_conclusion="success",
+                paper_attest_conclusion="skipped",
+            ),
             "293": failing_gate_jobs(),
+            "2925": passing_gate_jobs(paper_attest_conclusion="skipped"),
+            "2924": passing_gate_jobs(paper_attest_conclusion="failure"),
         },
         workflow_runs_pages={
             1: [
-                make_run(300, "bbbb300"),
-                make_run(299, "fork299", full_name="attacker/quasiperfect"),
-                make_run(298, "pr298", event="pull_request"),
-                make_run(297, "prt297", event="pull_request_target"),
-                make_run(296, "feat296", head_branch="feature"),
-                make_run(295, "canc295", conclusion="cancelled"),
-                make_run(294, "sched294", event="schedule"),
-                make_run(293, "gatefail293", conclusion="failure"),
-                make_run(292, "exp292"),
-                make_run(291, "site291"),
-                make_run(290, "paper290", conclusion="failure"),
-                make_run(289, "paper289"),
+                make_run(300, sha_300),
+                make_run(299, make_sha("f", "299"), full_name="attacker/quasiperfect"),
+                make_run(298, make_sha("f", "298"), event="pull_request"),
+                make_run(297, make_sha("f", "297"), event="pull_request_target"),
+                make_run(296, make_sha("f", "296"), head_branch="feature"),
+                make_run(295, make_sha("f", "295"), conclusion="cancelled"),
+                make_run(294, make_sha("f", "294"), event="schedule"),
+                make_run(293, make_sha("f", "293"), conclusion="failure"),
+                make_run(2925, make_sha("f", "2925")),
+                make_run(2924, make_sha("f", "2924"), conclusion="failure"),
+                make_run(292, make_sha("e", "292")),
+                make_run(291, make_sha("d", "291")),
+                make_run(290, sha_290, conclusion="failure"),
+                make_run(289, make_sha("b", "289")),
             ]
         },
     )
@@ -1266,28 +1423,44 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
         "has_artifacts": "true",
         "site_run_id": "300",
         "paper_run_id": "290",
+        "site_sha": sha_300,
+        "paper_sha": sha_290,
     }
-    assert "300" in summary and "bbbb300" in summary
-    assert "290" in summary and "paper290" in summary
-    # Untrusted, schedule, cancelled, and failed-gate runs must never have their artifacts queried
-    for blocked_id in ("299", "298", "297", "296", "295", "294", "293"):
+    assert "300" in summary and sha_300 in summary
+    assert "290" in summary and sha_290 in summary
+    # Untrusted, schedule, cancelled, failed-gate, and unattested runs must never have their artifacts queried
+    for blocked_id in ("299", "298", "297", "296", "295", "294", "293", "2925", "2924"):
         assert all(f"/runs/{blocked_id}/artifacts" not in c for c in calls)
 
-    # 3. Single-surface paper-only push: reuses newest valid static-site from prior passing main run
-    proc, outputs, summary, _ = run_check(
+    # 3. Single-surface paper-only push: skips prior runs with skipped/failed attest-site and reuses newest valid attested static-site
+    sha_400 = make_sha("c", "400")
+    sha_398 = make_sha("c", "398")
+    proc, outputs, summary, calls = run_check(
         case_name="paper_only_fallback",
         run_id="400",
-        run_sha="cccc400",
+        run_sha=sha_400,
         artifacts_by_run={
             "400": [{"name": "compiled-paper", "expired": False}],
+            "3995": [{"name": "static-site", "expired": False}],  # attest-site skipped
+            "3994": [{"name": "static-site", "expired": False}],  # attest-site failed
             "399": [{"name": "compiled-paper", "expired": False}],
             "398": [{"name": "static-site", "expired": False}],
         },
+        jobs_pages_by_run={
+            "400": passing_gate_jobs(
+                site_attest_conclusion="skipped",
+                paper_attest_conclusion="success",
+            ),
+            "3995": passing_gate_jobs(site_attest_conclusion="skipped"),
+            "3994": passing_gate_jobs(site_attest_conclusion="failure"),
+        },
         workflow_runs_pages={
             1: [
-                make_run(400, "cccc400"),
-                make_run(399, "paper399"),
-                make_run(398, "site398"),
+                make_run(400, sha_400),
+                make_run(3995, make_sha("c", "3995")),
+                make_run(3994, make_sha("c", "3994"), conclusion="failure"),
+                make_run(399, make_sha("c", "399")),
+                make_run(398, sha_398),
             ]
         },
     )
@@ -1296,15 +1469,19 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
         "has_artifacts": "true",
         "site_run_id": "398",
         "paper_run_id": "400",
+        "site_sha": sha_398,
+        "paper_sha": sha_400,
     }
-    assert "398" in summary and "site398" in summary
-    assert "400" in summary and "cccc400" in summary
+    assert "398" in summary and sha_398 in summary
+    assert "400" in summary and sha_400 in summary
+    for blocked_id in ("3995", "3994"):
+        assert all(f"/runs/{blocked_id}/artifacts" not in c for c in calls)
 
     # 4. Zero-artifact push (e.g. docs/assets/*.png): skips deployment cleanly with exit 0
     proc, outputs, summary, calls = run_check(
         case_name="zero_artifacts_skip",
         run_id="500",
-        run_sha="dddd500",
+        run_sha=make_sha("d", "500"),
         artifacts_by_run={"500": [{"name": "lean-manifest", "expired": False}]},
     )
     assert proc.returncode == 0, proc.stderr
@@ -1312,16 +1489,19 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
     assert "GitHub Pages Deployment Skipped" in summary
     assert all("/workflows/" not in c for c in calls)
 
-    # 5a. Missing/expired counterpart on site-only push: fails closed with recovery guidance
+    # 5a. Missing/expired/unattested counterpart on site-only push: fails closed with recovery guidance
+    sha_600 = make_sha("e", "600")
     proc, outputs, summary, _ = run_check(
         case_name="missing_paper_counterpart",
         run_id="600",
-        run_sha="eeee600",
+        run_sha=sha_600,
         artifacts_by_run={
             "600": [{"name": "static-site", "expired": False}],
             "599": [{"name": "compiled-paper", "expired": True}],
         },
-        workflow_runs_pages={1: [make_run(600, "eeee600"), make_run(599, "exp599")]},
+        workflow_runs_pages={
+            1: [make_run(600, sha_600), make_run(599, make_sha("e", "599"))]
+        },
     )
     assert proc.returncode != 0
     assert outputs.get("has_artifacts") != "true"
@@ -1329,19 +1509,306 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
     assert "workflow_dispatch" in summary
 
     # 5b. Missing/expired counterpart on paper-only push: fails closed with recovery guidance
+    sha_700 = make_sha("f", "700")
     proc, outputs, summary, _ = run_check(
         case_name="missing_site_counterpart",
         run_id="700",
-        run_sha="ffff700",
+        run_sha=sha_700,
         artifacts_by_run={
             "700": [{"name": "compiled-paper", "expired": False}],
         },
-        workflow_runs_pages={1: [make_run(700, "ffff700")]},
+        workflow_runs_pages={1: [make_run(700, sha_700)]},
     )
     assert proc.returncode != 0
     assert outputs.get("has_artifacts") != "true"
     assert "GitHub Pages Deployment Failed" in summary
     assert "workflow_dispatch" in summary
+
+
+def test_pages_workflow_verify_and_assemble_script(tmp_path: Path) -> None:
+    """Verify Verify Downloaded Artifacts and Assemble _site runs gh attestation verify pinned to ci.yml and commit SHAs, then verifies sha256sum and assembles _site."""
+    script = _extract_pages_step_script("verify-and-assemble")
+    repo = "fderuiter/quasiperfect"
+    site_sha = "1" * 40
+    paper_sha = "2" * 40
+    wrong_sha = "9" * 40
+
+    def run_verify_step(
+        *,
+        case_name: str,
+        cert_sha_by_artifact: dict[str, str],
+        cert_ref: str = "refs/heads/main",
+        fail_verify_for: set[str] | None = None,
+        corrupt_site_file: bool = False,
+    ) -> tuple[subprocess.CompletedProcess[str], list[str], Path]:
+        case_dir = tmp_path / case_name
+        case_dir.mkdir(parents=True, exist_ok=True)
+        bin_dir = case_dir / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        gh_log = case_dir / "gh_verify.log"
+        gh_state = case_dir / "gh_verify_state.json"
+
+        # Create fixture artifacts matching CI layout
+        paper_dir = case_dir / "artifacts" / "compiled-paper"
+        site_dist = case_dir / "artifacts" / "static-site" / "dist"
+        (site_dist / "data").mkdir(parents=True, exist_ok=True)
+        paper_dir.mkdir(parents=True, exist_ok=True)
+
+        pdf_bytes = b"%PDF-1.4 verified paper\n"
+        (paper_dir / "main.pdf").write_bytes(pdf_bytes)
+        (paper_dir / "main.pdf.sha256").write_text(
+            f"{hashlib.sha256(pdf_bytes).hexdigest()}  main.pdf\n", encoding="utf-8"
+        )
+
+        index_bytes = b"<html>verified site</html>\n"
+        manifest_bytes = b'{"verified": true}\n'
+        (site_dist / "index.html").write_bytes(index_bytes)
+        (site_dist / "data" / "verified-manifests.json").write_bytes(manifest_bytes)
+        site_sha256_lines = [
+            f"{hashlib.sha256(manifest_bytes).hexdigest()}  data/verified-manifests.json",
+            f"{hashlib.sha256(index_bytes).hexdigest()}  index.html",
+        ]
+        (case_dir / "artifacts" / "static-site" / "site.sha256").write_text(
+            "\n".join(site_sha256_lines) + "\n", encoding="utf-8"
+        )
+        if corrupt_site_file:
+            (site_dist / "index.html").write_bytes(b"<html>tampered</html>\n")
+
+        gh_state.write_text(
+            json.dumps(
+                {
+                    "cert_sha_by_artifact": cert_sha_by_artifact,
+                    "cert_ref": cert_ref,
+                    "fail_verify_for": sorted(fail_verify_for or set()),
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        mock_gh = bin_dir / "gh"
+        mock_gh.write_text(
+            textwrap.dedent(
+                f"""\
+                #!/usr/bin/env python3
+                import json
+                import os
+                import sys
+                from pathlib import Path
+
+                args = sys.argv[1:]
+                with Path(os.environ["MOCK_GH_LOG"]).open("a", encoding="utf-8") as fh:
+                    fh.write(" ".join(args) + "\\n")
+
+                assert args[:2] == ["attestation", "verify"], f"unexpected gh args: {{args}}"
+                artifact_path = args[2]
+                assert "--repo" in args and args[args.index("--repo") + 1] == {repo!r}
+                assert "--signer-workflow" in args and args[args.index("--signer-workflow") + 1] == "{repo}/.github/workflows/ci.yml"
+                assert "--predicate-type" in args and args[args.index("--predicate-type") + 1] == "https://slsa.dev/provenance/v1"
+                assert "--format" in args and args[args.index("--format") + 1] == "json"
+
+                state = json.loads(Path(os.environ["MOCK_GH_STATE"]).read_text(encoding="utf-8"))
+                if artifact_path in state["fail_verify_for"]:
+                    print("simulated attestation verification failure", file=sys.stderr)
+                    sys.exit(1)
+
+                sha = state["cert_sha_by_artifact"][artifact_path]
+                payload = [
+                    {{
+                        "verificationResult": {{
+                            "signature": {{
+                                "certificate": {{
+                                    "sourceRepositoryDigest": sha,
+                                    "sourceRepositoryRef": state["cert_ref"],
+                                }}
+                            }}
+                        }}
+                    }}
+                ]
+                print(json.dumps(payload))
+                """
+            ),
+            encoding="utf-8",
+        )
+        mock_gh.chmod(0o755)
+
+        env = {
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "GH_TOKEN": "test-token",
+            "REPO": repo,
+            "SITE_SHA": site_sha,
+            "PAPER_SHA": paper_sha,
+            "MOCK_GH_LOG": str(gh_log),
+            "MOCK_GH_STATE": str(gh_state),
+        }
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            cwd=case_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        calls = (
+            gh_log.read_text(encoding="utf-8").splitlines() if gh_log.exists() else []
+        )
+        return proc, calls, case_dir
+
+    valid_map = {
+        "artifacts/compiled-paper/main.pdf": paper_sha,
+        "artifacts/static-site/site.sha256": site_sha,
+        "artifacts/static-site/dist/data/verified-manifests.json": site_sha,
+    }
+
+    # 1. Happy path: verifies all 3 subjects, runs sha256sum -c, and assembles _site
+    proc, calls, case_dir = run_verify_step(
+        case_name="happy_path", cert_sha_by_artifact=valid_map
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert len(calls) == 3
+    assert (case_dir / "_site" / "main.pdf").exists()
+    assert (case_dir / "_site" / "index.html").exists()
+    assert (case_dir / "_site" / ".nojekyll").exists()
+
+    # 2. Commit SHA mismatch on paper attestation: fails closed before assembling _site
+    proc, _, case_dir = run_verify_step(
+        case_name="sha_mismatch",
+        cert_sha_by_artifact={
+            **valid_map,
+            "artifacts/compiled-paper/main.pdf": wrong_sha,
+        },
+    )
+    assert proc.returncode != 0
+    assert not (case_dir / "_site").exists()
+
+    # 3. Wrong source ref (not refs/heads/main): fails closed
+    proc, _, case_dir = run_verify_step(
+        case_name="wrong_ref",
+        cert_sha_by_artifact=valid_map,
+        cert_ref="refs/heads/feature",
+    )
+    assert proc.returncode != 0
+    assert not (case_dir / "_site").exists()
+
+    # 4. gh attestation verify returns non-zero exit: fails closed
+    proc, _, case_dir = run_verify_step(
+        case_name="gh_verify_failure",
+        cert_sha_by_artifact=valid_map,
+        fail_verify_for={"artifacts/static-site/site.sha256"},
+    )
+    assert proc.returncode != 0
+    assert not (case_dir / "_site").exists()
+
+    # 5. Tampered site file fails sha256sum -c after attestation verification: fails closed
+    proc, _, case_dir = run_verify_step(
+        case_name="corrupt_site_file",
+        cert_sha_by_artifact=valid_map,
+        corrupt_site_file=True,
+    )
+    assert proc.returncode != 0
+    assert not (case_dir / "_site").exists()
+
+
+def test_pages_workflow_checksum_binding_script(tmp_path: Path) -> None:
+    """Verify Verify _site/SHA256SUMS Digest Binding ensures every _site entry matches verified upstream digests or .nojekyll and records SHAs in summary."""
+    script = _extract_pages_step_script("verify-checksum-binding")
+    site_sha = "3" * 40
+    paper_sha = "4" * 40
+
+    def run_binding(
+        *,
+        case_name: str,
+        extra_entry: tuple[str, str] | None = None,
+        tamper_key: str | None = None,
+        drop_key: str | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
+        case_dir = tmp_path / case_name
+        case_dir.mkdir(parents=True, exist_ok=True)
+        paper_dir = case_dir / "artifacts" / "compiled-paper"
+        site_dir = case_dir / "artifacts" / "static-site"
+        out_dir = case_dir / "_site"
+        paper_dir.mkdir(parents=True, exist_ok=True)
+        site_dir.mkdir(parents=True, exist_ok=True)
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        pdf_bytes = b"%PDF-1.4 paper\n"
+        pdf_digest = hashlib.sha256(pdf_bytes).hexdigest()
+        (paper_dir / "main.pdf").write_bytes(pdf_bytes)
+        (paper_dir / "main.pdf.sha256").write_text(
+            f"{pdf_digest}  main.pdf\n", encoding="utf-8"
+        )
+
+        index_digest = hashlib.sha256(b"<html>ok</html>").hexdigest()
+        manifest_digest = hashlib.sha256(b"{}").hexdigest()
+        empty_digest = hashlib.sha256(b"").hexdigest()
+
+        (site_dir / "site.sha256").write_text(
+            f"{manifest_digest}  data/verified-manifests.json\n{index_digest}  index.html\n",
+            encoding="utf-8",
+        )
+
+        sums: dict[str, str] = {
+            ".nojekyll": empty_digest,
+            "data/verified-manifests.json": manifest_digest,
+            "index.html": index_digest,
+            "main.pdf": pdf_digest,
+        }
+        if extra_entry is not None:
+            sums[extra_entry[0]] = extra_entry[1]
+        if tamper_key is not None:
+            sums[tamper_key] = "0" * 64
+        if drop_key is not None:
+            sums.pop(drop_key, None)
+
+        (out_dir / "SHA256SUMS").write_text(
+            "\n".join(f"{digest}  {path}" for path, digest in sorted(sums.items()))
+            + "\n",
+            encoding="utf-8",
+        )
+        summary_file = case_dir / "summary.md"
+        summary_file.write_text("", encoding="utf-8")
+
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "SITE_RUN_ID": "901",
+            "PAPER_RUN_ID": "902",
+            "SITE_SHA": site_sha,
+            "PAPER_SHA": paper_sha,
+            "GITHUB_STEP_SUMMARY": str(summary_file),
+        }
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            cwd=case_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return proc, summary_file.read_text(encoding="utf-8")
+
+    # 1. Exact digest binding succeeds and records both verified SHAs in summary
+    proc, summary = run_binding(case_name="valid_binding")
+    assert proc.returncode == 0, proc.stderr
+    assert site_sha in summary
+    assert paper_sha in summary
+    assert "901" in summary and "902" in summary
+
+    # 2. Extra unattested file in _site/SHA256SUMS fails closed
+    proc, _ = run_binding(
+        case_name="extra_file",
+        extra_entry=("injected.js", hashlib.sha256(b"alert(1)").hexdigest()),
+    )
+    assert proc.returncode != 0
+    assert "injected.js" in proc.stderr
+
+    # 3. Tampered digest fails closed
+    proc, _ = run_binding(case_name="tampered_digest", tamper_key="index.html")
+    assert proc.returncode != 0
+    assert "index.html" in proc.stderr
+
+    # 4. Missing file fails closed
+    proc, _ = run_binding(case_name="missing_file", drop_key="main.pdf")
+    assert proc.returncode != 0
+    assert "main.pdf" in proc.stderr
 
 
 def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
