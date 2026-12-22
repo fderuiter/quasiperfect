@@ -15,6 +15,13 @@ namespace Search.ExportManifest
 
 open Lean
 
+private def verifyPow2Pow4DecimalDigits (k : Nat) : MetaM Nat := do
+  let n := 2 ^ (4 ^ k)
+  let d := log10Floor n + 1
+  if d == 0 || !(10 ^ (d - 1) ≤ n && n < 10 ^ d) then
+    throwError "Bound verification failed: decimal digit check failed for 2^(4^{k}) (d={d})"
+  return d
+
 def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     (records : Array TheoremRecord) : MetaM VerifiedBoundsBundle := do
   -- 1. Cross-verify omega_bounds against compiled theorems and Quasiperfect.Constants
@@ -37,6 +44,20 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     verifyLeLowerBound auditedRecords `UALBF.QPN.PrasadSunitha.qpn_not_div_15_omega_ge_8
       (some `Nat.primeFactors) .notDiv15
 
+  -- 1b. Higher coprime-partition omega bounds
+  let omegaCoprime21 ←
+    verifyLeLowerBound auditedRecords `UALBF.QPN.HagisCohen.qpn_coprime_21_omega_ge_12
+      (some `Nat.primeFactors) .coprime21
+  let omegaCoprime105 ←
+    verifyLeLowerBound auditedRecords `UALBF.QPN.PrasadSunitha.qpn_coprime_105_omega_bound
+      (some `Nat.primeFactors) .coprime105
+  let omegaCoprime1155 ←
+    verifyLeLowerBound auditedRecords `UALBF.QPN.HagisCohen.qpn_coprime_1155_omega_ge_42
+      (some `Nat.primeFactors) .coprime1155
+  let omegaCoprime15015 ←
+    verifyLeLowerBound auditedRecords `UALBF.QPN.PrasadSunitha.qpn_coprime_15015_omega_bound
+      (some `Nat.primeFactors) .coprime15015
+
   -- 2. Analytical lower bounds
   let lbUnconditional ←
     verifyLeLowerBound auditedRecords `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional
@@ -50,6 +71,18 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
   let lbCoprime15 ←
     verifyLeLowerBound auditedRecords `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_15
       none .coprime15 true
+  let lbCoprime21 ←
+    verifyLeLowerBound auditedRecords `UALBF.QPN.HagisCohen.qpn_lower_bound_coprime_21_sq
+      none .coprime21 true
+  let lbCoprime105 ←
+    verifyLeLowerBound auditedRecords `UALBF.QPN.PrasadSunitha.qpn_lower_bound_coprime_105_sq
+      none .coprime105 true
+  let lbCoprime1155 ←
+    verifyLeLowerBound auditedRecords `UALBF.QPN.HagisCohen.qpn_lower_bound_coprime_1155_sq
+      none .coprime1155 true
+  let lbCoprime15015 ←
+    verifyLeLowerBound auditedRecords `UALBF.QPN.PrasadSunitha.qpn_lower_bound_coprime_15015_sq
+      none .coprime15015 true
 
   -- 3. Prime factor bounds
   let lpfN ←
@@ -163,6 +196,10 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
   let finiteOfOmegaLe ←
     verifyTheoremShape auditedRecords `UALBF.QPN.UpperBoundByOmega.qpn_finite_of_omega_le
       `Set.Finite
+  let _ ← verifyPureTheorem auditedRecords `UALBF.QPN.UpperBoundByOmega.omegaUpperBound_eq_small
+  let _ ← verifyPureTheorem auditedRecords `UALBF.QPN.UpperBoundByOmega.omegaUpperBound_eq_large
+  let omegaUpperK7Digits ← verifyPow2Pow4DecimalDigits 7
+  let omegaUpperK8Digits ← verifyPow2Pow4DecimalDigits 8
 
   -- 7. Sharded certificate bounds verified purely from compiled Lean Expr types
   let optionalBound10Cert ←
@@ -174,10 +211,18 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     omegaDiv5Coprime3 := omegaDiv5Coprime3
     omegaHagis1982 := omegaHagis1982
     omegaNotDiv15 := omegaNotDiv15
+    omegaCoprime21 := omegaCoprime21
+    omegaCoprime105 := omegaCoprime105
+    omegaCoprime1155 := omegaCoprime1155
+    omegaCoprime15015 := omegaCoprime15015
     lbUnconditional := lbUnconditional
     lbDiv3 := lbDiv3
     lbCoprime3 := lbCoprime3
     lbCoprime15 := lbCoprime15
+    lbCoprime21 := lbCoprime21
+    lbCoprime105 := lbCoprime105
+    lbCoprime1155 := lbCoprime1155
+    lbCoprime15015 := lbCoprime15015
     lpfN := lpfN
     secondLpfN := secondLpfN
     lpfProduct := lpfProduct
@@ -190,6 +235,8 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     upperByOmega := upperByOmega
     upperOfOmegaLe := upperOfOmegaLe
     finiteOfOmegaLe := finiteOfOmegaLe
+    omegaUpperK7Digits := omegaUpperK7Digits
+    omegaUpperK8Digits := omegaUpperK8Digits
     optionalBound10Cert := optionalBound10Cert
     discoveredCertMilestones := discoveredCertMilestones
   }

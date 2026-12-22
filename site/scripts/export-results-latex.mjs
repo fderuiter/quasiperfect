@@ -24,6 +24,7 @@ const REPO_ROOT = path.resolve(SITE_DIR, '..');
 function parseArgs(argv) {
   let manifestPath = process.env.UALBF_MANIFEST_PATH || path.join(REPO_ROOT, 'manifest.json');
   let outputPath = path.join(REPO_ROOT, 'ualbf-project', 'paper', 'results_narrative.tex');
+  let checkOnly = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -33,15 +34,17 @@ function parseArgs(argv) {
     } else if (arg === '--output' && i + 1 < argv.length) {
       outputPath = path.resolve(argv[i + 1]);
       i += 1;
+    } else if (arg === '--check') {
+      checkOnly = true;
     } else if (arg === '--help' || arg === '-h') {
-      console.log('Usage: node site/scripts/export-results-latex.mjs [--manifest <path>] [--output <path>]');
+      console.log('Usage: node site/scripts/export-results-latex.mjs [--manifest <path>] [--output <path>] [--check]');
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
 
-  return { manifestPath, outputPath };
+  return { manifestPath, outputPath, checkOnly };
 }
 
 function escapeLatexText(text) {
@@ -179,7 +182,7 @@ export function renderResultsNarrativeLatex({ groups, proofManifest, boundsManif
 }
 
 async function main() {
-  const { manifestPath, outputPath } = parseArgs(process.argv.slice(2));
+  const { manifestPath, outputPath, checkOnly } = parseArgs(process.argv.slice(2));
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`Required manifest file not found: ${manifestPath}`);
   }
@@ -191,15 +194,16 @@ async function main() {
     throw new Error(`manifest.json at ${manifestPath} is missing required "bounds" object`);
   }
 
-  const { groups, interpolateBounds, resolveBoundValue } = await loadResultsNarrativeData(SITE_DIR);
+  const { groups, helperAllowlist, interpolateBounds, resolveBoundValue } = await loadResultsNarrativeData(SITE_DIR);
 
   const errors = [];
-  validateResultsNarrativeData({
+  const stats = validateResultsNarrativeData({
     groups,
     proofManifest,
     boundsManifest,
     interpolateBounds,
     resolveBoundValue,
+    helperAllowlist,
     fail: (msg) => errors.push(msg),
   });
 
@@ -218,9 +222,29 @@ async function main() {
     interpolateBounds,
   });
 
+  if (checkOnly) {
+    if (!fs.existsSync(outputPath)) {
+      console.error(`Results narrative LaTeX sync check failed: ${outputPath} does not exist.`);
+      process.exit(1);
+    }
+    const actual = fs.readFileSync(outputPath, 'utf-8');
+    if (actual !== tex) {
+      console.error(
+        `Results narrative LaTeX sync check failed: ${outputPath} is out of sync with site/src/data/results/ and ${manifestPath}. Regenerate via \`make results_narrative\`.`,
+      );
+      process.exit(1);
+    }
+    console.log(
+      `Results narrative LaTeX sync check passed (${groups.length} groups, ${stats.coveredModules} cited + ${stats.allowlistedModules} allowlisted Quasiperfect/*.lean modules).`,
+    );
+    return;
+  }
+
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, tex, 'utf-8');
-  console.log(`Exported verified results narrative LaTeX to ${outputPath} (${groups.length} groups).`);
+  console.log(
+    `Exported verified results narrative LaTeX to ${outputPath} (${groups.length} groups, ${stats.coveredModules} cited + ${stats.allowlistedModules} allowlisted Quasiperfect/*.lean modules).`,
+  );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {

@@ -160,11 +160,21 @@ def boundsJson (modNames : Array Name)
         ])
       ])
     ]),
+    ("coprime_partition_omega_bounds", Json.mkObj [
+      ("coprime_21", verified.omegaCoprime21.toJson),
+      ("coprime_105", verified.omegaCoprime105.toJson),
+      ("coprime_1155", verified.omegaCoprime1155.toJson),
+      ("coprime_15015", verified.omegaCoprime15015.toJson)
+    ]),
     ("analytical_lower_bounds", Json.mkObj [
       ("unconditional", verified.lbUnconditional.toJson),
       ("div_3", verified.lbDiv3.toJson),
       ("coprime_3", verified.lbCoprime3.toJson),
-      ("coprime_15", verified.lbCoprime15.toJson)
+      ("coprime_15", verified.lbCoprime15.toJson),
+      ("coprime_21", verified.lbCoprime21.toJson),
+      ("coprime_105", verified.lbCoprime105.toJson),
+      ("coprime_1155", verified.lbCoprime1155.toJson),
+      ("coprime_15015", verified.lbCoprime15015.toJson)
     ]),
     ("prime_factor_bounds", Json.mkObj [
       ("largest_prime_factor_n", verified.lpfN.toJson),
@@ -184,7 +194,9 @@ def boundsJson (modNames : Array Name)
     ("omega_upper_bounds", Json.mkObj [
       ("qpn_upper_bound_by_omega", verified.upperByOmega.toJson),
       ("qpn_upper_bound_of_omega_le", verified.upperOfOmegaLe.toJson),
-      ("qpn_finite_of_omega_le", verified.finiteOfOmegaLe.toJson)
+      ("qpn_finite_of_omega_le", verified.finiteOfOmegaLe.toJson),
+      ("k7_decimal_digits", Json.num verified.omegaUpperK7Digits),
+      ("k8_decimal_digits", Json.num verified.omegaUpperK8Digits)
     ]),
     ("search_bounds", Json.mkObj [
       ("modular_obstructions", Json.mkObj [("is_axiomatic", Json.bool false)]),

@@ -1,21 +1,38 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadResultsNarrativeData, validateResultsNarrativeData } from './checks/results-narrative.mjs';
+import {
+  isTopLevelNonShardQuasiperfectModule,
+  loadResultsNarrativeData,
+  validateResultsNarrativeData,
+} from './checks/results-narrative.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SITE_DIR = path.resolve(__dirname, '..');
 
-const { interpolateBounds, resolveBoundValue } = await loadResultsNarrativeData(SITE_DIR);
+const {
+  groups: liveGroups,
+  groupRegistry,
+  helperAllowlist,
+  interpolateBounds,
+  resolveBoundValue,
+} = await loadResultsNarrativeData(SITE_DIR);
 
 const baseBounds = {
   omega_bounds: {
     hagis1982: { proof_bound: 7 },
     not_div_15: { proof_bound: 8 },
-    div_5_coprime_3: { proof_bound: 9 },
+    div_5_coprime_3: { proof_bound: 10 },
     prasad_sunitha: { proof_bound: 16 },
+  },
+  coprime_partition_omega_bounds: {
+    coprime_21: { value: 12 },
+    coprime_105: { value: 27 },
+    coprime_1155: { value: 42 },
+    coprime_15015: { value: 62 },
   },
   euler_ceiling: {
     num: 20067,
@@ -29,6 +46,14 @@ const baseBounds = {
     div_3: { log10_floor: 35 },
     coprime_3: { log10_floor: 40 },
     coprime_15: { log10_floor: 50 },
+    coprime_21: { log10_floor: 32 },
+    coprime_105: { log10_floor: 92 },
+    coprime_1155: { log10_floor: 161 },
+    coprime_15015: { log10_floor: 261 },
+  },
+  omega_upper_bounds: {
+    k7_decimal_digits: 4933,
+    k8_decimal_digits: 19729,
   },
   prime_factor_bounds: {
     largest_prime_factor_n: { value: 97 },
@@ -100,14 +125,15 @@ function makeGroup(theorems, overrides = {}) {
   ];
 }
 
-function runCheck(groups, theorems) {
+function runCheck(groups, theorems, { proofFiles = [], allowlist = {} } = {}) {
   const errors = [];
   validateResultsNarrativeData({
     groups,
-    proofManifest: { theorems },
+    proofManifest: { theorems, proof_files: proofFiles },
     boundsManifest: baseBounds,
     interpolateBounds,
     resolveBoundValue,
+    helperAllowlist: allowlist,
     fail: (msg) => errors.push(msg),
   });
   return errors;
@@ -132,7 +158,9 @@ assert.deepEqual(runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem]), []);
 
 // 2. Broken theorem ID fails with clear error
 {
-  const errs = runCheck(makeGroup(['UALBF.QPN.Fixture.does_not_exist']), [cleanTheorem]);
+  const errs = runCheck(makeGroup(['UALBF.QPN.Fixture.does_not_exist']), [cleanTheorem], {
+    allowlist: { 'Quasiperfect/Fixture.lean': 'Fixture module not cited in broken-ID test.' },
+  });
   assert.equal(errs.length, 1);
   assert.match(errs[0], /missing theorem "UALBF\.QPN\.Fixture\.does_not_exist"/);
 }
@@ -232,4 +260,104 @@ assert.equal(resolveBoundValue('highest_sharded_cert_log10', baseBounds, 'plain'
   );
 }
 
-console.log('Results narrative negative-fixture tests passed (10/10 cases verified).');
+// 11. Uncovered top-level non-shard Quasiperfect/*.lean module fails coverage gate
+{
+  const uncoveredThm = {
+    ...cleanTheorem,
+    name: 'UALBF.QPN.Uncovered.secret_thm',
+    module: 'Quasiperfect.Uncovered',
+    file: 'Quasiperfect/Uncovered.lean',
+  };
+  const errs = runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem, uncoveredThm]);
+  assert.ok(
+    errs.some((e) => /Uncovered top-level Lean module "Quasiperfect\/Uncovered\.lean"/.test(e)),
+    `Expected uncovered module error, got: ${errs}`,
+  );
+}
+
+// 12. Allowlisted helper module and shard/Kernel modules pass module-coverage gate
+{
+  const helperThm = {
+    ...cleanTheorem,
+    name: 'UALBF.QPN.Helper.internal_lemma',
+    module: 'Quasiperfect.Helper',
+    file: 'Quasiperfect/Helper.lean',
+  };
+  const shardThm = {
+    ...cleanTheorem,
+    name: 'UALBF.QPN.Shard.shard_ok',
+    module: 'Quasiperfect.Coprime3Omega10CertShard0',
+    file: 'Quasiperfect/Coprime3Omega10CertShard0.lean',
+  };
+  const kernelThm = {
+    ...cleanTheorem,
+    name: 'UALBF.QPN.Kernel.leaf_ok',
+    module: 'Quasiperfect.Kernel.Leaf',
+    file: 'Quasiperfect/Kernel/Leaf.lean',
+  };
+  assert.equal(isTopLevelNonShardQuasiperfectModule('Quasiperfect/Spoofs.lean'), true);
+  assert.equal(isTopLevelNonShardQuasiperfectModule('Quasiperfect/Coprime3Omega10CertShard0.lean'), false);
+  assert.equal(isTopLevelNonShardQuasiperfectModule('Quasiperfect/HagisCohenCert1.lean'), false);
+  assert.equal(isTopLevelNonShardQuasiperfectModule('Quasiperfect/Kernel/Leaf.lean'), false);
+  const errs = runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem, helperThm, shardThm, kernelThm], {
+    proofFiles: [{ file: 'Quasiperfect/Constants.lean', checksum: 'b'.repeat(64) }],
+    allowlist: {
+      'Quasiperfect/Helper.lean': 'Internal helper module for fixture.',
+      'Quasiperfect/Constants.lean': 'Manifest constants only.',
+    },
+  });
+  assert.deepEqual(errs, []);
+}
+
+// 13. New MetaM-verified bound selectors resolve cleanly in plain and tex formats
+assert.equal(resolveBoundValue('omega_coprime_21', baseBounds, 'plain'), '12');
+assert.equal(resolveBoundValue('omega_coprime_105', baseBounds, 'plain'), '27');
+assert.equal(resolveBoundValue('omega_coprime_1155', baseBounds, 'plain'), '42');
+assert.equal(resolveBoundValue('omega_coprime_15015', baseBounds, 'plain'), '62');
+assert.equal(resolveBoundValue('lb_coprime_21_log10', baseBounds, 'plain'), '32');
+assert.equal(resolveBoundValue('lb_coprime_105_log10', baseBounds, 'plain'), '92');
+assert.equal(resolveBoundValue('lb_coprime_1155_log10', baseBounds, 'plain'), '161');
+assert.equal(resolveBoundValue('lb_coprime_15015_log10', baseBounds, 'plain'), '261');
+assert.equal(resolveBoundValue('omega_upper_k7_digits', baseBounds, 'plain'), '4,933');
+assert.equal(resolveBoundValue('omega_upper_k7_digits', baseBounds, 'tex'), '4933');
+assert.equal(resolveBoundValue('omega_upper_k8_digits', baseBounds, 'plain'), '19,729');
+assert.equal(resolveBoundValue('omega_upper_k8_digits', baseBounds, 'tex'), '19729');
+
+// 14. Exact 3-way parity between site/src/data/results/groups/*.ts, groupRegistry.ts, and index.ts
+{
+  const resultsDir = path.join(SITE_DIR, 'src', 'data', 'results');
+  const groupsDir = path.join(resultsDir, 'groups');
+  const diskGroupFiles = fs
+    .readdirSync(groupsDir)
+    .filter((f) => f.endsWith('.ts'))
+    .map((f) => `groups/${f}`)
+    .sort();
+  const registryFiles = groupRegistry.map((r) => r.file).sort();
+  assert.deepEqual(
+    registryFiles,
+    diskGroupFiles,
+    'Every file in site/src/data/results/groups/*.ts must be registered in groupRegistry.ts',
+  );
+
+  const indexSrc = fs.readFileSync(path.join(resultsDir, 'index.ts'), 'utf-8');
+  for (const reg of groupRegistry) {
+    assert.ok(
+      indexSrc.includes(reg.exportName),
+      `groupRegistry.ts export "${reg.exportName}" must be imported and exported in site/src/data/results/index.ts`,
+    );
+  }
+  assert.equal(liveGroups.length, groupRegistry.length);
+
+  for (const [modPath, rationale] of Object.entries(helperAllowlist)) {
+    assert.ok(
+      isTopLevelNonShardQuasiperfectModule(modPath),
+      `Allowlist entry "${modPath}" must be a top-level non-shard Quasiperfect/*.lean module`,
+    );
+    assert.ok(
+      typeof rationale === 'string' && rationale.trim().length > 10,
+      `Allowlist entry "${modPath}" must include a non-empty rationale`,
+    );
+  }
+}
+
+console.log('Results narrative negative-fixture & module-coverage tests passed (14/14 cases verified).');

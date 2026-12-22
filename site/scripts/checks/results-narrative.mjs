@@ -1,38 +1,59 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const GROUP_EXPORTS = [
-  ['groups/structuralReductions.ts', 'structuralReductionsGroup'],
-  ['groups/analyticalLowerBounds.ts', 'analyticalLowerBoundsGroup'],
-  ['groups/primeFactorSmoothnessBounds.ts', 'primeFactorSmoothnessBoundsGroup'],
-  ['groups/multiplicityDivisorBounds.ts', 'multiplicityDivisorBoundsGroup'],
-  ['groups/effectiveOmegaUpperBounds.ts', 'effectiveOmegaUpperBoundsGroup'],
-  ['groups/pureKernelCertificates.ts', 'pureKernelCertificatesGroup'],
-  ['groups/conjecturalResults.ts', 'conjecturalResultsGroup'],
-];
+const TOP_LEVEL_QUASIPERFECT_MODULE_RE = /^Quasiperfect\/[^/]+\.lean$/;
+const SHARD_OR_NUMBERED_CERT_RE = /(?:Shard\d+|Cert\d+)\.lean$/;
 
 /**
- * Load typed narrative groups and bound resolver directly from site/src/data/results/
- * using Node 22 native erasable TypeScript support (zero external runtime dependencies).
+ * Return true iff `filePath` is a top-level non-shard `Quasiperfect/*.lean`
+ * module subject to the narrative module-coverage gate.
+ */
+export function isTopLevelNonShardQuasiperfectModule(filePath) {
+  return (
+    typeof filePath === 'string' &&
+    TOP_LEVEL_QUASIPERFECT_MODULE_RE.test(filePath) &&
+    !SHARD_OR_NUMBERED_CERT_RE.test(filePath)
+  );
+}
+
+/**
+ * Load typed narrative groups, helper module allowlist, and bound resolver
+ * directly from site/src/data/results/ using Node 22 native erasable TypeScript
+ * support (zero external runtime dependencies).
  */
 export async function loadResultsNarrativeData(siteDir) {
   const resultsDir = path.join(siteDir, 'src', 'data', 'results');
   const resolverUrl = pathToFileURL(path.join(resultsDir, 'boundsResolver.ts')).href;
   const resolverMod = await import(resolverUrl);
+  const registryUrl = pathToFileURL(path.join(resultsDir, 'groupRegistry.ts')).href;
+  const registryMod = await import(registryUrl);
+
+  const registry = registryMod.RESULT_GROUP_REGISTRY;
+  const helperAllowlist = registryMod.NARRATIVE_HELPER_MODULE_ALLOWLIST ?? {};
+  if (!Array.isArray(registry) || registry.length === 0) {
+    throw new Error('Expected non-empty RESULT_GROUP_REGISTRY export in groupRegistry.ts');
+  }
 
   const groups = [];
-  for (const [relFile, exportName] of GROUP_EXPORTS) {
-    const modUrl = pathToFileURL(path.join(resultsDir, relFile)).href;
+  for (const reg of registry) {
+    const modUrl = pathToFileURL(path.join(resultsDir, reg.file)).href;
     const mod = await import(modUrl);
-    const group = mod[exportName];
+    const group = mod[reg.exportName];
     if (!group) {
-      throw new Error(`Expected export "${exportName}" in ${relFile}`);
+      throw new Error(`Expected export "${reg.exportName}" in ${reg.file}`);
+    }
+    if (group.kind !== reg.kind) {
+      throw new Error(
+        `Group "${reg.exportName}" in ${reg.file} has kind "${group.kind}" which disagrees with groupRegistry.ts kind "${reg.kind}"`,
+      );
     }
     groups.push(group);
   }
 
   return {
     groups,
+    groupRegistry: registry,
+    helperAllowlist,
     interpolateBounds: resolverMod.interpolateBounds,
     resolveBoundValue: resolverMod.resolveBoundValue,
     validBoundSelectors: resolverMod.VALID_BOUND_SELECTORS,
@@ -65,11 +86,13 @@ export function validateResultsNarrativeData({
   boundsManifest,
   interpolateBounds,
   resolveBoundValue,
+  helperAllowlist = {},
   fail,
 }) {
   const theoremMap = new Map((proofManifest.theorems || []).map((t) => [t.name, t]));
   const seenGroupIds = new Set();
   const seenEntryIds = new Set();
+  const citedFiles = new Set();
 
   let groupCount = 0;
   let entryCount = 0;
@@ -78,7 +101,14 @@ export function validateResultsNarrativeData({
 
   if (!Array.isArray(groups) || groups.length === 0) {
     fail('Results narrative store must define at least one thematic group.');
-    return { groupCount, entryCount, unconditionalTheoremRefs, conjecturalTheoremRefs };
+    return {
+      groupCount,
+      entryCount,
+      unconditionalTheoremRefs,
+      conjecturalTheoremRefs,
+      coveredModules: 0,
+      allowlistedModules: 0,
+    };
   }
 
   for (const group of groups) {
@@ -224,6 +254,9 @@ export function validateResultsNarrativeData({
           );
           continue;
         }
+        if (typeof thm.file === 'string' && thm.file.trim()) {
+          citedFiles.add(thm.file);
+        }
 
         if (group.kind === 'unconditional') {
           unconditionalTheoremRefs += 1;
@@ -262,7 +295,45 @@ export function validateResultsNarrativeData({
     }
   }
 
-  return { groupCount, entryCount, unconditionalTheoremRefs, conjecturalTheoremRefs };
+  // Deterministic module-coverage gate over all top-level non-shard Quasiperfect/*.lean modules
+  const topLevelModules = new Set();
+  for (const thm of proofManifest.theorems || []) {
+    if (isTopLevelNonShardQuasiperfectModule(thm?.file)) {
+      topLevelModules.add(thm.file);
+    }
+  }
+  for (const pf of proofManifest.proof_files || []) {
+    const filePath = typeof pf === 'string' ? pf : pf?.file;
+    if (isTopLevelNonShardQuasiperfectModule(filePath)) {
+      topLevelModules.add(filePath);
+    }
+  }
+
+  let coveredModules = 0;
+  let allowlistedModules = 0;
+  for (const filePath of Array.from(topLevelModules).sort()) {
+    if (citedFiles.has(filePath)) {
+      coveredModules += 1;
+      continue;
+    }
+    const rationale = helperAllowlist?.[filePath];
+    if (typeof rationale === 'string' && rationale.trim()) {
+      allowlistedModules += 1;
+      continue;
+    }
+    fail(
+      `Uncovered top-level Lean module "${filePath}" has zero cited theorems in site/src/data/results/groups/ and is absent from NARRATIVE_HELPER_MODULE_ALLOWLIST in site/src/data/results/groupRegistry.ts. Add a manifest-bound narrative entry or document its helper rationale.`,
+    );
+  }
+
+  return {
+    groupCount,
+    entryCount,
+    unconditionalTheoremRefs,
+    conjecturalTheoremRefs,
+    coveredModules,
+    allowlistedModules,
+  };
 }
 
 /**
@@ -270,7 +341,7 @@ export function validateResultsNarrativeData({
  * manifest.json and verifies the built dist/results/index.html output.
  */
 export async function checkResultsNarrative({ siteDir, proofManifest, boundsManifest, resultsHtml, fail }) {
-  const { groups, interpolateBounds, resolveBoundValue } = await loadResultsNarrativeData(siteDir);
+  const { groups, helperAllowlist, interpolateBounds, resolveBoundValue } = await loadResultsNarrativeData(siteDir);
 
   const stats = validateResultsNarrativeData({
     groups,
@@ -278,6 +349,7 @@ export async function checkResultsNarrative({ siteDir, proofManifest, boundsMani
     boundsManifest,
     interpolateBounds,
     resolveBoundValue,
+    helperAllowlist,
     fail,
   });
 

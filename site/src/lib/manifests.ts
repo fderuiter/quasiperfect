@@ -113,11 +113,21 @@ export interface VerifiedMilestone {
 
 export interface BoundsManifest {
   omega_bounds: Record<string, OmegaBoundEntry>;
+  coprime_partition_omega_bounds: {
+    coprime_21: VerifiedNatBound;
+    coprime_105: VerifiedNatBound;
+    coprime_1155: VerifiedNatBound;
+    coprime_15015: VerifiedNatBound;
+  };
   analytical_lower_bounds: {
     unconditional: VerifiedExactBigIntBound;
     div_3: VerifiedExactBigIntBound;
     coprime_3: VerifiedExactBigIntBound;
     coprime_15: VerifiedExactBigIntBound;
+    coprime_21: VerifiedExactBigIntBound;
+    coprime_105: VerifiedExactBigIntBound;
+    coprime_1155: VerifiedExactBigIntBound;
+    coprime_15015: VerifiedExactBigIntBound;
   };
   prime_factor_bounds: {
     largest_prime_factor_n: VerifiedNatBound;
@@ -138,6 +148,8 @@ export interface BoundsManifest {
     qpn_upper_bound_by_omega: VerifiedTheoremRef;
     qpn_upper_bound_of_omega_le: VerifiedTheoremRef;
     qpn_finite_of_omega_le: VerifiedTheoremRef;
+    k7_decimal_digits: number;
+    k8_decimal_digits: number;
   };
   search_bounds: {
     modular_obstructions: { is_axiomatic: boolean };
@@ -378,14 +390,17 @@ export function loadBoundsManifest(): BoundsManifest {
     throw new Error('manifest.json bounds is missing required omega_bounds entries');
   }
   if (
+    !data.coprime_partition_omega_bounds?.coprime_21 ||
     !data.analytical_lower_bounds?.unconditional ||
     !data.prime_factor_bounds?.largest_prime_factor_n ||
     !data.multiplicity_bounds?.big_omega_n ||
     !data.divisor_count_bounds?.tau_n ||
-    !data.omega_upper_bounds?.qpn_upper_bound_by_omega
+    !data.omega_upper_bounds?.qpn_upper_bound_by_omega ||
+    typeof data.omega_upper_bounds?.k7_decimal_digits !== 'number' ||
+    typeof data.omega_upper_bounds?.k8_decimal_digits !== 'number'
   ) {
     throw new Error(
-      'manifest.json bounds is missing required MetaM-verified bound sections (analytical_lower_bounds, prime_factor_bounds, multiplicity_bounds, divisor_count_bounds, omega_upper_bounds)',
+      'manifest.json bounds is missing required MetaM-verified bound sections (coprime_partition_omega_bounds, analytical_lower_bounds, prime_factor_bounds, multiplicity_bounds, divisor_count_bounds, omega_upper_bounds)',
     );
   }
   if (!data.search_bounds || !data.euler_ceiling?.div_3 || !data.overflow_threshold) {

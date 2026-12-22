@@ -29,6 +29,14 @@ export function resolveBoundValue(
       return String(bounds.omega_bounds.div_5_coprime_3.proof_bound);
     case 'omega_prasad_sunitha':
       return String(bounds.omega_bounds.prasad_sunitha.proof_bound);
+    case 'omega_coprime_21':
+      return String(bounds.coprime_partition_omega_bounds.coprime_21.value);
+    case 'omega_coprime_105':
+      return String(bounds.coprime_partition_omega_bounds.coprime_105.value);
+    case 'omega_coprime_1155':
+      return String(bounds.coprime_partition_omega_bounds.coprime_1155.value);
+    case 'omega_coprime_15015':
+      return String(bounds.coprime_partition_omega_bounds.coprime_15015.value);
     case 'euler_ceiling_fraction':
       return format === 'tex'
         ? `\\frac{${bounds.euler_ceiling.num}}{${bounds.euler_ceiling.den}}`
@@ -57,6 +65,22 @@ export function resolveBoundValue(
       return String(bounds.analytical_lower_bounds.coprime_3.log10_floor);
     case 'lb_coprime_15_log10':
       return String(bounds.analytical_lower_bounds.coprime_15.log10_floor);
+    case 'lb_coprime_21_log10':
+      return String(bounds.analytical_lower_bounds.coprime_21.log10_floor);
+    case 'lb_coprime_105_log10':
+      return String(bounds.analytical_lower_bounds.coprime_105.log10_floor);
+    case 'lb_coprime_1155_log10':
+      return String(bounds.analytical_lower_bounds.coprime_1155.log10_floor);
+    case 'lb_coprime_15015_log10':
+      return String(bounds.analytical_lower_bounds.coprime_15015.log10_floor);
+    case 'omega_upper_k7_digits':
+      return format === 'tex'
+        ? String(bounds.omega_upper_bounds.k7_decimal_digits)
+        : formatInt(bounds.omega_upper_bounds.k7_decimal_digits);
+    case 'omega_upper_k8_digits':
+      return format === 'tex'
+        ? String(bounds.omega_upper_bounds.k8_decimal_digits)
+        : formatInt(bounds.omega_upper_bounds.k8_decimal_digits);
     case 'lpf_n':
       return String(bounds.prime_factor_bounds.largest_prime_factor_n.value);
     case 'second_lpf_n':
@@ -139,6 +163,10 @@ export const VALID_BOUND_SELECTORS: ReadonlySet<string> = new Set<BoundSelectorI
   'omega_not_div_15',
   'omega_div_5_coprime_3',
   'omega_prasad_sunitha',
+  'omega_coprime_21',
+  'omega_coprime_105',
+  'omega_coprime_1155',
+  'omega_coprime_15015',
   'euler_ceiling_fraction',
   'euler_ceiling_decimal',
   'euler_ceiling_div_3_fraction',
@@ -151,6 +179,12 @@ export const VALID_BOUND_SELECTORS: ReadonlySet<string> = new Set<BoundSelectorI
   'lb_div_3_log10',
   'lb_coprime_3_log10',
   'lb_coprime_15_log10',
+  'lb_coprime_21_log10',
+  'lb_coprime_105_log10',
+  'lb_coprime_1155_log10',
+  'lb_coprime_15015_log10',
+  'omega_upper_k7_digits',
+  'omega_upper_k8_digits',
   'lpf_n',
   'second_lpf_n',
   'lpf_product',
