@@ -321,6 +321,20 @@ def test_auto_merge_workflow_split_and_core_file_rules() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     workflow_path = repo_root / ".github" / "workflows" / "auto-merge.yml"
     content = workflow_path.read_text(encoding="utf-8")
+    doc = _load_workflow_yaml(workflow_path)
+
+    # Trigger must target main only while preserving all pull_request event types
+    on_trigger = _workflow_on_trigger(doc)
+    assert isinstance(on_trigger, dict)
+    pr_trigger = on_trigger.get("pull_request")
+    assert isinstance(pr_trigger, dict)
+    assert pr_trigger.get("branches") == ["main"]
+    assert pr_trigger.get("types") == [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+    ]
 
     # Top-level permissions must be read-only (contents: read only)
     top_perm_match = re.search(
@@ -348,11 +362,21 @@ def test_auto_merge_workflow_split_and_core_file_rules() -> None:
     merge_block = content[merge_idx:]
 
     fork_guard = "github.event.pull_request.head.repo.full_name == github.repository"
+    base_main_guard = "github.event.pull_request.base.ref == 'main'"
 
-    # classify job: read-only permissions, fork guard, checks out base.ref, paginated fetch,
-    # fail-closed allowlist policy, and --classify-only docs check
-    assert "github.event.pull_request.draft == false" in classify_block
-    assert fork_guard in classify_block
+    jobs = doc.get("jobs")
+    assert isinstance(jobs, dict)
+    classify_job = jobs["classify"]
+    merge_job = jobs["auto-approve-merge"]
+    assert isinstance(classify_job, dict)
+    assert isinstance(merge_job, dict)
+
+    # classify job: read-only permissions, main base-branch guard, fork guard,
+    # checks out base.ref, pre/post pagination live SHA & base.ref checks,
+    # validated 40-hex head_sha output, and fail-closed allowlist policy
+    assert "github.event.pull_request.draft == false" in str(classify_job.get("if", ""))
+    assert base_main_guard in str(classify_job.get("if", ""))
+    assert fork_guard in str(classify_job.get("if", ""))
     assert "contents: read" in classify_block
     assert "pull-requests: read" in classify_block
     assert "write" not in classify_block
@@ -365,16 +389,47 @@ def test_auto_merge_workflow_split_and_core_file_rules() -> None:
     assert "git fetch" not in classify_block
     assert "is_core_file()" not in classify_block
 
-    # auto-approve-merge job: depends on classify, gated on eligible == 'true' and fork guard,
-    # read-only GITHUB_TOKEN with writes via a SHA-pinned GitHub App token, no checkout,
-    # and slurped review pagination
+    classify_outputs = classify_job.get("outputs")
+    assert isinstance(classify_outputs, dict)
+    assert classify_outputs.get("eligible") == "${{ steps.check.outputs.eligible }}"
+    assert classify_outputs.get("head_sha") == "${{ steps.check.outputs.head_sha }}"
+
+    # Verify live PR base.ref/head.sha is queried BOTH before and after files pagination
+    pr_query_token = 'gh api "repos/${REPO}/pulls/${PR_NUMBER}"'
+    files_query_token = '"repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100"'
+    first_pr_query_idx = classify_block.index(pr_query_token)
+    files_query_idx = classify_block.index(files_query_token)
+    second_pr_query_idx = classify_block.index(pr_query_token, files_query_idx)
+    assert first_pr_query_idx < files_query_idx < second_pr_query_idx
+    assert "^[0-9a-fA-F]{40}$" in classify_block
+    assert 'PRE_BASE_REF}" != "main"' in classify_block
+    assert 'POST_BASE_REF}" != "main"' in classify_block
+    assert 'PRE_HEAD_SHA}" != "${EXPECTED_HEAD_SHA}"' in classify_block
+    assert 'POST_HEAD_SHA}" != "${EXPECTED_HEAD_SHA}"' in classify_block
+
+    # auto-approve-merge job: depends on classify, gated on eligible == 'true',
+    # main base-branch guard, fork guard, and head_sha match; read-only GITHUB_TOKEN
+    # with writes via a SHA-pinned GitHub App token, no checkout, live SHA/base re-check,
+    # slurped review pagination, commit-pinned REST review, and --match-head-commit merge
     assert "needs: classify" in merge_block
-    assert "needs.classify.outputs.eligible == 'true'" in merge_block
-    assert fork_guard in merge_block
+    merge_if = str(merge_job.get("if", ""))
+    assert "needs.classify.outputs.eligible == 'true'" in merge_if
+    assert base_main_guard in merge_if
+    assert fork_guard in merge_if
+    assert (
+        "needs.classify.outputs.head_sha == github.event.pull_request.head.sha"
+        in merge_if
+    )
     _assert_app_token_contract(merge_block)
     assert "actions/checkout" not in merge_block
     assert "github-actions[bot]" not in merge_block
     assert "BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]" in merge_block
+    assert "CLASSIFIED_HEAD_SHA: ${{ needs.classify.outputs.head_sha }}" in merge_block
+    assert "EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}" in merge_block
+    assert "^[0-9a-fA-F]{40}$" in merge_block
+    assert pr_query_token in merge_block
+    assert 'LIVE_BASE_REF}" != "main"' in merge_block
+    assert 'LIVE_HEAD_SHA}" != "${HEAD_SHA}"' in merge_block
     assert (
         'jq --arg bot_login "${BOT_LOGIN}" --arg head_sha "${HEAD_SHA}"' in merge_block
     )
@@ -382,10 +437,13 @@ def test_auto_merge_workflow_split_and_core_file_rules() -> None:
     assert "gh api --paginate --slurp" in merge_block
     assert "/reviews?per_page=100" in merge_block
     assert "(add // [])[]" in merge_block
-    assert "gh pr review" in merge_block
-    assert "--approve" in merge_block
+    assert "gh pr review" not in merge_block
+    assert 'gh api "repos/${REPO}/pulls/${PR_NUMBER}/reviews"' in merge_block
+    assert "--method POST" in merge_block
+    assert "-f event=APPROVE" in merge_block
+    assert '-f commit_id="${HEAD_SHA}"' in merge_block
     assert "gh pr merge" in merge_block
-    assert "--auto --squash" in merge_block
+    assert '--auto --squash --match-head-commit "${HEAD_SHA}"' in merge_block
 
 
 def test_zero_nix_across_workflows_and_actions() -> None:
