@@ -1,6 +1,7 @@
 import Quasiperfect.MultiplicityBounds
 import Quasiperfect.MultiplicityBoundsLifted
 import QuasiperfectCerts.Div3Omega8Cert
+import QuasiperfectCerts.Div15Omega20Cert
 /-!
 # Certified Multiplicity and Divisor-Count Lower Bounds
 
@@ -38,7 +39,21 @@ namespace UALBF.QPN.MultiplicityBounds
 
 open UALBF
 open UALBF.QPN.Div3Omega8.Div3Omega8Cert
+open UALBF.QPN.Div15Omega20
 open UALBF.QPN.PrasadSunitha
+
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 22`. -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_22_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    22 ≤ N.factorization.sum (fun _ k => k) :=
+  qpn_bigOmega_ge_22_div_15_of_refuted h_qpn h15 qpn_div15_omega20_refuted
+
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 20`
+    (backward-compatible corollary of `qpn_bigOmega_ge_22_div_15`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_20_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    20 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_22_div_15 h_qpn h15)
 
 /-- Non-15-divisible lower bound: `Ω(2N + 1) ≥ 8` when `¬(15 ∣ N)`. -/
 @[ualbf_core_theorem]
@@ -99,6 +114,25 @@ theorem qpn_bigOmega_ge_20 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 theorem qpn_bigOmega_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     16 ≤ N.factorization.sum (fun _ k => k) :=
   le_trans (by omega) (qpn_bigOmega_ge_20 h_qpn)
+
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 19845 = 5 * 7 * 7 * 3^4`. -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_19845_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    19845 ≤ N.divisors.card :=
+  qpn_tau_ge_19845_div_15_of_refuted h_qpn h15 qpn_div15_omega20_refuted
+
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 14175 = 5 * 7 * 5 * 3^4`. -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_14175_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    14175 ≤ N.divisors.card :=
+  qpn_tau_ge_14175_div_15_of_refuted h_qpn h15 qpn_div15_omega20_refuted
+
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 8505 = 5 * 7 * 3^5`
+    (backward-compatible corollary of `qpn_tau_ge_14175_div_15`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_8505_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    8505 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_14175_div_15 h_qpn h15)
 
 /-- Branch `3 ∣ N ∧ ¬(5 ∣ N)`: `τ(N) ≥ 30375 = 5 * 5 * 5 * 3^5`. -/
 @[ualbf_core_theorem]

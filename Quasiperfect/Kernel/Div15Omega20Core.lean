@@ -285,4 +285,34 @@ def checkPairsList : List (Nat × Nat × Nat) → Bool
 def check167_449_Chunk (m0 : Nat) : Bool :=
   checkP4Tree N5_167_449 S5_167_449 449 107960 9 m0
 
+/-- Pure-Init `RefutationTree` leaf-plugin query for `Div15Omega20`. -/
+inductive Div15Omega20Check where
+  /-- Full 14-part certificate sweep covering all 47 pairs and 12,581 mod-24 triples. -/
+  | full : Div15Omega20Check
+  /-- Single 6-prime prefix quadratic bracket check `checkQuadNoRoot N6 S6`. -/
+  | quadNoRoot (N6 S6 : Nat) : Div15Omega20Check
+  /-- Single depth-9 chunk of the `(167, 449, 107960)` mod-24 sweep. -/
+  | p4Chunk (m0 : Nat) : Div15Omega20Check
+  deriving Repr, BEq
+
+/-- Pure-Init dispatcher for `LeafPlugin.div15Omega20`. -/
+def checkDiv15Omega20 : Div15Omega20Check → Bool
+  | .full =>
+    checkP2All &&
+    checkP3SpecsAll p3Specs &&
+    checkP3SpecsCover p3Specs &&
+    checkPairsList otherPairs &&
+    checkP4UpperBound N5_167_449 S5_167_449 107960 &&
+    check167_449_Chunk 18 &&
+    check167_449_Chunk 530 &&
+    check167_449_Chunk 1042 &&
+    check167_449_Chunk 1554 &&
+    check167_449_Chunk 2066 &&
+    check167_449_Chunk 2578 &&
+    check167_449_Chunk 3090 &&
+    check167_449_Chunk 3602 &&
+    check167_449_Chunk 4114
+  | .quadNoRoot N6 S6 => checkQuadNoRoot N6 S6
+  | .p4Chunk m0 => check167_449_Chunk m0
+
 end UALBF.QPN.Div15Omega20

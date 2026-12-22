@@ -389,4 +389,25 @@ theorem negative_schemaPlugin_rejects_farkas :
       BranchCtx.root 100 = false := by
   decide
 
+/-- `LeafPlugin.div15Omega20` positive pure-kernel self-test (lightweight overflow check). -/
+theorem leafPlugin_div15Omega20_overflow_passes :
+    checkStandaloneLeafPlugin (.div15Omega20 (.quadNoRoot 10 25)) = true := by
+  decide
+
+/-- `LeafPlugin.div15Omega20` positive pure-kernel self-test (lightweight quadratic bracket check). -/
+theorem leafPlugin_div15Omega20_quad_passes :
+    checkStandaloneLeafPlugin (.div15Omega20 (.quadNoRoot 10 19)) = true := by
+  decide
+
+/-- `LeafPlugin.div15Omega20` negative pure-kernel self-test (exact integer root `k + 1 = 2`). -/
+theorem negative_leafPlugin_div15Omega20_root_rejected :
+    checkStandaloneLeafPlugin (.div15Omega20 (.quadNoRoot 6 7)) = false := by
+  decide
+
+/-- Negative test: `checkSchemaLeafPlugin` rejects `.div15Omega20` plugins. -/
+theorem negative_schemaPlugin_rejects_div15Omega20 :
+    checkSchemaLeafPlugin (.div15Omega20 (.quadNoRoot 10 25))
+      BranchCtx.root 100 = false := by
+  decide
+
 end UALBF.Certificate.SoundnessTests

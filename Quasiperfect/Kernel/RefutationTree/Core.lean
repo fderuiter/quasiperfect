@@ -5,6 +5,7 @@ import Quasiperfect.Kernel.CompressionCore
 import Quasiperfect.Kernel.QuadFormNeg2CertCore
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.Kernel.SigmaSmoothness139Core
+import Quasiperfect.Kernel.Div15Omega20Core
 import Quasiperfect.Kernel.Schema
 /-!
 # Unified Zero-Mathlib RefutationTree AST and LeafPlugin Dispatch
@@ -27,7 +28,8 @@ Consolidates all ten formerly separate kernel certificate ASTs into one
 8. `Div3Omega8` leaves (`div3Leaf`, `div3LastPrimeRange`, `div3MultilinearResolve`,
    `div3AssumeNotFermatHighExp`),
 9. `PrimeFloorEntry` tables (`primeFloorTable`),
-10. `SigmaSmoothness139` range checks (`sigmaSmoothness139Range`).
+10. `SigmaSmoothness139` range checks (`sigmaSmoothness139Range`),
+11. `Div15Omega20` mod-24 quadratic bracket checks (`div15Omega20`).
 -/
 
 namespace UALBF.Kernel
@@ -113,6 +115,8 @@ inductive LeafPlugin where
   | primeFloorTable (entries : List UALBF.QPN.ValuationOrder.PrimeFloorEntry) : LeafPlugin
   /-- `P^+(σ(N)) ≥ 139` binary-tree odd range check (`SigmaSmoothness139.checkOddTree`). -/
   | sigmaSmoothness139Range (lo depth : Nat) : LeafPlugin
+  /-- `15 ∣ N, Ω(N) = 20` mod-24 quadratic bracket check (`Div15Omega20.checkDiv15Omega20`). -/
+  | div15Omega20 (chk : UALBF.QPN.Div15Omega20.Div15Omega20Check) : LeafPlugin
   deriving Repr
 
 /-- Unified zero-Mathlib refutation tree AST supporting exhaustive case splits,
@@ -169,6 +173,8 @@ def checkStandaloneLeafPlugin : LeafPlugin → Bool
     UALBF.QPN.ValuationOrder.checkFloorTable entries
   | .sigmaSmoothness139Range lo depth =>
     UALBF.QPN.SigmaSmoothness139.checkOddTree lo depth
+  | .div15Omega20 chk =>
+    UALBF.QPN.Div15Omega20.checkDiv15Omega20 chk
   | _ => false
 
 /-- Convenience constructor wrapping any `UALBF.Certificate.LeafReason` as a `RefutationTree`. -/
@@ -197,5 +203,10 @@ abbrev RefutationTree.primeFloorTableLeaf
 /-- Convenience constructor wrapping a `SigmaSmoothness139` range check as a `RefutationTree`. -/
 abbrev RefutationTree.sigmaSmoothness139Leaf (lo depth : Nat) : RefutationTree :=
   .leaf (.sigmaSmoothness139Range lo depth)
+
+/-- Convenience constructor wrapping a `Div15Omega20` check as a `RefutationTree`. -/
+abbrev RefutationTree.div15Omega20Leaf
+    (chk : UALBF.QPN.Div15Omega20.Div15Omega20Check) : RefutationTree :=
+  .leaf (.div15Omega20 chk)
 
 end UALBF.Kernel

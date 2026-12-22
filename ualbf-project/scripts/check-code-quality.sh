@@ -62,7 +62,92 @@ while IFS= read -r file; do
             VIOLATIONS=$((VIOLATIONS + 1))
         fi
     fi
+
+    # Enforce <= 500 LOC modularity limit on Layer 2 Quasiperfect/Kernel/ files
+    if [[ "$file" == "$TARGET_ROOT/Quasiperfect/Kernel/"* ]]; then
+        rel_path="${file#"$TARGET_ROOT"/}"
+        case "$rel_path" in
+            # Tracked legacy exceptions on main (do not add new entries):
+            # - SigmaSmoothness281Verifier.lean is scheduled for retirement in PR 403af759.
+            Quasiperfect/Kernel/Div3Omega8Verifier/Leaves.lean|\
+            Quasiperfect/Kernel/SecondLargestVerifier/DFSState.lean|\
+            Quasiperfect/Kernel/SecondLargestVerifier/Trap.lean|\
+            Quasiperfect/Kernel/SigmaSmoothness281Verifier.lean)
+                ;;
+            *)
+                line_count=$(wc -l < "$file")
+                if [ "$line_count" -gt 500 ]; then
+                    echo "[QUALITY ERROR] Layer 2 kernel file exceeds 500 LOC ($line_count lines): $file"
+                    echo "  Split into focused submodules under Quasiperfect/Kernel/ behind a thin root facade."
+                    VIOLATIONS=$((VIOLATIONS + 1))
+                fi
+                ;;
+        esac
+
+        # Block unisolated Layer 2 certificate sweeps outside SoundnessTests/
+        if [[ "$rel_path" != Quasiperfect/Kernel/SoundnessTests/* ]]; then
+            case "$rel_path" in
+                # Tracked legacy PR #1021 exceptions on main (do not add new entries):
+                Quasiperfect/Kernel/Div15ConfigBVerifier/SubcaseNo17.lean|\
+                Quasiperfect/Kernel/Div15ConfigBVerifier/SubcaseWith17Pos01.lean|\
+                Quasiperfect/Kernel/Div15ConfigBVerifier/SubcaseWith17Pos23.lean|\
+                Quasiperfect/Kernel/Div3Omega22Verifier/SubcaseQ43.lean)
+                    ;;
+                *)
+                    SWEEP_PATTERN='(^(private[[:space:]]+)?(theorem|lemma)[[:space:]].*check[A-Za-z0-9_'\'']*.*=[[:space:]]*true[[:space:]]*:=[[:space:]]*by[[:space:]]+decide|^[[:space:]]*check[A-Za-z0-9_'\'']+.*=[[:space:]]*true[[:space:]]*:=[[:space:]]*by[[:space:]]+decide)'
+                    if grep -n -E "$SWEEP_PATTERN" "$file" > /dev/null 2>&1; then
+                        echo "[QUALITY ERROR] Unisolated Layer 2 certificate sweep detected in $file:"
+                        grep -n -E "$SWEEP_PATTERN" "$file" | sed 's/^/  /'
+                        echo "  Move heavy 'by decide' certificate sweeps to zero-Mathlib Layer 3 shards under QuasiperfectCerts/."
+                        VIOLATIONS=$((VIOLATIONS + 1))
+                    fi
+                    ;;
+            esac
+        fi
+    fi
 done <<< "$LEAN_FILES"
+
+# Verify RefutationTree registration for every Quasiperfect/Kernel/*Verifier.lean module
+REFUTATION_SOUNDNESS="$TARGET_ROOT/Quasiperfect/Kernel/RefutationTree/Soundness.lean"
+if [ -f "$REFUTATION_SOUNDNESS" ]; then
+    while IFS= read -r vfile; do
+        if [ -z "$vfile" ]; then
+            continue
+        fi
+        vbase="$(basename "$vfile")"
+        case "$vbase" in
+            # Tracked legacy exceptions on main (do not add new entries):
+            # - SigmaSmoothness281Verifier.lean is scheduled for retirement in PR 403af759.
+            # - SigmaSmoothnessBHVVerifier.lean (PR #1030), Div15ConfigBVerifier.lean &
+            #   Div3Omega22Verifier.lean (PR #1021) predate this gate.
+            Div15ConfigBVerifier.lean|\
+            Div3Omega22Verifier.lean|\
+            SigmaSmoothness281Verifier.lean|\
+            SigmaSmoothnessBHVVerifier.lean)
+                continue
+                ;;
+        esac
+        vstem="${vbase%.lean}"
+        vprefix="${vstem%Verifier}"
+        registered=0
+        if grep -q "Quasiperfect\.Kernel\.${vstem}" "$REFUTATION_SOUNDNESS"; then
+            registered=1
+        elif grep -q "RefutationTree" "$vfile"; then
+            registered=1
+        elif [ -d "$TARGET_ROOT/Quasiperfect/Kernel/${vstem}" ] && \
+             grep -rq "RefutationTree" "$TARGET_ROOT/Quasiperfect/Kernel/${vstem}"; then
+            registered=1
+        elif [ -f "$TARGET_ROOT/Quasiperfect/Kernel/${vprefix}Core.lean" ] && \
+             grep -q "RefutationTree" "$TARGET_ROOT/Quasiperfect/Kernel/${vprefix}Core.lean"; then
+            registered=1
+        fi
+        if [ "$registered" -eq 0 ]; then
+            echo "[QUALITY ERROR] Kernel verifier is not registered with RefutationTree: $vfile"
+            echo "  Register a LeafPlugin / RefutationTree bridge in Quasiperfect/Kernel/RefutationTree/."
+            VIOLATIONS=$((VIOLATIONS + 1))
+        fi
+    done < <(find "$TARGET_ROOT/Quasiperfect/Kernel" -maxdepth 1 -type f -name "*Verifier.lean" | sort)
+fi
 
 if [ "$VIOLATIONS" -ne 0 ]; then
     echo "=================================================="

@@ -59,6 +59,10 @@ import Quasiperfect.Kernel.Div15ConfigBVerifier.SubcaseWith17Pos23
 import Quasiperfect.Kernel.Div15ConfigBVerifier.Sweeps
 import Quasiperfect.Kernel.Div15Omega20Core
 import Quasiperfect.Kernel.Div15Omega20Verifier
+import Quasiperfect.Kernel.Div15Omega20Verifier.EulerExclusion
+import Quasiperfect.Kernel.Div15Omega20Verifier.Master
+import Quasiperfect.Kernel.Div15Omega20Verifier.PairRefutation
+import Quasiperfect.Kernel.Div15Omega20Verifier.Sweeps
 import Quasiperfect.Kernel.Div3Omega22Core
 import Quasiperfect.Kernel.Div3Omega22Verifier
 import Quasiperfect.Kernel.Div3Omega22Verifier.SubcaseQ43
