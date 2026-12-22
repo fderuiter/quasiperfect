@@ -216,8 +216,6 @@ def is_valid_code_file_path(code_path: str, repo_root: str, paper_dir: str) -> b
         os.path.join(repo_root, "ualbf-project"),
         os.path.join(repo_root, "ualbf-project", "lean4-proofs", "UALBF"),
         os.path.join(repo_root, "ualbf-project", "lean4-proofs"),
-        os.path.join(repo_root, "ualbf-project", "rust-engine", "src"),
-        os.path.join(repo_root, "ualbf-project", "rust-engine"),
         paper_dir,
     ]
 

@@ -6,24 +6,24 @@
 
 %% -------------------------------------------------------------------
 \subsection{Closing the Verification Gap via Pure-Kernel Certificates}
-\label{subsec:lean_ffi}
+\label{subsec:pure_kernel_certs}
 
 A fundamental challenge in computational number theory is the
 ``verification gap'': translating abstract formal proofs into
 executable, performant search without introducing unverified
 implementation errors (e.g., floating-point inaccuracies or integer
 overflows).  To close this gap completely, the UALBF architecture
-eliminates all runtime foreign-function bridges and places the
-mathematical verification authority strictly inside the Lean~4 kernel
+places the mathematical verification authority strictly inside the
+Lean~4 kernel
 (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}RefutationTree/\allowbreak{}Core.\allowbreak{}lean},
 \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}RefutationTree/\allowbreak{}Soundness.\allowbreak{}lean},
 \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Core.\allowbreak{}lean},
 and \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Soundness.\allowbreak{}lean}).
 
-Instead of trusting an external search implementation or an unverified
-C/FFI marshaling layer, any search engine acts solely as an untrusted
-certificate generator emitting deterministic proof-tree shards checked
-directly by Lean~4's kernel \texttt{decide} tactic.  The executable
+Instead of trusting an external search implementation, any search
+program acts solely as an untrusted certificate generator emitting
+deterministic proof-tree shards checked directly by Lean~4's kernel
+\texttt{decide} tactic.  The executable
 checker \texttt{checkCert} is formally proved sound by
 \texttt{UALBF.\allowbreak{}Certificate.\allowbreak{}Soundness.\allowbreak{}checkCert\_\allowbreak{}sound}:
 if \texttt{checkCert tree B = true}, then

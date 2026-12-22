@@ -11,8 +11,7 @@
     "bounds",
     "theorems",
     "tcb_files",
-    "proof_files_count",
-    "cross_language_bindings_count"
+    "proof_files_count"
   ],
   "properties": {
     "schema_version": {
@@ -455,10 +454,6 @@
     "proof_files_count": {
       "type": "integer",
       "minimum": 1
-    },
-    "cross_language_bindings_count": {
-      "type": "integer",
-      "minimum": 0
     }
   },
   "definitions": {

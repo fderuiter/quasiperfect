@@ -341,10 +341,9 @@ const stepNav = [
           certificate (<a href={proofAnchor(pocklingtonThm.name)}><code>lemma_pocklington_certificate</code></a>).
         </li>
         <li>
-          <strong>Proven lemma vs. prototype engine:</strong> The congruence lemma and bounds above are formally proved
-          in Lean 4, whereas the Rust search engine (targeting{' '}
-          <MathFormula tex={String.raw`10^{${targetMinLog10}}\text{–}10^{${targetMaxLog10}}`} />) is an engineering
-          prototype whose ray-casting stage has not established exhaustive coverage.
+          <strong>Proven lemma vs. bounded search target:</strong> The congruence lemma and bounds above are formally proved
+          in Lean 4, whereas the target search window (<MathFormula tex={String.raw`10^{${targetMinLog10}}\text{–}10^{${targetMaxLog10}}`} />)
+          is an engineering target whose ray-casting stage has not established exhaustive coverage.
         </li>
       </ul>
       <div class="step-links">
@@ -383,7 +382,7 @@ const stepNav = [
           isolated and disabled.
         </li>
         <li>
-          <strong>Untrusted producer, trusted proof-tree checker:</strong> Rather than trusting the Rust search engine,
+          <strong>Untrusted producer, trusted proof-tree checker:</strong> Rather than trusting any external search program,
           the certificate workflow lets any untrusted producer emit a <em>proof tree</em> recording each case split and
           pruning justification. Lean's checker <code>checkCert</code> verifies that tree directly against the soundness
           theorems <a href={proofAnchor(checkCertThm.name)}><code>checkCert_sound</code></a> and{' '}

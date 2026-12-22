@@ -164,7 +164,7 @@ name: Custom
 runs:
   using: composite
   steps:
-    - uses: Swatinem/rust-cache@v2
+    - uses: actions/setup-node@v4
 """,
     )
 

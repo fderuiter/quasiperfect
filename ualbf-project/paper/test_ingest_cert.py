@@ -1314,7 +1314,7 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
             "Legacy RNS512 channels were used.\n",
             "GPU batching via Apple Metal shaders.\n",
             "Uses Montgomery multiplication on 512-bit words.\n",
-            "Hot-path predicate \\texttt{check\\_\\allowbreak{}cdg\\_\\allowbreak{}forced\\_\\allowbreak{}kill} runs in Rust.\n",
+            "Hot-path predicate \\texttt{check\\_\\allowbreak{}cdg\\_\\allowbreak{}forced\\_\\allowbreak{}kill} prunes branches.\n",
             "Cross-checked against \\texttt{ualbf\\_\\allowbreak{}check\\_\\allowbreak{}cdg\\_\\allowbreak{}forced\\_\\allowbreak{}kill}.\n",
             "Its CDG forced-cascade rule prunes branches.\n",
             "The CDG ``forced cascade'' treats primes as forced.\n",

@@ -30,7 +30,7 @@ class ModularSieve (m : ℕ) where
 /--
   Generic soundness theorem for any instantiation of ModularSieve.
 -/
-theorem rust_sieve_soundness_generic (m : ℕ) [S : ModularSieve m] {N p e : ℕ}
+theorem sieve_soundness_generic (m : ℕ) [S : ModularSieve m] {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (h_cond : S.cond N)
   (hp_prime : p.Prime)
@@ -43,12 +43,12 @@ theorem rust_sieve_soundness_generic (m : ℕ) [S : ModularSieve m] {N p e : ℕ
   exact S.obstruction N h_qpn h_cond h_m_dvd_sigma_N
 
 /--
-  Soundness of the Rust Engine's Valuation Sieve.
+  Soundness of the Valuation Sieve.
   If sigma(p^(2e)) contains a prime factor q ≡ 5 or 7 (mod 8),
   then p^(2e) CANNOT exactly divide a Quasiperfect Number N.
 -/
 @[ualbf_core_theorem]
-theorem rust_sieve_soundness {N p e q : ℕ}
+theorem sieve_soundness {N p e q : ℕ}
   (h_qpn : IsQuasiperfect N)
   (hp_prime : p.Prime)
   (hq_prime : q.Prime)
@@ -73,16 +73,16 @@ instance : ModularSieve 3 where
     omega
 
 /--
-  Soundness of the Rust Engine's Modulo-3 Sieve.
+  Soundness of the Modulo-3 Sieve.
 -/
 @[ualbf_core_theorem]
-theorem rust_sieve_soundness_mod_3 {N p e : ℕ}
+theorem sieve_soundness_mod_3 {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (h_mod3 : N % 3 = 0)
   (hp_prime : p.Prime)
   (h_bad_mod : sigma (p^(2*e)) % 3 = 0) :
   ¬ ExactValuation p (2*e) N :=
-  rust_sieve_soundness_generic 3 h_qpn h_mod3 hp_prime h_bad_mod
+  sieve_soundness_generic 3 h_qpn h_mod3 hp_prime h_bad_mod
 
 instance ModularSieve9 : ModularSieve 3 where
   cond N := N % 9 = 0
@@ -96,16 +96,16 @@ instance ModularSieve9 : ModularSieve 3 where
     omega
 
 /--
-  Soundness of the Rust Engine's Modulo-9 Sieve.
+  Soundness of the Modulo-9 Sieve.
 -/
 @[ualbf_core_theorem]
-theorem rust_sieve_soundness_mod_9 {N p e : ℕ}
+theorem sieve_soundness_mod_9 {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (h_mod9 : N % 9 = 0)
   (hp_prime : p.Prime)
   (h_bad_mod : sigma (p^(2*e)) % 9 = 0 ∨ sigma (p^(2*e)) % 9 = 3 ∨ sigma (p^(2*e)) % 9 = 6) :
   ¬ ExactValuation p (2*e) N :=
-  rust_sieve_soundness_generic 3 (S := ModularSieve9) h_qpn h_mod9 hp_prime h_bad_mod
+  sieve_soundness_generic 3 (S := ModularSieve9) h_qpn h_mod9 hp_prime h_bad_mod
 
 instance ModularSieve5 : ModularSieve 5 where
   cond _ := True
@@ -117,15 +117,15 @@ instance ModularSieve5 : ModularSieve 5 where
     exact (qpn_mod_5_neq h_qpn).1 h_mod_zero
 
 /--
-  Soundness of the Rust Engine's Modulo-5 Sieve.
+  Soundness of the Modulo-5 Sieve.
 -/
 @[ualbf_core_theorem]
-theorem rust_sieve_soundness_mod_5 {N p e : ℕ}
+theorem sieve_soundness_mod_5 {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (hp_prime : p.Prime)
   (h_bad_mod : sigma (p^(2*e)) % 5 = 0) :
   ¬ ExactValuation p (2*e) N :=
-  rust_sieve_soundness_generic 5 (S := ModularSieve5) h_qpn True.intro hp_prime h_bad_mod
+  sieve_soundness_generic 5 (S := ModularSieve5) h_qpn True.intro hp_prime h_bad_mod
 
 instance ModularSieve7 : ModularSieve 7 where
   cond _ := True
@@ -137,15 +137,15 @@ instance ModularSieve7 : ModularSieve 7 where
     exact (qpn_mod_7_neq h_qpn).1 h_mod_zero
 
 /--
-  Soundness of the Rust Engine's Modulo-7 Sieve.
+  Soundness of the Modulo-7 Sieve.
 -/
 @[ualbf_core_theorem]
-theorem rust_sieve_soundness_mod_7 {N p e : ℕ}
+theorem sieve_soundness_mod_7 {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (hp_prime : p.Prime)
   (h_bad_mod : sigma (p ^ (2 * e)) % 7 = 0) :
   ¬ ExactValuation p (2 * e) N :=
-  rust_sieve_soundness_generic 7 (S := ModularSieve7) h_qpn True.intro hp_prime h_bad_mod
+  sieve_soundness_generic 7 (S := ModularSieve7) h_qpn True.intro hp_prime h_bad_mod
 
 instance ModularSieve13 : ModularSieve 13 where
   cond _ := True
@@ -157,15 +157,15 @@ instance ModularSieve13 : ModularSieve 13 where
     exact (qpn_mod_13_neq h_qpn).1 h_mod_zero
 
 /--
-  Soundness of the Rust Engine's Modulo-13 Sieve.
+  Soundness of the Modulo-13 Sieve.
 -/
 @[ualbf_core_theorem]
-theorem rust_sieve_soundness_mod_13 {N p e : ℕ}
+theorem sieve_soundness_mod_13 {N p e : ℕ}
   (h_qpn : IsQuasiperfect N)
   (hp_prime : p.Prime)
   (h_bad_mod : sigma (p ^ (2 * e)) % 13 = 0) :
   ¬ ExactValuation p (2 * e) N :=
-  rust_sieve_soundness_generic 13 (S := ModularSieve13) h_qpn True.intro hp_prime h_bad_mod
+  sieve_soundness_generic 13 (S := ModularSieve13) h_qpn True.intro hp_prime h_bad_mod
 
 @[ualbf_core_theorem]
 theorem passes_raycast_sieve_spec (z pe pe1 : ℕ) (_hpe : 0 < pe) (_hpe1 : 0 < pe1) :

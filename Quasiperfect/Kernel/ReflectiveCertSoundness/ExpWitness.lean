@@ -136,7 +136,7 @@ theorem checkExpWitness_sound {N p k : ℕ} {has3 : Bool} {hasP : Nat → Bool} 
         rw [← hj, ← heq]; exact qpn_exact_val h_qpn hp
       have hbad : sigma (p ^ (2 * j)) % 3 = 0 := by
         rw [← hj, ← sigmaPP_eq_sigma hprime]; exact hsig3
-      exact rust_sieve_soundness_mod_3 h_qpn (Nat.mod_eq_zero_of_dvd h3) hprime hbad hexact
+      exact sieve_soundness_mod_3 h_qpn (Nat.mod_eq_zero_of_dvd h3) hprime hbad hexact
   | cattaneo q =>
     unfold checkExpWitness at hcheck
     simp only [nat_mod_eq, Bool.and_eq_true, Bool.or_eq_true, Nat.beq_eq] at hcheck

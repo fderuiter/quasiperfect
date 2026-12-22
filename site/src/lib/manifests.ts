@@ -36,22 +36,11 @@ export interface GhostPruningBinding {
   theorem_hash: string;
 }
 
-export interface CrossLanguageBinding {
-  section: string;
-  lean_symbols: string[];
-  lean_files: string[];
-  rust_functions: string[];
-  rust_files: string[];
-  component_hashes: Record<string, string>;
-  file_checksums: Record<string, string>;
-}
-
 export interface ProofManifest {
   theorems: TheoremEntry[];
   proof_files: ProofFileEntry[];
   bounds_manifest_hash: string;
   ghost_pruning_bindings: Record<string, GhostPruningBinding>;
-  cross_language_bindings: CrossLanguageBinding[];
 }
 
 export interface TcbManifest {
@@ -210,13 +199,13 @@ export function getPrototypeCaveats(bounds: BoundsManifest = loadBoundsManifest(
   const { target_min_log10, target_max_log10, sieve_limit, max_exponent } = bounds.search_bounds;
   return {
     summary:
-      'The Lean 4 library formally verifies the mathematical theorems listed on this site. The Rust search engine is an engineering prototype and does not establish any lower bound on N.',
+      'The Lean 4 library formally verifies the mathematical theorems and pure-kernel certificates listed on this site. An uncertified bounded search configuration does not establish any lower bound on N.',
     items: [
-      `Target range 10^${target_min_log10.value} to 10^${target_max_log10.value} is an engineering target of the search engine, not an established lower bound on quasiperfect numbers.`,
-      `Search bounds are configured dynamically in manifest.json (sieve_limit = ${sieve_limit.value} and max_exponent = ${max_exponent.value} derive bounds from the target range and prefix stop threshold), but the engine remains an engineering prototype.`,
-      "Several pruning bounds only account for components present in the engine's own finite component list.",
-      'The exact ray-casting stage has never been run to completion; no lower bound on N is claimed by the UALBF engine.',
-      'Bipartition lemma no_solution_no_qpn justifies discarding individual suffixes, but does not prove that the engine enumerates every admissible suffix.',
+      `Target range 10^${target_min_log10.value} to 10^${target_max_log10.value} is an engineering search target, not an established lower bound on quasiperfect numbers.`,
+      `Search bounds are configured dynamically in manifest.json (sieve_limit = ${sieve_limit.value} and max_exponent = ${max_exponent.value} derive bounds from the target range and prefix stop threshold) and do not constitute a formal proof.`,
+      'Several pruning bounds only account for components present in a finite precomputed component list.',
+      'The exact ray-casting stage has not been run to completion; only pure-kernel Lean 4 certificates establish certified bounds on N.',
+      'Bipartition lemma no_solution_no_qpn justifies discarding individual suffixes, but does not by itself prove that an uncertified search enumerates every admissible suffix.',
     ],
   };
 }
@@ -364,7 +353,6 @@ export function loadProofManifest(): ProofManifest {
     proof_files: raw.proof_files,
     bounds_manifest_hash: raw.bounds_manifest_hash,
     ghost_pruning_bindings: raw.ghost_pruning_bindings ?? {},
-    cross_language_bindings: raw.cross_language_bindings ?? [],
   };
   if (!Array.isArray(data.theorems) || data.theorems.length === 0) {
     throw new Error('manifest.json is missing a non-empty "theorems" array');

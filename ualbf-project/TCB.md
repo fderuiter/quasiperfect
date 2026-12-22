@@ -1,6 +1,6 @@
 # Trusted Computing Base (TCB) & Verification Boundaries
 
-This document defines the Trusted Computing Base (TCB) for the Unified Algebraic-Lattice Bipartition Framework (UALBF). All legacy Rust search engine, FFI bridge, and standalone validator components have been retired so that the mathematical Trusted Computing Base consists strictly of **Lean 4** and **Mathlib4**.
+This document defines the Trusted Computing Base (TCB) for the Unified Algebraic-Lattice Bipartition Framework (UALBF). The mathematical Trusted Computing Base consists strictly of **Lean 4** and **Mathlib4**.
 
 ## 1. Sole Mathematical Trusted Computing Base: Lean 4 & Mathlib4
 
@@ -12,7 +12,7 @@ Every theorem and certified lower bound in this repository is checked directly b
   - The pure-Init total boolean checker `checkCert` (in `Quasiperfect/Kernel/Core.lean`, re-exported by `Quasiperfect/Kernel/Checker.lean`) is formally proved sound by `UALBF.Certificate.Soundness.checkCert_sound`:
     `checkCert tree B = true → ∀ N ≤ B, ¬ IsQuasiperfect N`.
   - Compositional soundness for sharded proof-tree bundles is formally proved by `UALBF.Certificate.Soundness.checkShardedCert_sound`.
-  - Zero-Mathlib shard modules (`QuasiperfectCerts/Bound10CertShard0.lean`..`QuasiperfectCerts/Bound10CertShard2.lean`, importing only `Quasiperfect/Kernel/Core.lean`) and the skeleton in `QuasiperfectCerts/Bound10Cert.lean` are verified directly by kernel `decide` (no `native_decide`, no `Lean.ofReduceBool`, no compiled C runtime, no JSON decoder, and no FFI bridge).
+  - Zero-Mathlib shard modules (`QuasiperfectCerts/Bound10CertShard0.lean`..`QuasiperfectCerts/Bound10CertShard2.lean`, importing only `Quasiperfect/Kernel/Core.lean`) and the skeleton in `QuasiperfectCerts/Bound10Cert.lean` are verified directly by kernel `decide` (no `native_decide`, no `Lean.ofReduceBool`, no compiled C runtime, and no external JSON decoder).
   - `UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10` (`∀ N < 10^10, ¬ IsQuasiperfect N`) is verified purely in the Lean 4 kernel, and `lake exe export-manifest` audits axioms directly from the compiled Lean environment.
   - Pure-kernel omega-bound certificates use `Quasiperfect/Kernel/HagisCohenCore.lean` and `Quasiperfect/Kernel/HagisCohenVerifier.lean`.
   - Pure-kernel Farkas-dual LP discharging and RUP/LRAT proof-compression certificates use the zero-Mathlib `Quasiperfect/Kernel/CompressionCore.lean` checkers paired with `Quasiperfect/Kernel/FarkasLP.lean` (`checkFarkasCert_sound`, `qpn_farkas_discharging_sound`) and `Quasiperfect/Kernel/LRATBridge.lean` (`checkLRAT_sound`, `lrat_qpn_refutation_sound`).

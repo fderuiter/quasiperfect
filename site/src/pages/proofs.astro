@@ -2,13 +2,7 @@
 import ProofGraphIsland from '../components/islands/ProofGraphIsland';
 import TheoremExplorerIsland, { type FileModuleInfo } from '../components/islands/TheoremExplorerIsland';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import {
-  buildLeanProofGraph,
-  buildModuleFilterOptions,
-  EXTRA_FFI_FILES,
-  PROOF_LAYERS,
-  resolveTheoremModule,
-} from '../lib/leanGraph';
+import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveTheoremModule } from '../lib/leanGraph';
 import {
   getTheoremByName,
   loadProofManifest,
@@ -72,7 +66,6 @@ const compactGraphNodes = graphNodes
     ].join('\t');
   })
   .join('\n');
-const compactFfiFiles = [...EXTRA_FFI_FILES].sort().join('\n');
 const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
 const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
 const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sound');
@@ -156,18 +149,6 @@ const compactLayers = PROOF_LAYERS.map((layer) => ({
   .filter((opt) => opt.count > 0)
   .map((opt) => `${layerIndexMap.get(opt.layer) ?? 0}\t${opt.count}`)
   .join('\n');
-
-const compactFfiBindings = proofManifest.cross_language_bindings
-  .map((b) =>
-    [
-      b.section,
-      b.lean_symbols.join('|'),
-      b.rust_functions.join('|'),
-      b.lean_files.join('|'),
-      b.rust_files.join('|'),
-    ].join('\t'),
-  )
-  .join('\n');
 ---
 
 <BaseLayout
@@ -187,7 +168,6 @@ const compactFfiBindings = proofManifest.cross_language_bindings
       <span class="pill pill-proven">{provenCount} proven theorems</span>
       <span class="pill pill-conjectural">{conjecturalCount} conjectural theorems (explicitly isolated)</span>
       <span class="pill pill-neutral">{proofManifest.proof_files.length} tracked Lean files</span>
-      <span class="pill pill-neutral">{proofManifest.cross_language_bindings.length} FFI bridge sections</span>
       <span class="pill pill-neutral">{tcbManifest.tcb_files.length} TCB files</span>
     </div>
   </section>
@@ -195,7 +175,6 @@ const compactFfiBindings = proofManifest.cross_language_bindings
   <ProofGraphIsland
     client:visible
     compactNodes={compactGraphNodes}
-    compactFfiFiles={compactFfiFiles}
     manifestsUrl={manifestsUrl}
     checkCertTheoremName={checkCertThm.name}
     checkCertChecksum={checkCertThm.checksum}
@@ -217,7 +196,6 @@ const compactFfiBindings = proofManifest.cross_language_bindings
     compactFiles={compactExplorerFiles}
     compactModuleOptions={compactModuleOptions}
     compactLayers={compactLayers}
-    compactFfiBindings={compactFfiBindings}
     totalTheoremCount={proofManifest.theorems.length}
     provenCount={provenCount}
     conjecturalCount={conjecturalCount}
