@@ -5,6 +5,7 @@ env:
 
 on:
   pull_request:
+    branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -19,12 +20,13 @@ jobs:
     name: Classify PR Eligibility
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       pull-requests: read
     outputs:
       eligible: ${{ steps.check.outputs.eligible }}
+      head_sha: ${{ steps.check.outputs.head_sha }}
     steps:
       - name: Checkout base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,29 +40,58 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          if [[ ! "${EXPECTED_HEAD_SHA}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "ERROR: Invalid expected head SHA '${EXPECTED_HEAD_SHA}'; failing closed." >&2
+            exit 1
+          fi
+
+          PRE_META="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '[.base.ref // "", .head.sha // ""] | @tsv')"
+          IFS=$'\t' read -r PRE_BASE_REF PRE_HEAD_SHA <<< "${PRE_META}"
+          if [ "${PRE_BASE_REF}" != "main" ] || [ "${PRE_HEAD_SHA}" != "${EXPECTED_HEAD_SHA}" ]; then
+            echo "ERROR: Live PR state before pagination does not match expected main/${EXPECTED_HEAD_SHA} (got ${PRE_BASE_REF}/${PRE_HEAD_SHA}); failing closed." >&2
+            exit 1
+          fi
+
           gh api --paginate \
             "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
             --jq '.[] | .filename, (.previous_filename // empty)' > pr_files.txt
+
+          POST_META="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '[.base.ref // "", .head.sha // ""] | @tsv')"
+          IFS=$'\t' read -r POST_BASE_REF POST_HEAD_SHA <<< "${POST_META}"
+          if [ "${POST_BASE_REF}" != "main" ] || [ "${POST_HEAD_SHA}" != "${EXPECTED_HEAD_SHA}" ]; then
+            echo "ERROR: Live PR state changed during pagination (expected main/${EXPECTED_HEAD_SHA}, got ${POST_BASE_REF}/${POST_HEAD_SHA}); failing closed." >&2
+            exit 1
+          fi
+
           if [ ! -s pr_files.txt ] || ! grep -q '[^[:space:]]' pr_files.txt; then
             echo "ERROR: PR file list is empty; failing closed and blocking auto-merge." >&2
             exit 1
           fi
-          echo "Files modified in PR ($(wc -l < pr_files.txt)):"
+          echo "head_sha=${POST_HEAD_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Files modified in PR ($(wc -l < pr_files.txt)) for verified head ${POST_HEAD_SHA}:"
           cat pr_files.txt
 
       - name: Evaluate fail-closed allowlist policy and docs validation
         id: check
+        env:
+          VERIFIED_HEAD_SHA: ${{ steps.files.outputs.head_sha }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
 
           # Fail closed by default: only allow auto-merge when both the allowlist policy
-          # and docs classification succeed without blocking. Both scripts and
-          # docs_manifest.json come directly from the trusted base-branch checkout.
+          # and docs classification succeed without blocking, and the verified head SHA
+          # is a valid 40-hex commit matching the triggering pull request event. Both
+          # scripts and docs_manifest.json come directly from the trusted base-branch checkout.
           ELIGIBLE=false
+          HEAD_SHA=""
 
-          if [ ! -s pr_files.txt ] || ! grep -q '[^[:space:]]' pr_files.txt; then
+          if [[ ! "${VERIFIED_HEAD_SHA}" =~ ^[0-9a-fA-F]{40}$ ]] || [ "${VERIFIED_HEAD_SHA}" != "${EXPECTED_HEAD_SHA}" ]; then
+            echo "Verified head SHA '${VERIFIED_HEAD_SHA}' does not match expected '${EXPECTED_HEAD_SHA}'. Blocking auto-merge."
+          elif [ ! -s pr_files.txt ] || ! grep -q '[^[:space:]]' pr_files.txt; then
             echo "PR file list is empty. Blocking auto-merge."
           else
             set +e
@@ -71,19 +102,21 @@ jobs:
 
             if [ "$POLICY_RC" -eq 0 ] && grep -q "^AUTO_MERGE_ALLOWED=1$" policy_eval.log; then
               ELIGIBLE=true
+              HEAD_SHA="${VERIFIED_HEAD_SHA}"
             else
               echo "Allowlist policy blocked auto-merge (exit code: $POLICY_RC)."
             fi
           fi
 
-          echo "eligible=$ELIGIBLE" >> "$GITHUB_OUTPUT"
+          echo "eligible=${ELIGIBLE}" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
 
   auto-approve-merge:
     name: Auto Approve and Merge
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: classify
-    if: needs.classify.outputs.eligible == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    if: needs.classify.outputs.eligible == 'true' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && needs.classify.outputs.head_sha == github.event.pull_request.head.sha
     # Approval and auto-merge use a short-lived GitHub App installation token;
     # the default GITHUB_TOKEN stays read-only.
     permissions:
@@ -115,20 +148,44 @@ jobs:
           BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CLASSIFIED_HEAD_SHA: ${{ needs.classify.outputs.head_sha }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          if [[ ! "${CLASSIFIED_HEAD_SHA}" =~ ^[0-9a-fA-F]{40}$ ]] || [ "${CLASSIFIED_HEAD_SHA}" != "${EVENT_HEAD_SHA}" ]; then
+            echo "ERROR: Classified head SHA '${CLASSIFIED_HEAD_SHA}' is invalid or does not match event SHA '${EVENT_HEAD_SHA}'; refusing to approve." >&2
+            exit 1
+          fi
+          HEAD_SHA="${CLASSIFIED_HEAD_SHA}"
+
+          LIVE_META="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '[.base.ref // "", .head.sha // ""] | @tsv')"
+          IFS=$'\t' read -r LIVE_BASE_REF LIVE_HEAD_SHA <<< "${LIVE_META}"
+          if [ "${LIVE_BASE_REF}" != "main" ] || [ "${LIVE_HEAD_SHA}" != "${HEAD_SHA}" ]; then
+            echo "ERROR: Live PR state before approval does not match expected main/${HEAD_SHA} (got ${LIVE_BASE_REF}/${LIVE_HEAD_SHA}); refusing to approve." >&2
+            exit 1
+          fi
+
           ALREADY_APPROVED="$(gh api --paginate --slurp "repos/${REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" \
             | jq --arg bot_login "${BOT_LOGIN}" --arg head_sha "${HEAD_SHA}" \
               '[(add // [])[] | select(.user.login == $bot_login and .state == "APPROVED" and .commit_id == $head_sha)] | length')"
           if [ "${ALREADY_APPROVED}" -eq 0 ]; then
-            gh pr review "${PR_NUMBER}" --repo "${REPO}" --approve -b "Automated approval for non-core changes."
+            gh api "repos/${REPO}/pulls/${PR_NUMBER}/reviews" \
+              --method POST \
+              -f event=APPROVE \
+              -f commit_id="${HEAD_SHA}" \
+              -f body="Automated approval for non-core changes."
           else
             echo "PR #${PR_NUMBER} is already approved by ${BOT_LOGIN} for commit ${HEAD_SHA}."
           fi
-          AUTO_MERGE_ENABLED="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.auto_merge != null')"
+
+          MERGE_META="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '[.base.ref // "", .head.sha // "", (.auto_merge != null)] | @tsv')"
+          IFS=$'\t' read -r MERGE_BASE_REF MERGE_HEAD_SHA AUTO_MERGE_ENABLED <<< "${MERGE_META}"
+          if [ "${MERGE_BASE_REF}" != "main" ] || [ "${MERGE_HEAD_SHA}" != "${HEAD_SHA}" ]; then
+            echo "ERROR: Live PR state before enabling auto-merge does not match expected main/${HEAD_SHA} (got ${MERGE_BASE_REF}/${MERGE_HEAD_SHA}); refusing to merge." >&2
+            exit 1
+          fi
           if [ "${AUTO_MERGE_ENABLED}" != "true" ]; then
-            gh pr merge "${PR_NUMBER}" --repo "${REPO}" --auto --squash
+            gh pr merge "${PR_NUMBER}" --repo "${REPO}" --auto --squash --match-head-commit "${HEAD_SHA}"
           else
             echo "Auto-merge is already enabled for PR #${PR_NUMBER}."
           fi
