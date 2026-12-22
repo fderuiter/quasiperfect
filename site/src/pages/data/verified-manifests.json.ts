@@ -56,7 +56,6 @@ export const GET: APIRoute = () => {
       checksum: entry.checksum,
     })),
     proof_files_count: proofs.proof_files.length,
-    cross_language_bindings_count: proofs.cross_language_bindings.length,
   };
 
   return new Response(JSON.stringify(payload, null, 2), {

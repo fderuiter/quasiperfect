@@ -2,7 +2,7 @@
 % UALBF Project — Master Bibliography
 % ==========================================================================
 % This file covers all algorithms, theorems, libraries, and techniques
-% implemented across the Lean 4 proofs, the Rust engine, and the paper.
+% implemented across the Lean 4 proofs and the paper.
 % ==========================================================================
 
 % -----------------------------------------------------------------------
@@ -88,7 +88,7 @@
   year      = {2008},
   publisher = {Oxford University Press},
   isbn      = {978-0-19-921986-5},
-  note      = {Standard reference for multiplicativity of $\sigma$, 
+  note      = {Standard reference for multiplicativity of $\sigma$,
                M\"obius function, and cyclotomic polynomials}
 }
 
@@ -167,8 +167,8 @@
   pages     = {128--138},
   year      = {1980},
   doi       = {10.1016/0022-314X(80)90084-0},
-  note      = {Implemented as \texttt{is\_prime\_u128} in \texttt{math\_utils.rs}
-               as a stochastic test, making the search pseudoprime-safe.}
+  note      = {Classical Miller--Rabin primality test; compositeness witnesses
+               are formally verified in \texttt{WitnessSoundness.lean}.}
 }
 
 @article{miller1976,
@@ -195,16 +195,7 @@
   pages     = {649--673},
   year      = {1987},
   doi       = {10.2307/1971363},
-  note      = {The Elliptic Curve Method used as the primary factorisation
-               backend via the \texttt{prime\_factorization} Rust crate}
-}
-
-@unpublished{suyama1985,
-  title   = {Elliptic curves and factoring},
-  author  = {Suyama, Hiromi},
-  year    = {1985},
-  note    = {Parametrisation used in the ECM implementation of the
-             \texttt{prime\_factorization} crate}
+  note      = {The Elliptic Curve Method for factoring large divisor sums}
 }
 
 % -----------------------------------------------------------------------
@@ -224,9 +215,8 @@
   author = {Shanks, Daniel},
   year   = {1973},
   note   = {Proceedings of the Second Manitoba Conference on Numerical
-            Mathematics, pp.~51--70.  The Tonelli--Shanks algorithm is
-            implemented in \texttt{math\_utils.rs} for computing modular
-            square roots in the ray-cast phase}
+            Mathematics, pp.~51--70.  Standard reference for the
+            Tonelli--Shanks modular square-root algorithm}
 }
 
 % -----------------------------------------------------------------------
@@ -241,10 +231,8 @@
   series    = {Grundlehren der mathematischen Wissenschaften},
   volume    = {322},
   doi       = {10.1007/978-3-662-03983-0},
-  note      = {Reference for Hensel's lemma; implemented as
-               \texttt{hensels\_lift} in \texttt{math\_utils.rs}
-               for lifting square roots from $\mathbb{Z}/p\mathbb{Z}$
-               to $\mathbb{Z}/p^k\mathbb{Z}$}
+  note      = {Reference for Hensel's lemma for lifting square roots from
+               $\mathbb{Z}/p\mathbb{Z}$ to $\mathbb{Z}/p^k\mathbb{Z}$}
 }
 
 % -----------------------------------------------------------------------
@@ -258,9 +246,8 @@
   year      = {2009},
   publisher = {Cambridge University Press},
   isbn      = {978-0-521-51644-0},
-  note      = {Reference for the constructive CRT algorithm
-               implemented in \texttt{solve\_crt} and
-               \texttt{composite\_tonelli\_shanks} in \texttt{math\_utils.rs}}
+  note      = {Reference for constructive Chinese Remainder Theorem and
+               composite modular square-root algorithms}
 }
 
 % -----------------------------------------------------------------------
@@ -278,8 +265,7 @@
   year      = {2021},
   publisher = {Springer},
   doi       = {10.1007/978-3-030-79876-5_37},
-  note      = {The proof assistant used for all formal verification
-               in the \texttt{lean4-proofs/} component}
+  note      = {The proof assistant used for all formal verification in UALBF}
 }
 
 @misc{mathlib2020,
@@ -291,32 +277,6 @@
                   \texttt{legendreSym.at\_neg\_two},
                   \texttt{ZMod.exists\_sq\_eq\_neg\_one\_iff},
                   and the factorisation API used throughout the proofs}
-}
-
-% -----------------------------------------------------------------------
-%  Parallel Computing: Rayon (Work-Stealing)
-% -----------------------------------------------------------------------
-
-@inproceedings{blumofe1999,
-  title     = {Scheduling multithreaded computations by work stealing},
-  author    = {Blumofe, Robert D. and Leiserson, Charles E.},
-  booktitle = {Journal of the ACM},
-  volume    = {46},
-  number    = {5},
-  pages     = {720--748},
-  year      = {1999},
-  doi       = {10.1145/324133.324234},
-  note      = {Foundational work-stealing algorithm; the Rayon crate
-               used in \texttt{dfs\_tree.rs} implements this paradigm}
-}
-
-@misc{rayon2024,
-  title        = {Rayon: A data parallelism library for {Rust}},
-  author       = {Matsakis, Nicholas D. and Stone, Josh},
-  year         = {2024},
-  howpublished = {\url{https://github.com/rayon-rs/rayon}},
-  note         = {Used for parallel DFS prefix construction and
-                  the global sieve phase}
 }
 
 % -----------------------------------------------------------------------
@@ -335,34 +295,7 @@
   year      = {2008},
   publisher = {Springer},
   doi       = {10.1007/978-3-540-78800-3_24},
-  note      = {Z3 is employed offline to verify that dynamically generated lock-free
-               conflict clauses correspond to valid propositional tautologies}
-}
-
-% -----------------------------------------------------------------------
-%  Systems Programming: Rust and FFI
-% -----------------------------------------------------------------------
-
-@misc{rust2024,
-  title        = {The {Rust} Programming Language},
-  author       = {{Rust Project Developers}},
-  year         = {2024},
-  howpublished = {\url{https://www.rust-lang.org/}},
-  note         = {The Rust engine provides the high-performance computational
-                  search orchestrator with 128-bit integer arithmetic}
-}
-
-% -----------------------------------------------------------------------
-%  Prime Sieves
-% -----------------------------------------------------------------------
-
-@misc{primal2024,
-  title        = {primal: A fast prime sieve for {Rust}},
-  author       = {Huon Wilson},
-  year         = {2024},
-  howpublished = {\url{https://crates.io/crates/primal}},
-  note         = {Sieve of Eratosthenes implementation used in
-                  \texttt{sieve.rs} for the Legendre--Cattaneo global sieve}
+  note      = {Reference SMT solver for offline propositional checks}
 }
 
 % -----------------------------------------------------------------------
@@ -378,24 +311,5 @@
   publisher = {Addison-Wesley},
   isbn      = {978-0-201-89684-8},
   note      = {Standard reference for the extended Euclidean algorithm
-               implemented in \texttt{FFI.lean} (\texttt{extGcdAux})
-               and for modular arithmetic foundations}
-}
-
-@misc{bnum2024,
-  title        = {bnum: Arbitrary precision arithmetic for {Rust}},
-  author       = {{bnum contributors}},
-  year         = {2024},
-  howpublished = {\url{https://crates.io/crates/bnum}},
-  note         = {Provides arbitrary precision arithmetic and large integer 
-                  operations used in the high-performance search engine}
-}
-
-@misc{ed25519dalek2024,
-  title        = {ed25519-dalek: Fast and efficient ed25519 {EdDSA} key generations, signing, and verification in {Rust}},
-  author       = {{Dalek Cryptography}},
-  year         = {2024},
-  howpublished = {\url{https://crates.io/crates/ed25519-dalek}},
-  note         = {Used to generate cryptographic signatures for verification 
-                  certificates ensuring metadata integrity}
+               and modular arithmetic foundations}
 }

@@ -24,7 +24,7 @@ Every rule is backed strictly by existing proven Lean 4 theorems:
   `UALBF.QPN.Valuation.qpn_exp_ge_four_of_mod`, `UALBF.QPN.BasicProperties.qpn_factorization_ge_two`
 - Cattaneo mod-8 exponent & prime obstructions: `qpn_exp_mod8_1`, `qpn_exp_mod8_3`,
   `qpn_exp_mod8_5`, `qpn_exp_ne_of_cattaneo`
-- Hagis–Cohen mod-3 rule: `qpn_exp_mod3_rule`, `rust_sieve_soundness_mod_3`
+- Hagis–Cohen mod-3 rule: `qpn_exp_mod3_rule`, `sieve_soundness_mod_3`
 - Touchard mod-24 obstruction: `UALBF.QPN.TouchardQPN.qpn_sigma_mod_24`
 - Odd special factors obstruction: `UALBF.QPN.PrasadSunitha.qpn_odd_special_factors`
 - Coprimality (`gcd(N, σ(N)) = 1`): `qpn_exp_ne_of_coprime`

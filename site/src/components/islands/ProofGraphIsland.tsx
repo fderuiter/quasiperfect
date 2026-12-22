@@ -4,13 +4,9 @@ import { loadVerifiedTheorems, VERIFIED_MANIFESTS_URL } from '../../lib/proofsDa
 import { theoremSlug, theoremSourceUrl } from '../../lib/theoremUtils';
 import StepControls, { useReducedMotionPreference } from './StepControls';
 
-export type ArchitectureMode = 'proof-tree' | 'legacy-ffi';
-
 export interface ProofGraphProps {
   /** Compact TSV lines: id\tlabel\tfile\tlayer\tcol\trow\tsummary\timports(csv)\tfileChecksum\ttheoremCount\thasConjectural(0|1)\ttheorems(name;p|c;hyp joined by |) */
   compactNodes: string;
-  /** Newline-separated Lean files grouped into the FFI node */
-  compactFfiFiles?: string;
   /** URL to the static verified-manifests.json bundle */
   manifestsUrl?: string;
   checkCertTheoremName: string;
@@ -39,7 +35,7 @@ const PROOF_LAYERS_LIST: readonly ProofLayer[] = [
   'Layer 1: Pure',
   'Layer 2: QPN',
   'Layer 3: Engine',
-  'FFI & Cert',
+  'Kernel & Cert',
 ];
 
 function decodeLayer(raw: string): ProofLayer {
@@ -117,7 +113,7 @@ const ROW_START_Y = 78;
 const ROW_STEP_Y = 66;
 const getRowY = (row: number): number => ROW_START_Y + row * ROW_STEP_Y;
 const NODE_HALF_W = 76;
-const LAYER_HEADERS = ['Layer 0: Basic', 'Layer 1: Pure/', 'Layer 2: QPN/', 'Layer 3: Engine/', 'Cert & FFI Boundary'];
+const LAYER_HEADERS = ['Layer 0: Basic', 'Layer 1: Pure/', 'Layer 2: QPN/', 'Layer 3: Engine/', 'Kernel & Cert'];
 
 const CERT_TREE_CONSTRUCTORS = [
   {
@@ -152,7 +148,6 @@ const CERT_TREE_CONSTRUCTORS = [
 
 export default function ProofGraphIsland({
   compactNodes,
-  compactFfiFiles = '',
   manifestsUrl,
   checkCertTheoremName,
   checkCertChecksum,
@@ -168,12 +163,7 @@ export default function ProofGraphIsland({
   checkerUrl,
 }: ProofGraphProps) {
   const nodes = useMemo(() => parseCompactNodes(compactNodes), [compactNodes]);
-  const ffiFileSet = useMemo(
-    () => new Set(compactFfiFiles ? compactFfiFiles.split('\n').filter(Boolean) : []),
-    [compactFfiFiles],
-  );
   const resolvedManifestsUrl = manifestsUrl || VERIFIED_MANIFESTS_URL;
-  const [mode, setMode] = useState<ArchitectureMode>('proof-tree');
   const [selectedIndex, setSelectedIndex] = useState<number>(() => {
     const certIdx = nodes.findIndex((n) => n.id === 'Soundness');
     return certIdx >= 0 ? certIdx : 0;
@@ -194,13 +184,11 @@ export default function ProofGraphIsland({
         if (cancelled) return;
         const fileToNodeId = new Map<string, string>();
         for (const node of nodes) {
-          if (node.id !== 'FFI') {
-            fileToNodeId.set(node.file, node.id);
-          }
+          fileToNodeId.set(node.file, node.id);
         }
         const byNode = new Map<string, TheoremSummary[]>();
         for (const t of allTheorems) {
-          let targetNodeId = ffiFileSet.has(t.file) ? 'FFI' : fileToNodeId.get(t.file);
+          let targetNodeId = fileToNodeId.get(t.file);
           if (!targetNodeId) {
             const shardMatch = t.file.match(CERT_SHARD_RE);
             if (shardMatch) {
@@ -228,7 +216,7 @@ export default function ProofGraphIsland({
     return () => {
       cancelled = true;
     };
-  }, [nodes, ffiFileSet, resolvedManifestsUrl]);
+  }, [nodes, resolvedManifestsUrl]);
 
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const selected = nodes[selectedIndex] ?? nodes[0];
@@ -239,9 +227,6 @@ export default function ProofGraphIsland({
   const proofTcbHeight = 344 + extraRowsHeight;
   const proofBannerY = 386 + extraRowsHeight;
   const proofBannerTextY = 409 + extraRowsHeight;
-  const legacyTcbHeight = 390 + extraRowsHeight;
-  const legacyBannerY = 384 + extraRowsHeight;
-  const legacyBannerTextY = 404 + extraRowsHeight;
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -264,15 +249,7 @@ export default function ProofGraphIsland({
     return { upstream: up, downstream: down };
   }, [nodes, selected]);
 
-  const isInTcb = (nodeId: string): boolean => {
-    if (mode === 'proof-tree') {
-      // Proof-Tree Certificate mode: only Lean 4 proof layers & checkCert/Soundness are trusted;
-      // Legacy FFI & Rust engine are removed from the TCB!
-      return nodeId !== 'FFI' && nodeId !== 'ABCConjecture' && nodeId !== 'ABCBridge';
-    }
-    // Legacy FFI mode: FFI & Rust runtime are inside the TCB; Soundness checker is bypassed
-    return nodeId !== 'ABCConjecture' && nodeId !== 'ABCBridge';
-  };
+  const isInTcb = (nodeId: string): boolean => nodeId !== 'ABCConjecture' && nodeId !== 'ABCBridge';
 
   const focusNode = (idx: number) => {
     const wrapped = (idx + nodes.length) % nodes.length;
@@ -289,48 +266,19 @@ export default function ProofGraphIsland({
     >
       <div class="island-header">
         <h2 id="proof-graph-heading" style={{ margin: 0 }}>
-          Module 4: Lean 4 Four-Layer Architecture &amp; <code>checkCert</code> TCB Boundary
+          Module 4: Lean 4 Architecture &amp; Pure-Kernel <code>checkCert</code> TCB Boundary
         </h2>
-        <span class={mode === 'proof-tree' ? 'pill pill-proven' : 'pill pill-unverified'}>
-          {mode === 'proof-tree'
-            ? '✓ Proof-Tree Mode · Rust & FFI OUTSIDE TCB'
-            : '⚠ Legacy FFI Mode · Rust & FFI INSIDE TCB'}
-        </span>
+        <span class="pill pill-proven">✓ Pure-Kernel TCB · Lean 4 + Mathlib4</span>
       </div>
 
       <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
-        Toggle between <strong>Proof-Tree Certificate Mode</strong> and <strong>Legacy FFI Mode</strong> to audit which
-        components belong to the Trusted Computing Base (TCB). In Proof-Tree mode, <code>checkCert</code> (
-        <code>Checker.lean</code>), <code>{checkCertTheoremName}</code>, <code>{checkShardedCertTheoremName}</code>, and{' '}
-        <code>WitnessSoundness</code> remove the Rust engine, Python verifier, and C-FFI from certified bounds and
-        witness checks.
+        Explore the Lean 4 module dependency graph and audit which components belong to the Trusted Computing Base
+        (TCB). Pure-kernel checkers <code>checkCert</code> (<code>Checker.lean</code>),{' '}
+        <code>{checkCertTheoremName}</code>, <code>{checkShardedCertTheoremName}</code>, and{' '}
+        <code>WitnessSoundness</code> keep all external certificate emitters and non-TCB tooling outside the TCB.
       </p>
 
       <div class="island-controls">
-        <div class="control-group">
-          <span class="control-label" id="tcb-mode-label">
-            Verification Architecture Mode
-          </span>
-          <div class="button-group" role="group" aria-labelledby="tcb-mode-label">
-            <button
-              type="button"
-              class="chip-btn"
-              aria-pressed={mode === 'proof-tree'}
-              onClick={() => setMode('proof-tree')}
-            >
-              ✓ Proof-Tree Certificate Mode (checkCert)
-            </button>
-            <button
-              type="button"
-              class="chip-btn"
-              aria-pressed={mode === 'legacy-ffi'}
-              onClick={() => setMode('legacy-ffi')}
-            >
-              ⚠ Legacy FFI Mode (Live Search)
-            </button>
-          </div>
-        </div>
-
         <div class="control-group">
           <label for="module-select">Jump to Lean module</label>
           <select
@@ -378,7 +326,6 @@ export default function ProofGraphIsland({
         }}
         onReset={() => {
           setIsPlaying(false);
-          setMode('proof-tree');
           const certIdx = nodes.findIndex((n) => n.id === 'Soundness');
           setSelectedIndex(certIdx >= 0 ? certIdx : 0);
         }}
@@ -387,91 +334,44 @@ export default function ProofGraphIsland({
 
       <div class="svg-stage svg-aspect-proof" tabIndex={0}>
         <svg viewBox={`0 0 920 ${svgHeight}`} role="group" aria-labelledby="proof-svg-title proof-svg-desc">
-          <title id="proof-svg-title">
-            Lean 4 Four-Layer Proof Architecture and TCB Boundary (
-            {mode === 'proof-tree' ? 'Proof-Tree Certificate Mode' : 'Legacy FFI Mode'})
-          </title>
+          <title id="proof-svg-title">Lean 4 Proof Architecture and Pure-Kernel TCB Boundary</title>
           <desc id="proof-svg-desc">
-            Interactive dependency graph of the four Lean 4 layers (Basic.lean, Pure/, QPN/, Engine/) plus FFI and
-            Certificate.Soundness (checkCert), highlighting Trusted Computing Base boundaries in{' '}
-            {mode === 'proof-tree'
-              ? 'Proof-Tree Certificate mode (Rust engine untrusted)'
-              : 'Legacy FFI mode (Rust engine and FFI inside TCB)'}
-            .
+            Interactive dependency graph of the Lean 4 proof layers (Basic, Pure, QPN, Engine, and Kernel/Certificate
+            verifiers), highlighting the Trusted Computing Base boundary strictly inside Lean 4 and Mathlib4.
           </desc>
 
           {/* TCB Boundary Highlight Box */}
-          {mode === 'proof-tree' ? (
-            <g>
-              <rect
-                x="6"
-                y="34"
-                width="908"
-                height={proofTcbHeight}
-                rx="12"
-                fill="#f0fdf4"
-                fill-opacity="0.35"
-                stroke="#15803d"
-                stroke-width="2"
-              />
-              <text x="18" y="24" font-size="10" font-weight="700" fill="#14532d">
-                ✓ PROOF-TREE MODE: Sole TCB = Lean 4 Kernel + Mathlib4 (checkCert_sound · checkShardedCert_sound ·
-                WitnessSoundness)
-              </text>
-              <rect
-                x="6"
-                y={proofBannerY}
-                width="908"
-                height="38"
-                rx="8"
-                fill="#f8fafc"
-                stroke="#64748b"
-                stroke-width="1.5"
-                stroke-dasharray="6 3"
-              />
-              <text x="460" y={proofBannerTextY} text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">
-                OUTSIDE TCB (Untrusted Producer): Rust Search Engine (--emit-proof-tree) · C-FFI · Ed25519 Telemetry
-              </text>
-            </g>
-          ) : (
-            <g>
-              <rect
-                x="6"
-                y="34"
-                width="908"
-                height={legacyTcbHeight}
-                rx="12"
-                fill="#fffbeb"
-                fill-opacity="0.45"
-                stroke="#b45309"
-                stroke-width="2"
-                stroke-dasharray="8 4"
-              />
-              <text x="18" y="24" font-size="11.5" font-weight="700" fill="#78350f">
-                ⚠ LEGACY FFI MODE: Expanded TCB includes Lean 4 + C-FFI Boundary + Rust Search Engine + Hash Primitives
-              </text>
-              <rect
-                x="18"
-                y={legacyBannerY}
-                width="884"
-                height="32"
-                rx="7"
-                fill="#fef3c7"
-                stroke="#b45309"
-                stroke-width="1.5"
-              />
-              <text
-                x="460"
-                y={legacyBannerTextY}
-                text-anchor="middle"
-                font-size="11.5"
-                font-weight="700"
-                fill="#78350f"
-              >
-                ⚠ INSIDE TCB: Rust Search Engine · Lean-to-Rust C-FFI (@[export]) · SHA-256 / FNV-1a Hash Primitives
-              </text>
-            </g>
-          )}
+          <g>
+            <rect
+              x="6"
+              y="34"
+              width="908"
+              height={proofTcbHeight}
+              rx="12"
+              fill="#f0fdf4"
+              fill-opacity="0.35"
+              stroke="#15803d"
+              stroke-width="2"
+            />
+            <text x="18" y="24" font-size="10" font-weight="700" fill="#14532d">
+              ✓ SOLE TCB: Lean 4 Kernel + Mathlib4 (checkCert_sound · checkShardedCert_sound · WitnessSoundness)
+            </text>
+            <rect
+              x="6"
+              y={proofBannerY}
+              width="908"
+              height="38"
+              rx="8"
+              fill="#f8fafc"
+              stroke="#64748b"
+              stroke-width="1.5"
+              stroke-dasharray="6 3"
+            />
+            <text x="460" y={proofBannerTextY} text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">
+              OUTSIDE TCB (Non-TCB Tooling &amp; Untrusted Emitters): Python Reference Search · Search CLIs · External
+              Certificate Emitters
+            </text>
+          </g>
 
           {/* Layer headers */}
           <g text-anchor="middle" font-size="11" font-weight="700" fill="#334155">
@@ -517,7 +417,6 @@ export default function ProofGraphIsland({
               const isDown = downstream.has(node.id);
               const isConjectural = node.hasConjectural;
               const nodeInTcb = isInTcb(node.id);
-              const isFfiExcluded = mode === 'proof-tree' && node.id === 'FFI';
 
               let fill = '#ffffff';
               let stroke = '#64748b';
@@ -529,11 +428,6 @@ export default function ProofGraphIsland({
                 stroke = '#7e22ce';
                 textColor = '#581c87';
                 dash = '4 3';
-              } else if (isFfiExcluded) {
-                fill = '#f1f5f9';
-                stroke = '#64748b';
-                textColor = '#334155';
-                dash = '5 3';
               }
               if (isUp) {
                 fill = '#dbeafe';
@@ -553,13 +447,11 @@ export default function ProofGraphIsland({
 
               const statusTag = isConjectural
                 ? '◆ CONJ'
-                : isFfiExcluded
-                  ? 'OUTSIDE TCB'
-                  : node.id === 'Soundness'
-                    ? '✓ checkCert'
-                    : nodeInTcb
-                      ? `${node.theoremCount} thm${node.theoremCount === 1 ? '' : 's'}`
-                      : 'OUT';
+                : node.id === 'Soundness'
+                  ? '✓ checkCert'
+                  : nodeInTcb
+                    ? `${node.theoremCount} thm${node.theoremCount === 1 ? '' : 's'}`
+                    : 'OUT';
 
               return (
                 <g
@@ -754,7 +646,7 @@ export default function ProofGraphIsland({
               <th scope="col">Module</th>
               <th scope="col">Layer</th>
               <th scope="col">Manifest Theorems</th>
-              <th scope="col">TCB Status ({mode === 'proof-tree' ? 'Proof-Tree' : 'Legacy FFI'})</th>
+              <th scope="col">TCB Status</th>
             </tr>
           </thead>
           <tbody>

@@ -1,6 +1,7 @@
 """Contract tests for GitHub Actions workflow security, checksums, and provenance."""
 
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -418,6 +419,37 @@ def test_zero_nix_across_workflows_and_actions() -> None:
         text = yaml_path.read_text(encoding="utf-8")
         assert nix_pattern.search(text) is None, (
             f"Unexpected Nix reference in {yaml_path.relative_to(repo_root)}"
+        )
+
+
+def test_zero_rust_code_across_repository() -> None:
+    """Verify zero Rust source files, Cargo manifests, or Rust CI actions remain in the repository."""
+    repo_root = Path(__file__).resolve().parents[2]
+    assert not (repo_root / "Cargo.toml").exists()
+    assert not (repo_root / "Cargo.lock").exists()
+    assert not (repo_root / "ualbf-project" / "rust-engine").exists()
+    assert not (repo_root / "ualbf-project" / "verification-lib").exists()
+
+    excluded_dirs = {".git", ".lake", "node_modules", "dist", ".astro", "__pycache__"}
+    rust_files: list[str] = []
+    for root, dirs, files in os.walk(repo_root):
+        dirs[:] = [d for d in dirs if d not in excluded_dirs]
+        for fname in files:
+            if fname.endswith(".rs") or fname in ("Cargo.toml", "Cargo.lock"):
+                rust_files.append(str((Path(root) / fname).relative_to(repo_root)))
+    assert rust_files == [], f"Unexpected Rust/Cargo files found: {rust_files}"
+
+    yaml_files = sorted((repo_root / ".github" / "workflows").glob("*.yml")) + sorted(
+        (repo_root / ".github" / "actions").glob("*/action.yml")
+    )
+    rust_ci_pattern = re.compile(
+        r"\b(cargo|rustc|rustup|clippy|rustfmt|setup-rust|rust-cache|rust-engine|verification-lib)\b",
+        re.IGNORECASE,
+    )
+    for yaml_path in yaml_files:
+        text = yaml_path.read_text(encoding="utf-8")
+        assert rust_ci_pattern.search(text) is None, (
+            f"Unexpected Rust reference in {yaml_path.relative_to(repo_root)}"
         )
 
 

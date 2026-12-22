@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProofManifest, type TheoremEntry, theoremSourceUrl } from './manifests';
 
-export type ProofLayer = 'Layer 0: Basic' | 'Layer 1: Pure' | 'Layer 2: QPN' | 'Layer 3: Engine' | 'FFI & Cert';
+export type ProofLayer = 'Layer 0: Basic' | 'Layer 1: Pure' | 'Layer 2: QPN' | 'Layer 3: Engine' | 'Kernel & Cert';
 
 export interface TheoremSummary {
   name: string;
@@ -56,7 +56,7 @@ export const PROOF_LAYERS: ProofLayer[] = [
   'Layer 1: Pure',
   'Layer 2: QPN',
   'Layer 3: Engine',
-  'FFI & Cert',
+  'Kernel & Cert',
 ];
 
 const __filename = fileURLToPath(import.meta.url);
@@ -132,13 +132,13 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
   'UALBF/Certificate/Soundness.lean': {
     row: 3,
     summary:
-      'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedCert_sound), removing Rust from the TCB.',
+      'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedCert_sound), keeping external generators outside the TCB.',
   },
   'Quasiperfect/Kernel/Soundness.lean': {
     id: 'Soundness',
     row: 3,
     summary:
-      'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedCert_sound), removing Rust from the TCB.',
+      'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedCert_sound), keeping external generators outside the TCB.',
   },
   'Quasiperfect/Kernel/RefutationTree/Soundness.lean': {
     id: 'RefutationTreeSoundness',
@@ -181,10 +181,6 @@ function leanModuleToRelFile(modName: string): string {
 }
 
 const CERT_SHARD_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Shard\d+\.lean$/;
-
-function discoverFfiFiles(_leanProofsDir: string): Set<string> {
-  return new Set<string>();
-}
 
 function collectSubmoduleFiles(
   leanProofsDir: string,
@@ -257,11 +253,9 @@ export function inferLayerFromFile(file: string): ProofLayer {
   if (
     file.startsWith('Quasiperfect/Kernel/') ||
     file.startsWith('QuasiperfectCerts/') ||
-    file.startsWith('Search/FFI') ||
-    file.startsWith('UALBF/Certificate/') ||
-    file.startsWith('UALBF/FFI')
+    file.startsWith('UALBF/Certificate/')
   ) {
-    return 'FFI & Cert';
+    return 'Kernel & Cert';
   }
   if (file.startsWith('Quasiperfect/') || file.startsWith('UALBF/QPN/')) return 'Layer 2: QPN';
   if (file.startsWith('Search/') || file.startsWith('UALBF/Engine/')) return 'Layer 3: Engine';
@@ -335,21 +329,11 @@ function assignCollisionFreeRows(drafts: Array<Omit<ModuleSpec, 'row'> & { prefe
   });
 }
 
-function deriveModuleSpecs(
-  leanProofsDir: string,
-  ffiFiles: Set<string>,
-  groupedShardFiles: Map<string, string>,
-): ModuleSpec[] {
+function deriveModuleSpecs(leanProofsDir: string, groupedShardFiles: Map<string, string>): ModuleSpec[] {
   const manifest = loadProofManifest();
 
   const activeFiles = new Set<string>();
-  const primaryFfiFile = fs.existsSync(path.join(leanProofsDir, 'Search/FFI.lean'))
-    ? 'Search/FFI.lean'
-    : 'UALBF/FFI.lean';
-  const toCanonicalFile = (relFile: string): string => {
-    if (ffiFiles.has(relFile)) return primaryFfiFile;
-    return groupedShardFiles.get(relFile) ?? relFile;
-  };
+  const toCanonicalFile = (relFile: string): string => groupedShardFiles.get(relFile) ?? relFile;
   for (const thm of manifest.theorems) {
     activeFiles.add(toCanonicalFile(thm.file));
   }
@@ -409,7 +393,7 @@ function deriveModuleSpecs(
     const source = readLeanSource(leanProofsDir, file);
     const summary = override?.summary ?? extractModuleDocstringSummary(source, label);
 
-    const sourceFiles = id === 'FFI' ? [...ffiFiles].sort() : [file, ...(shardsByParentFile.get(file) ?? [])];
+    const sourceFiles = [file, ...(shardsByParentFile.get(file) ?? [])];
     const importedIds = new Set<string>();
     for (const srcFile of sourceFiles) {
       const srcContent = readLeanSource(leanProofsDir, srcFile);
@@ -440,15 +424,11 @@ function deriveModuleSpecs(
 }
 
 const LEAN_PROOFS_DIR = resolveLeanProofsDir();
-export const EXTRA_FFI_FILES: Set<string> = discoverFfiFiles(LEAN_PROOFS_DIR);
 export const GROUPED_SHARD_FILES: Map<string, string> = discoverGroupedShardFiles(LEAN_PROOFS_DIR);
-export const MODULE_SPECS: ModuleSpec[] = deriveModuleSpecs(LEAN_PROOFS_DIR, EXTRA_FFI_FILES, GROUPED_SHARD_FILES);
+export const MODULE_SPECS: ModuleSpec[] = deriveModuleSpecs(LEAN_PROOFS_DIR, GROUPED_SHARD_FILES);
 const MODULE_SPEC_BY_FILE = new Map(MODULE_SPECS.map((spec) => [spec.file, spec]));
 
 export function resolveTheoremModule(file: string): { id: string; label: string; layer: ProofLayer } {
-  if (EXTRA_FFI_FILES.has(file)) {
-    return { id: 'FFI', label: 'FFI & Bridges', layer: 'FFI & Cert' };
-  }
   const canonicalFile = GROUPED_SHARD_FILES.get(file) ?? file;
   const spec = MODULE_SPEC_BY_FILE.get(canonicalFile);
   if (spec) {
@@ -509,12 +489,7 @@ export function buildLeanProofGraph(): LeanModuleNode[] {
 
   return MODULE_SPECS.map((spec) => {
     const theorems: TheoremSummary[] = manifest.theorems
-      .filter((t) => {
-        if (spec.id === 'FFI') {
-          return EXTRA_FFI_FILES.has(t.file);
-        }
-        return (GROUPED_SHARD_FILES.get(t.file) ?? t.file) === spec.file;
-      })
+      .filter((t) => (GROUPED_SHARD_FILES.get(t.file) ?? t.file) === spec.file)
       .map((t) =>
         t.hypothesis_dependency
           ? { name: t.name, status: t.status, hypothesis_dependency: t.hypothesis_dependency }

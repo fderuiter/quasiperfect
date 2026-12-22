@@ -590,7 +590,7 @@ class TestCrossCheckWithRustEmitterAndBruteForce:
         assert brute_force_qpns == []
         assert summary.candidates_found == brute_force_qpns
         assert ok, msg
-        # Root splits on p = 3, e = 1 matching dfs_tree.rs:L2541-L2544.
+        # Root splits on p = 3, e = 1.
         assert cert["tree"]["node"] == "split_prime_power"
         assert cert["tree"]["p"] == 3
         assert cert["tree"]["e"] == 1

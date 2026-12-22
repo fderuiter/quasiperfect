@@ -317,7 +317,6 @@ def buildManifestJson (toolchain : String)
     ("proof_files", Json.arr sortedProofFiles),
     ("bounds_manifest_hash", Json.str boundsHash),
     ("ghost_pruning_bindings", Json.mkObj []),
-    ("cross_language_bindings", Json.arr #[]),
     ("bounds", boundsVal)
   ]
 

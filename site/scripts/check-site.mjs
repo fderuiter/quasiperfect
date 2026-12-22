@@ -63,7 +63,6 @@ const rawManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
 const proofManifest = {
   ...rawManifest,
   ghost_pruning_bindings: rawManifest.ghost_pruning_bindings ?? {},
-  cross_language_bindings: rawManifest.cross_language_bindings ?? [],
 };
 const boundsManifest = rawManifest.bounds;
 if (!boundsManifest || typeof boundsManifest !== 'object') {
@@ -128,11 +127,6 @@ if (!fs.existsSync(generatedDataPath)) {
   if (generated.proof_files_count !== proofManifest.proof_files.length) {
     fail(
       `verified-manifests.json proof_files_count (${generated.proof_files_count}) != proof_manifest.json (${proofManifest.proof_files.length})`,
-    );
-  }
-  if (generated.cross_language_bindings_count !== proofManifest.cross_language_bindings.length) {
-    fail(
-      `verified-manifests.json cross_language_bindings_count (${generated.cross_language_bindings_count}) != proof_manifest.json (${proofManifest.cross_language_bindings.length})`,
     );
   }
   if (generated.theorems?.length !== proofManifest.theorems.length) {

@@ -10,7 +10,7 @@ with each $p_i$ an odd prime.  The key idea of the UALBF is to
 \emph{bipartition} this factorisation into a \emph{prefix} $N_L$ and a
 \emph{suffix} $N_R$, chosen so that all arithmetic constraints induced by the
 QPN equation decompose cleanly across the split.  The prefix is constructed
-incrementally by the Rust engine's depth-first search, while the suffix's
+incrementally by depth-first search, while the suffix's
 residue class modulo $\sigma(N_L)$ is determined by a constant-time
 modular inverse; candidates in that class are then enumerated and sieved.
 
@@ -31,7 +31,7 @@ $(N, N_L, N_R)$ satisfying:
   \item $\gcd(N_L, N_R) = 1$.
 \end{enumerate}
 Any partition of the prime set of $N$ into two disjoint subsets induces
-a valid bipartition; the Rust engine's DFS assigns the first $k$ primes
+a valid bipartition; prefix-suffix DFS assigns the first $k$ primes
 to $N_L$ and all remaining primes to $N_R$.
 \end{definition}
 
@@ -73,8 +73,8 @@ Therefore $d = 1$.
 \end{proof}
 
 \cref{thm:prefix-coprime} is operationally critical: it guarantees that the
-modular inverse of $2 N_L$ modulo $\sigma(N_L)$ always exists, so the Rust
-engine's ray-cast subroutine can never encounter a division-by-zero panic.
+modular inverse of $2 N_L$ modulo $\sigma(N_L)$ always exists, so the
+ray-cast subroutine can never encounter a non-invertible modulus.
 
 \paragraph{The AMBS suffix target.}
 Casting~\eqref{eq:bipartition-identity} into the ring
@@ -91,7 +91,7 @@ Rearranging:
 Because $\gcd(2 N_L, \sigma(N_L)) = 1$ (by \cref{thm:prefix-coprime} and
 the fact that $\sigma(N_L)$ is odd for a QPN), the value of $N_R$ modulo
 $\sigma(N_L)$ is uniquely determined.  This is the \emph{Algebraic-Modular
-Bipartition Sieve} (AMBS) target: given a prefix $N_L$, the engine computes
+Bipartition Sieve} (AMBS) target: given a prefix $N_L$, the algorithm computes
 the unique residue class of $N_R$ in $\mathcal{O}(1)$ time via a single
 modular inverse, then enumerates all representatives
 $z \equiv r \pmod{\sigma(N_L)}$ in the interval $[z_{\min},\, z_{\max}]$
@@ -118,12 +118,11 @@ In the Lean formalisation, \cref{thm:no-sol-no-qpn} is
 \texttt{no\_\allowbreak{}solution\_\allowbreak{}no\_\allowbreak{}qpn}
 in \texttt{Bipartition.lean}.  It justifies discarding any suffix that
 fails the congruence~\eqref{eq:ambs-target}.  It says nothing about
-whether the Rust engine actually enumerates every admissible suffix:
+whether an external search enumerates every admissible suffix:
 that depends on the search bounds, on the finite list of components
-the engine considers, and on the correctness of the enumeration code,
-none of which is formally verified.  The lemma therefore does not turn
-a ray-cast run into a non-existence proof for a prefix.
+considered, and on the correctness of the enumeration code,
+which must be established independently via a kernel-checked proof tree.
+The lemma alone therefore does not turn an uncertified ray-cast run into
+a non-existence proof for a prefix.
 
-
-
-This component heavily relies on our core software dependencies, specifically Lean 4~\cite{moura2021}, Mathlib~\cite{mathlib2020}, Rayon~\cite{rayon2024}, bnum~\cite{bnum2024}, and ed25519-dalek~\cite{ed25519dalek2024}.
+This component relies strictly on Lean~4~\cite{moura2021} and Mathlib~\cite{mathlib2020}.

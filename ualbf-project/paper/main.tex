@@ -58,19 +58,19 @@ $\gcd(N,15)=1$, and a fully decomposed structural proof of Zsigmondy's
 theorem via seven modular sub-lemmas, isolating analytic ingredients
 into independently verified theorems.
 
-These lemmas are used by a parallel Rust search engine, which we
-describe as an engineering prototype. Its coverage is incomplete:
-its Phase~1 prefix table is configured in \ManifestSieveLimitMode\ mode
+These lemmas underpin pure-kernel proof-tree certificate checkers inside
+Lean~4 as well as our bounded computational search methodology.
+Where bounded search parameters are configured in \ManifestSieveLimitMode\ mode
 from \texttt{bounds\_\allowbreak{}manifest.json} (prefix stop threshold
 \ManifestPrefixStopThreshold, deriving an effective prime limit of
 \ManifestEffectiveSieveLimit\ with per-prime exponents bounded by the
-target bound),
-several pruning bounds only account for
-components in its finite list, and its exact ray-casting stage did
-not run. The Lean library proves individual pruning lemmas; nothing
-proves that the search as a whole is complete, and this paper does
-not establish any new lower bound on quasiperfect numbers. The
-strongest bound we are aware of is $N > 10^{45}$ (Alekseyev, 2026).
+target bound), several pruning bounds only account for
+components in a finite list and the exact ray-casting stage has not
+been run to completion. The Lean library proves individual pruning lemmas
+and pure-kernel certificate soundness; outside certified proof-tree bounds,
+this paper does not establish any new lower bound on quasiperfect numbers
+beyond existing literature. The strongest bound we are aware of is
+$N > 10^{45}$ (Alekseyev, 2026).
 \end{abstract}
 
 

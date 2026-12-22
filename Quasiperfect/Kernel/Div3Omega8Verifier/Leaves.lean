@@ -175,7 +175,7 @@ lemma checkLeaf_sound {N : ℕ} {reason : LeafReason} {st : PartitionState}
           rw [← hj]; exact qpn_exact_val h_qpn hx_v.1
         have hbad : sigma (x.p ^ (2 * j)) % 3 = 0 := by
           rw [← hj, hfeq, ← sigmaPP_eq_sigma hprime]; exact hsig3
-        exact rust_sieve_soundness_mod_3 h_qpn (Nat.mod_eq_zero_of_dvd h3) hprime hbad hexact
+        exact sieve_soundness_mod_3 h_qpn (Nat.mod_eq_zero_of_dvd h3) hprime hbad hexact
   | minExpMod idx =>
     unfold checkLeaf at hcheck
     dsimp only at hcheck

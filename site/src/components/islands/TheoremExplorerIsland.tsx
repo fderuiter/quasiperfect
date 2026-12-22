@@ -20,14 +20,6 @@ export interface FileModuleInfo {
   checksum?: string;
 }
 
-export interface FfiBindingView {
-  section: string;
-  lean_symbols: string[];
-  rust_functions: string[];
-  lean_files: string[];
-  rust_files: string[];
-}
-
 export interface TheoremExplorerProps {
   /** Compact TSV lines (first SSR page): name\tfileIdx\tstatusCode(p|c)\tchecksumOverride\thypothesisDependency */
   compactTheorems: string;
@@ -37,8 +29,6 @@ export interface TheoremExplorerProps {
   compactModuleOptions: string;
   /** Compact TSV lines: layer\tcount */
   compactLayers: string;
-  /** Compact TSV lines: section\tlean_symbols(|)\trust_functions(|)\tlean_files(|)\trust_files(|) */
-  compactFfiBindings: string;
   /** Total theorem count across the full manifest (for accurate SSR counts before hydration) */
   totalTheoremCount: number;
   /** Total proven theorem count across the full manifest */
@@ -54,7 +44,7 @@ const PROOF_LAYERS_LIST: readonly ProofLayer[] = [
   'Layer 1: Pure',
   'Layer 2: QPN',
   'Layer 3: Engine',
-  'FFI & Cert',
+  'Kernel & Cert',
 ];
 
 function decodeLayer(raw: string): ProofLayer {
@@ -94,21 +84,6 @@ function parseCompactLayers(compactLayers: string): Array<{ layer: ProofLayer; c
   return compactLayers.split('\n').map((line) => {
     const [rawLayer, countStr] = line.split('\t');
     return { layer: decodeLayer(rawLayer), count: Number(countStr) };
-  });
-}
-
-function parseCompactFfiBindings(compactFfiBindings: string): FfiBindingView[] {
-  if (!compactFfiBindings) return [];
-  const splitPipe = (val: string) => (val ? val.split('|') : []);
-  return compactFfiBindings.split('\n').map((line) => {
-    const [section, leanSyms = '', rustFns = '', leanFiles = '', rustFiles = ''] = line.split('\t');
-    return {
-      section,
-      lean_symbols: splitPipe(leanSyms),
-      rust_functions: splitPipe(rustFns),
-      lean_files: splitPipe(leanFiles),
-      rust_files: splitPipe(rustFiles),
-    };
   });
 }
 
@@ -163,10 +138,16 @@ function matchesTheoremFilters(
 }
 
 function inferLayerFromFile(file: string): ProofLayer {
-  if (file.startsWith('UALBF/Pure/')) return 'Layer 1: Pure';
-  if (file.startsWith('UALBF/QPN/')) return 'Layer 2: QPN';
-  if (file.startsWith('UALBF/Engine/')) return 'Layer 3: Engine';
-  if (file.startsWith('UALBF/Certificate/') || file.startsWith('UALBF/FFI')) return 'FFI & Cert';
+  if (file.startsWith('NumberTheory/') || file.startsWith('UALBF/Pure/')) return 'Layer 1: Pure';
+  if (
+    file.startsWith('Quasiperfect/Kernel/') ||
+    file.startsWith('QuasiperfectCerts/') ||
+    file.startsWith('UALBF/Certificate/')
+  ) {
+    return 'Kernel & Cert';
+  }
+  if (file.startsWith('Quasiperfect/') || file.startsWith('UALBF/QPN/')) return 'Layer 2: QPN';
+  if (file.startsWith('Search/') || file.startsWith('UALBF/Engine/')) return 'Layer 3: Engine';
   return 'Layer 0: Basic';
 }
 
@@ -226,7 +207,6 @@ export default function TheoremExplorerIsland({
   compactFiles,
   compactModuleOptions,
   compactLayers,
-  compactFfiBindings,
   totalTheoremCount,
   provenCount,
   conjecturalCount,
@@ -237,7 +217,6 @@ export default function TheoremExplorerIsland({
   const fileInfoByPath = useMemo(() => new Map(files.map((f) => [f.file, f])), [files]);
   const moduleOptions = useMemo(() => parseCompactModuleOptions(compactModuleOptions), [compactModuleOptions]);
   const layerOptions = useMemo(() => parseCompactLayers(compactLayers), [compactLayers]);
-  const ffiBindings = useMemo(() => parseCompactFfiBindings(compactFfiBindings), [compactFfiBindings]);
   const [query, setQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [moduleFilter, setModuleFilter] = useState<string>('');
@@ -301,23 +280,6 @@ export default function TheoremExplorerIsland({
       cancelled = true;
     };
   }, [resolvedManifestsUrl, fileInfoByPath, loadAttempt]);
-
-  const searchableFfi = useMemo(
-    () =>
-      ffiBindings.map((binding) => ({
-        binding,
-        searchText: [
-          binding.section,
-          ...binding.lean_symbols,
-          ...binding.rust_functions,
-          ...binding.lean_files,
-          ...binding.rust_files,
-        ]
-          .join(' ')
-          .toLowerCase(),
-      })),
-    [ffiBindings],
-  );
 
   const validModuleValues = useMemo(() => {
     const map = new Map<string, string>();
@@ -541,13 +503,6 @@ export default function TheoremExplorerIsland({
     return sortTheorems(filtered, sortKey, sortDir);
   }, [moduleAndQueryTheorems, statusFilter, sortKey, sortDir]);
 
-  const visibleFfi = useMemo(() => {
-    if (queryTokens.length === 0) return ffiBindings;
-    return searchableFfi
-      .filter((entry) => queryTokens.every((tok) => entry.searchText.includes(tok)))
-      .map((entry) => entry.binding);
-  }, [ffiBindings, searchableFfi, queryTokens]);
-
   const hasActiveFilters = query.trim().length > 0 || statusFilter !== 'all' || moduleFilter !== '' || sortKey !== null;
   const totalRegistryCount = fullTheorems ? fullTheorems.length : totalTheoremCount;
   const isUnfilteredPreHydration = fullTheorems === null && !hasActiveFilters;
@@ -618,25 +573,25 @@ export default function TheoremExplorerIsland({
         <div class="island-header">
           <div>
             <h2 id="theorem-explorer-heading" style={{ marginTop: 0 }}>
-              Interactive Theorem &amp; FFI Explorer
+              Interactive Theorem Explorer
             </h2>
             <p style={{ margin: '0.2rem 0 0.85rem', fontSize: '0.92rem', color: 'var(--text-muted)' }}>
-              Filter all {totalRegistryCount} Lean 4 theorems and {ffiBindings.length} FFI bridge sections instantly.
-              Press <kbd class="kbd-hint">/</kbd> to focus search or <kbd class="kbd-hint">Esc</kbd> to clear.
+              Filter all {totalRegistryCount} Lean 4 theorems instantly. Press <kbd class="kbd-hint">/</kbd> to focus
+              search or <kbd class="kbd-hint">Esc</kbd> to clear.
             </p>
           </div>
         </div>
 
         <div class="island-controls">
           <div class="control-group control-group-grow">
-            <label for="theorem-search-input">Search theorems, files, hypotheses, or FFI symbols</label>
+            <label for="theorem-search-input">Search theorems, files, or hypotheses</label>
             <input
               ref={searchInputRef}
               id="theorem-search-input"
               class="control-input"
               type="search"
               value={query}
-              placeholder="e.g. checkCert, Obstruction.lean, ABCConjecture, rust_fn..."
+              placeholder="e.g. checkCert, Obstruction.lean, ABCConjecture..."
               autocomplete="off"
               onInput={(e) => {
                 setQuery(e.currentTarget.value);
@@ -725,11 +680,11 @@ export default function TheoremExplorerIsland({
           <div class="step-status" aria-live="polite" aria-atomic="true">
             {totalMatchingCount === 0 ? (
               <>
-                Showing <strong>0</strong> of {totalRegistryCount} theorems
+                Showing <strong>0</strong> of {totalRegistryCount} theorems.
               </>
             ) : showAll && fullTheorems !== null ? (
               <>
-                Showing all <strong>{visibleTheorems.length}</strong> of {totalRegistryCount} theorems
+                Showing all <strong>{visibleTheorems.length}</strong> of {totalRegistryCount} theorems.
               </>
             ) : (
               <>
@@ -737,10 +692,9 @@ export default function TheoremExplorerIsland({
                 <strong>
                   {rangeStart}–{rangeEnd}
                 </strong>{' '}
-                of {totalMatchingCount} theorems (page {safePage} of {totalPages})
+                of {totalMatchingCount} theorems (page {safePage} of {totalPages}).
               </>
-            )}{' '}
-            and <strong>{visibleFfi.length}</strong> of {ffiBindings.length} FFI binding sections.
+            )}
             {loadStatus === 'loading' ? ' Loading full theorem registry…' : ''}
           </div>
           <button type="button" class="chip-btn" disabled={!hasActiveFilters} onClick={handleReset}>
@@ -903,65 +857,6 @@ export default function TheoremExplorerIsland({
             </a>
           </span>
         </nav>
-      </section>
-
-      <section aria-labelledby="ffi-bindings-heading">
-        <h2 id="ffi-bindings-heading">Cross-Language Lean ↔ Rust FFI Bindings</h2>
-        <p>
-          The entries below trace individual verified arithmetic and modular-obstruction routines compiled from Lean 4
-          into C-FFI symbols called by the Rust prototype engine. As documented in the scope notice, these bridge
-          theorems verify individual routines only—not global search completeness.
-        </p>
-        <div class="table-wrap" tabindex={0}>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Binding Section</th>
-                <th scope="col">Lean Symbols</th>
-                <th scope="col">Rust Functions</th>
-                <th scope="col">Files</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleFfi.length > 0 ? (
-                visibleFfi.map((binding) => (
-                  <tr key={binding.section}>
-                    <td>
-                      <strong>{binding.section}</strong>
-                    </td>
-                    <td>
-                      {binding.lean_symbols.map((sym) => (
-                        <div key={sym}>
-                          <code>{sym}</code>
-                        </div>
-                      ))}
-                    </td>
-                    <td>
-                      {binding.rust_functions.map((fn) => (
-                        <div key={fn}>
-                          <code>{fn}</code>
-                        </div>
-                      ))}
-                    </td>
-                    <td>
-                      {[...binding.lean_files, ...binding.rust_files].map((f) => (
-                        <div key={f}>
-                          <span class="hash">{f}</span>
-                        </div>
-                      ))}
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={4} class="explorer-empty">
-                    No FFI binding sections match <code>{query.trim()}</code>.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
       </section>
     </div>
   );

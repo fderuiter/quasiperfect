@@ -60,7 +60,7 @@ def test_shared_full_pipeline_paths() -> None:
     expected_full_paths = [
         ".github/workflows/ci.yml",
         ".github/actions/setup-python/action.yml",
-        ".github/actions/setup-rust/action.yml",
+        ".github/actions/setup-custom/action.yml",
         ".github/actions/setup-lean/action.yml",
         ".github/actions/setup-node/action.yml",
         ".github/actions/populate-lean-objects/action.yml",

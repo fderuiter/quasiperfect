@@ -35,8 +35,7 @@ compromise mathematical soundness without any visible failure.
 \paragraph{Our contribution.}
 The Unified Algebraic-Lattice Bipartition Framework (UALBF) attacks the
 verification gap head-on by collapsing the entire Trusted Computing Base
-(TCB) to the Lean~4 kernel and Mathlib4.  Rather than trusting an
-external search engine or C-FFI bridge, every structural theorem,
+(TCB) to the Lean~4 kernel and Mathlib4.  Every structural theorem,
 modular obstruction, and finite-case certificate is checked directly
 inside Lean~4 via pure-kernel reflection (\texttt{rfl} with zero
 \texttt{sorry}, zero \texttt{native\_decide}, and zero custom axioms).
@@ -44,6 +43,9 @@ Theorem metadata and axiom audits are emitted directly by the Lean~4
 metaprogramming exporter (\texttt{Search/\allowbreak{}ExportManifest.lean}
 via \texttt{Lean.collectAxioms}), ensuring a single verifiable source of
 truth from formal proofs to published tables and visualisations.
+(An earlier prototype explored an external Rust search engine, which we
+retired in favour of the pure-Lean kernel verification architecture
+presented here.)
 
 \smallskip
 In this paper, we present the following core contributions:
@@ -97,33 +99,35 @@ In this paper, we present the following core contributions:
     if a suffix $N_R$ fails the congruence
     $N_R \cdot 2N_L \equiv -1 \pmod{\sigma(N_L)}$, then
     $N_L N_R$ is not quasiperfect (\cref{subsec:bipartition}).  This is
-    a lemma about a single prefix--suffix pair; it does not show that
-    the Rust engine enumerates every admissible suffix.
+    a lemma about a single prefix--suffix pair; it does not by itself
+    prove that an external search enumerates every admissible suffix.
 
   \item \textbf{Theoretical Framework for Deeper Horizons: Exact Valuation Ray-Cast Strategy:}
-    We introduce a ray-cast algorithm in Rust whose \emph{targeting
+    We formalize the exact valuation ray-cast strategy whose \emph{targeting
     step}---computing the unique residue class of $N_R$ modulo
     $\sigma(N_L)$ via a single modular inverse---runs in
     $\mathcal{O}(1)$ time. Candidates along the resulting arithmetic
-    progression are then enumerated.  This stage did not run in the
-    search reported here (\cref{sec:computational_methodology}).
+    progression are then enumerated.  This stage has not been run to
+    completion in the bounded searches reported here
+    (\cref{sec:computational_methodology}).
 
   \item \textbf{Sharded Proof-Tree Certificate Verification:}
     We formalize a compositional proof-tree certificate checker in Lean~4
     (\texttt{UALBF.Certificate.Soundness.checkShardedCert\_\allowbreak{}sound},
     zero axioms, zero \texttt{sorry}) that validates SHA-256-indexed
-    skeleton and shard bundles independently of the Rust search engine.
-    Under this certificate model, the untrusted Rust producer and FFI
-    bridge lie outside the Trusted Computing Base; large-scale
+    skeleton and shard bundles directly inside the Lean~4 kernel.
+    Under this certificate model, any external certificate emitter lies
+    outside the Trusted Computing Base; large-scale
     verification milestones ($10^{\VerifiedMilestoneOneLog}$:
     \VerifiedMilestoneOneStatus; $10^{\VerifiedMilestoneTwoLog}$:
     \VerifiedMilestoneTwoStatus) are staged in the bounds manifest
     (\cref{subsec:bounds_achieved,app:tcb}).
 
-  \item \textbf{Prototype Search Engine:}
-    We describe a prototype Lean/Rust search engine and list the
-    reasons its coverage is incomplete (\cref{sec:results}).  The search
-    does not establish a lower bound on quasiperfect numbers.
+  \item \textbf{Bounded Search Scope and Limitations:}
+    We document the bounded branch-and-bound methodology and list the
+    reasons uncertified search coverage is incomplete (\cref{sec:results}).
+    Outside kernel-checked certificates, uncertified search runs do not
+    establish a lower bound on quasiperfect numbers.
 \end{itemize}
 
 
@@ -159,4 +163,4 @@ consequences of this parity constraint are the starting point for the
 analysis below.
 
 \paragraph{Setup.}
-The project setup explicitly relies on our foundational dependencies: Lean 4~\cite{moura2021}, Mathlib~\cite{mathlib2020}, Rayon~\cite{rayon2024}, bnum~\cite{bnum2024}, and ed25519-dalek~\cite{ed25519dalek2024}.
+The formal verification stack relies strictly on Lean~4~\cite{moura2021} and Mathlib~\cite{mathlib2020}.

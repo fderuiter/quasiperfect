@@ -393,10 +393,7 @@ def _extract_bound_int(mapping: dict, key: str, default: int = 0) -> int:
 
 
 def _compute_sieve_macros(bounds: dict) -> tuple[int, int, str]:
-    """Derive (prefix_stop_threshold, effective_sieve_limit, sieve_limit_mode) from bounds_manifest.json.
-
-    Matches rust-engine/src/sieve.rs::compute_effective_sieve_limit.
-    """
+    """Derive (prefix_stop_threshold, effective_sieve_limit, sieve_limit_mode) from bounds_manifest.json."""
     sb = bounds.get("search_bounds", {})
     if not isinstance(sb, dict):
         return 0, 0, "dynamic"
@@ -454,15 +451,8 @@ def write_telemetry_tex(
             if output_dir
             else "formal_certificate.json"
         )
-        engine_cert = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "rust-engine",
-            "formal_certificate.json",
-        )
         if os.path.exists(local_cert):
             cert_path = local_cert
-        elif os.path.exists(engine_cert):
-            cert_path = engine_cert
         else:
             raise IngestError(
                 "Error: UALBF_CERT_PATH environment variable is required or formal_certificate.json not found.",
@@ -1129,7 +1119,7 @@ def check_manuscript_compliance(
                         for term_label, pattern in REMOVED_ARCHITECTURE_PATTERNS:
                             if pattern.search(code_line):
                                 errors.append(
-                                    f"Error in {rel_file_path}:{line_no}: Removed architecture term '{term_label}' detected. Document the active CPU-only bnum::types::U512 / BigUint architecture instead (or annotate a legitimate historical citation with '% {HISTORICAL_CITATION_DIRECTIVE}')."
+                                    f"Error in {rel_file_path}:{line_no}: Removed architecture term '{term_label}' detected. Document the active pure-Lean 4 verification architecture instead (or annotate a legitimate historical citation with '% {HISTORICAL_CITATION_DIRECTIVE}')."
                                 )
 
                         for stale_label, pattern in STALE_EULER_CEILING_PATTERNS:

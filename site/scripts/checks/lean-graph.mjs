@@ -65,8 +65,8 @@ function leanFileToModuleName(relFile) {
 }
 
 /**
- * Validate Lean proof graph coverage, EXTRA_FFI_FILES classification,
- * MODULE_SPECS import edges against Lean sources, and SSR SVG coordinate validity.
+ * Validate Lean proof graph coverage, MODULE_SPECS import edges against Lean sources,
+ * and SSR SVG coordinate validity.
  */
 export async function checkLeanGraph({ siteDir, leanProofsDir, manifestPath, proofManifest, proofsHtml, fail }) {
   const leanImportsCache = new Map();
@@ -128,19 +128,7 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, manifestPath, pro
     );
   }
 
-  // b. Every file in EXTRA_FFI_FILES is either (Search|UALBF)/FFI*.lean or directly imports (Search|UALBF).FFI
-  for (const ffiFile of leanGraph.EXTRA_FFI_FILES) {
-    const imports = readLeanUalbfImports(ffiFile);
-    if (!imports) continue;
-    const isFfiCoreFile = /^(?:Search|UALBF)\/FFI[^/]*\.lean$/.test(ffiFile);
-    if (!isFfiCoreFile && !imports.has('Search.FFI') && !imports.has('UALBF.FFI')) {
-      fail(
-        `EXTRA_FFI_FILES entry "${ffiFile}" is neither a Search/FFI*.lean / UALBF/FFI*.lean file nor directly imports Search.FFI / UALBF.FFI`,
-      );
-    }
-  }
-
-  // c. Unique node IDs, valid 5-column (col, row) coordinates, and bidirectional Lean source import parity
+  // b. Unique node IDs, valid 5-column (col, row) coordinates, and bidirectional Lean source import parity
   const specById = new Map();
   const specByModule = new Map();
   const specByCoord = new Map();
@@ -166,12 +154,6 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, manifestPath, pro
       specByCoord.set(coordKey, spec.id);
     }
   }
-  for (const ffiFile of leanGraph.EXTRA_FFI_FILES) {
-    const ffiSpec = specById.get('FFI');
-    if (ffiSpec) {
-      specByModule.set(leanFileToModuleName(ffiFile), ffiSpec);
-    }
-  }
   const shardsByParentId = new Map();
   for (const [shardFile, parentFile] of leanGraph.GROUPED_SHARD_FILES.entries()) {
     const parentSpec = specByModule.get(leanFileToModuleName(parentFile));
@@ -184,8 +166,7 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, manifestPath, pro
   }
 
   for (const spec of leanGraph.MODULE_SPECS) {
-    const sourceFiles =
-      spec.id === 'FFI' ? [...leanGraph.EXTRA_FFI_FILES] : [spec.file, ...(shardsByParentId.get(spec.id) ?? [])];
+    const sourceFiles = [spec.file, ...(shardsByParentId.get(spec.id) ?? [])];
     const actualImports = new Set();
     let missingSource = false;
     for (const srcFile of sourceFiles) {
