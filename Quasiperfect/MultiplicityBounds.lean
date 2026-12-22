@@ -7,6 +7,9 @@ import NumberTheory.EulerProduct
 import NumberTheory.Zsigmondy
 import Quasiperfect.BasicProperties
 import Quasiperfect.Coprime3Omega10Cert
+import Quasiperfect.CoprimePartitionOmega
+import Quasiperfect.Coprime21Omega12Cert
+import Quasiperfect.Coprime1155Omega42Cert
 import Quasiperfect.LagrangianMultiplicity
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Valuation
@@ -298,6 +301,34 @@ theorem qpn_two_mul_add_one_bigOmega_ge_16_coprime_15 {N : ℕ} (h_qpn : IsQuasi
 theorem qpn_two_mul_add_one_bigOmega_ge_15_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) : 15 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
   le_trans (by omega) (qpn_two_mul_add_one_bigOmega_ge_16_coprime_15 h_qpn h_coprime)
+
+/-- Coprime-to-21 lower bound: `Ω(2N + 1) ≥ 12` when `gcd(N, 21) = 1`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_12_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 21 = 1) : 12 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (UALBF.QPN.HagisCohen.qpn_coprime_21_omega_ge_12 h_qpn h_coprime)
+    (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
+
+/-- Coprime-to-105 lower bound: `Ω(2N + 1) ≥ 27` when `gcd(N, 105) = 1`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_27_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) : 27 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (qpn_coprime_105_omega_bound h_qpn h_coprime)
+    (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
+
+/-- Coprime-to-1155 lower bound: `Ω(2N + 1) ≥ 42` when `gcd(N, 1155) = 1`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_42_coprime_1155 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 1155 = 1) : 42 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (UALBF.QPN.HagisCohen.qpn_coprime_1155_omega_ge_42 h_qpn h_coprime)
+    (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
+
+/-- Coprime-to-15015 lower bound: `Ω(2N + 1) ≥ 62` when `gcd(N, 15015) = 1`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_62_coprime_15015 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15015 = 1) : 62 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (qpn_coprime_15015_omega_bound h_qpn h_coprime)
+    (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
 
 /-! ### Tier-2 Euler-Product Valuation-Count Lemma (`3 ∣ N ∧ ¬(5 ∣ N)`) -/
 
@@ -849,6 +880,74 @@ theorem qpn_bigOmega_ge_30_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     30 ≤ N.factorization.sum (fun _ k => k) :=
   le_trans (by omega) (qpn_bigOmega_ge_32_coprime_15 h_qpn h_coprime)
 
+/-- Branch `gcd(N, 21) = 1`: `Ω(N) ≥ 36` (splits on `5 ∣ N`: `qpn_bigOmega_ge_36_div_5_coprime_3`
+    when `5 ∣ N`, and `qpn_bigOmega_ge_84_coprime_15` when `¬(5 ∣ N)`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_36_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 21 = 1) :
+    36 ≤ N.factorization.sum (fun _ k => k) := by
+  have h_cop3 : N.gcd 3 = 1 :=
+    Nat.eq_one_of_dvd_one (h_coprime ▸ Nat.gcd_dvd_gcd_of_dvd_right N (by decide : 3 ∣ 21))
+  by_cases h5 : 5 ∣ N
+  · exact qpn_bigOmega_ge_36_div_5_coprime_3 h_qpn h_cop3 h5
+  · have h_cop5 : N.Coprime 5 :=
+      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h5).symm
+    have h_cop3' : N.Coprime 3 := h_cop3
+    have h_cop15 : N.gcd 15 = 1 := h_cop3'.mul_right h_cop5
+    exact le_trans (by omega) (qpn_bigOmega_ge_84_coprime_15 h_qpn h_cop15)
+
+/-- Branch `gcd(N, 21) = 1`: `Ω(N) ≥ 24` (corollary of `qpn_bigOmega_ge_36_coprime_21`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_24_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 21 = 1) :
+    24 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_36_coprime_21 h_qpn h_coprime)
+
+/-- Branch `gcd(N, 105) = 1`: `Ω(N) ≥ 84` (from `gcd(N, 15) = 1` and
+    `qpn_bigOmega_ge_84_coprime_15`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_84_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) :
+    84 ≤ N.factorization.sum (fun _ k => k) := by
+  have h_cop15 : N.gcd 15 = 1 :=
+    Nat.eq_one_of_dvd_one (h_coprime ▸ Nat.gcd_dvd_gcd_of_dvd_right N (by decide : 15 ∣ 105))
+  exact qpn_bigOmega_ge_84_coprime_15 h_qpn h_cop15
+
+/-- Branch `gcd(N, 105) = 1`: `Ω(N) ≥ 54` (corollary of `qpn_bigOmega_ge_84_coprime_105`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_54_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) :
+    54 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_84_coprime_105 h_qpn h_coprime)
+
+/-- Branch `gcd(N, 1155) = 1`: `Ω(N) ≥ 84` (from `ω(N) ≥ 42` and `v_p(N) ≥ 2`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_84_coprime_1155 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 1155 = 1) :
+    84 ≤ N.factorization.sum (fun _ k => k) := by
+  have h42 := UALBF.QPN.HagisCohen.qpn_coprime_1155_omega_ge_42 h_qpn h_coprime
+  have h_sum : 2 * N.primeFactors.card ≤ N.factorization.sum (fun _ k => k) := by
+    change 2 * N.primeFactors.card ≤ ∑ p ∈ N.primeFactors, N.factorization p
+    calc 2 * N.primeFactors.card
+        = ∑ _p ∈ N.primeFactors, 2 := by simp [mul_comm]
+      _ ≤ ∑ p ∈ N.primeFactors, N.factorization p :=
+          Finset.sum_le_sum fun p hp => qpn_factorization_ge_two h_qpn hp
+  omega
+
+/-- Branch `gcd(N, 15015) = 1`: `Ω(N) ≥ 124` (from `ω(N) ≥ 62` and `v_p(N) ≥ 2`). -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_124_coprime_15015 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15015 = 1) :
+    124 ≤ N.factorization.sum (fun _ k => k) := by
+  have h62 := qpn_coprime_15015_omega_bound h_qpn h_coprime
+  have h_sum : 2 * N.primeFactors.card ≤ N.factorization.sum (fun _ k => k) := by
+    change 2 * N.primeFactors.card ≤ ∑ p ∈ N.primeFactors, N.factorization p
+    calc 2 * N.primeFactors.card
+        = ∑ _p ∈ N.primeFactors, 2 := by simp [mul_comm]
+      _ ≤ ∑ p ∈ N.primeFactors, N.factorization p :=
+          Finset.sum_le_sum fun p hp => qpn_factorization_ge_two h_qpn hp
+  omega
+
 /-! ### Part 4: `τ(N)` (`N.divisors.card`) Bounds -/
 
 /-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 14175 = 5 * 7 * 5 * 3^4`.
@@ -1168,5 +1267,107 @@ theorem qpn_tau_ge_14348907_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
     14348907 ≤ N.divisors.card :=
   le_trans (by omega) (qpn_tau_ge_43046721_coprime_15 h_qpn h_coprime)
+
+/-- Branch `gcd(N, 21) = 1`: `τ(N) ≥ 1240029 = 7 * 3^11`
+    (splits on `5 ∣ N`: `v_5(N) ≥ 6` and `ω(N) ≥ 12` when `5 ∣ N`, and
+    `qpn_tau_ge_342566866811_coprime_15` when `¬(5 ∣ N)`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_1240029_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 21 = 1) :
+    1240029 ≤ N.divisors.card := by
+  by_cases h5 : 5 ∣ N
+  · have h5_mem : 5 ∈ N.primeFactors :=
+      Nat.mem_primeFactors.mpr ⟨by decide, h5, h_qpn.1.ne'⟩
+    have hv5 : 7 ≤ N.factorization 5 + 1 := by
+      have := val_5_ge_6 h_qpn h5_mem
+      omega
+    have h12 := UALBF.QPN.HagisCohen.qpn_coprime_21_omega_ge_12 h_qpn h_coprime
+    have h_erase_card : 11 ≤ (N.primeFactors.erase 5).card := by
+      rw [Finset.card_erase_of_mem h5_mem]
+      omega
+    rw [card_divisors_eq_prod_primeFactors h_qpn.1.ne',
+        ← Finset.mul_prod_erase N.primeFactors (fun p => N.factorization p + 1) h5_mem]
+    have h_rest : 3 ^ (N.primeFactors.erase 5).card ≤
+        ∏ p ∈ N.primeFactors.erase 5, (N.factorization p + 1) := by
+      calc 3 ^ (N.primeFactors.erase 5).card
+          = ∏ _p ∈ N.primeFactors.erase 5, 3 := by simp
+        _ ≤ ∏ p ∈ N.primeFactors.erase 5, (N.factorization p + 1) :=
+            Finset.prod_le_prod' fun p hp => by
+              have := qpn_factorization_ge_two h_qpn (Finset.mem_of_mem_erase hp)
+              omega
+    have h_pow : 3 ^ 11 ≤ 3 ^ (N.primeFactors.erase 5).card :=
+      Nat.pow_le_pow_right (by omega) h_erase_card
+    have h_mul := Nat.mul_le_mul hv5 (le_trans h_pow h_rest)
+    exact le_trans (by decide : 1240029 ≤ 7 * 3 ^ 11) h_mul
+  · have h_cop3 : N.gcd 3 = 1 :=
+      Nat.eq_one_of_dvd_one (h_coprime ▸ Nat.gcd_dvd_gcd_of_dvd_right N (by decide : 3 ∣ 21))
+    have h_cop5 : N.Coprime 5 :=
+      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h5).symm
+    have h_cop3' : N.Coprime 3 := h_cop3
+    have h_cop15 : N.gcd 15 = 1 := h_cop3'.mul_right h_cop5
+    exact le_trans (by decide : 1240029 ≤ 342566866811)
+      (qpn_tau_ge_342566866811_coprime_15 h_qpn h_cop15)
+
+/-- Branch `gcd(N, 21) = 1`: `τ(N) ≥ 531441 = 3^12`
+    (corollary of `qpn_tau_ge_1240029_coprime_21`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_531441_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 21 = 1) :
+    531441 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_1240029_coprime_21 h_qpn h_coprime)
+
+/-- Branch `gcd(N, 105) = 1`: `τ(N) ≥ 7625597484987 = 3^27`
+    (since `ω(N) ≥ 27` and `v_p(N) ≥ 2` for every prime factor `p ∣ N`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_7625597484987_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) :
+    7625597484987 ≤ N.divisors.card := by
+  have h27 := qpn_coprime_105_omega_bound h_qpn h_coprime
+  rw [card_divisors_eq_prod_primeFactors h_qpn.1.ne']
+  have h_rest : 3 ^ N.primeFactors.card ≤ ∏ p ∈ N.primeFactors, (N.factorization p + 1) := by
+    calc 3 ^ N.primeFactors.card
+        = ∏ _p ∈ N.primeFactors, 3 := by simp
+      _ ≤ ∏ p ∈ N.primeFactors, (N.factorization p + 1) :=
+          Finset.prod_le_prod' fun p hp => by
+            have := qpn_factorization_ge_two h_qpn hp
+            omega
+  have h_pow : 3 ^ 27 ≤ 3 ^ N.primeFactors.card := Nat.pow_le_pow_right (by omega) h27
+  exact le_trans (by decide : 7625597484987 ≤ 3 ^ 27) (le_trans h_pow h_rest)
+
+/-- Branch `gcd(N, 1155) = 1`: `τ(N) ≥ 109418989131512359209 = 3^42`
+    (since `ω(N) ≥ 42` and `v_p(N) ≥ 2` for every prime factor `p ∣ N`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_109418989131512359209_coprime_1155 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 1155 = 1) :
+    109418989131512359209 ≤ N.divisors.card := by
+  have h42 := UALBF.QPN.HagisCohen.qpn_coprime_1155_omega_ge_42 h_qpn h_coprime
+  rw [card_divisors_eq_prod_primeFactors h_qpn.1.ne']
+  have h_rest : 3 ^ N.primeFactors.card ≤ ∏ p ∈ N.primeFactors, (N.factorization p + 1) := by
+    calc 3 ^ N.primeFactors.card
+        = ∏ _p ∈ N.primeFactors, 3 := by simp
+      _ ≤ ∏ p ∈ N.primeFactors, (N.factorization p + 1) :=
+          Finset.prod_le_prod' fun p hp => by
+            have := qpn_factorization_ge_two h_qpn hp
+            omega
+  have h_pow : 3 ^ 42 ≤ 3 ^ N.primeFactors.card := Nat.pow_le_pow_right (by omega) h42
+  exact le_trans (by decide : 109418989131512359209 ≤ 3 ^ 42) (le_trans h_pow h_rest)
+
+/-- Branch `gcd(N, 15015) = 1`: `τ(N) ≥ 381520424476945831628649898809 = 3^62`
+    (since `ω(N) ≥ 62` and `v_p(N) ≥ 2` for every prime factor `p ∣ N`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_381520424476945831628649898809_coprime_15015 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15015 = 1) :
+    381520424476945831628649898809 ≤ N.divisors.card := by
+  have h62 := qpn_coprime_15015_omega_bound h_qpn h_coprime
+  rw [card_divisors_eq_prod_primeFactors h_qpn.1.ne']
+  have h_rest : 3 ^ N.primeFactors.card ≤ ∏ p ∈ N.primeFactors, (N.factorization p + 1) := by
+    calc 3 ^ N.primeFactors.card
+        = ∏ _p ∈ N.primeFactors, 3 := by simp
+      _ ≤ ∏ p ∈ N.primeFactors, (N.factorization p + 1) :=
+          Finset.prod_le_prod' fun p hp => by
+            have := qpn_factorization_ge_two h_qpn hp
+            omega
+  have h_pow : 3 ^ 62 ≤ 3 ^ N.primeFactors.card := Nat.pow_le_pow_right (by omega) h62
+  exact le_trans (by decide : 381520424476945831628649898809 ≤ 3 ^ 62) (le_trans h_pow h_rest)
 
 end UALBF.QPN.MultiplicityBounds

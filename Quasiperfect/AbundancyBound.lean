@@ -4,6 +4,7 @@ import NumberTheory.RationalBounds
 import Quasiperfect.Fixed64
 import Quasiperfect.BasicProperties
 import Quasiperfect.PrasadSunitha
+import Quasiperfect.CoprimePartitionOmega
 import Quasiperfect.BaselineLowerBound
 import Quasiperfect.ValuationConservation
 import Quasiperfect.Kernel.ValuationOrderCore
@@ -1465,31 +1466,12 @@ theorem qpn_totient_bound_div_33 {N : ℕ} (h_qpn : IsQuasiperfect N)
           (f := UALBF.Manifest.EULER_CEILING_DIV_33_DEN)
           (by decide) (by decide) (by decide) (by decide)
 
-/-- Helper: primes dividing a QPN with `gcd(N, 105) = 1` satisfy `p ≥ 11`. -/
-private lemma qpn_coprime_105_primes_ge_11 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h105 : N.gcd 105 = 1) : ∀ p ∈ N.primeFactors, p ≥ 11 := by
-  intro p hp
-  have hp_dvd := (Nat.mem_primeFactors.mp hp).2.1
-  have hnot : ∀ q ∈ ({3, 5, 7} : Finset ℕ), p ≠ q := by
-    intro q hq hpeq
-    subst hpeq
-    have hq_dvd_105 : p ∣ 105 := by
-      simp only [Finset.mem_insert, Finset.mem_singleton] at hq
-      rcases hq with rfl | rfl | rfl <;> decide
-    have hq_gcd : p ∣ N.gcd 105 := Nat.dvd_gcd hp_dvd hq_dvd_105
-    rw [h105] at hq_gcd
-    have hp2 := (Nat.mem_primeFactors.mp hp).1.two_le
-    have := Nat.le_of_dvd (by decide) hq_gcd
-    omega
-  exact prime_ge11_of_not_3_5_7 h_qpn hp
-    (hnot 3 (by decide)) (hnot 5 (by decide)) (hnot 7 (by decide))
-
 /-- Sub-partition Euler ceiling for `gcd(N, 105) = 1` at `T = 61`: `N / φ(N) < 200080 / 100000`. -/
 @[ualbf_core_theorem]
 theorem qpn_totient_bound_coprime_105_t61 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h105 : N.gcd 105 = 1) :
     (N : ℚ) / (N.totient : ℚ) < 200080 / 100000 := by
-  have h_ge11 := qpn_coprime_105_primes_ge_11 h_qpn h105
+  have h_ge11 := UALBF.QPN.PrasadSunitha.qpn_coprime_105_primes_ge_11 h_qpn h105
   have h_sub := correction_factor_subset_bound_gen h_qpn N.primeFactors (Finset.Subset.refl _)
     11 (60 + 1) (by decide) (by decide) h_ge11 false (100035017 / 100000000) (by norm_num)
     (fun _p hp => qpn_head_exp_floor_coprime3 h_qpn hp) head_product_bound_coprime3_ge11_61
@@ -1523,7 +1505,7 @@ theorem qpn_totient_bound_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (N : ℚ) / (N.totient : ℚ) <
       ((UALBF.Manifest.EULER_CEILING_COPRIME_105_NUM : ℚ) /
         (UALBF.Manifest.EULER_CEILING_COPRIME_105_DEN : ℚ)) := by
-  have h_ge11 := qpn_coprime_105_primes_ge_11 h_qpn h105
+  have h_ge11 := UALBF.QPN.PrasadSunitha.qpn_coprime_105_primes_ge_11 h_qpn h105
   have h_sub := correction_factor_subset_bound_gen h_qpn N.primeFactors (Finset.Subset.refl _)
     11 251 (by decide) (by decide) h_ge11 false (100036385 / 100000000) (by norm_num)
     (fun _p hp => qpn_head_exp_floor_coprime3 h_qpn hp) head_product_bound_coprime3_11_251

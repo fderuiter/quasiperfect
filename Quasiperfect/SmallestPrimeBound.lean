@@ -1,6 +1,9 @@
 import NumberTheory.EulerProduct
 import Quasiperfect.PrasadSunitha
-import Quasiperfect.Coprime3Omega9Cert
+import Quasiperfect.Coprime3Omega10Cert
+import Quasiperfect.CoprimePartitionOmega
+import Quasiperfect.Coprime21Omega12Cert
+import Quasiperfect.Coprime1155Omega42Cert
 /-!
 # Smallest Prime Factor Bounds and Forced Prime Prefixes for Quasiperfect Numbers
 
@@ -8,19 +11,24 @@ Proves unconditional general and active-frontier upper bounds on the smallest pr
 factors `p₁(N)`, `p₂(N)`, `p₃(N)` and forced prime prefixes of quasiperfect numbers `N`,
 with zero `sorry`, zero custom axioms, and zero `native_decide`:
 
-1. `qpn_minPrime_ge_3` and `qpn_minPrime_general_bound`:
-   Every quasiperfect number has `3 ≤ p₁(N)` and `3 * p₁(N) < 2 * ω(N) + 6`.
+1. `qpn_minPrime_ge_3`, `qpn_minPrime_general_bound`, `qpn_minPrime_mod6_general_bound`,
+   and `qpn_minPrime_mod6_res1_bound`:
+   Every quasiperfect number has `3 ≤ p₁(N)`, `3 * p₁(N) < 2 * ω(N) + 6`,
+   `7 * p₁(N) < 3 * ω(N) + 28`, and `7 * p₁(N) < 3 * ω(N) + 21` when `p₁(N) ≡ 1 (mod 6)`.
 2. `qpn_omega_eq_7_minPrime_eq_3`, `qpn_omega_eq_7_secondPrime_le_13`,
    `qpn_omega_eq_7_bounds`, and `qpn_omega_eq_7_thirdPrime_le_67`:
    If `ω(N) = 7`, then `p₁(N) = 3`, `p₂(N) ≤ 13`, and `p₃(N) ≤ 67`.
-3. `qpn_omega_le_14_minPrime_le_5`: If `ω(N) ≤ 14`, then `p₁(N) ≤ 5`.
+3. Smallest-prime ceiling ladder:
+   - `qpn_omega_eq_9_minPrime_eq_3`: If `ω(N) = 9`, then `p₁(N) = 3`.
+   - `qpn_omega_le_15_minPrime_le_5` (and corollary `qpn_omega_le_14_minPrime_le_5`):
+     If `ω(N) ≤ 15`, then `p₁(N) ≤ 5`.
+   - `qpn_omega_le_26_minPrime_le_7`: If `ω(N) ≤ 26`, then `p₁(N) ≤ 7`.
+   - `qpn_omega_le_41_minPrime_le_11`: If `ω(N) ≤ 41`, then `p₁(N) ≤ 11`.
+   - `qpn_omega_le_61_minPrime_le_13`: If `ω(N) ≤ 61`, then `p₁(N) ≤ 13`.
 4. `qpn_omega_eq_8_minPrime_eq_3`, `qpn_omega_eq_8_secondPrime_le_13`, and
    `qpn_omega_eq_8_bounds`: If `ω(N) = 8`, then `p₁(N) = 3` and `p₂(N) ≤ 13`.
-5. `qpn_coprime_3_omega_eq_9_dvd_35`, `qpn_coprime_3_omega_eq_9_minPrime_eq_5`,
-   `qpn_coprime_3_omega_eq_9_secondPrime_eq_7`, and
-   `qpn_coprime_3_omega_eq_9_thirdPrime_le_13`:
-   If `gcd(N, 3) = 1` and `ω(N) = 9`, then `35 ∣ N`, `p₁(N) = 5`, `p₂(N) = 7`,
-   and `p₃(N) ≤ 13`.
+5. `qpn_coprime_3_omega_le_11_dvd_35`:
+   If `gcd(N, 3) = 1` and `ω(N) ≤ 11`, then `35 ∣ N`.
 -/
 
 namespace UALBF.QPN.SmallestPrimeBound
@@ -123,8 +131,91 @@ theorem qpn_minPrime_general_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
   have h_q : (3 * (minPrime h_qpn : ℚ)) < 2 * (N.primeFactors.card : ℚ) + 6 := by linarith
   exact_mod_cast h_q
 
+/-- Helper: every prime `p ≥ 5` satisfies `p % 6 = 1 ∨ p % 6 = 5`. -/
+private lemma prime_ge_5_mod_6 {p : ℕ} (hp : p.Prime) (hp5 : 5 ≤ p) :
+    p % 6 = 1 ∨ p % 6 = 5 := by
+  have h2 : p % 2 ≠ 0 := by
+    intro h0
+    have h2dvd : 2 ∣ p := Nat.dvd_of_mod_eq_zero h0
+    rcases hp.eq_one_or_self_of_dvd 2 h2dvd with h | h <;> omega
+  have h3 : p % 3 ≠ 0 := by
+    intro h0
+    have h3dvd : 3 ∣ p := Nat.dvd_of_mod_eq_zero h0
+    rcases hp.eq_one_or_self_of_dvd 3 h3dvd with h | h <;> omega
+  omega
+
+/-- Sharper mod-6 general upper bound on the smallest prime factor when `p₁(N) ≡ 1 (mod 6)`:
+    `7 * p₁(N) < 3 * ω(N) + 21`. Follows from `qpn_prod_ratio_gt_two` (`8 < (∏ p/(p-1))^3`)
+    and `NumberTheory.EulerProduct.mod6_euler_prod_cube_lt_mod1`. -/
+@[ualbf_core_theorem]
+theorem qpn_minPrime_mod6_res1_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_mod1 : minPrime h_qpn % 6 = 1) :
+    7 * minPrime h_qpn < 3 * N.primeFactors.card + 21 := by
+  have h_ne : N.primeFactors.Nonempty := qpn_primeFactors_nonempty h_qpn
+  have h_m_ge3 : 3 ≤ minPrime h_qpn := qpn_minPrime_ge_3 h_qpn
+  have h_m_ge7 : 7 ≤ minPrime h_qpn := by omega
+  have h_ge : ∀ p ∈ N.primeFactors, minPrime h_qpn ≤ p :=
+    fun p hp => Finset.min'_le N.primeFactors p hp
+  have h_cop : ∀ p ∈ N.primeFactors, p % 6 = 1 ∨ p % 6 = 5 := by
+    intro p hp
+    exact prime_ge_5_mod_6 (Nat.prime_of_mem_primeFactors hp) (by have := h_ge p hp; omega)
+  have h_cube_lt := NumberTheory.EulerProduct.mod6_euler_prod_cube_lt_mod1
+    N.primeFactors (minPrime h_qpn) h_m_ge7 h_mod1 h_ne h_cop h_ge
+  have h_gt_2 := qpn_prod_ratio_gt_two h_qpn
+  have h_eight_lt : (8 : ℚ) < (∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1))) ^ 3 := by
+    have h4 : (4 : ℚ) < (∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1))) ^ 2 := by nlinarith
+    nlinarith
+  have h_lt : (8 : ℚ) < ((minPrime h_qpn : ℚ) + 3 * (N.primeFactors.card : ℚ) - 3) /
+      ((minPrime h_qpn : ℚ) - 3) :=
+    lt_trans h_eight_lt h_cube_lt
+  have hm_q : (7 : ℚ) ≤ (minPrime h_qpn : ℚ) := by exact_mod_cast h_m_ge7
+  have hm3_pos : (0 : ℚ) < (minPrime h_qpn : ℚ) - 3 := by linarith
+  rw [lt_div_iff₀ hm3_pos] at h_lt
+  have h_q : (7 * (minPrime h_qpn : ℚ)) < 3 * (N.primeFactors.card : ℚ) + 21 := by linarith
+  exact_mod_cast h_q
+
+/-- Unconditional mod-6 general upper bound on the smallest prime factor of any quasiperfect
+    number `N`: `7 * p₁(N) < 3 * ω(N) + 28`. Tightens `qpn_minPrime_general_bound` from
+    asymptotic slope `2/3` to `3/7` for all `ω(N) ≥ 13`. -/
+@[ualbf_core_theorem]
+theorem qpn_minPrime_mod6_general_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    7 * minPrime h_qpn < 3 * N.primeFactors.card + 28 := by
+  by_cases hm3 : minPrime h_qpn = 3
+  · rw [hm3]; omega
+  · have h_ne : N.primeFactors.Nonempty := qpn_primeFactors_nonempty h_qpn
+    have h_m_mem : minPrime h_qpn ∈ N.primeFactors := Finset.min'_mem _ _
+    have h_m_prime : (minPrime h_qpn).Prime := Nat.prime_of_mem_primeFactors h_m_mem
+    have h_m_ge3 : 3 ≤ minPrime h_qpn := qpn_minPrime_ge_3 h_qpn
+    have h_m_ne4 : minPrime h_qpn ≠ 4 := by
+      intro h4; rw [h4] at h_m_prime; revert h_m_prime; decide
+    have h_m_ge5 : 5 ≤ minPrime h_qpn := by omega
+    have h_m_mod6 : minPrime h_qpn % 6 = 1 ∨ minPrime h_qpn % 6 = 5 :=
+      prime_ge_5_mod_6 h_m_prime h_m_ge5
+    rcases h_m_mod6 with h_mod1 | h_mod5
+    · have h := qpn_minPrime_mod6_res1_bound h_qpn h_mod1
+      omega
+    · have h_ge : ∀ p ∈ N.primeFactors, minPrime h_qpn ≤ p :=
+        fun p hp => Finset.min'_le N.primeFactors p hp
+      have h_cop : ∀ p ∈ N.primeFactors, p % 6 = 1 ∨ p % 6 = 5 := by
+        intro p hp
+        exact prime_ge_5_mod_6 (Nat.prime_of_mem_primeFactors hp) (by have := h_ge p hp; omega)
+      have h_cube_lt := NumberTheory.EulerProduct.mod6_euler_prod_cube_lt_mod5
+        N.primeFactors (minPrime h_qpn) h_m_ge5 h_mod5 h_ne h_cop h_ge
+      have h_gt_2 := qpn_prod_ratio_gt_two h_qpn
+      have h_eight_lt : (8 : ℚ) < (∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1))) ^ 3 := by
+        have h4 : (4 : ℚ) < (∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1))) ^ 2 := by nlinarith
+        nlinarith
+      have h_lt : (8 : ℚ) < ((minPrime h_qpn : ℚ) + 3 * (N.primeFactors.card : ℚ) - 4) /
+          ((minPrime h_qpn : ℚ) - 4) :=
+        lt_trans h_eight_lt h_cube_lt
+      have hm_q : (5 : ℚ) ≤ (minPrime h_qpn : ℚ) := by exact_mod_cast h_m_ge5
+      have hm4_pos : (0 : ℚ) < (minPrime h_qpn : ℚ) - 4 := by linarith
+      rw [lt_div_iff₀ hm4_pos] at h_lt
+      have h_q : (7 * (minPrime h_qpn : ℚ)) < 3 * (N.primeFactors.card : ℚ) + 28 := by linarith
+      exact_mod_cast h_q
+
 /-- If `N` is quasiperfect with `ω(N) = 7`, then its smallest prime factor is `p₁(N) = 3`.
-    Follows by contraposition of `qpn_coprime_3_omega_ge_9` together with `qpn_minPrime_ge_3`. -/
+    Follows by contraposition of `qpn_coprime_3_omega_ge_10` together with `qpn_minPrime_ge_3`. -/
 @[ualbf_core_theorem]
 theorem qpn_omega_eq_7_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
@@ -133,7 +224,7 @@ theorem qpn_omega_eq_7_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     by_contra h_not_dvd
     have h_coprime : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h_not_dvd).symm
-    have h9 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 h_qpn h_coprime
+    have h10 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_10 h_qpn h_coprime
     omega
   have h3_mem : 3 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h3_dvd, h_qpn.1.ne'⟩
@@ -141,11 +232,30 @@ theorem qpn_omega_eq_7_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_ge : 3 ≤ minPrime h_qpn := qpn_minPrime_ge_3 h_qpn
   omega
 
-/-- If `N` is quasiperfect with `ω(N) ≤ 14`, then `p₁(N) ≤ 5`.
-    Follows by contraposition of `qpn_coprime_15_omega_bound`, which forces `3 ∣ N ∨ 5 ∣ N`. -/
+/-- If `N` is quasiperfect with `ω(N) = 9`, then its smallest prime factor is `p₁(N) = 3`.
+    Follows by contraposition of `qpn_coprime_3_omega_ge_10` together with `qpn_minPrime_ge_3`. -/
 @[ualbf_core_theorem]
-theorem qpn_omega_le_14_minPrime_le_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_omega : N.primeFactors.card ≤ 14) :
+theorem qpn_omega_eq_9_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 9) :
+    minPrime h_qpn = 3 := by
+  have h3_dvd : 3 ∣ N := by
+    by_contra h_not_dvd
+    have h_coprime : N.gcd 3 = 1 :=
+      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h_not_dvd).symm
+    have h10 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_10 h_qpn h_coprime
+    omega
+  have h3_mem : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h3_dvd, h_qpn.1.ne'⟩
+  have h_le : minPrime h_qpn ≤ 3 := Finset.min'_le N.primeFactors 3 h3_mem
+  have h_ge : 3 ≤ minPrime h_qpn := qpn_minPrime_ge_3 h_qpn
+  omega
+
+/-- If `N` is quasiperfect with `ω(N) ≤ 15`, then `p₁(N) ≤ 5`.
+    Follows by contraposition of `qpn_coprime_15_omega_bound` (`ω(N) ≥ 16`),
+    which forces `3 ∣ N ∨ 5 ∣ N`. -/
+@[ualbf_core_theorem]
+theorem qpn_omega_le_15_minPrime_le_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 15) :
     minPrime h_qpn ≤ 5 := by
   have h35 : 3 ∣ N ∨ 5 ∣ N := by
     by_contra h_neither
@@ -155,8 +265,8 @@ theorem qpn_omega_le_14_minPrime_le_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     have h_cop5 : N.Coprime 5 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h_neither.2).symm
     have h_cop15 : N.gcd 15 = 1 := h_cop3.mul_right h_cop5
-    have h15 := qpn_coprime_15_omega_bound h_qpn h_cop15
-    simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h15
+    have h16 := qpn_coprime_15_omega_bound h_qpn h_cop15
+    simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h16
     omega
   rcases h35 with h3 | h5
   · have h3_mem : 3 ∈ N.primeFactors :=
@@ -166,6 +276,121 @@ theorem qpn_omega_le_14_minPrime_le_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
   · have h5_mem : 5 ∈ N.primeFactors :=
       Nat.mem_primeFactors.mpr ⟨by decide, h5, h_qpn.1.ne'⟩
     exact Finset.min'_le N.primeFactors 5 h5_mem
+
+/-- If `N` is quasiperfect with `ω(N) ≤ 14`, then `p₁(N) ≤ 5`
+    (backward-compatible corollary of `qpn_omega_le_15_minPrime_le_5`). -/
+@[ualbf_core_theorem]
+theorem qpn_omega_le_14_minPrime_le_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 14) :
+    minPrime h_qpn ≤ 5 :=
+  qpn_omega_le_15_minPrime_le_5 h_qpn (by omega)
+
+/-- If `N` is quasiperfect with `ω(N) ≤ 26`, then `p₁(N) ≤ 7`.
+    Follows by contraposition of `qpn_coprime_105_omega_bound` (`ω(N) ≥ 27`). -/
+@[ualbf_core_theorem]
+theorem qpn_omega_le_26_minPrime_le_7 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 26) :
+    minPrime h_qpn ≤ 7 := by
+  by_contra h_gt
+  have h_not3 : ¬(3 ∣ N) := fun h => by
+    have hmem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 3 := Finset.min'_le N.primeFactors 3 hmem
+    omega
+  have h_not5 : ¬(5 ∣ N) := fun h => by
+    have hmem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 5 := Finset.min'_le N.primeFactors 5 hmem
+    omega
+  have h_not7 : ¬(7 ∣ N) := fun h => by
+    have hmem : 7 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 7 := Finset.min'_le N.primeFactors 7 hmem
+    omega
+  have h_cop3 : N.Coprime 3 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h_not3).symm
+  have h_cop5 : N.Coprime 5 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h_not5).symm
+  have h_cop7 : N.Coprime 7 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 7)).mpr h_not7).symm
+  have h_cop105 : N.gcd 105 = 1 := ((h_cop3.mul_right h_cop5).mul_right h_cop7).gcd_eq_one
+  have h27 := qpn_coprime_105_omega_bound h_qpn h_cop105
+  omega
+
+/-- If `N` is quasiperfect with `ω(N) ≤ 41`, then `p₁(N) ≤ 11`.
+    Follows by contraposition of `qpn_coprime_1155_omega_ge_42` (`ω(N) ≥ 42`). -/
+@[ualbf_core_theorem]
+theorem qpn_omega_le_41_minPrime_le_11 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 41) :
+    minPrime h_qpn ≤ 11 := by
+  by_contra h_gt
+  have h_not3 : ¬(3 ∣ N) := fun h => by
+    have hmem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 3 := Finset.min'_le N.primeFactors 3 hmem
+    omega
+  have h_not5 : ¬(5 ∣ N) := fun h => by
+    have hmem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 5 := Finset.min'_le N.primeFactors 5 hmem
+    omega
+  have h_not7 : ¬(7 ∣ N) := fun h => by
+    have hmem : 7 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 7 := Finset.min'_le N.primeFactors 7 hmem
+    omega
+  have h_not11 : ¬(11 ∣ N) := fun h => by
+    have hmem : 11 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 11 := Finset.min'_le N.primeFactors 11 hmem
+    omega
+  have h_cop3 : N.Coprime 3 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h_not3).symm
+  have h_cop5 : N.Coprime 5 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h_not5).symm
+  have h_cop7 : N.Coprime 7 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 7)).mpr h_not7).symm
+  have h_cop11 : N.Coprime 11 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 11)).mpr h_not11).symm
+  have h_cop1155 : N.gcd 1155 = 1 :=
+    (((h_cop3.mul_right h_cop5).mul_right h_cop7).mul_right h_cop11).gcd_eq_one
+  have h42 := UALBF.QPN.HagisCohen.qpn_coprime_1155_omega_ge_42 h_qpn h_cop1155
+  omega
+
+/-- If `N` is quasiperfect with `ω(N) ≤ 61`, then `p₁(N) ≤ 13`.
+    Follows by contraposition of `qpn_coprime_15015_omega_bound` (`ω(N) ≥ 62`). -/
+@[ualbf_core_theorem]
+theorem qpn_omega_le_61_minPrime_le_13 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 61) :
+    minPrime h_qpn ≤ 13 := by
+  by_contra h_gt
+  have h_not3 : ¬(3 ∣ N) := fun h => by
+    have hmem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 3 := Finset.min'_le N.primeFactors 3 hmem
+    omega
+  have h_not5 : ¬(5 ∣ N) := fun h => by
+    have hmem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 5 := Finset.min'_le N.primeFactors 5 hmem
+    omega
+  have h_not7 : ¬(7 ∣ N) := fun h => by
+    have hmem : 7 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 7 := Finset.min'_le N.primeFactors 7 hmem
+    omega
+  have h_not11 : ¬(11 ∣ N) := fun h => by
+    have hmem : 11 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 11 := Finset.min'_le N.primeFactors 11 hmem
+    omega
+  have h_not13 : ¬(13 ∣ N) := fun h => by
+    have hmem : 13 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h, h_qpn.1.ne'⟩
+    have hle : minPrime h_qpn ≤ 13 := Finset.min'_le N.primeFactors 13 hmem
+    omega
+  have h_cop3 : N.Coprime 3 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h_not3).symm
+  have h_cop5 : N.Coprime 5 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h_not5).symm
+  have h_cop7 : N.Coprime 7 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 7)).mpr h_not7).symm
+  have h_cop11 : N.Coprime 11 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 11)).mpr h_not11).symm
+  have h_cop13 : N.Coprime 13 :=
+    ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 13)).mpr h_not13).symm
+  have h_cop15015 : N.gcd 15015 = 1 :=
+    ((((h_cop3.mul_right h_cop5).mul_right h_cop7).mul_right h_cop11).mul_right h_cop13).gcd_eq_one
+  have h62 := qpn_coprime_15015_omega_bound h_qpn h_cop15015
+  omega
 
 /-- Extremal 7-prime set for `ω(N) = 7` with `p₁(N) = 3` and `p₂(N) ≥ 17`. -/
 private noncomputable def P7_p2_ge_17 : Finset ℕ := {3, 17, 19, 23, 29, 31, 37}
@@ -336,7 +561,7 @@ theorem qpn_omega_eq_7_thirdPrime_le_67 {N : ℕ} (h_qpn : IsQuasiperfect N)
   linarith
 
 /-- If `N` is quasiperfect with `ω(N) = 8`, then its smallest prime factor is `p₁(N) = 3`.
-    Follows by contraposition of `qpn_coprime_3_omega_ge_9` together with `qpn_minPrime_ge_3`. -/
+    Follows by contraposition of `qpn_coprime_3_omega_ge_10` together with `qpn_minPrime_ge_3`. -/
 @[ualbf_core_theorem]
 theorem qpn_omega_eq_8_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 8) :
@@ -345,7 +570,7 @@ theorem qpn_omega_eq_8_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     by_contra h_not_dvd
     have h_coprime : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h_not_dvd).symm
-    have h9 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 h_qpn h_coprime
+    have h10 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_10 h_qpn h_coprime
     omega
   have h3_mem : 3 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h3_dvd, h_qpn.1.ne'⟩
@@ -416,170 +641,29 @@ theorem qpn_omega_eq_8_bounds {N : ℕ} (h_qpn : IsQuasiperfect N)
     minPrime h_qpn = 3 ∧ secondPrime h_qpn ≤ 13 :=
   ⟨qpn_omega_eq_8_minPrime_eq_3 h_qpn h_omega, qpn_omega_eq_8_secondPrime_le_13 h_qpn h_omega⟩
 
-/-- Extremal 9-prime set for `3 ∤ N`, `ω(N) = 9`, and `7 ∉ N.primeFactors`. -/
-private noncomputable def P9_no7 : Finset ℕ := {5, 11, 13, 17, 19, 23, 29, 31, 37}
-
-private lemma P9_no7_card : P9_no7.card = 9 := by decide
-
-private lemma P9_no7_bounds : ∀ p ∈ P9_no7, 2 ≤ p ∧ p ≤ 39 - 2 := by decide
-
-private lemma primes_Icc_5_38_ne_7_sub_P9_no7 :
-    ∀ p ∈ Finset.Icc 5 38, p.Prime → p ≠ 7 → p ∈ P9_no7 := by decide
-
-/-- `∏_{p ∈ {5, 11, 13, 17, 19, 23, 29, 31, 37}} p/(p-1) = 3212440751/1672151040 < 2`. -/
-private lemma P9_no7_prod_lt_2 :
-    ∏ p ∈ P9_no7, ((p : ℚ) / ((p : ℚ) - 1)) < 2 := by
-  have h_eq : ∏ p ∈ P9_no7, ((p : ℚ) / ((p : ℚ) - 1)) =
-      (5 : ℚ) / 4 * (11 / 10) * (13 / 12) * (17 / 16) * (19 / 18) * (23 / 22) *
-      (29 / 28) * (31 / 30) * (37 / 36) := by
-    unfold P9_no7
-    repeat rw [Finset.prod_insert (by decide)]
-    rw [Finset.prod_singleton]
-    push_cast
-    norm_num
-  rw [h_eq]
-  norm_num
-
-/-- Extremal 9-prime set for `3 ∤ N`, `ω(N) = 9`, `p₁(N) = 5`, `p₂(N) = 7`, and `p₃(N) ≥ 17`. -/
-private noncomputable def P9_p3_ge_17 : Finset ℕ := {5, 7, 17, 19, 23, 29, 31, 37, 41}
-
-private lemma P9_p3_ge_17_card : P9_p3_ge_17.card = 9 := by decide
-
-private lemma P9_p3_ge_17_bounds : ∀ p ∈ P9_p3_ge_17, 2 ≤ p ∧ p ≤ (42 + 1) - 2 := by decide
-
-private lemma primes_Icc_14_42_sub_P9_p3_ge_17 :
-    ∀ p ∈ Finset.Icc 14 42, p.Prime → p ∈ P9_p3_ge_17 := by decide
-
-/-- `∏_{p ∈ {5, 7, 17, 19, 23, 29, 31, 37, 41}} p/(p-1) = 10131543907/5255331840 < 2`. -/
-private lemma P9_p3_ge_17_prod_lt_2 :
-    ∏ p ∈ P9_p3_ge_17, ((p : ℚ) / ((p : ℚ) - 1)) < 2 := by
-  have h_eq : ∏ p ∈ P9_p3_ge_17, ((p : ℚ) / ((p : ℚ) - 1)) =
-      (5 : ℚ) / 4 * (7 / 6) * (17 / 16) * (19 / 18) * (23 / 22) * (29 / 28) *
-      (31 / 30) * (37 / 36) * (41 / 40) := by
-    unfold P9_p3_ge_17
-    repeat rw [Finset.prod_insert (by decide)]
-    rw [Finset.prod_singleton]
-    push_cast
-    norm_num
-  rw [h_eq]
-  norm_num
-
-private lemma qpn_coprime_3_omega_eq_9_mem_5_7 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card = 9) :
-    5 ∈ N.primeFactors ∧ 7 ∈ N.primeFactors := by
-  have h_ge5 : ∀ p ∈ N.primeFactors, p ≥ 5 := qpn_coprime_3_primes_ge_5 h_qpn h_coprime
-  have h5 : 5 ∈ N.primeFactors := by
+/-- If `N` is quasiperfect with `gcd(N, 3) = 1` and `ω(N) ≤ 11`, then `35 ∣ N`
+    (`5 ∣ N` from `qpn_coprime_15_omega_bound` and `7 ∣ N` from `qpn_coprime_21_omega_ge_12`). -/
+@[ualbf_core_theorem]
+theorem qpn_coprime_3_omega_le_11_dvd_35 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card ≤ 11) :
+    35 ∣ N := by
+  have h5_dvd : 5 ∣ N := by
     by_contra h5_not
-    have h5_not_dvd : ¬ 5 ∣ N := fun hdvd =>
-      h5_not (Nat.mem_primeFactors.mpr ⟨by decide, hdvd, h_qpn.1.ne'⟩)
     have h_cop5 : N.Coprime 5 :=
-      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h5_not_dvd).symm
+      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h5_not).symm
     have h_cop3 : N.Coprime 3 := h_coprime
     have h_cop15 : N.gcd 15 = 1 := h_cop3.mul_right h_cop5
-    have h15 := qpn_coprime_15_omega_bound h_qpn h_cop15
-    simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h15
+    have h16 := qpn_coprime_15_omega_bound h_qpn h_cop15
+    simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h16
     omega
-  have h7 : 7 ∈ N.primeFactors := by
+  have h7_dvd : 7 ∣ N := by
     by_contra h7_not
-    have h_le : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) ≤
-        ∏ p ∈ P9_no7, ((p : ℚ) / ((p : ℚ) - 1)) := by
-      apply prod_ratio_le_of_head_subset N.primeFactors P9_no7 39 (by decide)
-      · intro p hp
-        exact (Nat.prime_of_mem_primeFactors hp).two_le
-      · intro p hp hp_le
-        have hp_ne_7 : p ≠ 7 := fun h => h7_not (h ▸ hp)
-        have hp_icc : p ∈ Finset.Icc 5 38 := Finset.mem_Icc.mpr ⟨h_ge5 p hp, by omega⟩
-        exact primes_Icc_5_38_ne_7_sub_P9_no7 p hp_icc (Nat.prime_of_mem_primeFactors hp) hp_ne_7
-      · exact P9_no7_bounds
-      · rw [P9_no7_card, h_omega]
-    have h_lt_2 : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) < 2 :=
-      lt_of_le_of_lt h_le P9_no7_prod_lt_2
-    have h_gt_2 := qpn_prod_ratio_gt_two h_qpn
-    linarith
-  exact ⟨h5, h7⟩
-
-/-- If `N` is quasiperfect with `gcd(N, 3) = 1` and `ω(N) = 9`, then `35 ∣ N`
-    (`5 ∣ N` and `7 ∣ N`). -/
-@[ualbf_core_theorem]
-theorem qpn_coprime_3_omega_eq_9_dvd_35 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card = 9) :
-    35 ∣ N := by
-  obtain ⟨h5, h7⟩ := qpn_coprime_3_omega_eq_9_mem_5_7 h_qpn h_coprime h_omega
-  have h5_dvd : 5 ∣ N := Nat.dvd_of_mem_primeFactors h5
-  have h7_dvd : 7 ∣ N := Nat.dvd_of_mem_primeFactors h7
-  exact (by decide : Nat.Coprime 5 7).mul_dvd_of_dvd_of_dvd h5_dvd h7_dvd
-
-/-- If `N` is quasiperfect with `gcd(N, 3) = 1` and `ω(N) = 9`, then `p₁(N) = 5`. -/
-@[ualbf_core_theorem]
-theorem qpn_coprime_3_omega_eq_9_minPrime_eq_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card = 9) :
-    minPrime h_qpn = 5 := by
-  have h_ge5 : ∀ p ∈ N.primeFactors, p ≥ 5 := qpn_coprime_3_primes_ge_5 h_qpn h_coprime
-  obtain ⟨h5, _⟩ := qpn_coprime_3_omega_eq_9_mem_5_7 h_qpn h_coprime h_omega
-  have hle : minPrime h_qpn ≤ 5 := Finset.min'_le N.primeFactors 5 h5
-  have hge : 5 ≤ minPrime h_qpn := h_ge5 _ (Finset.min'_mem _ _)
-  omega
-
-/-- If `N` is quasiperfect with `gcd(N, 3) = 1` and `ω(N) = 9`, then `p₂(N) = 7`. -/
-@[ualbf_core_theorem]
-theorem qpn_coprime_3_omega_eq_9_secondPrime_eq_7 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card = 9) :
-    secondPrime h_qpn = 7 := by
-  have h_ge5 : ∀ p ∈ N.primeFactors, p ≥ 5 := qpn_coprime_3_primes_ge_5 h_qpn h_coprime
-  obtain ⟨_, h7⟩ := qpn_coprime_3_omega_eq_9_mem_5_7 h_qpn h_coprime h_omega
-  have hp1 : minPrime h_qpn = 5 :=
-    qpn_coprime_3_omega_eq_9_minPrime_eq_5 h_qpn h_coprime h_omega
-  have h7_erase : 7 ∈ N.primeFactors.erase (minPrime h_qpn) :=
-    Finset.mem_erase.mpr ⟨by omega, h7⟩
-  have hle : secondPrime h_qpn ≤ 7 := Finset.min'_le _ 7 h7_erase
-  have hmem : secondPrime h_qpn ∈ N.primeFactors.erase (minPrime h_qpn) := Finset.min'_mem _ _
-  have hne5 : secondPrime h_qpn ≠ 5 := by
-    have := (Finset.mem_erase.mp hmem).1
+    have h_cop7 : N.Coprime 7 :=
+      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 7)).mpr h7_not).symm
+    have h_cop3 : N.Coprime 3 := h_coprime
+    have h_cop21 : N.gcd 21 = 1 := h_cop3.mul_right h_cop7
+    have h12 := UALBF.QPN.HagisCohen.qpn_coprime_21_omega_ge_12 h_qpn h_cop21
     omega
-  have hge5 : 5 ≤ secondPrime h_qpn := h_ge5 _ (Finset.mem_erase.mp hmem).2
-  have hprime : (secondPrime h_qpn).Prime :=
-    Nat.prime_of_mem_primeFactors (Finset.mem_erase.mp hmem).2
-  have hne6 : secondPrime h_qpn ≠ 6 := by
-    intro h6; rw [h6] at hprime; revert hprime; decide
-  omega
-
-/-- If `N` is quasiperfect with `gcd(N, 3) = 1` and `ω(N) = 9`, then `p₃(N) ≤ 13`.
-    Otherwise `p₃(N) ≥ 17`, and Euler monotonicity with
-    `P = {5, 7, 17, 19, 23, 29, 31, 37, 41}` at `T = 43` gives
-    `∏ p/(p-1) ≤ 10131543907/5255331840 < 2`, contradicting `qpn_prod_ratio_gt_two`. -/
-@[ualbf_core_theorem]
-theorem qpn_coprime_3_omega_eq_9_thirdPrime_le_13 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card = 9) :
-    thirdPrime h_qpn ≤ 13 := by
-  by_contra h_gt
-  have h_ge_14 : 14 ≤ thirdPrime h_qpn := by omega
-  have hp1 : minPrime h_qpn = 5 :=
-    qpn_coprime_3_omega_eq_9_minPrime_eq_5 h_qpn h_coprime h_omega
-  have hp2 : secondPrime h_qpn = 7 :=
-    qpn_coprime_3_omega_eq_9_secondPrime_eq_7 h_qpn h_coprime h_omega
-  have h_le : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) ≤
-      ∏ p ∈ P9_p3_ge_17, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    apply prod_ratio_le_of_head_subset N.primeFactors P9_p3_ge_17 (42 + 1) (by decide)
-    · intro p hp
-      exact (Nat.prime_of_mem_primeFactors hp).two_le
-    · intro p hp hp_le
-      by_cases hp5 : p = 5
-      · subst hp5; decide
-      · by_cases hp7 : p = 7
-        · subst hp7; decide
-        · have hp_erase1 : p ∈ N.primeFactors.erase (minPrime h_qpn) :=
-            Finset.mem_erase.mpr ⟨by omega, hp⟩
-          have hp_erase2 : p ∈ (N.primeFactors.erase (minPrime h_qpn)).erase
-              (secondPrime h_qpn) :=
-            Finset.mem_erase.mpr ⟨by omega, hp_erase1⟩
-          have hp_ge_p3 : thirdPrime h_qpn ≤ p := Finset.min'_le _ p hp_erase2
-          have hp_icc : p ∈ Finset.Icc 14 42 := Finset.mem_Icc.mpr ⟨by omega, by omega⟩
-          exact primes_Icc_14_42_sub_P9_p3_ge_17 p hp_icc (Nat.prime_of_mem_primeFactors hp)
-    · exact P9_p3_ge_17_bounds
-    · rw [P9_p3_ge_17_card, h_omega]
-  have h_lt_2 : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) < 2 :=
-    lt_of_le_of_lt h_le P9_p3_ge_17_prod_lt_2
-  have h_gt_2 := qpn_prod_ratio_gt_two h_qpn
-  linarith
+  exact (by decide : Nat.Coprime 5 7).mul_dvd_of_dvd_of_dvd h5_dvd h7_dvd
 
 end UALBF.QPN.SmallestPrimeBound
