@@ -58,7 +58,35 @@ function escapeLatexText(text) {
     .replace(/≤/g, '$\\le$')
     .replace(/≠/g, '$\\ne$')
     .replace(/—/g, '---')
-    .replace(/–/g, '--');
+    .replace(/–/g, '--')
+    .replace(/’/g, "'")
+    .replace(/‘/g, '`');
+}
+
+function escapeLatexProse(text) {
+  const raw = String(text);
+  const leanPathRe = /\b[A-Za-z0-9_/-]+\.lean\b/g;
+  let result = '';
+  let lastIndex = 0;
+
+  for (const match of raw.matchAll(leanPathRe)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIndex) {
+      result += escapeLatexText(raw.slice(lastIndex, idx))
+        .replace(/\\_/g, '\\_\\allowbreak{}')
+        .replace(/\//g, '/\\allowbreak{}');
+    }
+    result += formatCodeTex(match[0]);
+    lastIndex = idx + match[0].length;
+  }
+
+  if (lastIndex < raw.length) {
+    result += escapeLatexText(raw.slice(lastIndex))
+      .replace(/\\_/g, '\\_\\allowbreak{}')
+      .replace(/\//g, '/\\allowbreak{}');
+  }
+
+  return result;
 }
 
 function formatCodeTex(raw) {
@@ -106,6 +134,7 @@ export function renderResultsNarrativeLatex({ groups, proofManifest, boundsManif
     '%% =================================================================',
     '\\section{Verified Results Narrative}',
     '\\label{sec:results_narrative}',
+    '\\begingroup\\emergencystretch=2em',
     '',
     'This section is compiled deterministically from the same structured',
     'narrative store (\\texttt{site/\\allowbreak{}src/\\allowbreak{}data/\\allowbreak{}results/})',
@@ -119,7 +148,7 @@ export function renderResultsNarrativeLatex({ groups, proofManifest, boundsManif
 
   for (const group of groups) {
     const groupTitle = escapeLatexText(interpolateBounds(group.title, boundsManifest, 'plain'));
-    const groupSummary = escapeLatexText(interpolateBounds(group.summary, boundsManifest, 'plain'));
+    const groupSummary = escapeLatexProse(interpolateBounds(group.summary, boundsManifest, 'plain'));
     lines.push(`\\subsection{${groupTitle}}`);
     lines.push(`\\label{subsec:narrative_${group.id.replace(/[^a-z0-9]+/gi, '_')}}`);
     lines.push('');
@@ -135,9 +164,9 @@ export function renderResultsNarrativeLatex({ groups, proofManifest, boundsManif
 
     for (const entry of group.entries) {
       const entryTitle = escapeLatexText(interpolateBounds(entry.title, boundsManifest, 'plain'));
-      const whatItSays = escapeLatexText(interpolateBounds(entry.whatItSays, boundsManifest, 'plain'));
-      const proofIntuition = escapeLatexText(interpolateBounds(entry.proofIntuition, boundsManifest, 'plain'));
-      const whyItMatters = escapeLatexText(interpolateBounds(entry.whyItMatters, boundsManifest, 'plain'));
+      const whatItSays = escapeLatexProse(interpolateBounds(entry.whatItSays, boundsManifest, 'plain'));
+      const proofIntuition = escapeLatexProse(interpolateBounds(entry.proofIntuition, boundsManifest, 'plain'));
+      const whyItMatters = escapeLatexProse(interpolateBounds(entry.whyItMatters, boundsManifest, 'plain'));
 
       lines.push(`\\paragraph{${entryTitle}.}`);
       lines.push(`\\textbf{What it says.} ${whatItSays}`);
@@ -177,6 +206,8 @@ export function renderResultsNarrativeLatex({ groups, proofManifest, boundsManif
       lines.push('');
     }
   }
+
+  lines.push('\\endgroup');
 
   return `${lines.join('\n').trimEnd()}\n`;
 }

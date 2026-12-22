@@ -8,6 +8,7 @@ import {
   loadResultsNarrativeData,
   validateResultsNarrativeData,
 } from './checks/results-narrative.mjs';
+import { renderResultsNarrativeLatex } from './export-results-latex.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -360,4 +361,25 @@ assert.equal(resolveBoundValue('omega_upper_k8_digits', baseBounds, 'tex'), '197
   }
 }
 
-console.log('Results narrative negative-fixture & module-coverage tests passed (14/14 cases verified).');
+// 15. LaTeX exporter wraps .lean paths in prose with breakable \texttt{...\allowbreak{}...} to avoid Overfull \hbox
+{
+  const pathGroup = makeGroup([cleanTheorem.name], {
+    whatItSays: 'Verified in Quasiperfect/Kernel/QuadFormNeg2BottleneckCerts.lean and Ljunggren’s bound.',
+  });
+  pathGroup[0].summary = 'Summary referencing Quasiperfect/Kernel/QuadFormNeg2BottleneckCerts.lean.';
+  const tex = renderResultsNarrativeLatex({
+    groups: pathGroup,
+    proofManifest: { theorems: [cleanTheorem] },
+    boundsManifest: baseBounds,
+    interpolateBounds,
+  });
+  assert.ok(
+    tex.includes(
+      '\\texttt{Quasiperfect/\\allowbreak{}Kernel/\\allowbreak{}Quad\\allowbreak{}Form\\allowbreak{}Neg2\\allowbreak{}Bottleneck\\allowbreak{}Certs.\\allowbreak{}lean}',
+    ),
+    'Expected long .lean path in prose to be formatted with breakable \\texttt{...\\allowbreak{}...}',
+  );
+  assert.ok(!tex.includes('’'), 'Expected curly apostrophe to be normalized to ASCII in LaTeX output');
+}
+
+console.log('Results narrative negative-fixture & module-coverage tests passed (15/15 cases verified).');
