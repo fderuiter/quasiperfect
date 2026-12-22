@@ -1,4 +1,5 @@
 import Quasiperfect.MultiplicityBounds
+import Quasiperfect.MultiplicityBoundsLifted
 import QuasiperfectCerts.Div3Omega8Cert
 /-!
 # Certified Multiplicity and Divisor-Count Lower Bounds
@@ -46,13 +47,21 @@ theorem qpn_two_mul_add_one_bigOmega_ge_8_not_div_15 {N : ℕ}
     8 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
   le_trans (qpn_not_div_15_omega_ge_8 h_qpn h15) (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
 
-/-- Branch `3 ∣ N ∧ ¬(5 ∣ N)`: `Ω(N) ≥ 22`. -/
+/-- Branch `3 ∣ N ∧ ¬(5 ∣ N)`: `Ω(N) ≥ 24`. -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_24_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
+    24 ≤ N.factorization.sum (fun _ k => k) :=
+  qpn_bigOmega_ge_24_div_3_not_div_5_of_omega h_qpn h3 h5
+    (qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5)
+
+/-- Branch `3 ∣ N ∧ ¬(5 ∣ N)`: `Ω(N) ≥ 22`
+    (backward-compatible corollary of `qpn_bigOmega_ge_24_div_3_not_div_5`). -/
 @[ualbf_core_theorem]
 theorem qpn_bigOmega_ge_22_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
     22 ≤ N.factorization.sum (fun _ k => k) :=
-  qpn_bigOmega_ge_22_div_3_not_div_5_of_omega h_qpn h3 h5
-    (qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5)
+  le_trans (by omega) (qpn_bigOmega_ge_24_div_3_not_div_5 h_qpn h3 h5)
 
 /-- Unconditional lower bound: `Ω(N) ≥ 22` for every quasiperfect number `N`,
     via the four-branch `(3 ∣ N, 5 ∣ N)` split:
@@ -99,19 +108,19 @@ theorem qpn_tau_ge_30375_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
   qpn_tau_ge_30375_div_3_not_div_5_of_omega h_qpn h3 h5
     (qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5)
 
-/-- Unconditional lower bound: `τ(N) ≥ 14175` for every quasiperfect number `N`,
+/-- Unconditional lower bound: `τ(N) ≥ 19845` for every quasiperfect number `N`,
     via the four-branch `(3 ∣ N, 5 ∣ N)` split:
-    - `15 ∣ N`: `τ(N) ≥ 14175` (`qpn_tau_ge_14175_div_15`)
+    - `15 ∣ N`: `τ(N) ≥ 19845` (`qpn_tau_ge_19845_div_15`)
     - `3 ∣ N ∧ ¬(5 ∣ N)`: `τ(N) ≥ 30375` (`qpn_tau_ge_30375_div_3_not_div_5`)
     - `¬(3 ∣ N) ∧ 5 ∣ N`: `τ(N) ≥ 45927` (`qpn_tau_ge_45927_div_5_coprime_3`)
     - `gcd(N, 15) = 1`: `τ(N) ≥ 43046721` (`qpn_tau_ge_43046721_coprime_15`). -/
 @[ualbf_core_theorem]
-theorem qpn_tau_ge_14175 {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    14175 ≤ N.divisors.card := by
+theorem qpn_tau_ge_19845 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    19845 ≤ N.divisors.card := by
   by_cases h3 : 3 ∣ N
   · by_cases h5 : 5 ∣ N
     · have h15 : 15 ∣ N := (by decide : Nat.Coprime 3 5).mul_dvd_of_dvd_of_dvd h3 h5
-      exact qpn_tau_ge_14175_div_15 h_qpn h15
+      exact qpn_tau_ge_19845_div_15 h_qpn h15
     · exact le_trans (by omega) (qpn_tau_ge_30375_div_3_not_div_5 h_qpn h3 h5)
   · have h_cop3 : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
@@ -121,6 +130,13 @@ theorem qpn_tau_ge_14175 {N : ℕ} (h_qpn : IsQuasiperfect N) :
         ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h5).symm
       have h_cop15 : N.gcd 15 = 1 := Nat.Coprime.mul_right h_cop3 h_cop5
       exact le_trans (by omega) (qpn_tau_ge_43046721_coprime_15 h_qpn h_cop15)
+
+/-- Unconditional lower bound: `τ(N) ≥ 14175` for every quasiperfect number `N`
+    (backward-compatible corollary of `qpn_tau_ge_19845`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_14175 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    14175 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_19845 h_qpn)
 
 /-- Unconditional lower bound: `τ(N) ≥ 8505` for every quasiperfect number `N`
     (backward-compatible corollary of `qpn_tau_ge_14175`). -/
