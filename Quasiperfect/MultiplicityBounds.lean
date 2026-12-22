@@ -413,7 +413,7 @@ private lemma tier2_euler_bound_lt_two :
     Otherwise the Euler product of `N` is bounded above by
     `(3/2) * (7/6) * ∏_{p ∈ {17,41,71,89,113,137,167}} p/(p-1) = 669803933833/335072460800 < 2`,
     contradicting `∏_{p ∣ N} p/(p-1) > 2`. -/
-private lemma qpn_div_3_not_div_5_two_high_exp_of_omega_le_9 {N : ℕ}
+lemma qpn_div_3_not_div_5_two_high_exp_of_omega_le_9 {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N))
     (h_le9 : N.primeFactors.card ≤ 9) :
     2 ≤ ((N.primeFactors.erase 3).filter (fun p => 4 ≤ N.factorization p)).card := by

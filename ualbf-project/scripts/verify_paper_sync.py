@@ -419,7 +419,9 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
         "Quasiperfect/Basic.lean",
         "Quasiperfect/HagisCohen.lean",
         "Quasiperfect/Kernel/CompressionCore.lean",
+        "Quasiperfect/Kernel/Div15ConfigBCore.lean",
         "Quasiperfect/Kernel/Div15Omega20Core.lean",
+        "Quasiperfect/Kernel/Div3Omega22Core.lean",
         "Quasiperfect/Kernel/Div3Omega8Core.lean",
         "Quasiperfect/Kernel/HagisCohenCore.lean",
         "Quasiperfect/Kernel/HagisCohenVerifier.lean",
@@ -439,6 +441,8 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
 _AUXILIARY_MANIFEST_PREFIXES: tuple[str, ...] = (
     "QuasiperfectCerts/",
     "Quasiperfect/Kernel/Core/",
+    "Quasiperfect/Kernel/Div15ConfigBVerifier/",
+    "Quasiperfect/Kernel/Div3Omega22Verifier/",
     "Quasiperfect/Kernel/Div3Omega8Core/",
     "Quasiperfect/Kernel/Div3Omega8Verifier/",
     "Quasiperfect/Kernel/FarkasLP/",
