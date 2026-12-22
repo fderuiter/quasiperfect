@@ -50,6 +50,7 @@
       "additionalProperties": false,
       "required": [
         "omega_bounds",
+        "coprime_partition_omega_bounds",
         "analytical_lower_bounds",
         "prime_factor_bounds",
         "multiplicity_bounds",
@@ -77,10 +78,38 @@
             "$ref": "#/definitions/omegaBoundEntry"
           }
         },
+        "coprime_partition_omega_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["coprime_21", "coprime_105", "coprime_1155", "coprime_15015"],
+          "properties": {
+            "coprime_21": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "coprime_105": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "coprime_1155": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "coprime_15015": {
+              "$ref": "#/definitions/verifiedNatBound"
+            }
+          }
+        },
         "analytical_lower_bounds": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["unconditional", "div_3", "coprime_3", "coprime_15"],
+          "required": [
+            "unconditional",
+            "div_3",
+            "coprime_3",
+            "coprime_15",
+            "coprime_21",
+            "coprime_105",
+            "coprime_1155",
+            "coprime_15015"
+          ],
           "properties": {
             "unconditional": {
               "$ref": "#/definitions/verifiedExactBigIntBound"
@@ -92,6 +121,18 @@
               "$ref": "#/definitions/verifiedExactBigIntBound"
             },
             "coprime_15": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "coprime_21": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "coprime_105": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "coprime_1155": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "coprime_15015": {
               "$ref": "#/definitions/verifiedExactBigIntBound"
             }
           }
@@ -157,7 +198,9 @@
           "required": [
             "qpn_upper_bound_by_omega",
             "qpn_upper_bound_of_omega_le",
-            "qpn_finite_of_omega_le"
+            "qpn_finite_of_omega_le",
+            "k7_decimal_digits",
+            "k8_decimal_digits"
           ],
           "properties": {
             "qpn_upper_bound_by_omega": {
@@ -168,6 +211,14 @@
             },
             "qpn_finite_of_omega_le": {
               "$ref": "#/definitions/verifiedTheoremRef"
+            },
+            "k7_decimal_digits": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "k8_decimal_digits": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         },

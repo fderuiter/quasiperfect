@@ -77,5 +77,26 @@ export const structuralReductionsGroup: NarrativeGroup = {
       theorems: ['UALBF.QPN.Bipartition.no_solution_no_qpn'],
       kind: 'unconditional',
     },
+    {
+      id: 'periodic-valuation-and-touchard-crt',
+      title: 'Periodic Valuation Congruences & Touchard CRT Reachability',
+      whatItSays:
+        'Small-prime valuations v_p(N) obey periodic modular exclusions up to odd-prime order d <= 13 (mod 924 for p = 3, mod 17,160 for p = 5, and mod 60,060 for p = 11), and any quasiperfect number whose divisors meet a target modulus must land in the kernel-verified Touchard CRT reachable residue set.',
+      proofIntuition:
+        'Whenever a prime q = 5 or 7 (mod 8) has odd multiplicative order d modulo p, every exponent 2e = -1 (mod d) forces q | sigma(p^(2e)), creating periodic forbidden residue classes for v_p(N). Lifting Touchard mod-24 constraints through prime-power valuation floors yields exact CRT reachability masks.',
+      whyItMatters:
+        'Compresses deep modular and cyclotomic exclusions into sound, zero-axiom CRT reachability filters that prune candidate moduli across 3-, 5-, 15-, 21-, and 105-divisible branches.',
+      mathTex: String.raw`p \mid N \implies v_p(N) \in \mathcal{S}_p \pmod{M_p}, \qquad \sigma(N) \bmod M \in \operatorname{Reachable}(M)`,
+      mathLabel: 'Periodic valuation survival classes and Touchard CRT reachability soundness',
+      theorems: [
+        'UALBF.QPN.PeriodicValuation.val_3_mod_924',
+        'UALBF.QPN.PeriodicValuation.val_5_mod_17160',
+        'UALBF.QPN.PeriodicValuation.val_11_mod_60060',
+        'UALBF.Engine.TouchardBridge.reachability_soundness',
+        'UALBF.Engine.TouchardBridge.reachability_soundness_mod_1296_of_3_dvd',
+        'UALBF.Engine.TouchardBridge.reachability_soundness_mod_20250000_of_15_dvd',
+      ],
+      kind: 'unconditional',
+    },
   ],
 };

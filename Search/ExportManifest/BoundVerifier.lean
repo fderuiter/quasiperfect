@@ -35,6 +35,10 @@ inductive BranchKind where
   | notDiv15
   | coprime3
   | coprime15
+  | coprime21
+  | coprime105
+  | coprime1155
+  | coprime15015
   | div3NotDiv5
   | div5Coprime3
   deriving BEq, Repr
@@ -46,6 +50,10 @@ def BranchKind.expectedPreds : BranchKind → List BranchPred
   | .notDiv15 => [.notDvd 15]
   | .coprime3 => [.gcdEqOne 3]
   | .coprime15 => [.gcdEqOne 15]
+  | .coprime21 => [.gcdEqOne 21]
+  | .coprime105 => [.gcdEqOne 105]
+  | .coprime1155 => [.gcdEqOne 1155]
+  | .coprime15015 => [.gcdEqOne 15015]
   | .div3NotDiv5 => [.dvd 3, .notDvd 5]
   | .div5Coprime3 => [.gcdEqOne 3, .dvd 5]
 

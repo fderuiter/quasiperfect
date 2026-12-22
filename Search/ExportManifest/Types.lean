@@ -287,11 +287,20 @@ structure VerifiedBoundsBundle where
   omegaDiv5Coprime3 : VerifiedNatBound
   omegaHagis1982 : VerifiedNatBound
   omegaNotDiv15 : VerifiedNatBound
+  -- Higher coprime-partition omega bounds
+  omegaCoprime21 : VerifiedNatBound
+  omegaCoprime105 : VerifiedNatBound
+  omegaCoprime1155 : VerifiedNatBound
+  omegaCoprime15015 : VerifiedNatBound
   -- Analytical lower bounds
   lbUnconditional : VerifiedNatBound
   lbDiv3 : VerifiedNatBound
   lbCoprime3 : VerifiedNatBound
   lbCoprime15 : VerifiedNatBound
+  lbCoprime21 : VerifiedNatBound
+  lbCoprime105 : VerifiedNatBound
+  lbCoprime1155 : VerifiedNatBound
+  lbCoprime15015 : VerifiedNatBound
   -- Prime factor bounds
   lpfN : VerifiedNatBound
   secondLpfN : VerifiedNatBound
@@ -308,6 +317,8 @@ structure VerifiedBoundsBundle where
   upperByOmega : VerifiedTheoremRef
   upperOfOmegaLe : VerifiedTheoremRef
   finiteOfOmegaLe : VerifiedTheoremRef
+  omegaUpperK7Digits : Nat
+  omegaUpperK8Digits : Nat
   -- Optional Bound10Cert certificate bound
   optionalBound10Cert : Option (VerifiedNatBound × Nat)
   -- MetaM-verified certificate milestones discovered in QuasiperfectCerts

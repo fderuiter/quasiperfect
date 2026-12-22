@@ -24,6 +24,7 @@ const REPO_ROOT = path.resolve(SITE_DIR, '..');
 function parseArgs(argv) {
   let manifestPath = process.env.UALBF_MANIFEST_PATH || path.join(REPO_ROOT, 'manifest.json');
   let outputPath = path.join(REPO_ROOT, 'ualbf-project', 'paper', 'results_narrative.tex');
+  let checkOnly = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -33,15 +34,17 @@ function parseArgs(argv) {
     } else if (arg === '--output' && i + 1 < argv.length) {
       outputPath = path.resolve(argv[i + 1]);
       i += 1;
+    } else if (arg === '--check') {
+      checkOnly = true;
     } else if (arg === '--help' || arg === '-h') {
-      console.log('Usage: node site/scripts/export-results-latex.mjs [--manifest <path>] [--output <path>]');
+      console.log('Usage: node site/scripts/export-results-latex.mjs [--manifest <path>] [--output <path>] [--check]');
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
 
-  return { manifestPath, outputPath };
+  return { manifestPath, outputPath, checkOnly };
 }
 
 function escapeLatexText(text) {
@@ -55,7 +58,35 @@ function escapeLatexText(text) {
     .replace(/≤/g, '$\\le$')
     .replace(/≠/g, '$\\ne$')
     .replace(/—/g, '---')
-    .replace(/–/g, '--');
+    .replace(/–/g, '--')
+    .replace(/’/g, "'")
+    .replace(/‘/g, '`');
+}
+
+function escapeLatexProse(text) {
+  const raw = String(text);
+  const leanPathRe = /\b[A-Za-z0-9_/-]+\.lean\b/g;
+  let result = '';
+  let lastIndex = 0;
+
+  for (const match of raw.matchAll(leanPathRe)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIndex) {
+      result += escapeLatexText(raw.slice(lastIndex, idx))
+        .replace(/\\_/g, '\\_\\allowbreak{}')
+        .replace(/\//g, '/\\allowbreak{}');
+    }
+    result += formatCodeTex(match[0]);
+    lastIndex = idx + match[0].length;
+  }
+
+  if (lastIndex < raw.length) {
+    result += escapeLatexText(raw.slice(lastIndex))
+      .replace(/\\_/g, '\\_\\allowbreak{}')
+      .replace(/\//g, '/\\allowbreak{}');
+  }
+
+  return result;
 }
 
 function formatCodeTex(raw) {
@@ -103,6 +134,7 @@ export function renderResultsNarrativeLatex({ groups, proofManifest, boundsManif
     '%% =================================================================',
     '\\section{Verified Results Narrative}',
     '\\label{sec:results_narrative}',
+    '\\begingroup\\emergencystretch=2em',
     '',
     'This section is compiled deterministically from the same structured',
     'narrative store (\\texttt{site/\\allowbreak{}src/\\allowbreak{}data/\\allowbreak{}results/})',
@@ -116,7 +148,7 @@ export function renderResultsNarrativeLatex({ groups, proofManifest, boundsManif
 
   for (const group of groups) {
     const groupTitle = escapeLatexText(interpolateBounds(group.title, boundsManifest, 'plain'));
-    const groupSummary = escapeLatexText(interpolateBounds(group.summary, boundsManifest, 'plain'));
+    const groupSummary = escapeLatexProse(interpolateBounds(group.summary, boundsManifest, 'plain'));
     lines.push(`\\subsection{${groupTitle}}`);
     lines.push(`\\label{subsec:narrative_${group.id.replace(/[^a-z0-9]+/gi, '_')}}`);
     lines.push('');
@@ -132,9 +164,9 @@ export function renderResultsNarrativeLatex({ groups, proofManifest, boundsManif
 
     for (const entry of group.entries) {
       const entryTitle = escapeLatexText(interpolateBounds(entry.title, boundsManifest, 'plain'));
-      const whatItSays = escapeLatexText(interpolateBounds(entry.whatItSays, boundsManifest, 'plain'));
-      const proofIntuition = escapeLatexText(interpolateBounds(entry.proofIntuition, boundsManifest, 'plain'));
-      const whyItMatters = escapeLatexText(interpolateBounds(entry.whyItMatters, boundsManifest, 'plain'));
+      const whatItSays = escapeLatexProse(interpolateBounds(entry.whatItSays, boundsManifest, 'plain'));
+      const proofIntuition = escapeLatexProse(interpolateBounds(entry.proofIntuition, boundsManifest, 'plain'));
+      const whyItMatters = escapeLatexProse(interpolateBounds(entry.whyItMatters, boundsManifest, 'plain'));
 
       lines.push(`\\paragraph{${entryTitle}.}`);
       lines.push(`\\textbf{What it says.} ${whatItSays}`);
@@ -175,11 +207,13 @@ export function renderResultsNarrativeLatex({ groups, proofManifest, boundsManif
     }
   }
 
+  lines.push('\\endgroup');
+
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
 async function main() {
-  const { manifestPath, outputPath } = parseArgs(process.argv.slice(2));
+  const { manifestPath, outputPath, checkOnly } = parseArgs(process.argv.slice(2));
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`Required manifest file not found: ${manifestPath}`);
   }
@@ -191,15 +225,16 @@ async function main() {
     throw new Error(`manifest.json at ${manifestPath} is missing required "bounds" object`);
   }
 
-  const { groups, interpolateBounds, resolveBoundValue } = await loadResultsNarrativeData(SITE_DIR);
+  const { groups, helperAllowlist, interpolateBounds, resolveBoundValue } = await loadResultsNarrativeData(SITE_DIR);
 
   const errors = [];
-  validateResultsNarrativeData({
+  const stats = validateResultsNarrativeData({
     groups,
     proofManifest,
     boundsManifest,
     interpolateBounds,
     resolveBoundValue,
+    helperAllowlist,
     fail: (msg) => errors.push(msg),
   });
 
@@ -218,9 +253,29 @@ async function main() {
     interpolateBounds,
   });
 
+  if (checkOnly) {
+    if (!fs.existsSync(outputPath)) {
+      console.error(`Results narrative LaTeX sync check failed: ${outputPath} does not exist.`);
+      process.exit(1);
+    }
+    const actual = fs.readFileSync(outputPath, 'utf-8');
+    if (actual !== tex) {
+      console.error(
+        `Results narrative LaTeX sync check failed: ${outputPath} is out of sync with site/src/data/results/ and ${manifestPath}. Regenerate via \`make results_narrative\`.`,
+      );
+      process.exit(1);
+    }
+    console.log(
+      `Results narrative LaTeX sync check passed (${groups.length} groups, ${stats.coveredModules} cited + ${stats.allowlistedModules} allowlisted Quasiperfect/*.lean modules).`,
+    );
+    return;
+  }
+
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, tex, 'utf-8');
-  console.log(`Exported verified results narrative LaTeX to ${outputPath} (${groups.length} groups).`);
+  console.log(
+    `Exported verified results narrative LaTeX to ${outputPath} (${groups.length} groups, ${stats.coveredModules} cited + ${stats.allowlistedModules} allowlisted Quasiperfect/*.lean modules).`,
+  );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {

@@ -18,6 +18,7 @@ export const GET: APIRoute = () => {
     },
     bounds: {
       omega_bounds: bounds.omega_bounds,
+      coprime_partition_omega_bounds: bounds.coprime_partition_omega_bounds,
       analytical_lower_bounds: bounds.analytical_lower_bounds,
       prime_factor_bounds: bounds.prime_factor_bounds,
       multiplicity_bounds: bounds.multiplicity_bounds,

@@ -419,16 +419,21 @@ private def testTypedMilestoneBounds : MetaM Unit := do
       (certs : Array VerifiedCertMilestone) : VerifiedBoundsBundle := {
     omegaPrasadSunitha := dummyNat, omegaDiv5Coprime3 := dummyNat,
     omegaHagis1982 := dummyNat, omegaNotDiv15 := dummyNat,
+    omegaCoprime21 := dummyNat, omegaCoprime105 := dummyNat,
+    omegaCoprime1155 := dummyNat, omegaCoprime15015 := dummyNat,
     lbUnconditional := { dummyNat with
       theoremName := `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional,
       moduleName := `Quasiperfect.AnalyticalLowerBound,
       value := 10 ^ 30 },
     lbDiv3 := dummyNat, lbCoprime3 := dummyNat, lbCoprime15 := dummyNat,
+    lbCoprime21 := dummyNat, lbCoprime105 := dummyNat,
+    lbCoprime1155 := dummyNat, lbCoprime15015 := dummyNat,
     lpfN := dummyNat, secondLpfN := dummyNat, lpfProduct := dummyNat,
     thirdLpfN := dummyNat, lpfTripleProduct := dummyNat, lpfSigma := dummySigma,
     bigOmegaN := dummyBranched, bigOmegaTwoNPlusOne := dummyBranched,
     tauN := dummyBranched, upperByOmega := dummyRef,
     upperOfOmegaLe := dummyRef, finiteOfOmegaLe := dummyRef,
+    omegaUpperK7Digits := 4933, omegaUpperK8Digits := 19729,
     optionalBound10Cert := optCert, discoveredCertMilestones := certs
   }
   let certM : VerifiedCertMilestone := {

@@ -18,6 +18,7 @@ open Lean
 
 def excludedLiteralBoundSections : Array String := #[
   "verified_bounds",
+  "coprime_partition_omega_bounds",
   "analytical_lower_bounds",
   "prime_factor_bounds",
   "multiplicity_bounds",
