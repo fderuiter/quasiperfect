@@ -107,7 +107,7 @@ lemma qpn_exp_ne_of_cattaneo {N p e q : ℕ} (h_qpn : IsQuasiperfect N)
   obtain ⟨k, rfl⟩ := he
   have hexact : ExactValuation p (2 * k) N := by
     rw [← h_eq]; exact qpn_exact_val h_qpn hp
-  exact rust_sieve_soundness h_qpn (Nat.prime_of_mem_primeFactors hp) hq hq_odd hmod hdvd hexact
+  exact sieve_soundness h_qpn (Nat.prime_of_mem_primeFactors hp) hq hq_odd hmod hdvd hexact
 
 lemma qpn_exp_ne_of_coprime {N p e q : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (hq : q ∈ N.primeFactors) (he : 2 ∣ e)

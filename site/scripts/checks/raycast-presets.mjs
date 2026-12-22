@@ -35,7 +35,7 @@ function extractRaycastPrefixPresets(sourceFile) {
 
 /**
  * Validate RaycastPocklingtonIsland prefix presets (mod-8 admissibility + coprime invertibility)
- * and verify factorization.rs / TCB.md symbol and section citations against repository sources when available.
+ * and verify WitnessCore.lean / TCB.md symbol and section citations against repository sources when available.
  */
 export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigintMath, fail }) {
   const raycastIslandPath = path.join(siteDir, 'src', 'components', 'islands', 'RaycastPocklingtonIsland.tsx');
@@ -109,7 +109,7 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
     fail('RaycastPocklingtonIsland.tsx must surface congruence.gcdTwoNLSigma in non-invertible fallback strings');
   }
 
-  const hardcodedLineCitationPattern = /\b(?:factorization\.rs|TCB\.md):L\d+(?:-L\d+)?\b/g;
+  const hardcodedLineCitationPattern = /\b(?:WitnessCore\.lean|TCB\.md):L\d+(?:-L\d+)?\b/g;
   for (const match of new Set([...raycastIslandSrc.matchAll(hardcodedLineCitationPattern)].map((m) => m[0]))) {
     fail(
       `RaycastPocklingtonIsland.tsx contains hardcoded line citation "${match}" (use symbol or section citations instead)`,
@@ -122,10 +122,10 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
   }
 
   const requiredCitations = [
-    'verified_is_prime',
-    'generate_and_verify_pocklington',
-    'factorization.rs',
-    'TCB.md §3',
+    'checkPrimalityCert',
+    'checkCompositenessWitness',
+    'WitnessCore.lean',
+    'TCB.md §2',
     'checkPrimalityCert_sound',
     'checkCompositenessWitness_sound',
   ];
@@ -138,7 +138,7 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
     }
   }
 
-  const supersededPhrases = ['No unverified 12-base assumption in TCB'];
+  const supersededPhrases = ['No unverified 12-base assumption in TCB', 'factorization.rs'];
   for (const phrase of supersededPhrases) {
     if (raycastIslandSrc.includes(phrase)) {
       fail(`RaycastPocklingtonIsland.tsx contains superseded TCB phrase "${phrase}"`);

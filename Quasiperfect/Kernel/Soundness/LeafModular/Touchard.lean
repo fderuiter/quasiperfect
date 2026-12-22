@@ -67,7 +67,7 @@ theorem checkLeaf_sieveMod8_sound {p e q : Nat} {qCert : Option PrimalityCert} {
   have hq_dvd : q ∣ sigma (p' ^ (2 * e')) := by
     rw [← sigmaPrimePow_eq_sigma hp_prime (2 * e')]
     exact Nat.dvd_of_mod_eq_zero hdiv_mod
-  exact rust_sieve_soundness h_qpn hp_prime hq_prime hq_ne2 hq_mod hq_dvd hexact
+  exact sieve_soundness h_qpn hp_prime hq_prime hq_ne2 hq_mod hq_dvd hexact
 
 
 /-- Soundness of the `sieveMod3` leaf rule. -/
@@ -97,7 +97,7 @@ theorem checkLeaf_sieveMod3_sound {p e : Nat} {ctx : BranchCtx} {bound N : Nat}
   have hbad : sigma (p' ^ (2 * e')) % 3 = 0 := by
     rw [← sigmaPrimePow_eq_sigma hp_prime (2 * e')]
     exact hmod3
-  exact rust_sieve_soundness_mod_3 h_qpn hN_mod3 hp_prime hbad hexact
+  exact sieve_soundness_mod_3 h_qpn hN_mod3 hp_prime hbad hexact
 
 
 /-- Soundness of the `sieveMod5` leaf rule. -/
@@ -118,7 +118,7 @@ theorem checkLeaf_sieveMod5_sound {p e : Nat} {ctx : BranchCtx} {bound N : Nat}
   have hbad : sigma (p' ^ (2 * e')) % 5 = 0 := by
     rw [← sigmaPrimePow_eq_sigma hp_prime (2 * e')]
     exact hmod5
-  exact rust_sieve_soundness_mod_5 h_qpn hp_prime hbad hexact
+  exact sieve_soundness_mod_5 h_qpn hp_prime hbad hexact
 
 
 /-- Soundness of the `touchardMod24` leaf rule. -/

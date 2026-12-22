@@ -16,12 +16,10 @@ class IsolatedWorkspace:
 
     root: Path
     project_dir: Path
-    cargo_target_dir: Path
 
     def env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
-        """Return an environment dict configured with an isolated CARGO_TARGET_DIR."""
+        """Return a copy of the process environment merged with optional overrides."""
         env = os.environ.copy()
-        env["CARGO_TARGET_DIR"] = str(self.cargo_target_dir)
         if extra:
             env.update(extra)
         return env
@@ -49,7 +47,7 @@ def _copy_tree_writable(src: Path, dst: Path, ignore_names: set[str]) -> None:
 
 
 def create_isolated_workspace(tmp_path: Path) -> IsolatedWorkspace:
-    """Build an isolated workspace copy under tmp_path with an isolated CARGO_TARGET_DIR."""
+    """Build an isolated workspace copy under tmp_path."""
     real_project_dir = Path(__file__).resolve().parent.parent
     real_monorepo_root = real_project_dir.parent
 
@@ -82,8 +80,8 @@ def create_isolated_workspace(tmp_path: Path) -> IsolatedWorkspace:
             _copy_writable_file(item, ws_project / item.name)
 
     # Copy mutable source/script directories
-    common_ignore = {"__pycache__", ".pytest_cache", ".mypy_cache", "target", ".git"}
-    for subdir in ("scripts", "rust-engine", "verification-lib", "paper"):
+    common_ignore = {"__pycache__", ".pytest_cache", ".mypy_cache", ".git"}
+    for subdir in ("scripts", "paper"):
         src_sub = real_project_dir / subdir
         if src_sub.is_dir():
             _copy_tree_writable(src_sub, ws_project / subdir, common_ignore)
@@ -112,13 +110,9 @@ def create_isolated_workspace(tmp_path: Path) -> IsolatedWorkspace:
         if src_ro.is_dir():
             os.symlink(src_ro, ws_project / ro_dir)
 
-    cargo_target_dir = tmp_path / "cargo-target"
-    cargo_target_dir.mkdir(parents=True, exist_ok=True)
-
     return IsolatedWorkspace(
         root=ws_root,
         project_dir=ws_project,
-        cargo_target_dir=cargo_target_dir,
     )
 
 

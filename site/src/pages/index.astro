@@ -72,7 +72,7 @@ const keyClaims = [
   {
     claim: 'Pure-kernel 7-prime reflective verifier (Div3Omega8)',
     statement:
-      'Kernel-verified soundness for sharded 3-divisible 7-prime refutation trees (3 | N, omega(N) = 7); certificates emitted by the untrusted Rust generator remain outside the TCB.',
+      'Kernel-verified soundness for sharded 3-divisible 7-prime refutation trees (3 | N, omega(N) = 7); certificates emitted by any external generator remain outside the TCB.',
     theorem: 'UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound',
   },
 ];
@@ -83,7 +83,7 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
 
 <BaseLayout
   title="Overview"
-  description="Unified Algebraic-Lattice Bipartition Framework (UALBF): formally verified Lean 4 theorems and search methodology for the quasiperfect number problem."
+  description="Unified Algebraic-Lattice Bipartition Framework (UALBF): formally verified Lean 4 theorems and pure-kernel certificate verification for the quasiperfect number problem."
   currentPath="/"
 >
   <section class="hero" aria-labelledby="hero-heading">
@@ -92,8 +92,8 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
     <p class="lead">
       A <strong>quasiperfect number</strong> is a positive integer <MathFormula tex="N" /> whose sum of divisors satisfies
       <MathFormula tex={String.raw`\sigma(N) = 2N + 1`} />. No quasiperfect number has ever been found, nor has their non-existence been
-      proved for all <MathFormula tex="N" />. UALBF pairs machine-checked Lean 4 proofs with a prototype Rust bipartition
-      search engine.
+      proved for all <MathFormula tex="N" />. UALBF combines machine-checked Lean 4 proofs with pure-kernel proof-tree
+      certificate verifiers.
     </p>
     <MathFormula tex={String.raw`\sigma(N) = 2N + 1, \quad N = m^2 \text{ odd}, \quad \forall q \mid \sigma(N)\ (q \text{ odd prime}) \implies q \equiv 1, 3 \pmod{8}`} display={true} label="Quasiperfect defining equation and Cattaneo-Legendre conditions" />
 
@@ -114,7 +114,7 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
       </div>
       <div class="metric-card">
         <div class="metric-value">{conjecturalCount}</div>
-        <div class="metric-label">Conjectural theorems ({bounds.conjectural_bounds.conjecture_name}, disabled in engine)</div>
+        <div class="metric-label">Conjectural theorems ({bounds.conjectural_bounds.conjecture_name}, isolated outside TCB)</div>
       </div>
       <div class="metric-card">
         <div class="metric-value">{proofFileCount}</div>
@@ -156,8 +156,8 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
       <article class="card">
         <h3><a href={withBase('/proofs/')}>Lean 4 Proof Registry &amp; <code>checkCert</code> TCB Map</a></h3>
         <p>
-          Interactive 4-layer Lean 4 architecture &amp; TCB boundary map (Proof-Tree <code>checkCert</code> vs. Legacy
-          FFI mode) plus the complete table of {proofs.theorems.length} manifest-tracked theorems.
+          Interactive 4-layer Lean 4 architecture &amp; pure-kernel TCB boundary map plus the complete table of{' '}
+          {proofs.theorems.length} manifest-tracked theorems.
         </p>
       </article>
       <article class="card">
@@ -165,7 +165,7 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
         <p>
           Authoritative bounds from <code>bounds_manifest.json</code>—omega bounds, Euler ceiling ({eulerRatio}),
           CRT mod {bounds.crt_obstruction.modulus_product}, Touchard mod {bounds.touchard_mod_24.modulus}—alongside
-          prototype engine scope disclosures.
+          bounded search scope disclosures.
         </p>
       </article>
     </div>
@@ -175,7 +175,7 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
     <h2 id="verified-claims-heading">Verified Mathematical Claims Traceable to Lean 4</h2>
     <p>
       Every mathematical claim below traces directly to a machine-checked entry in <code>ualbf-project/proof_manifest.json</code>.
-      Historical external bounds ({milestoneReferences}) are cited for context and are distinct from the UALBF prototype engine.
+      Historical external bounds ({milestoneReferences}) are cited for context and are distinct from uncertified bounded search targets.
     </p>
 
     <div class="table-wrap" tabindex="0">

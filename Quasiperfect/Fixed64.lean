@@ -5,7 +5,7 @@ namespace UALBF.Fixed64
 
 /-- 64.64 fixed-point arithmetic scaling function.
     Given a bound and a prime p, calculates `ceil(bound * (p / (p - 1)))`.
-    This uses exact integer arithmetic matching Rust's `(bound * p + p - 2) / (p - 1)`. -/
+    Uses exact integer ceiling arithmetic `(bound * p + p - 2) / (p - 1)`. -/
 def scaleBoundCeil (bound : Nat) (p : Nat) : Nat :=
   if p <= 1 then bound
   else (bound * p + p - 2) / (p - 1)
@@ -33,7 +33,7 @@ theorem scaleBoundCeil_conservative (bound p : Nat) (hp : p > 1) :
   rw [h_goal_rw]
   omega
 
-/-- Computes the Rust-equivalent static suffix bound using 64.64 fixed point math.
+/-- Computes the static suffix bound using 64.64 fixed-point arithmetic.
     Uses the static manifest definitions to avoid complex dynamic prime generation. -/
 def getStaticSuffixBound (k : UInt32) : Nat :=
   if h : k.toNat < UALBF.Manifest.STATIC_SUFFIX_BOUNDS.size then
@@ -53,8 +53,7 @@ def getStaticSuffixBoundFrom (offset k : UInt32) : Nat :=
   else
     getStaticSuffixBound k
 
-/-- Q64.64 fixed-point upper bound on `1 + 1 / max(max_p, 2)`, matching
-    `SearchBackbone::new` in `rust-engine/src/backbone.rs`:
+/-- Q64.64 fixed-point upper bound on `1 + 1 / max(max_p, 2)`:
     `2^64 + ceil(2^64 / max(max_p, 2))`. -/
 def omittedTailMultiplierFP (max_p : Nat) : Nat :=
   let p_sieve := max max_p 2
@@ -83,8 +82,7 @@ theorem omittedTailMultiplierFP_conservative (max_p : Nat) :
   change 2 ^ 64 * (p + 1) ≤ p * (2 ^ 64 + Q)
   omega
 
-/-- Q64.64 ceiling multiplication `ceil((a * b) / 2^64)`, matching the inner loop
-    step of `compute_pure_tail_best_achievable_fp` in `lean_callbacks.rs`. -/
+/-- Q64.64 ceiling multiplication `ceil((a * b) / 2^64)`. -/
 def mulFP64Ceil (a b : Nat) : Nat :=
   (a * b + (2 ^ 64 - 1)) / 2 ^ 64
 
@@ -111,8 +109,7 @@ def omittedTailBoundFP (max_p : Nat) : Nat → Nat
   | 0 => 2 ^ 64
   | k + 1 => mulFP64Ceil (omittedTailBoundFP max_p k) (omittedTailMultiplierFP max_p)
 
-/-- Saturated Q64.64 fixed-point upper bound matching `compute_pure_tail_best_achievable_fp`
-    in `rust-engine/src/dfs_tree/lean_callbacks.rs`, clamping at `u128::MAX = 2^128 - 1`. -/
+/-- Saturated Q64.64 fixed-point upper bound clamping at `2^128 - 1`. -/
 def omittedTailBoundFPSat (max_p k : Nat) : Nat :=
   min (omittedTailBoundFP max_p k) (2 ^ 128 - 1)
 

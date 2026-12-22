@@ -20,12 +20,12 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
 
 <BaseLayout
   title="Bounds & Search Status"
-  description="Manifest-driven verified bounds from ualbf-project/bounds_manifest.json alongside prototype Rust search scope disclosures."
+  description="Manifest-driven verified bounds from manifest.json alongside bounded search scope disclosures."
   currentPath="/bounds/"
 >
   <section class="hero" aria-labelledby="bounds-heading">
-    <p class="eyebrow">Authoritative Bounds &amp; Engine Scope</p>
-    <h1 id="bounds-heading">Verified Bounds &amp; Prototype Search Status</h1>
+    <p class="eyebrow">Authoritative Bounds &amp; Search Scope</p>
+    <h1 id="bounds-heading">Verified Bounds &amp; Search Status</h1>
     <p class="lead">
       Every numerical constant below is ingested directly from <code>ualbf-project/bounds_manifest.json</code> (SHA-256:{' '}
       <span class="hash">{proofs.bounds_manifest_hash.slice(0, 16)}…</span>).
@@ -116,7 +116,7 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
             <td><code>crt_obstruction</code></td>
             <td>Moduli <code>[{bounds.crt_obstruction.moduli.join(', ')}]</code>, product <code>{bounds.crt_obstruction.modulus_product}</code></td>
             <td><span class="pill pill-proven">{bounds.crt_obstruction.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
-            <td>Combined CRT modular obstruction checked via Lean FFI bridge.</td>
+            <td>Combined CRT modular obstruction formally verified in Lean 4.</td>
           </tr>
           <tr>
             <td><code>touchard_mod_24</code></td>
@@ -236,9 +236,9 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
   </section>
 
   <section aria-labelledby="engine-config-heading">
-    <h2 id="engine-config-heading">Prototype Search Engine Configuration (Not a Proven Lower Bound)</h2>
+    <h2 id="engine-config-heading">Search Configuration Parameters (Not a Proven Lower Bound)</h2>
     <p>
-      The parameters below configure the Rust prototype search engine in <code>bounds_manifest.json</code>. They define
+      The parameters below configure bounded search targets in <code>manifest.json</code>. They define
       engineering search targets and resource thresholds only; they do <strong>not</strong> constitute a proved lower
       bound on quasiperfect numbers.
     </p>

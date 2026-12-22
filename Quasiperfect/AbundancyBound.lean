@@ -2641,8 +2641,8 @@ theorem qpn_abundancy_gt_two {N : ℕ} (h : IsQuasiperfect N) :
   linarith
 
 /-- The formal 2.0 soundness bound: if a candidate's abundancy index is ≤ 2.0,
-    it cannot be a quasiperfect number. This justifies the starvation and
-    overflow heuristics used in the Rust search engine. -/
+    it cannot be a quasiperfect number. This justifies starvation and
+    overflow pruning rules. -/
 theorem abundancy_le_two_not_qpn {N : ℕ} (h : abundancy_index N ≤ 2) :
     ¬ IsQuasiperfect N := by
   intro h_qpn
@@ -2664,13 +2664,13 @@ private theorem abundancy_starvation_of_bound (b : UALBF.Bipartition) (B : ℚ)
   nlinarith
 
 /--
-Conditional pruning lemma. If `static_suffix_bound k` really bounds the abundancy of the
+Conditional pruning lemma. If `static_suffix_bound k` bounds the abundancy of the
 suffix `N_R` (`h_suffix_bound`) and the prefix abundancy times that bound is at most 2,
 then `N` cannot reach abundancy above 2.
 
-Not proven: that the bound the Rust engine uses for `static_suffix_bound k` actually
-satisfies `h_suffix_bound` for every suffix it skips. That invariant is assumed, not
-verified, so a prune justified by this lemma is only as sound as the Rust bound.
+Note: this lemma takes `h_suffix_bound` as an explicit hypothesis; see
+`abundancy_starvation_unconditional` for the unconditional version discharging it via
+`static_suffix_bound_sound`.
 -/
 @[ualbf_core_theorem]
 theorem abundancy_starvation (b : UALBF.Bipartition) (k : ℕ)
@@ -2908,8 +2908,8 @@ private lemma abundancy_index_ge_one {N : ℕ} (hN : N > 0) :
   exact_mod_cast h_le
 
 /-- Unconditional omitted-tail starvation pruning theorem directly justifying the
-    Q64.64 fixed-point bound `compute_pure_tail_best_achievable_fp` in
-    `rust-engine/src/dfs_tree/lean_callbacks.rs` (including the `u128::MAX` saturation path). -/
+    saturated Q64.64 fixed-point bound `UALBF.Fixed64.omittedTailBoundFPSat`
+    (including the `2^128 - 1` saturation path). -/
 @[ualbf_core_theorem]
 theorem abundancy_starvation_omitted_tail_unconditional (b : UALBF.Bipartition)
     (max_p k : ℕ)

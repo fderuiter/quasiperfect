@@ -4,40 +4,40 @@
 \section{Conclusion and Future Work}
 \label{sec:conclusion}
 
-The Unified Algebraic-Lattice Bipartition Framework (UALBF) combines a
-Lean~4 library of results about quasiperfect numbers with a prototype
-Rust search engine.  The Lean library verifies that a QPN is an odd
-perfect square~\cite{cattaneo1951}, the modulo-8 obstruction on primes
-dividing $\sigma(N)$, the Prasad--Sunitha bound~\cite{prasad_sunitha},
+The Unified Algebraic-Lattice Bipartition Framework (UALBF) pairs a
+Lean~4 library of structural theorems about quasiperfect numbers with
+pure-kernel sharded certificate verifiers.  The Lean library verifies that
+a QPN is an odd perfect square~\cite{cattaneo1951}, the modulo-8 obstruction
+on primes dividing $\sigma(N)$, the Prasad--Sunitha bound~\cite{prasad_sunitha},
 the partitioned totient-ratio bounds ($N/\varphi(N) < \ManifestEulerCeilingRatio$ for $3 \nmid N$ and $N/\varphi(N) < \ManifestEulerCeilingDivThreeRatio$ unconditionally), the cyclotomic
 and Zsigmondy lemmas, and the multiplicativity of~$\sigma$ over a
 prefix--suffix bipartition.  Each of these is a standalone lemma that
-can justify a particular pruning step.
+justifies a pruning step inside our kernel-checked certificate verifiers.
 
-The search engine is not a proof.  Its Phase~1 prefix table is
+Outside kernel-checked proof-tree certificates, bounded exploratory search
+runs do not constitute a proof.  Their Phase~1 prefix table is
 configured in \ManifestSieveLimitMode\ mode with an effective prime
 limit of \ManifestEffectiveSieveLimit\ (derived from prefix stop
-threshold \ManifestPrefixStopThreshold), several of its pruning bounds
-only account for components in its finite list, and its exact
-ray-casting stage did not run (\cref{subsec:bounds_achieved}).  No theorem states that the search
-as a whole is complete, and we claim no lower bound on quasiperfect
-numbers; the strongest bound we are aware of is
+threshold \ManifestPrefixStopThreshold), several pruning bounds
+only account for components in a finite list, and the exact
+ray-casting stage has not been run to completion (\cref{subsec:bounds_achieved}).
+Beyond our kernel-verified theorems and certificates, we claim no new
+lower bound on quasiperfect numbers; the strongest bound we are aware of is
 $N > 10^{45}$~\cite{alekseyev2026}.
 As detailed in \cref{app:tcb} and \cref{app:verification}, the
-Lean-to-Rust FFI boundary is also unverified and forms part of the
-Trusted Computing Base.
+Trusted Computing Base consists strictly of Lean~4 and Mathlib4.
 
 Future work will focus on the following:
 
 \begin{enumerate}
-  \item \textbf{Soundness of the Search:}
+  \item \textbf{Scaling Pure-Kernel Certificates:}
     Generating and independently verifying sharded proof-tree
     certificate bundles under
     \texttt{checkShardedCert\_\allowbreak{}sound} for the staged
     milestones ($10^{\VerifiedMilestoneOneLog}$:
     \VerifiedMilestoneOneStatus; $10^{\VerifiedMilestoneTwoLog}$:
-    \VerifiedMilestoneTwoStatus), while keeping unverified heuristic
-    pruning rules excluded from the prototype search engine.
+    \VerifiedMilestoneTwoStatus), while keeping all unverified heuristic
+    pruning rules strictly excluded.
 
   \item \textbf{Deep Formalisation of Divisibility Chains:}
     While \texttt{QPN/\allowbreak{}ValuationObstruction.\allowbreak{}lean} now
@@ -52,15 +52,15 @@ Future work will focus on the following:
     divisibility chains and integrate them directly into sharded
     proof-tree certificates.
 
-  \item \textbf{Distributed Scaling:}
-    Expanding the Rust engine's architecture to a distributed cluster,
-    allowing distinct algebraic ``cubes'' to be assigned dynamically
-    across hundreds of nodes.
+  \item \textbf{Distributed Certificate Generation:}
+    Distributing untrusted shard generation across multiple machines
+    so distinct algebraic subproblems can be emitted in parallel and
+    independently verified inside the Lean~4 kernel.
 
   \item \textbf{Enhanced Lattice Pruning:}
     Augmenting the sieving with tighter tolerance analysis to prune starvation branches at
     shallower depths.
 \end{enumerate}
 
-Only after these gaps are closed could a run of the engine support a
-claim about the non-existence of quasiperfect numbers in a range.
+Only certificate bundles verified directly inside the Lean~4 kernel support
+formal claims about the non-existence of quasiperfect numbers in a range.

@@ -2,7 +2,6 @@
 * text=auto
 
 # Improve hunk header and 3-way merge context boundaries for recurring hotspots
-*.rs diff=rust
 *.py diff=python
 *.md diff=markdown
 *.tex diff=tex

@@ -67,7 +67,7 @@ A **quasiperfect number** (QPN) is a positive integer $N$ satisfying $\sigma(N) 
         <img alt="Verified bounds and sharded certificate status synced from bounds_manifest.json" src="docs/assets/bento-bounds-light.png" width="100%">
       </picture>
       <h3>Sharded Proof-Tree &amp; Omega Certificates</h3>
-      <p>Pure-kernel sharded Lean 4 certificate modules in <code>QuasiperfectCerts/</code> (such as <code>QuasiperfectCerts/Bound10Cert.lean</code>) and omega-bound verifiers in <code>Quasiperfect/Kernel/</code> are checked directly by the Lean 4 kernel with zero Mathlib overhead in shard leaves and zero C-FFI bridging.</p>
+      <p>Pure-kernel sharded Lean 4 certificate modules in <code>QuasiperfectCerts/</code> (such as <code>QuasiperfectCerts/Bound10Cert.lean</code>) and omega-bound verifiers in <code>Quasiperfect/Kernel/</code> are checked directly by the Lean 4 kernel with zero Mathlib overhead in shard leaves.</p>
     </td>
   </tr>
   <tr>
@@ -192,7 +192,7 @@ lake exe cert-emitter
 
 ## Architecture
 
-UALBF keeps the mathematical Trusted Computing Base (TCB) strictly inside **Lean 4** and **Mathlib4**. All legacy Rust search engine, FFI bridge, and standalone validator layers have been retired. Pure-kernel certificate checkers (`checkCert_sound` and `checkShardedCert_sound`) verify proof-tree modules directly inside the Lean 4 kernel, while `lake exe export-manifest` exports verified theorem metadata directly from the compiled Lean environment.
+UALBF keeps the mathematical Trusted Computing Base (TCB) strictly inside **Lean 4** and **Mathlib4**. Pure-kernel certificate checkers (`checkCert_sound` and `checkShardedCert_sound`) verify proof-tree modules directly inside the Lean 4 kernel, while `lake exe export-manifest` exports verified theorem metadata directly from the compiled Lean environment. *(Historical note: an early prototype explored an external Rust search engine, which we retired in favor of the pure-Lean kernel verification architecture used today.)*
 
 <p align="center">
   <picture>
@@ -223,7 +223,7 @@ All numerical bounds below are synchronized with `ualbf-project/bounds_manifest.
 | Coprime-3 factor bound | $\omega(N) \ge 10$ when $\gcd(N, 3) = 1$ | Proven in Lean 4 by pure-kernel reduction (`Quasiperfect/Coprime3Omega10Cert.lean`) |
 | Hagis-Cohen factor bound | $\omega(N) \ge 7$ unconditionally for all QPNs | Proven in Lean 4 (`qpn_hagis1982_omega_bound`) |
 | Overflow safety threshold | 2000001 / 1000000 | Synced in `bounds_manifest.json` |
-| **Search toward 10⁴⁶** | Target window $10^{37} < N < 10^{46}$ (dynamic sieve_limit = 0 and max_exponent = 0) | Prototype target in `bounds_manifest.json`, no lower bound claimed |
+| **Search toward 10⁴⁶** | Target window $10^{37} < N < 10^{46}$ (dynamic sieve_limit = 0 and max_exponent = 0) | Search target in `bounds_manifest.json`, no lower bound claimed |
 
 ### Historical Context and Literature
 
@@ -237,7 +237,7 @@ All numerical bounds below are synchronized with `ualbf-project/bounds_manifest.
 ## Governance and Contributing
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): Development setup, pre-commit hooks, manifest rules, and pull request checklist.
-- [SECURITY.md](SECURITY.md): Private reporting process for soundness bugs, certificate verification flaws, and FFI issues.
+- [SECURITY.md](SECURITY.md): Private reporting process for soundness bugs and certificate verification flaws.
 - [LICENSE](LICENSE): MIT License terms.
 
 ---

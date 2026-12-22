@@ -287,7 +287,7 @@ MILESTONE_THEOREMS: tuple[str, ...] = (
     "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19",
     "UALBF.QPN.Div3Omega8.checkSkeletonNode_sound",
     "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound",
-    "UALBF.QPN.SieveSoundness.rust_sieve_soundness",
+    "UALBF.QPN.SieveSoundness.sieve_soundness",
     "UALBF.QPN.Bipartition.no_solution_no_qpn",
     "UALBF.Certificate.Soundness.checkShardedCert_sound",
     "UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound",

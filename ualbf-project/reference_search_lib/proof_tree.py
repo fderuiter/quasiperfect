@@ -29,7 +29,7 @@ from reference_search_lib.factorization import (
 # (matching `UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND`).
 PRASAD_SUNITHA_PROOF_BOUND: int = 15
 
-# Default suffix threshold matching `ualbf-project/rust-engine/src/dfs_tree.rs`.
+# Default suffix threshold for bipartition handoff.
 DEFAULT_BIPARTITION_THRESHOLD: int = 64
 
 

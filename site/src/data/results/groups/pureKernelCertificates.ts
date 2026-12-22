@@ -16,7 +16,7 @@ export const pureKernelCertificatesGroup: NarrativeGroup = {
       proofIntuition:
         'Each leaf of a certificate tree must justify pruning via a formally proven mathematical obstruction (abundancy overflow, starvation, mod-8 infeasibility, or prime-power exhaustion). Structural induction over the tree lifts local leaf soundness to global non-existence up to B.',
       whyItMatters:
-        'Any bug in an untrusted Rust search engine or certificate emitter can only cause verification to fail; it can never forge a false theorem, keeping the Trusted Computing Base strictly inside Lean 4.',
+        'Any bug in an untrusted search generator or certificate emitter can only cause verification to fail; it can never forge a false theorem, keeping the Trusted Computing Base strictly inside Lean 4.',
       mathTex: String.raw`\operatorname{checkShardedCert}(\text{root}, B) = \mathrm{true} \implies \forall N \le B,\; \neg \operatorname{IsQuasiperfect}(N)`,
       mathLabel: 'Soundness of sharded proof-tree certificate verification',
       theorems: ['UALBF.Certificate.Soundness.checkCert_sound', 'UALBF.Certificate.Soundness.checkShardedCert_sound'],

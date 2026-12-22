@@ -23,6 +23,6 @@ Open work is tracked in [GitHub issues](https://github.com/fderuiter/quasiperfec
 
 ## Direction
 
-All legacy Rust search engine, C-FFI bridge, and standalone external validator components have been retired so that Lean 4 and Mathlib4 form the sole mathematical Trusted Computing Base. Proof-tree certificates are verified directly inside the Lean 4 kernel (`Quasiperfect/Kernel/` and `QuasiperfectCerts/`), while `make reference-proof-tree` runs the non-TCB pure-Python reference search for small bounds and `lake exe export-manifest --output manifest.json` exports build-time theorem metadata for the LaTeX paper and Astro research site. Scaling pure-kernel sharded certificates to larger bounds continues to be tracked in GitHub issues.
+Lean 4 and Mathlib4 form the sole mathematical Trusted Computing Base. Proof-tree certificates are verified directly inside the Lean 4 kernel (`Quasiperfect/Kernel/` and `QuasiperfectCerts/`), while `make reference-proof-tree` runs the non-TCB pure-Python reference search for small bounds and `lake exe export-manifest --output manifest.json` exports build-time theorem metadata for the LaTeX paper and Astro research site. Scaling pure-kernel sharded certificates to larger bounds continues to be tracked in GitHub issues.
 
 The April 2026 remediation checklist that used to live in this file is complete. It remains in the git history.

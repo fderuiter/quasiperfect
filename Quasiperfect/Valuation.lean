@@ -223,7 +223,7 @@ lemma qpn_exp_mod3_rule {N p : ℕ} (h_qpn : IsQuasiperfect N)
   have hbad : sigma (p ^ (2 * k)) % 3 = 0 := by
     rw [sigma_pp_mod_3_of_mod_1 hprime hmod, ← hk]
     exact h0
-  exact rust_sieve_soundness_mod_3 h_qpn hmod3 hprime hbad hexact
+  exact sieve_soundness_mod_3 h_qpn hmod3 hprime hbad hexact
 
 /-- Cattaneo (1951) & Hagis–Cohen (1982): if `3 ∣ N` and `p ∣ N` with
     `p ≡ 3 (mod 8)`, `p ≡ 5 (mod 8)`, or `p ≡ 1 (mod 3)`, then `v_p(N) ≥ 4`. -/
@@ -365,7 +365,7 @@ lemma qpn_not_exact_val_of_prime_dvd_sigma {N p e q : ℕ}
   have hexact : ExactValuation p (2 * e) N := by
     rw [← hval]
     exact qpn_exact_val h_qpn hp
-  exact rust_sieve_soundness h_qpn hp_prime hq hq_ne_two hq_bad hq_dvd hexact
+  exact sieve_soundness h_qpn hp_prime hq hq_ne_two hq_bad hq_dvd hexact
 
 /-- Cyclotomic valuation-exclusion helper: a single prime witness `q ≡ 5` or `7 (mod 8)`
     dividing `Φ_d(p) = ∑_{i < d} p^i` for a prime `d ∣ (2e + 1)` rules out `v_p(N) = 2e`. -/

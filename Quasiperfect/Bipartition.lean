@@ -67,7 +67,7 @@ theorem prefix_sigma_coprime (b : UALBF.Bipartition) (h_qpn : IsQuasiperfect b.N
 
 /--
   AMBS Value Constraint.
-  This proves the exact target modulo equation used in the Rust raycast.
+  This proves the exact target modulo equation used in suffix ray-casting.
   Note: This requires the QPN hypothesis, supplied separately from the bipartition.
 -/
 @[ualbf_core_theorem]

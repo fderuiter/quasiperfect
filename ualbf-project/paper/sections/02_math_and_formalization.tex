@@ -390,7 +390,7 @@ so $\sigma(p^{2e}) \mid \sigma(N)$.
 \end{proof}
 
 Chaining \cref{lem:exact-val} with \cref{thm:mod8} yields the main soundness
-guarantee for the Rust engine's sieve:
+guarantee for the valuation sieve:
 
 \begin{theorem}[Sieve Soundness]\label{thm:sieve-sound}
 Let $N$ be a quasiperfect number, $p$ a prime, and $e \ge 0$.
@@ -406,11 +406,11 @@ Since $q$ is an odd prime and $N$ is a QPN, \cref{thm:mod8} forces
 $q \equiv 1$ or $3 \pmod{8}$, contradicting $q \equiv 5$ or $7$.
 \end{proof}
 
-\cref{thm:sieve-sound} is the formal certificate that the Rust engine's
+\cref{thm:sieve-sound} is the formal certificate that the
 $\mathcal{O}(1)$ prime-factor check on $\sigma(p^{2e})$ never discards a
 legitimate QPN candidate.  It justifies the aggressive pruning that makes
-the exhaustive search computationally tractable.  In the Lean formalisation,
-this is \texttt{rust\_\allowbreak{}sieve\_\allowbreak{}soundness} in
+exhaustive refutation trees tractable.  In the Lean formalisation,
+this is \texttt{sieve\_\allowbreak{}soundness} in
 \texttt{Quasiperfect/\allowbreak{}SieveSoundness.\allowbreak{}lean}.
 
 
@@ -492,14 +492,11 @@ $\omega(N) \ge 7$ to $\omega(N) \ge 16$ demonstrates how structural
 traps cascade: the absence of just two primes ($3$ and~$5$) forces the
 required dimensionality of the factorisation to more than double.
 
-When the Rust engine's DFS branch constructs a prefix disjoint from
-$\{3, 5\}$, the lock-free orchestrator registers this absence and
-dynamically elevates the required prime count floor to~\TelemetryPrasadSunithaBound.  The engine
-instantly prunes any sequence allocating fewer than \TelemetryPrasadSunithaBound\ prime slots,
-circumventing potentially trillions of useless topological
-sub-enumerations where the target abundance
-$\sigma(N_L)/N_L \ge 2.0$ would ultimately be unreachable.
-In our Lean codebase this is
+When a branch constructs a prefix disjoint from $\{3, 5\}$, the minimum
+required prime count floor elevates automatically to~\TelemetryPrasadSunithaBound,
+pruning any branch allocating fewer than \TelemetryPrasadSunithaBound\ prime slots
+where the target abundance $\sigma(N_L)/N_L \ge 2.0$ would ultimately be
+unreachable.  In our Lean codebase this is
 \texttt{qpn\_\allowbreak{}coprime\_\allowbreak{}15\_\allowbreak{}omega\_\allowbreak{}bound}
 in \texttt{QPN/\allowbreak{}PrasadSunitha.\allowbreak{}lean}.
 
@@ -903,8 +900,8 @@ $\prod \frac{1}{1-x_p} \le \frac{1}{1-1/21600} = \frac{21600}{21599}$
 \label{subsec:cyclotomic_zsigmondy}
 
 The divisor sum $\sigma(p^{2e})$ admits a natural factorisation via
-cyclotomic polynomials, which the Rust engine exploits for efficient
-factorisation and the formal framework uses to establish exponent
+cyclotomic polynomials, which enables efficient
+factorisation and lets the formal framework establish exponent
 obstructions.
 
 \begin{lemma}[Cyclotomic Expansion]\label{lem:cyclotomic-expansion}
@@ -1146,20 +1143,16 @@ the given prefix.
 \noindent
 The Lean formalisation validates the \emph{logical form} of this theorem:
 the purely arithmetic contradiction that no real $H(N) > 2$ can coexist with
-$H_{\mathrm{prefix}} \cdot S_{\max} \le 2$.  The Rust engine, in turn,
-maintains the \emph{runtime invariant} that the dynamic DFS prefix and the
-precomputed \texttt{suffix\_abundance} array correctly upper-bound the
-respective true abundancies (see below).
+$H_{\mathrm{prefix}} \cdot S_{\max} \le 2$.  An accompanying unconditional
+theorem (\texttt{abundancy\_\allowbreak{}starvation\_\allowbreak{}unconditional})
+discharges the suffix bound hypothesis directly inside Lean~4 via
+\texttt{static\_\allowbreak{}suffix\_\allowbreak{}bound\_\allowbreak{}sound}.
 
 \begin{proof}
-Suppose $N$ is a QPN extending the given prefix.  The Rust engine's DFS
-decomposes $N = N_L \cdot N_R$ (prefix $\times$ suffix) and maintains the
-\emph{runtime invariant} $H(N) = H_{N_L} \cdot H_{N_R}$, where $H_{N_L}$
-is the running abundancy of the prefix factors and $H_{N_R}$ is the suffix
-contribution.  Note that this multiplicative split is the operational
-invariant enforced by the engine's \texttt{suffix\_abundance} precomputation;
-it is \emph{not} a Lean-verified chain.  By construction, the suffix's
-contribution satisfies $H_{N_R} \le S_{\max}$, so
+Suppose $N$ is a QPN extending the given prefix.  Decomposing
+$N = N_L \cdot N_R$ (prefix $\times$ suffix) with $\gcd(N_L, N_R) = 1$
+yields $H(N) = H(N_L) \cdot H(N_R)$ by multiplicativity of~$\sigma$, where
+$H(N_L) \le H_{\mathrm{prefix}}$ and $H(N_R) \le S_{\max}$.  Hence
 $H(N) \le H_{\mathrm{prefix}} \cdot S_{\max} \le 2$.
 But every QPN satisfies $H(N) = 2 + 1/N > 2$: contradiction.
 \end{proof}
@@ -1169,21 +1162,14 @@ This theorem serves as a conditional pruning certificate. In the Lean codebase,
 proves the \emph{logical implication}: if the product of a given prefix abundancy bound and
 a given suffix abundancy bound is $\le 2$, a contradiction follows via
 \texttt{linarith} (since every QPN requires $H(N) > 2$).
-The Lean theorem is agnostic to how $H_{\mathrm{prefix}}$ and $S_{\max}$ are
-computed---it only certifies that the arithmetic entailment is valid.
+The conditional lemma is agnostic to how $H_{\mathrm{prefix}}$ and $S_{\max}$ are
+computed---it certifies the arithmetic entailment directly.
 
-Following the standard methodology of verified systems (e.g., CompCert-style
-trusted boundaries), the theorem delegates the burden of maintaining
-the operational invariant---that the dynamic DFS prefix and the precomputed suffix array
-correctly upper-bound the respective true abundancies---to the Rust engine's
-\texttt{suffix\_abundance} precomputation logic.  Concretely, the engine
-precomputes \texttt{suffix\_abundance[i][k]}, the maximum achievable abundance
-product from the $k$ highest-abundance components at or beyond index~$i$,
-and checks $\texttt{current\_abundancy} \times \texttt{best\_remaining} < 2.0$
-at every DFS node.  By explicitly separating the logical arithmetic implication
-verified in Lean from the computational state maintained in Rust, this design
-achieves a rigorous separation of concerns between
-formal deduction and high-performance search execution.
+When paired with the unconditional fixed-point suffix tables
+(\texttt{abundancy\_\allowbreak{}starvation\_\allowbreak{}fixed64\_\allowbreak{}unconditional}
+and \texttt{abundancy\_\allowbreak{}starvation\_\allowbreak{}offset\_\allowbreak{}fixed64\_\allowbreak{}unconditional}),
+every starvation prune inside our pure-kernel proof-tree verifiers is
+discharged strictly inside Lean~4 with zero external runtime assumptions.
 
 To tighten static suffix starvation bounds when the smallest admissible
 suffix prime is bounded below by $p_{\mathrm{offset}}$, we further
@@ -1301,4 +1287,4 @@ eliminates all low-factor odd-square spoofs unconditionally:
   \end{enumerate}
 \end{theorem}
 
-This component heavily relies on our core software dependencies, specifically Lean 4~\cite{moura2021}, Mathlib~\cite{mathlib2020}, Rayon~\cite{rayon2024}, bnum~\cite{bnum2024}, and ed25519-dalek~\cite{ed25519dalek2024}.
+This formalisation relies strictly on Lean~4~\cite{moura2021} and Mathlib~\cite{mathlib2020}.

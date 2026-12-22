@@ -28,8 +28,8 @@ def test_raw_digest():
 
 
 def test_hash_theorem_metadata():
-    name = "UALBF.FFI.rust_is_prime_sound"
-    rel_file = "UALBF/FFI.lean"
+    name = "UALBF.QPN.SieveSoundness.sieve_soundness"
+    rel_file = "Quasiperfect/SieveSoundness.lean"
     status = "proven"
     expected_payload = f"{name}|{rel_file}|{status}"
     expected_hash = hashlib.sha256(expected_payload.encode("utf-8")).hexdigest()
