@@ -4,6 +4,7 @@ import Quasiperfect.Kernel.LRATBridge
 import Quasiperfect.Kernel.QuadFormNeg2CertVerifier
 import Quasiperfect.ValuationOrderCert
 import Quasiperfect.Kernel.SigmaSmoothness139Verifier
+import Quasiperfect.Kernel.Div15Omega20Verifier
 /-!
 # Unified RefutationTree and LeafPlugin Soundness
 
@@ -13,7 +14,8 @@ Exports the unified compositional soundness theorems for `UALBF.Kernel.Refutatio
 - `checkShardedRefutationTree_sound`: multi-level sharded soundness parameterized by
   any sound `LeafPlugin` verifier;
 - Concrete soundness bridges for every standalone `LeafPlugin` variant
-  (`schema`, `farkas`, `lrat`, `quadFormNeg2`, `primeFloorTable`, `sigmaSmoothness139Range`).
+  (`schema`, `farkas`, `lrat`, `quadFormNeg2`, `primeFloorTable`, `sigmaSmoothness139Range`,
+  `div15Omega20`).
 
 The specialized tree verifiers (`HagisCohenVerifier`, `Div3Omega8Verifier`,
 `SmoothnessStraddleVerifier`, `SecondLargestVerifier`) also operate directly on
@@ -147,5 +149,18 @@ theorem checkStandaloneLeafPlugin_sigmaSmoothness139_sound
     (p = 7 ∧ r = 3) ∨ (p = 3 ∧ r = 5) :=
   UALBF.QPN.SigmaSmoothness139Verifier.sigma_smoothness_139_small_primes_of_cert
     h hp hp_ge hp_lt hr h_smooth
+
+/-- Soundness bridge for the `.div15Omega20` leaf plugin (`checkDiv15Omega20 .full`). -/
+@[ualbf_core_theorem]
+theorem checkStandaloneLeafPlugin_div15Omega20_sound
+    (h : checkStandaloneLeafPlugin (.div15Omega20 .full) = true)
+    {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h3 : 3 ∈ N.primeFactors) (h5 : 5 ∈ N.primeFactors)
+    (hcard : N.primeFactors.card = 7)
+    (hv3 : N.factorization 3 = 4) (hv5 : N.factorization 5 = 6)
+    (hv_rest : ∀ p ∈ (N.primeFactors.erase 3).erase 5, N.factorization p = 2) :
+    False :=
+  UALBF.QPN.Div15Omega20.qpn_div15_omega20_refuted_of_cert
+    h h_qpn h3 h5 hcard hv3 hv5 hv_rest
 
 end UALBF.Kernel

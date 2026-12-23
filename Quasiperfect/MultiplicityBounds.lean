@@ -14,7 +14,6 @@ import Quasiperfect.LagrangianMultiplicity
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Valuation
 import Quasiperfect.ValuationOrderCert
-import Quasiperfect.Kernel.Div15Omega20Verifier
 /-!
 # QPN Prime-Multiplicity and Divisor-Count Lower Bounds
 
@@ -82,7 +81,15 @@ open UALBF.QPN.LagrangianMultiplicity
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.Valuation
 open UALBF.QPN.ValuationOrderCert
-open UALBF.QPN.Div15Omega20
+
+/-- Hypothesis type for the pure-kernel `15 ∣ N, Ω(N) = 20` minimal-configuration
+    refutation (discharged in Layer 3 under `QuasiperfectCerts/Div15Omega20Cert.lean`). -/
+abbrev Div15Omega20Refuted : Prop :=
+  ∀ {N : ℕ}, IsQuasiperfect N →
+    3 ∈ N.primeFactors → 5 ∈ N.primeFactors →
+    N.primeFactors.card = 7 →
+    N.factorization 3 = 4 → N.factorization 5 = 6 →
+    (∀ p ∈ (N.primeFactors.erase 3).erase 5, N.factorization p = 2) → False
 
 /-! ### Helper Lemmas -/
 
@@ -578,9 +585,9 @@ lemma qpn_div_3_not_div_5_two_high_exp_of_omega_le_9 {N : ℕ}
 
 /-- Structural dichotomy for `15 ∣ N`: every quasiperfect number divisible by `15`
     escapes the minimal 7-prime configuration (`ω = 7, v_3 = 4, v_5 = 6, v_p = 2`
-    for all five remaining primes), via `val_3_ne_4_imp_ge_12`, `val_5_ne_6_imp_ge_16`,
-    and the pure-kernel refutation `qpn_div15_omega20_refuted`. -/
-private lemma qpn_div_15_not_minimal_config {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+    for all five remaining primes), parameterized by the `Div15Omega20Refuted` hypothesis. -/
+private lemma qpn_div_15_not_minimal_config {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
+    (h_div15 : Div15Omega20Refuted) :
     8 ≤ N.primeFactors.card ∨
     12 ≤ N.factorization 3 ∨
     16 ≤ N.factorization 5 ∨
@@ -612,13 +619,13 @@ private lemma qpn_div_15_not_minimal_config {N : ℕ} (h_qpn : IsQuasiperfect N)
     obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
     have hlt4 := hrest_lt p hp
     omega
-  exact qpn_div15_omega20_refuted h_qpn h3_mem h5_mem hcard hv3 hv5 hv_rest
+  exact h_div15 h_qpn h3_mem h5_mem hcard hv3 hv5 hv_rest
 
-/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 22`.
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 22`, parameterized by `Div15Omega20Refuted`.
     Every subcase escaping the refuted minimal configuration `(ω = 7, v_3 = 4, v_5 = 6, v_p = 2)`
     satisfies `Ω(N) ≥ min(4 + 6 + 6 * 2, 12 + 6 + 5 * 2, 4 + 16 + 5 * 2, 4 + 6 + 4 + 4 * 2) = 22`. -/
-@[ualbf_core_theorem]
-theorem qpn_bigOmega_ge_22_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+theorem qpn_bigOmega_ge_22_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
+    (h_div15 : Div15Omega20Refuted) :
     22 ≤ N.factorization.sum (fun _ k => k) := by
   have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
   have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
@@ -652,7 +659,7 @@ theorem qpn_bigOmega_ge_22_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15
           Finset.sum_le_sum fun p hp =>
             qpn_factorization_ge_two h_qpn
               (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp))
-  rcases qpn_div_15_not_minimal_config h_qpn h15 with h8 | hv3_12 | hv5_16 | ⟨q, hqR, hvq4⟩
+  rcases qpn_div_15_not_minimal_config h_qpn h15 h_div15 with h8 | hv3_12 | hv5_16 | ⟨q, hqR, hvq4⟩
   · have hR6 : 6 ≤ R.card := by
       rw [Finset.card_erase_of_mem h5_mem_erase, Finset.card_erase_of_mem h3_mem]
       omega
@@ -674,13 +681,6 @@ theorem qpn_bigOmega_ge_22_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15
               qpn_factorization_ge_two h_qpn
                 (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp)))
     omega
-
-/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 20`
-    (backward-compatible corollary of `qpn_bigOmega_ge_22_div_15`). -/
-@[ualbf_core_theorem]
-theorem qpn_bigOmega_ge_20_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
-    20 ≤ N.factorization.sum (fun _ k => k) :=
-  le_trans (by omega) (qpn_bigOmega_ge_22_div_15 h_qpn h15)
 
 /-- Branch `3 ∣ N` and `¬(5 ∣ N)`: `Ω(N) ≥ 22`.
     Uses `qpn_div_3_not_div_5_omega_ge_8` (`ω(N) ≥ 8`): if `ω(N) ≥ 10`, then
@@ -950,11 +950,12 @@ theorem qpn_bigOmega_ge_124_coprime_15015 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-! ### Part 4: `τ(N)` (`N.divisors.card`) Bounds -/
 
-/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 14175 = 5 * 7 * 5 * 3^4`.
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 14175 = 5 * 7 * 5 * 3^4`,
+    parameterized by `Div15Omega20Refuted`.
     Every subcase escaping the refuted minimal configuration `(ω = 7, v_3 = 4, v_5 = 6, v_p = 2)`
     satisfies `τ(N) ≥ min(5 * 7 * 3^6, 13 * 7 * 3^5, 5 * 17 * 3^5, 5 * 7 * 5 * 3^4) = 14175`. -/
-@[ualbf_core_theorem]
-theorem qpn_tau_ge_14175_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+theorem qpn_tau_ge_14175_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
+    (h_div15 : Div15Omega20Refuted) :
     14175 ≤ N.divisors.card := by
   have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
   have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
@@ -988,7 +989,7 @@ theorem qpn_tau_ge_14175_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 �
             have := qpn_factorization_ge_two h_qpn
               (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp))
             omega
-  rcases qpn_div_15_not_minimal_config h_qpn h15 with h8 | hv3_12 | hv5_16 | ⟨q, hqR, hvq4⟩
+  rcases qpn_div_15_not_minimal_config h_qpn h15 h_div15 with h8 | hv3_12 | hv5_16 | ⟨q, hqR, hvq4⟩
   · have hR6 : 6 ≤ R.card := by
       rw [Finset.card_erase_of_mem h5_mem_erase, Finset.card_erase_of_mem h3_mem]
       omega
@@ -1025,13 +1026,6 @@ theorem qpn_tau_ge_14175_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 �
       Nat.mul_le_mul hv3 (Nat.mul_le_mul hv5 (Nat.mul_le_mul hvq5 (le_trans h_pow h_rest_q)))
     norm_num at h_mul
     exact h_mul
-
-/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 8505 = 5 * 7 * 3^5`
-    (backward-compatible corollary of `qpn_tau_ge_14175_div_15`). -/
-@[ualbf_core_theorem]
-theorem qpn_tau_ge_8505_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
-    8505 ≤ N.divisors.card :=
-  le_trans (by omega) (qpn_tau_ge_14175_div_15 h_qpn h15)
 
 /-- Branch `3 ∣ N` and `¬(5 ∣ N)`: `τ(N) ≥ 30375 = 5 * 5 * 5 * 3^5`.
     If `ω(N) ≥ 10`, `τ(N) ≥ 5 * 3^9 = 98415 ≥ 30375`; if `ω(N) ∈ {8, 9}`,

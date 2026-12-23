@@ -10,8 +10,9 @@ Combines the pure-kernel refutations of:
 - `3 ∣ N, 5 ∤ N, ω(N) = 8, Ω(N) = 22` (`qpn_div3_not_div5_omega8_bigOmega22_refuted`)
 
 to prove:
-1. `@[ualbf_core_theorem] theorem qpn_tau_ge_19845_div_15`: `19845 ≤ τ(N)` whenever `15 ∣ N`
-   (a 40.0% lift over `14,175 = 5 * 7 * 5 * 3^4` to `19,845 = 5 * 7 * 7 * 3^4`).
+1. `theorem qpn_tau_ge_19845_div_15_of_refuted`: `19845 ≤ τ(N)` whenever `15 ∣ N`,
+   parameterized by `Div15Omega20Refuted` (instantiated unconditionally in
+   `QuasiperfectCerts/MultiplicityBoundsCert.lean`).
 2. `theorem qpn_bigOmega_ge_24_div_3_not_div_5_of_omega`: `24 ≤ Ω(N)` whenever
    `3 ∣ N`, `¬(5 ∣ N)`, and `8 ≤ ω(N)`.
 
@@ -26,16 +27,16 @@ open UALBF.QPN.BasicProperties
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.Valuation
 open UALBF.QPN.ValuationOrderCert
-open UALBF.QPN.Div15Omega20
 open UALBF.QPN.Div15ConfigB
 open UALBF.QPN.Div3Omega22
 
-/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 19845 = 5 * 7 * 7 * 3^4`.
+/-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 19845 = 5 * 7 * 7 * 3^4`,
+    parameterized by `Div15Omega20Refuted`.
     Every subcase escaping both the minimal configuration `(3^4 * 5^6 * p_1^2 * ... * p_5^2)`
     and Config B `(3^4 * 5^6 * q^4 * p_1^2 * ... * p_4^2)` satisfies
     `τ(N) ≥ min(5*7*3^6, 13*7*3^5, 5*17*3^5, 5*7*7*3^4, 5*7*5*5*3^3) = 19845`. -/
-@[ualbf_core_theorem]
-theorem qpn_tau_ge_19845_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
+theorem qpn_tau_ge_19845_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
+    (h_div15 : Div15Omega20Refuted) :
     19845 ≤ N.divisors.card := by
   have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
   have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
@@ -81,7 +82,7 @@ theorem qpn_tau_ge_19845_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 �
   push Not at h8 hv3_ne hv5_ne
   have hcard7 : N.primeFactors.card = 7 := by omega
   by_cases hall2 : ∀ p ∈ R, N.factorization p = 2
-  · exact absurd (qpn_div15_omega20_refuted h_qpn h3_mem h5_mem hcard7 hv3_ne hv5_ne hall2) id
+  · exact absurd (h_div15 h_qpn h3_mem h5_mem hcard7 hv3_ne hv5_ne hall2) id
   push Not at hall2
   obtain ⟨q, hqR, hvq_ne2⟩ := hall2
   have hq_pf : q ∈ N.primeFactors := Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hqR)

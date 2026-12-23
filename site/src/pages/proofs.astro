@@ -2,7 +2,13 @@
 import ProofGraphIsland from '../components/islands/ProofGraphIsland';
 import TheoremExplorerIsland, { type FileModuleInfo } from '../components/islands/TheoremExplorerIsland';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveTheoremModule } from '../lib/leanGraph';
+import {
+  buildLeanProofGraph,
+  buildModuleFilterOptions,
+  GROUPED_SHARD_FILES,
+  PROOF_LAYERS,
+  resolveTheoremModule,
+} from '../lib/leanGraph';
 import {
   getTheoremByName,
   loadProofManifest,
@@ -87,23 +93,25 @@ const layerCounts = new Map<string, number>();
 const ssrTheoremLines: string[] = [];
 
 proofManifest.theorems.forEach((thm, index) => {
-  let fileIdx = fileIndexMap.get(thm.file);
+  const isSsrRow = index < SSR_THEOREM_PAGE_SIZE;
+  const keyFile = isSsrRow ? thm.file : (GROUPED_SHARD_FILES.get(thm.file) ?? thm.file);
+  let fileIdx = fileIndexMap.get(keyFile);
   if (fileIdx === undefined) {
-    const mod = resolveTheoremModule(thm.file);
+    const mod = resolveTheoremModule(keyFile);
     fileIdx = explorerFiles.length;
-    fileIndexMap.set(thm.file, fileIdx);
+    fileIndexMap.set(keyFile, fileIdx);
     explorerFiles.push({
-      file: thm.file,
+      file: keyFile,
       moduleId: mod.id,
       moduleLabel: mod.label,
       layer: mod.layer,
-      checksum: thm.checksum,
+      checksum: isSsrRow ? thm.checksum : undefined,
     });
   }
   const fileEntry = explorerFiles[fileIdx];
   const layer = fileEntry.layer;
   layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
-  if (index >= SSR_THEOREM_PAGE_SIZE) {
+  if (!isSsrRow) {
     return;
   }
   ssrFileIndices.add(fileIdx);
