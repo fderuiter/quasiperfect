@@ -175,18 +175,43 @@ function buildParsedTheorem(
   };
 }
 
+const CERT_SHARD_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Shard\d+\.lean$/;
+const FACADE_SUBMODULE_RE = /^((?:NumberTheory|Quasiperfect\/Kernel)\/[^/]+)\/.+\.lean$/;
+
+function resolveParentFileInfo(rawFile: string, fileMap: Map<string, FileModuleInfo>): FileModuleInfo | undefined {
+  const shardMatch = rawFile.match(CERT_SHARD_RE);
+  if (shardMatch) {
+    const stem = shardMatch[1];
+    return fileMap.get(`${stem}Assembly.lean`) ?? fileMap.get(`${stem}.lean`);
+  }
+  const submoduleMatch = rawFile.match(FACADE_SUBMODULE_RE);
+  if (submoduleMatch) {
+    return fileMap.get(`${submoduleMatch[1]}.lean`);
+  }
+  return undefined;
+}
+
 function mapManifestTheorem(raw: VerifiedManifestTheorem, fileMap: Map<string, FileModuleInfo>): ParsedTheorem {
   let fileInfo = fileMap.get(raw.file);
   if (!fileInfo) {
-    const normalized = raw.file.replace(/^UALBF\//, '').replace(/\.lean$/, '');
-    const parts = normalized.split('/');
-    fileInfo = {
-      file: raw.file,
-      moduleId: parts[parts.length - 1] || normalized,
-      moduleLabel: parts.join('.'),
-      layer: inferLayerFromFile(raw.file),
-      checksum: raw.checksum,
-    };
+    const parentInfo = resolveParentFileInfo(raw.file, fileMap);
+    if (parentInfo) {
+      fileInfo = {
+        ...parentInfo,
+        file: raw.file,
+        checksum: raw.checksum,
+      };
+    } else {
+      const normalized = raw.file.replace(/^UALBF\//, '').replace(/\.lean$/, '');
+      const parts = normalized.split('/');
+      fileInfo = {
+        file: raw.file,
+        moduleId: parts[parts.length - 1] || normalized,
+        moduleLabel: parts.join('.'),
+        layer: inferLayerFromFile(raw.file),
+        checksum: raw.checksum,
+      };
+    }
   }
   const status: 'proven' | 'conjectural' = raw.status === 'conjectural' ? 'conjectural' : 'proven';
   return buildParsedTheorem(raw.name, fileInfo, status, raw.checksum, raw.hypothesis_dependency ?? '');
