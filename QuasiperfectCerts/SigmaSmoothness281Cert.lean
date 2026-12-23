@@ -1,4 +1,4 @@
-import Quasiperfect.Kernel.SigmaSmoothness281Verifier
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier
 import Quasiperfect.Kernel.SigmaSmoothnessBHVVerifier
 import Quasiperfect.SmoothnessBHVLjunggren
 import Quasiperfect.SmoothnessBound
@@ -7,7 +7,7 @@ import QuasiperfectCerts.SigmaSmoothness281CertAssembly
 # Certified `P^+(σ(N)) ≥ 281` Smoothness Exclusion Theorems
 
 Instantiates the parameterized soundness theorems in
-`Quasiperfect/Kernel/SigmaSmoothness281Verifier.lean`,
+`Quasiperfect/Kernel/SigmaSmoothnessVerifier.lean`,
 `Quasiperfect/Kernel/SigmaSmoothnessBHVVerifier.lean`, and
 `Quasiperfect/SmoothnessBHVLjunggren.lean` with the 88-shard pure-kernel `rfl`
 certificates assembled in `QuasiperfectCerts/SigmaSmoothness281CertAssembly.lean`.
@@ -68,5 +68,57 @@ theorem qpn_two_mul_add_one_prime_factor_ge_281 {N : ℕ} (h_qpn : IsQuasiperfec
     ∃ q ∈ (2 * N + 1).primeFactors, 281 ≤ q := by
   rw [← h_qpn.2]
   exact qpn_sigma_largest_prime_factor_ge_281 h_qpn
+
+/-- Unconditional 138-smoothness exclusion (backward-compatible corollary of
+    `qpn_sigma_not_280_smooth`): for every quasiperfect number `N`,
+    `σ(N) = 2N + 1` cannot be 138-smooth. -/
+@[ualbf_core_theorem]
+theorem qpn_sigma_not_138_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ¬ (∀ q ∈ (sigma N).primeFactors, q < 139) := by
+  intro h_smooth
+  exact qpn_sigma_not_280_smooth h_qpn (fun q hq => lt_trans (h_smooth q hq) (by decide))
+
+/-- Unconditional lower bound on the largest prime factor of `σ(N)`:
+    for every quasiperfect number `N`, there exists a prime factor `q` of `σ(N)`
+    with `q ≥ 139`. -/
+@[ualbf_core_theorem]
+theorem qpn_sigma_largest_prime_factor_ge_139 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ q ∈ (sigma N).primeFactors, 139 ≤ q := by
+  obtain ⟨q, hq_mem, hq_ge⟩ := qpn_sigma_largest_prime_factor_ge_281 h_qpn
+  exact ⟨q, hq_mem, le_trans (by decide : 139 ≤ 281) hq_ge⟩
+
+/-- Equivalent form stated directly in terms of `2 * N + 1`:
+    for every quasiperfect number `N`, `2 * N + 1` has a prime factor `q ≥ 139`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_prime_factor_ge_139 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ q ∈ (2 * N + 1).primeFactors, 139 ≤ q := by
+  rw [← h_qpn.2]
+  exact qpn_sigma_largest_prime_factor_ge_139 h_qpn
+
+/-- Unconditional 42-smoothness exclusion (backward-compatible corollary of
+    `qpn_sigma_not_280_smooth`): for every quasiperfect number `N`,
+    `σ(N) = 2N + 1` cannot be 42-smooth. -/
+@[ualbf_core_theorem]
+theorem qpn_sigma_not_42_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ¬ (∀ q ∈ (sigma N).primeFactors, q < 43) := by
+  intro h_smooth
+  exact qpn_sigma_not_280_smooth h_qpn (fun q hq => lt_trans (h_smooth q hq) (by decide))
+
+/-- Unconditional lower bound on the largest prime factor of `σ(N)`:
+    for every quasiperfect number `N`, there exists a prime factor `q` of `σ(N)`
+    with `q ≥ 43`. -/
+@[ualbf_core_theorem]
+theorem qpn_sigma_largest_prime_factor_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ q ∈ (sigma N).primeFactors, 43 ≤ q := by
+  obtain ⟨q, hq_mem, hq_ge⟩ := qpn_sigma_largest_prime_factor_ge_281 h_qpn
+  exact ⟨q, hq_mem, le_trans (by decide : 43 ≤ 281) hq_ge⟩
+
+/-- Equivalent form stated directly in terms of `2 * N + 1`:
+    for every quasiperfect number `N`, `2 * N + 1` has a prime factor `q ≥ 43`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_prime_factor_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ q ∈ (2 * N + 1).primeFactors, 43 ≤ q := by
+  rw [← h_qpn.2]
+  exact qpn_sigma_largest_prime_factor_ge_43 h_qpn
 
 end UALBF.QPN.SmoothnessBound

@@ -1302,7 +1302,7 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
         for seg in formatted_lower.split("\\allowbreak{}"):
             self.assertLessEqual(len(seg), ingest_cert._LATEX_UNBREAKABLE_SEGMENT_LIMIT)
 
-        long_mod = "QuasiperfectCerts/SigmaSmoothness139CertAssembly.lean"
+        long_mod = "QuasiperfectCerts/SigmaSmoothness281CertAssembly.lean"
         formatted_mod = ingest_cert._format_module_path_latex(long_mod)
         self.assertIn("QuasiperfectCerts/\\allowbreak{}", formatted_mod)
         for seg in formatted_mod.split("\\allowbreak{}"):

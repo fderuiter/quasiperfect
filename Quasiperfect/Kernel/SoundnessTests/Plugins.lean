@@ -410,4 +410,33 @@ theorem negative_schemaPlugin_rejects_div15Omega20 :
       BranchCtx.root 100 = false := by
   decide
 
+/-- `LeafPlugin.sigmaSmoothnessRange` positive pure-kernel self-test over `[17, 25)` for `[3, 5]`. -/
+theorem leafPlugin_sigmaSmoothnessRange_small_passes :
+    checkStandaloneLeafPlugin (.sigmaSmoothnessRange [3, 5] 17 2) = true := by
+  decide
+
+/-- `LeafPlugin.sigmaSmoothnessRange` positive pure-kernel self-test over `[17, 21)` for all `R281`. -/
+theorem leafPlugin_sigmaSmoothnessRange_R281_passes :
+    checkStandaloneLeafPlugin
+      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281 17 1) = true := by
+  decide
+
+/-- `LeafPlugin.sigmaSmoothnessRange` positive pure-kernel self-test for allowed exceptions `(7, 3)` and `(3, 5)`. -/
+theorem leafPlugin_sigmaSmoothnessRange_exceptions_pass :
+    (checkStandaloneLeafPlugin (.sigmaSmoothnessRange [3] 7 0) &&
+     checkStandaloneLeafPlugin (.sigmaSmoothnessRange [5] 3 0)) = true := by
+  decide
+
+/-- `LeafPlugin.sigmaSmoothnessRange` negative pure-kernel self-test: `p = 1, r = 3` has
+    `σ(1^2) = 3` which is `DForR281 3`-smooth and not an allowed exception. -/
+theorem negative_leafPlugin_sigmaSmoothnessRange_smooth_rejected :
+    checkStandaloneLeafPlugin (.sigmaSmoothnessRange [3] 1 0) = false := by
+  decide
+
+/-- Negative test: `checkSchemaLeafPlugin` rejects `.sigmaSmoothnessRange` plugins. -/
+theorem negative_schemaPlugin_rejects_sigmaSmoothnessRange :
+    checkSchemaLeafPlugin (.sigmaSmoothnessRange [3, 5] 17 2)
+      BranchCtx.root 100 = false := by
+  decide
+
 end UALBF.Certificate.SoundnessTests

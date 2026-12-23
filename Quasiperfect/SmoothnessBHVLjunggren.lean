@@ -8,7 +8,7 @@ import NumberTheory.RationalBounds.Weierstrass
 import Quasiperfect.BHVBridge
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
-import Quasiperfect.Kernel.SigmaSmoothness281Core
+import Quasiperfect.Kernel.SigmaSmoothnessCore
 import Quasiperfect.LjunggrenBridge
 import Quasiperfect.Obstruction
 import Quasiperfect.SmoothnessBHVLjunggrenBuckets

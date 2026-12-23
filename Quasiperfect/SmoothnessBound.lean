@@ -7,8 +7,7 @@ import NumberTheory.RationalBounds
 import NumberTheory.Zsigmondy
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
-import Quasiperfect.Kernel.SigmaSmoothness139Core
-import Quasiperfect.Kernel.SigmaSmoothness281Core
+import Quasiperfect.Kernel.SigmaSmoothnessCore
 import Quasiperfect.TouchardQPN
 import Quasiperfect.Valuation
 /-!
@@ -23,8 +22,8 @@ for every quasiperfect number `N`:
    and `∃ q ∈ (2 * N + 1).primeFactors, 139 ≤ q` (`qpn_two_mul_add_one_prime_factor_ge_139`)
    via prime-`minFac` reduction, the `3 ∣ N` coprimality split, multi-variable
    geometric-series bounds (`NumberTheory.RationalBounds`), exact rational Rankin
-   tail inequalities, and the 32-shard zero-Mathlib pure-kernel `rfl` verifier
-   (`UALBF.QPN.SigmaSmoothness139Verifier`) covering all 6,542 odd primes `≤ 65538`.
+   tail inequalities, and the zero-Mathlib pure-kernel `rfl` verifier
+   (`UALBF.QPN.SigmaSmoothness281Verifier` in `Quasiperfect/Kernel/SigmaSmoothnessVerifier.lean`).
 4. Preserves `qpn_sigma_not_42_smooth`, `qpn_sigma_largest_prime_factor_ge_43`, and
    `qpn_two_mul_add_one_prime_factor_ge_43` as backward-compatible corollaries.
 -/
@@ -36,7 +35,6 @@ open NumberTheory.RationalBounds
 open NumberTheory.Zsigmondy
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
-open UALBF.QPN.SigmaSmoothness139
 open UALBF.QPN.TouchardQPN
 open UALBF.QPN.Valuation
 
@@ -327,6 +325,23 @@ theorem qpn_two_mul_add_one_prime_factor_ge_19 {N : ℕ} (h_qpn : IsQuasiperfect
 
 private def Q139 : List ℕ :=
   [3, 11, 17, 19, 41, 43, 59, 67, 73, 83, 89, 97, 107, 113, 131, 137]
+
+/-- The 9 odd primes `r` dividing `q - 1` for some `q ∈ Q_{<139}`. -/
+def R139 : List ℕ := [3, 5, 7, 11, 13, 17, 29, 41, 53]
+
+/-- The allowed prime factors `D_r = {q ∈ Q_{<139} | q = r ∨ q ≡ 1 (mod r)}`. -/
+def DForR (r : ℕ) : List ℕ :=
+  match r with
+  | 3 => [3, 19, 43, 67, 73, 97]
+  | 5 => [11, 41, 131]
+  | 7 => [43, 113]
+  | 11 => [11, 67, 89]
+  | 13 => [131]
+  | 17 => [17, 137]
+  | 29 => [59]
+  | 41 => [41, 83]
+  | 53 => [107]
+  | _ => []
 
 private lemma prime_lt_139_mod_8_mem_Q139 {q : ℕ} (hq : q.Prime) (hlt : q < 139)
     (hmod : q % 8 = 1 ∨ q % 8 = 3) : q ∈ Q139 := by

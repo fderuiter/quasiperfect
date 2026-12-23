@@ -103,12 +103,14 @@ import Quasiperfect.Kernel.SecondLargestVerifier
 import Quasiperfect.Kernel.SecondLargestVerifier.DFS
 import Quasiperfect.Kernel.SecondLargestVerifier.DFSState
 import Quasiperfect.Kernel.SecondLargestVerifier.Trap
-import Quasiperfect.Kernel.SigmaSmoothness139Core
-import Quasiperfect.Kernel.SigmaSmoothness139Verifier
 import Quasiperfect.Kernel.SigmaSmoothness281Core
-import Quasiperfect.Kernel.SigmaSmoothness281Verifier
 import Quasiperfect.Kernel.SigmaSmoothnessBHVCore
 import Quasiperfect.Kernel.SigmaSmoothnessBHVVerifier
+import Quasiperfect.Kernel.SigmaSmoothnessCore
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier.FactorBounds
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier.RangeCert
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier.StripAndCheck
 import Quasiperfect.Kernel.SmoothnessIncrementalCore
 import Quasiperfect.Kernel.SmoothnessStraddleCore
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier
