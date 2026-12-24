@@ -2,6 +2,7 @@ import Quasiperfect.MultiplicityBounds
 import Quasiperfect.MultiplicityBoundsLifted
 import QuasiperfectCerts.Div3Omega8Cert
 import QuasiperfectCerts.Div15Omega20Cert
+import QuasiperfectCerts.EllipticTailCert
 /-!
 # Certified Multiplicity and Divisor-Count Lower Bounds
 
@@ -185,5 +186,13 @@ theorem qpn_tau_ge_8505 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 theorem qpn_tau_ge_3645 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     3645 ≤ N.divisors.card :=
   le_trans (by omega) (qpn_tau_ge_8505 h_qpn)
+
+/-- Any quasiperfect number with `15 ∣ N` and exact `3^4 * 5^6 ‖ N` cannot have only a
+    single additional prime factor (`ω(N) ≥ 3` beyond `{3, 5}` is forced directly by
+    `LeafPlugin.ellipticTail` via `qpn_one_prime_tail_closed_1125`). -/
+theorem qpn_div15_not_one_prime_tail_1125 :
+    ∀ p a : ℕ, p.Prime → 1 ≤ a → Nat.Coprime 1125 p →
+      ¬ IsQuasiperfect (1125 ^ 2 * p ^ (2 * a)) :=
+  UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_1125
 
 end UALBF.QPN.MultiplicityBounds

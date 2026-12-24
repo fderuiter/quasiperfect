@@ -4,6 +4,7 @@ import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Tactic.Ring
 import Quasiperfect.Kernel.Div15Omega20Verifier.EulerExclusion
 import Quasiperfect.Kernel.Div15Omega20Verifier.PairRefutation
+import Quasiperfect.Kernel.QuadFormNeg2BottleneckCerts
 import Quasiperfect.Kernel.ReflectiveCertSoundness.OmegaCofactor
 /-!
 # Parameterized Master Soundness Theorem for `15 ∣ N, Ω(N) = 20`
@@ -335,5 +336,72 @@ theorem checkDiv15Omega20_cofactorPowDvd_sound
     (hcheck : checkDiv15Omega20 (.cofactorPowDvd es rem idx) = true) :
     False :=
   UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound h_qpn hv hrem hcheck
+
+/-- Soundness of `Div15Omega20Check.quadFormNeg2` (mod-8 local obstruction). -/
+theorem checkDiv15Omega20_quadFormNeg2_obstruction_sound
+    {m0 D q : ℕ} {m0Cert : NumberTheory.PrimalityCert.FactorCert}
+    {qCert : UALBF.Certificate.QuadFormNeg2Cert.PrimeCert}
+    (hcheck : checkDiv15Omega20 (.quadFormNeg2 (.mod8Obstruction m0 D m0Cert q qCert)) = true) :
+    ∀ n : ℕ, IsQuasiperfect n → m0 ^ 2 ∣ n → Nat.Coprime m0 (n / m0 ^ 2) → False :=
+  UALBF.Certificate.QuadFormNeg2Cert.checkQuadFormNeg2Cert_obstruction_sound hcheck
+
+/-- Soundness of `Div15Omega20Check.quadFormNeg2` (coprimality obstruction). -/
+theorem checkDiv15Omega20_quadFormNeg2_coprime_sound
+    {m0 D p : ℕ} {m0Cert : NumberTheory.PrimalityCert.FactorCert}
+    {pCert : UALBF.Certificate.QuadFormNeg2Cert.PrimeCert}
+    (hcheck : checkDiv15Omega20 (.quadFormNeg2 (.coprimeObstruction m0 D m0Cert p pCert)) = true) :
+    ∀ n : ℕ, IsQuasiperfect n → m0 ^ 2 ∣ n → Nat.Coprime m0 (n / m0 ^ 2) → False :=
+  UALBF.Certificate.QuadFormNeg2Cert.checkQuadFormNeg2Cert_coprime_obstruction_sound hcheck
+
+private lemma exactVal_of_factorization {N p k : ℕ} (hN : N ≠ 0) (hp : p.Prime)
+    (hfac : N.factorization p = k) :
+    ExactValuation p k N := by
+  refine ⟨?_, ?_⟩
+  · rw [← hfac]; exact Nat.ordProj_dvd N p
+  · intro hnext
+    have hle : k + 1 ≤ N.factorization p := (hp.pow_dvd_iff_le_factorization hN).mp hnext
+    omega
+
+/-- Direct `QuadFormNeg2` exclusion of all nine obstructed small primes
+    `q ∈ {7, 11, 13, 19, 23, 29, 31, 37, 43}` from any `15 ∣ N` minimal-valuation
+    configuration (`v_3(N) = 4`, `v_5(N) = 6`, `v_q(N) = 2`). -/
+theorem div15_omega20_not_dvd_obstructed_prime {N q : ℕ} (h_qpn : IsQuasiperfect N)
+    (hv3 : N.factorization 3 = 4) (hv5 : N.factorization 5 = 6)
+    (hvq : N.factorization q = 2)
+    (hq_mem : q = 7 ∨ q = 11 ∨ q = 13 ∨ q = 19 ∨ q = 23 ∨ q = 29 ∨ q = 31 ∨ q = 37 ∨
+      q = 42 + 1) :
+    False := by
+  have hN : N ≠ 0 := h_qpn.1.ne'
+  have h3e : ExactValuation 3 4 N := exactVal_of_factorization hN (by decide) hv3
+  have h5e : ExactValuation 5 6 N := exactVal_of_factorization hN (by decide) hv5
+  open UALBF.Certificate.QuadFormNeg2BottleneckCerts in
+  rcases hq_mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 7) (by decide)
+      h3e h5e (exactVal_of_factorization hN (by decide) hvq)
+    exact no_qpn_exact_prefix_7875 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 11) (by decide)
+      h3e h5e (exactVal_of_factorization hN (by decide) hvq)
+    exact no_qpn_exact_prefix_12375 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 13) (by decide)
+      h3e h5e (exactVal_of_factorization hN (by decide) hvq)
+    exact no_qpn_exact_prefix_14625 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 19) (by decide)
+      h3e h5e (exactVal_of_factorization hN (by decide) hvq)
+    exact no_qpn_exact_prefix_21375 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 23) (by decide)
+      h3e h5e (exactVal_of_factorization hN (by decide) hvq)
+    exact no_qpn_exact_prefix_25875 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 29) (by decide)
+      h3e h5e (exactVal_of_factorization hN (by decide) hvq)
+    exact no_qpn_exact_prefix_32625 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 31) (by decide)
+      h3e h5e (exactVal_of_factorization hN (by decide) hvq)
+    exact no_qpn_exact_prefix_34875 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 37) (by decide)
+      h3e h5e (exactVal_of_factorization hN (by decide) hvq)
+    exact no_qpn_exact_prefix_41625 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime (42 + 1)) (by decide)
+      h3e h5e (exactVal_of_factorization hN (by decide) hvq)
+    exact no_qpn_exact_prefix_48375 h_qpn hq.1 hq.2
 
 end UALBF.QPN.Div15Omega20
