@@ -5,7 +5,6 @@ import QuasiperfectCerts.Div3Omega8Cert
 import QuasiperfectCerts.FourthLargest23Cert
 import QuasiperfectCerts.SecondLargest53CertAssembly
 import QuasiperfectCerts.SecondLargest67CertAssembly
-import QuasiperfectCerts.SigmaSmoothness139Cert
 import QuasiperfectCerts.SigmaSmoothness281Cert
 import QuasiperfectCerts.Smoothness101CertAssembly
 import QuasiperfectCerts.Smoothness97CertAssembly
@@ -118,25 +117,6 @@ theorem exists_prime_dvd_ge_29 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   obtain ⟨p, hp_prime, hp_dvd, hp_ge⟩ := exists_prime_dvd_ge_59 h_qpn
   exact ⟨p, hp_prime, hp_dvd, le_trans (by decide : 29 ≤ 59) hp_ge⟩
 
-/-- Unconditional lower bound `P^+(2N + 1) ≥ 139` for every quasiperfect number `N`,
-    via prime-`minFac` reduction, the `3 ∣ N` coprimality split, exact rational Rankin
-    tail bounds, and the sharded pure-kernel `rfl` verifier. -/
-@[ualbf_core_theorem]
-theorem largestPrimeFactor_sigma_ge_139 {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    139 ≤ largestPrimeFactor (2 * N + 1) := by
-  obtain ⟨q, hq_mem, hq_ge⟩ :=
-    UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139 h_qpn
-  exact le_trans hq_ge (largestPrimeFactor_ge_of_mem hq_mem)
-
-/-- Unconditional existential prime witness for `P^+(2N + 1) ≥ 139`:
-    every quasiperfect number `N` has a prime `q ∣ 2 * N + 1` with `139 ≤ q`. -/
-@[ualbf_core_theorem]
-theorem exists_prime_dvd_sigma_ge_139 {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    ∃ q : ℕ, q.Prime ∧ q ∣ 2 * N + 1 ∧ 139 ≤ q := by
-  obtain ⟨q, hq_mem, hq_ge⟩ :=
-    UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_139 h_qpn
-  exact ⟨q, Nat.prime_of_mem_primeFactors hq_mem, Nat.dvd_of_mem_primeFactors hq_mem, hq_ge⟩
-
 /-- Unconditional lower bound `P^+(2N + 1) ≥ 281` for every quasiperfect number `N`,
     via prime-`minFac` reduction, the `3 ∣ N` coprimality split, per-bucket rational
     Rankin tail bounds, per-fiber Weierstrass products, and the 88-shard pure-kernel
@@ -156,6 +136,21 @@ theorem exists_prime_dvd_sigma_ge_281 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   obtain ⟨q, hq_mem, hq_ge⟩ :=
     UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_281 h_qpn
   exact ⟨q, Nat.prime_of_mem_primeFactors hq_mem, Nat.dvd_of_mem_primeFactors hq_mem, hq_ge⟩
+
+/-- Unconditional lower bound `P^+(2N + 1) ≥ 139` for every quasiperfect number `N`
+    (corollary of `largestPrimeFactor_sigma_ge_281`). -/
+@[ualbf_core_theorem]
+theorem largestPrimeFactor_sigma_ge_139 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    139 ≤ largestPrimeFactor (2 * N + 1) :=
+  le_trans (by decide : 139 ≤ 281) (largestPrimeFactor_sigma_ge_281 h_qpn)
+
+/-- Unconditional existential prime witness for `P^+(2N + 1) ≥ 139`:
+    every quasiperfect number `N` has a prime `q ∣ 2 * N + 1` with `139 ≤ q`. -/
+@[ualbf_core_theorem]
+theorem exists_prime_dvd_sigma_ge_139 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ q : ℕ, q.Prime ∧ q ∣ 2 * N + 1 ∧ 139 ≤ q := by
+  obtain ⟨q, hq_prime, hq_dvd, hq_ge⟩ := exists_prime_dvd_sigma_ge_281 h_qpn
+  exact ⟨q, hq_prime, hq_dvd, le_trans (by decide : 139 ≤ 281) hq_ge⟩
 
 /-- Unconditional lower bound `67 ≤ P_2^+(N)` for every quasiperfect number `N`,
     proved purely by Lean 4 kernel reduction (`rfl`) over 44 prefix-sharded

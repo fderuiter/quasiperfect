@@ -3,7 +3,7 @@ import Quasiperfect.Kernel.FarkasLP
 import Quasiperfect.Kernel.LRATBridge
 import Quasiperfect.Kernel.QuadFormNeg2CertVerifier
 import Quasiperfect.ValuationOrderCert
-import Quasiperfect.Kernel.SigmaSmoothness139Verifier
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier
 import Quasiperfect.Kernel.Div15Omega20Verifier
 /-!
 # Unified RefutationTree and LeafPlugin Soundness
@@ -14,7 +14,7 @@ Exports the unified compositional soundness theorems for `UALBF.Kernel.Refutatio
 - `checkShardedRefutationTree_sound`: multi-level sharded soundness parameterized by
   any sound `LeafPlugin` verifier;
 - Concrete soundness bridges for every standalone `LeafPlugin` variant
-  (`schema`, `farkas`, `lrat`, `quadFormNeg2`, `primeFloorTable`, `sigmaSmoothness139Range`,
+  (`schema`, `farkas`, `lrat`, `quadFormNeg2`, `primeFloorTable`, `sigmaSmoothnessRange`,
   `div15Omega20`).
 
 The specialized tree verifiers (`HagisCohenVerifier`, `Div3Omega8Verifier`,
@@ -137,18 +137,61 @@ theorem checkStandaloneLeafPlugin_primeFloorTable_sound
       e.floor ≤ N.factorization e.p :=
   UALBF.QPN.ValuationOrderCert.checkFloorTable_sound entries h
 
-/-- Soundness bridge for the `.sigmaSmoothness139Range` leaf plugin (`checkOddTree 3 15`). -/
+/-- Soundness bridge for the parameterized `.sigmaSmoothnessRange` leaf plugin
+    (`checkOddTree rs lo depth`). -/
 @[ualbf_core_theorem]
-theorem checkStandaloneLeafPlugin_sigmaSmoothness139_sound
-    (h : checkStandaloneLeafPlugin (.sigmaSmoothness139Range 3 15) = true)
+theorem checkStandaloneLeafPlugin_sigmaSmoothnessRange_sound
+    {rs : List ℕ} {lo depth : ℕ}
+    (hrs_sub : ∀ r ∈ rs, r ∈ UALBF.QPN.SigmaSmoothness281.R281)
+    (h_lo_ge3 : 3 ≤ lo)
+    (h_lo_odd : lo % 2 = 1)
+    (h : checkStandaloneLeafPlugin (.sigmaSmoothnessRange rs lo depth) = true)
     {p r : ℕ}
-    (hp : p.Prime) (hp_ge : 3 ≤ p) (hp_lt : p < 65539)
-    (hr : r ∈ UALBF.QPN.SigmaSmoothness139.R139)
+    (hp : p.Prime) (hp_ge : lo ≤ p) (hp_lt : p < lo + 2 * 2 ^ depth)
+    (hr : r ∈ rs)
     (h_smooth : ∀ q ∈ (sigma (p ^ (r - 1))).primeFactors,
-      q ∈ UALBF.QPN.SigmaSmoothness139.DForR r) :
+      q ∈ UALBF.QPN.SigmaSmoothness281.DForR281 r) :
     (p = 7 ∧ r = 3) ∨ (p = 3 ∧ r = 5) :=
-  UALBF.QPN.SigmaSmoothness139Verifier.sigma_smoothness_139_small_primes_of_cert
-    h hp hp_ge hp_lt hr h_smooth
+  UALBF.QPN.SigmaSmoothness281Verifier.checkOddTree_range_sound
+    hrs_sub h_lo_ge3 h_lo_odd h hp hp_ge hp_lt hr h_smooth
+
+/-- Soundness bridge connecting the parameterized `.sigmaSmoothnessRange` leaf plugin
+    certificates to the full `B = 281` small-prime classification below `P_cut_281 r`. -/
+@[ualbf_core_theorem]
+theorem checkStandaloneLeafPlugin_sigmaSmoothness281_sound
+    (h_t1_small :
+      (UALBF.QPN.SigmaSmoothness281.checkOddCandidate UALBF.QPN.SigmaSmoothness281.R281 3 &&
+       UALBF.QPN.SigmaSmoothness281.checkOddCandidate UALBF.QPN.SigmaSmoothness281.R281 5 &&
+       UALBF.QPN.SigmaSmoothness281.checkOddCandidate UALBF.QPN.SigmaSmoothness281.R281 7 &&
+       UALBF.QPN.SigmaSmoothness281.checkOddCandidate UALBF.QPN.SigmaSmoothness281.R281 11 &&
+       UALBF.QPN.SigmaSmoothness281.checkOddCandidate UALBF.QPN.SigmaSmoothness281.R281 13) = true)
+    (h_t1_hi0 : checkStandaloneLeafPlugin
+      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281 17 11) = true)
+    (h_t1_rest1 : checkStandaloneLeafPlugin
+      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281 4099 11) = true)
+    (h_t1_rest2 : checkStandaloneLeafPlugin
+      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281 8195 12) = true)
+    (h_t1_rest3 : checkStandaloneLeafPlugin
+      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281 16387 13) = true)
+    (h_t1_rest4 : checkStandaloneLeafPlugin
+      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281 32771 14) = true)
+    (h_t2a : checkStandaloneLeafPlugin
+      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281_mid 65539 15) = true)
+    (h_t2b : checkStandaloneLeafPlugin
+      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281_mid 131075 16) = true)
+    (h_t3a : checkStandaloneLeafPlugin
+      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281_high 262147 17) = true)
+    (h_t3b : checkStandaloneLeafPlugin
+      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281_high 524291 18) = true)
+    {p r : ℕ}
+    (hp : p.Prime) (hp_ge : 3 ≤ p) (hp_lt : p < UALBF.QPN.SigmaSmoothness281.P_cut_281 r)
+    (hr : r ∈ UALBF.QPN.SigmaSmoothness281.R281)
+    (h_smooth : ∀ q ∈ (sigma (p ^ (r - 1))).primeFactors,
+      q ∈ UALBF.QPN.SigmaSmoothness281.DForR281 r) :
+    (p = 7 ∧ r = 3) ∨ (p = 3 ∧ r = 5) :=
+  UALBF.QPN.SigmaSmoothness281Verifier.sigma_smoothness_281_small_primes_of_cert
+    h_t1_small h_t1_hi0 h_t1_rest1 h_t1_rest2 h_t1_rest3 h_t1_rest4
+    h_t2a h_t2b h_t3a h_t3b hp hp_ge hp_lt hr h_smooth
 
 /-- Soundness bridge for the `.div15Omega20` leaf plugin (`checkDiv15Omega20 .full`). -/
 @[ualbf_core_theorem]

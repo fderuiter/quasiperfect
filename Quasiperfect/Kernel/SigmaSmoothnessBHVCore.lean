@@ -1,10 +1,10 @@
-import Quasiperfect.Kernel.SigmaSmoothness281Core
+import Quasiperfect.Kernel.SigmaSmoothnessCore
 
 /-!
 # Zero-Mathlib Pure-Kernel BHV Exponent Filter Core for `P^+(σ(N)) ≥ 281`
 
 Layer 3 kernel core with ZERO Mathlib imports (`Init` `Nat`/`Bool`/`List` +
-`Quasiperfect.Kernel.SigmaSmoothness281Core` only). Filters exponent candidates
+`Quasiperfect.Kernel.SigmaSmoothnessCore` only). Filters exponent candidates
 `(p, v)` by the split-real BHV ceilings:
 - `2 * v + 3 < B` for all even `v ≥ 2`
 - `6 * v + 7 < B` whenever `v % 4 = 2`

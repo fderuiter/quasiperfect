@@ -5,7 +5,7 @@ import NumberTheory.Attributes
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
-import Quasiperfect.Kernel.SigmaSmoothness281Verifier
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier
 import Quasiperfect.Kernel.SigmaSmoothnessBHVCore
 import Quasiperfect.SmoothnessBHVLjunggren
 

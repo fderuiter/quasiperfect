@@ -68,11 +68,9 @@ while IFS= read -r file; do
         rel_path="${file#"$TARGET_ROOT"/}"
         case "$rel_path" in
             # Tracked legacy exceptions on main (do not add new entries):
-            # - SigmaSmoothness281Verifier.lean is scheduled for retirement in PR 403af759.
             Quasiperfect/Kernel/Div3Omega8Verifier/Leaves.lean|\
             Quasiperfect/Kernel/SecondLargestVerifier/DFSState.lean|\
-            Quasiperfect/Kernel/SecondLargestVerifier/Trap.lean|\
-            Quasiperfect/Kernel/SigmaSmoothness281Verifier.lean)
+            Quasiperfect/Kernel/SecondLargestVerifier/Trap.lean)
                 ;;
             *)
                 line_count=$(wc -l < "$file")
@@ -117,12 +115,10 @@ if [ -f "$REFUTATION_SOUNDNESS" ]; then
         vbase="$(basename "$vfile")"
         case "$vbase" in
             # Tracked legacy exceptions on main (do not add new entries):
-            # - SigmaSmoothness281Verifier.lean is scheduled for retirement in PR 403af759.
             # - SigmaSmoothnessBHVVerifier.lean (PR #1030), Div15ConfigBVerifier.lean &
             #   Div3Omega22Verifier.lean (PR #1021) predate this gate.
             Div15ConfigBVerifier.lean|\
             Div3Omega22Verifier.lean|\
-            SigmaSmoothness281Verifier.lean|\
             SigmaSmoothnessBHVVerifier.lean)
                 continue
                 ;;

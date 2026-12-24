@@ -1,4 +1,4 @@
-import Quasiperfect.Kernel.SigmaSmoothness281Core
+import Quasiperfect.Kernel.SigmaSmoothnessCore
 import QuasiperfectCerts.SigmaSmoothness281CertShard0
 import QuasiperfectCerts.SigmaSmoothness281CertShard1
 import QuasiperfectCerts.SigmaSmoothness281CertShard2
