@@ -351,7 +351,7 @@ theorem positive_prefixAware_omegaCeiling_passes :
 theorem negative_prefixAware_omegaCeiling_small_forcedDiv_rejected :
     checkLeaf (.omegaCeiling 3 [3, 5])
       { exactVals := [(3, 2)], prefixProd := 81, sigmaPrefix := 121,
-        higherDivs := [(5, 2)], minPrime := 7 } 10000 = false := by
+        higherDivs := [(5, 2)], minPrime := 7 } 20000 = false := by
   decide
 
 /-- Positive kernel check: partial-prefix `cofactorPowDvd` (with `fixedSuffix = none`) closes
