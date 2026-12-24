@@ -27,8 +27,8 @@ def shardTree : CertTree :=
         (.leaf (.twoPrimeTerminal 9))
         (.splitPrimePower 5 4
           (.leaf .targetBound)
-          (.leaf (.sieveMod8 5 4 31))
-          (.leaf (.abundancyTailBound 0))))))
+          (.leaf (.cofactorPowDvd 5 4))
+          (.leaf (.omegaCeiling 3 [3, 5]))))))
 
 theorem shard_ok : checkShardTree shardTree shardCtx 10000000000 = true := by
   decide

@@ -82,6 +82,8 @@ abbrev Cert.eulerCeiling (ceilNum ceilDen : Nat) : Cert :=
   UALBF.Kernel.RefutationTree.leaf (.hagisEulerCeiling ceilNum ceilDen)
 abbrev Cert.liftExp (idx eNext : Nat) (wits : List (Nat × ExpWitness)) (c : Cert) : Cert :=
   UALBF.Kernel.RefutationTree.liftExp idx eNext wits c
+abbrev Cert.omegaCeiling : Cert := .leaf .omegaCeiling
+abbrev Cert.cofactorPowDvd (idx : Nat) : Cert := .leaf (.cofactorPowDvd idx)
 
 /-- Canonical exponent witness checker specialized to `Entry` lists. -/
 def checkExpWit (es : List Entry) (p k : Nat) (w : ExpWitness) : Bool :=
@@ -313,6 +315,10 @@ def verifyCertWithCeiling (ceilNum ceilDen : Nat) : Nat → Cert → List Entry 
       match applyMultilinearLifts [(idx, eNext, wits)] es with
       | none => false
       | some es' => verifyCertWithCeiling ceilNum ceilDen fuel c es' lastP rem
+    | .leaf .omegaCeiling =>
+      UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
+    | .leaf (.cofactorPowDvd idx) =>
+      UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
     | _ => false
 
 /-- Unconstrained verifier (rejects `.hagisEulerCeiling` since `ceilDen = 0`). -/

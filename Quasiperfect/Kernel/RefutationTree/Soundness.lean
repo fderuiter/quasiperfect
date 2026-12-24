@@ -206,4 +206,26 @@ theorem checkStandaloneLeafPlugin_div15Omega20_sound
   UALBF.QPN.Div15Omega20.qpn_div15_omega20_refuted_of_cert
     h h_qpn h3 h5 hcard hv3 hv5 hv_rest
 
+/-- Soundness bridge for the `.div15Omega20 (.omegaCeiling es rem)` leaf plugin. -/
+@[ualbf_core_theorem]
+theorem checkStandaloneLeafPlugin_div15Omega20_omegaCeiling_sound
+    {N rem : ℕ} {es : List UALBF.QPN.ReflectiveCertCore.Entry}
+    (h : checkStandaloneLeafPlugin (.div15Omega20 (.omegaCeiling es rem)) = true)
+    (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N es)
+    (hrem : (N.primeFactors \ (es.map (·.p)).toFinset).card ≤ rem) :
+    False :=
+  UALBF.QPN.Div15Omega20.checkDiv15Omega20_omegaCeiling_sound h_qpn hv hrem h
+
+/-- Soundness bridge for the `.div15Omega20 (.cofactorPowDvd es rem idx)` leaf plugin. -/
+@[ualbf_core_theorem]
+theorem checkStandaloneLeafPlugin_div15Omega20_cofactorPowDvd_sound
+    {N rem idx : ℕ} {es : List UALBF.QPN.ReflectiveCertCore.Entry}
+    (h : checkStandaloneLeafPlugin (.div15Omega20 (.cofactorPowDvd es rem idx)) = true)
+    (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N es)
+    (hrem : (N.primeFactors \ (es.map (·.p)).toFinset).card ≤ rem) :
+    False :=
+  UALBF.QPN.Div15Omega20.checkDiv15Omega20_cofactorPowDvd_sound h_qpn hv hrem h
+
 end UALBF.Kernel

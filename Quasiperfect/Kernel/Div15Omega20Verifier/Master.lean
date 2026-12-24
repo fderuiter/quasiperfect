@@ -4,6 +4,7 @@ import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Tactic.Ring
 import Quasiperfect.Kernel.Div15Omega20Verifier.EulerExclusion
 import Quasiperfect.Kernel.Div15Omega20Verifier.PairRefutation
+import Quasiperfect.Kernel.ReflectiveCertSoundness.OmegaCofactor
 /-!
 # Parameterized Master Soundness Theorem for `15 ∣ N, Ω(N) = 20`
 
@@ -310,5 +311,29 @@ theorem qpn_div15_omega20_refuted_of_cert
         · exact other_pair_refuted other_pairs_valid hpair_mem (by omega)
             h23 h34 h45 hmod4 hmain_eq
   | [] | [_] | [_, _] | [_, _, _] | _ :: _ :: _ :: _ :: _ :: _ => simp at hL_len
+
+/-- Soundness of `Div15Omega20Check.omegaCeiling` backed by `qpn_prefix_upper_bound_le`
+    and `qpn_upper_bound_by_omega`. -/
+@[ualbf_core_theorem]
+theorem checkDiv15Omega20_omegaCeiling_sound
+    {N rem : ℕ} {es : List UALBF.QPN.ReflectiveCertCore.Entry}
+    (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N es)
+    (hrem : (N.primeFactors \ (es.map (·.p)).toFinset).card ≤ rem)
+    (hcheck : checkDiv15Omega20 (.omegaCeiling es rem) = true) :
+    False :=
+  UALBF.QPN.ReflectiveCertSoundness.checkOmegaCeilingEntries_sound h_qpn hv hrem hcheck
+
+/-- Soundness of `Div15Omega20Check.cofactorPowDvd` backed by `qpn_cofactor_pow_dvd`
+    and `qpn_cofactor_pow_sq_bound` (with `qpn_prefix_upper_bound_le`). -/
+@[ualbf_core_theorem]
+theorem checkDiv15Omega20_cofactorPowDvd_sound
+    {N rem idx : ℕ} {es : List UALBF.QPN.ReflectiveCertCore.Entry}
+    (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N es)
+    (hrem : (N.primeFactors \ (es.map (·.p)).toFinset).card ≤ rem)
+    (hcheck : checkDiv15Omega20 (.cofactorPowDvd es rem idx) = true) :
+    False :=
+  UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound h_qpn hv hrem hcheck
 
 end UALBF.QPN.Div15Omega20

@@ -644,6 +644,16 @@ lemma checkSecondLargestTree_sound {N P p1Min starveNum starveDen fuel : ℕ}
           _ = prodSigma N (N.primeFactors.erase P) * lDenOf entries := by ring
       have h2 := Nat.le_of_mul_le_mul_right h1 hlD_pos
       omega
+      | omegaCeiling =>
+        have hrem : (N.primeFactors \ (entries.map (·.p)).toFinset).card ≤ 1 := by
+          rw [hfull, sdiff_erase_eq_singleton hP]; simp
+        exact UALBF.QPN.ReflectiveCertSoundness.checkOmegaCeilingEntries_sound
+          h_qpn hv.toShared hrem hcheck
+      | cofactorPowDvd idx =>
+        have hrem : (N.primeFactors \ (entries.map (·.p)).toFinset).card ≤ 1 := by
+          rw [hfull, sdiff_erase_eq_singleton hP]; simp
+        exact UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound
+          h_qpn hv.toShared hrem hcheck
       | _ => simp [checkSecondLargestTree] at hcheck
     | pInterval pCands =>
       unfold checkSecondLargestTree at hcheck
@@ -988,6 +998,26 @@ lemma checkTwoPrimeTree_sound {N P1 P2 p2Min starveNum starveDen fuel : ℕ}
             _ = prodSigma N (N.primeFactors \ {P1, P2}) * lDenOf entries := by ring
         have h2 := Nat.le_of_mul_le_mul_right h1 hlD_pos
         omega
+      | omegaCeiling =>
+        have hrem : (N.primeFactors \ (entries.map (·.p)).toFinset).card ≤ 2 := by
+          rw [hfull]
+          have hsub : N.primeFactors \ (N.primeFactors \ {P1, P2}) ⊆ ({P1, P2} : Finset ℕ) := by
+            intro q hq
+            simp only [Finset.mem_sdiff, not_and, not_not] at hq
+            exact hq.2 hq.1
+          exact le_trans (Finset.card_le_card hsub) (Finset.card_le_two)
+        exact UALBF.QPN.ReflectiveCertSoundness.checkOmegaCeilingEntries_sound
+          h_qpn hv.toShared hrem hcheck
+      | cofactorPowDvd idx =>
+        have hrem : (N.primeFactors \ (entries.map (·.p)).toFinset).card ≤ 2 := by
+          rw [hfull]
+          have hsub : N.primeFactors \ (N.primeFactors \ {P1, P2}) ⊆ ({P1, P2} : Finset ℕ) := by
+            intro q hq
+            simp only [Finset.mem_sdiff, not_and, not_not] at hq
+            exact hq.2 hq.1
+          exact le_trans (Finset.card_le_card hsub) (Finset.card_le_two)
+        exact UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound
+          h_qpn hv.toShared hrem hcheck
       | _ => simp [checkMultiPrimeTree] at hcheck
     | p2Interval p2Hi p2Cands =>
       unfold checkMultiPrimeTree at hcheck

@@ -287,113 +287,11 @@ lemma checkLeaf_sound {N : ℕ} {reason : LeafReason} {st : PartitionState}
     rw [heN, heD] at hcheck
     exact isEulerCeilingExceeded_contra h_qpn h3 hsub hcheck
   | omegaCeiling =>
-    unfold checkLeaf at hcheck
-    simp only [nat_add_eq, Nat.ble_eq] at hcheck
-    have hsub := validEntries_subset hs.entries_valid
-    have hleN := validEntries_lDen_le_N h_qpn hs.entries_valid
-    have hT_le : (st.entries.map (·.p)).toFinset.card ≤ st.entries.length := by
-      have h1 := List.toFinset_card_le (st.entries.map (·.p))
-      simpa using h1
-    have hcard : N.primeFactors.card ≤ st.entries.length + st.rem := by
-      have hsplit := Finset.card_sdiff_add_card_eq_card hsub
-      have hrem : (N.primeFactors \ (st.entries.map (·.p)).toFinset).card = st.rem := hs.rem_eq
-      omega
-    exact UALBF.QPN.UpperBoundByOmega.qpn_omega_branch_close h_qpn hcard hleN hcheck
+    exact UALBF.QPN.ReflectiveCertSoundness.checkOmegaCeilingEntries_sound
+      h_qpn hs.entries_valid (le_of_eq hs.rem_eq) hcheck
   | cofactorPowDvd idx =>
-    unfold checkLeaf at hcheck
-    rw [Bool.and_eq_true, Bool.and_eq_true] at hcheck
-    rcases hcheck with ⟨⟨hrem0, hfix⟩, hmatch⟩
-    simp only [Nat.beq_eq] at hrem0
-    cases hx : st.entries[idx]? with
-    | none =>
-      rw [hx] at hmatch
-      simp at hmatch
-    | some x =>
-      rw [hx] at hmatch
-      simp only [nat_pow_eq, nat_mod_eq, nat_div_eq, nat_add_eq, nat_sub_eq,
-        Bool.and_eq_true, Bool.not_eq_true', Nat.blt_eq, Nat.beq_eq] at hmatch
-      rcases hmatch with ⟨⟨hsigP_pos, _hsigP_dvd⟩, hnot_dvd⟩
-      have hx_mem_list : x ∈ st.entries := List.mem_of_getElem? hx
-      have hx_valid := hs.entries_valid.2 x hx_mem_list
-      have hx_mem : x.p ∈ N.primeFactors := hx_valid.1
-      have hx_prime : x.p.Prime := Nat.prime_of_mem_primeFactors hx_mem
-      have hx_fixed : x.fixed = true := by
-        have hall : ∀ (es : List Entry), ReflectiveCertCore.allFixed es = true →
-            ∀ y ∈ es, y.fixed = true := by
-          intro es
-          induction es with
-          | nil => intro _ y hy; cases hy
-          | cons a as ih =>
-            intro h y hy
-            simp only [ReflectiveCertCore.allFixed, Bool.and_eq_true] at h
-            rcases List.mem_cons.mp hy with rfl | hy'
-            · exact h.1
-            · exact ih h.2 y hy'
-        exact hall st.entries hfix x hx_mem_list
-      have hx_val : N.factorization x.p = x.e := hx_valid.2.2 hx_fixed
-      obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn x.p
-      have h2a_eq : 2 * (N.factorization x.p / 2) = x.e := by omega
-      have hdvd := UALBF.QPN.CofactorIdentity.qpn_cofactor_pow_dvd h_qpn hx_mem
-      dsimp only at hdvd
-      rw [h2a_eq] at hdvd
-      set T := (st.entries.map (·.p)).toFinset
-      have hsub := validEntries_subset hs.entries_valid
-      have hdiff_emp : N.primeFactors \ T = ∅ :=
-        Finset.card_eq_zero.mp (by rw [hs.rem_eq, hrem0])
-      have hsigN_eq : sigma N = lNumOf st.entries := by
-        have h1 : prodSigma N (st.entries.map (·.p)).toFinset = lNumOf st.entries := by
-          have haux : ∀ (es : List Entry), ValidEntries N es →
-              ReflectiveCertCore.allFixed es = true →
-              prodSigma N (es.map (·.p)).toFinset = lNumOf es := by
-            intro es
-            induction es with
-            | nil => intro _ _; simp [prodSigma, ReflectiveCertCore.lNumOf]
-            | cons a as ih =>
-              intro hv hf
-              simp only [ReflectiveCertCore.allFixed, Bool.and_eq_true] at hf
-              have hnodup := List.nodup_cons.mp hv.1
-              have has : ValidEntries N as :=
-                ⟨hnodup.2, fun z hz => hv.2 z (List.mem_cons_of_mem _ hz)⟩
-              have ha_not : a.p ∉ (as.map (·.p)).toFinset := by
-                simpa [List.mem_toFinset] using hnodup.1
-              have hset : ((a :: as).map (·.p)).toFinset = insert a.p (as.map (·.p)).toFinset := by
-                simp [List.toFinset_cons]
-              rw [hset, prodSigma, Finset.prod_insert ha_not]
-              change sigma (a.p ^ (N.factorization a.p)) * prodSigma N (as.map (·.p)).toFinset =
-                sigmaPP a.p a.e * lNumOf as
-              rw [(hv.2 a (List.mem_cons_self ..)).2.2 hf.1,
-                sigmaPP_eq_sigma (Nat.prime_of_mem_primeFactors (hv.2 a (List.mem_cons_self ..)).1),
-                ih has hf.2]
-          exact haux st.entries hs.entries_valid hfix
-        have h2 := sigma_split h_qpn.1.ne' hsub
-        rw [hdiff_emp] at h2
-        simp only [prodSigma, Finset.prod_empty, mul_one] at h2
-        exact h2.trans h1
-      have hpow_dvd_N : x.p ^ x.e ∣ N :=
-        (hx_prime.pow_dvd_iff_le_factorization h_qpn.1.ne').mpr (by omega)
-      have hN_eq : N = x.p ^ x.e * (N / x.p ^ x.e) := (Nat.mul_div_cancel' hpow_dvd_N).symm
-      have hp_not_dvd_r : ¬ (x.p ∣ N / x.p ^ x.e) := by
-        intro hd
-        rcases hd with ⟨m, hm⟩
-        have hnext : x.p ^ (x.e + 1) ∣ N := by
-          rw [hN_eq, hm, pow_succ]
-          exact ⟨m, by ring⟩
-        have hle := (hx_prime.pow_dvd_iff_le_factorization h_qpn.1.ne').mp hnext
-        omega
-      have hcop : (x.p ^ x.e).Coprime (N / x.p ^ x.e) :=
-        Nat.Coprime.pow_left x.e (hx_prime.coprime_iff_not_dvd.mpr hp_not_dvd_r)
-      have hsig_mul : lNumOf st.entries = sigmaPP x.p x.e * sigma (N / x.p ^ x.e) := by
-        rw [← hsigN_eq, sigmaPP_eq_sigma hx_prime]
-        conv_lhs => rw [hN_eq]
-        unfold sigma
-        exact Nat.Coprime.sum_divisors_mul hcop
-      have hsig_r : lNumOf st.entries / sigmaPP x.p x.e = sigma (N / x.p ^ x.e) := by
-        rw [hsig_mul, Nat.mul_div_cancel_left _ hsigP_pos]
-      rw [← hsig_r] at hdvd
-      have hmod0 : (lNumOf st.entries / sigmaPP x.p x.e + x.p - 1) % x.p ^ x.e = 0 :=
-        Nat.mod_eq_zero_of_dvd hdvd
-      rw [hmod0] at hnot_dvd
-      exact Bool.noConfusion hnot_dvd
+    exact UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound
+      h_qpn hs.entries_valid (le_of_eq hs.rem_eq) hcheck
 
 /-! ### Part 6b: Isolated Conditional Fermat-Stem High-Exponent Wrapper -/
 

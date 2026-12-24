@@ -248,9 +248,15 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
       (checkTwoPrimeLoop ctx bound m pMax (Nat.add (Nat.div (Nat.sub pMax m) 2) 1))
   | .omegaCeiling primeLimit components =>
     let pl1 := Nat.add primeLimit 1
-    Nat.blt (Nat.div bound ctx.prefixProd) (Nat.mul pl1 pl1) &&
-    Nat.ble (UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore components.length) ctx.forcedDiv &&
+    let m := Nat.sub components.length ctx.exactVals.length
+    let ceilOk :=
+      cond (Nat.blt 0 m)
+        (Nat.ble (UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore m ctx.prefixProd) ctx.forcedDiv)
+        (Nat.ble (UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore components.length) ctx.forcedDiv)
+    Nat.blt (Nat.div bound ctx.forcedDiv) (Nat.mul pl1 pl1) &&
+    ceilOk &&
     ctx.exactVals.all (fun pe => components.any (fun c => Nat.beq c pe.1)) &&
+    ctx.higherDivs.all (fun pk => components.any (fun c => Nat.beq c pk.1)) &&
     allUnexcludedOddPrimesIn primeLimit ctx.excluded components
   | .cofactorPowDvd p e zWitness =>
     ctx.hasExactVal p e &&
@@ -260,11 +266,14 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
       | some sigZ2 =>
         let sigP := sigmaPrimePow p (Nat.mul 2 e)
         let pPow := Nat.pow p (Nat.mul 2 e)
-        Nat.blt 0 sigP &&
-        Nat.beq (Nat.mod ctx.sigmaPrefix sigP) 0 &&
-        !(Nat.beq (Nat.mod (Nat.sub (Nat.add (Nat.mul (Nat.div ctx.sigmaPrefix sigP) sigZ2) p) 1) pPow) 0)
-      | none => false
-    | none => false
+        (Nat.blt 0 sigP &&
+         Nat.beq (Nat.mod ctx.sigmaPrefix sigP) 0 &&
+         !(Nat.beq (Nat.mod (Nat.sub (Nat.add (Nat.mul (Nat.div ctx.sigmaPrefix sigP) sigZ2) p) 1) pPow) 0)) ||
+        UALBF.QPN.ReflectiveCertCore.checkCofactorSqExceeds p (Nat.mul 2 e) bound
+      | none =>
+        UALBF.QPN.ReflectiveCertCore.checkCofactorSqExceeds p (Nat.mul 2 e) bound
+    | none =>
+      UALBF.QPN.ReflectiveCertCore.checkCofactorSqExceeds p (Nat.mul 2 e) bound
   | .unsound _ => false
 
 /-- Check that every admissible suffix root `z ≤ zMax` appears in `zs`. -/

@@ -339,5 +339,31 @@ theorem negative_cofactorPowDvd_rejected :
     checkLeaf (.cofactorPowDvd 5 1) ((BranchCtx.root.withExact 3 1).withFixedSuffix 5) 1000 = false := by
   decide
 
+/-- Positive kernel check: prefix-aware `omegaCeiling` closes a `k = 2` branch with `m = 1`
+    unfixed prime (`3^4 ‖ N`, `5^10 ∣ N`, `N ≤ 10^10`) where `omegaUpperBoundAuxCore 1 81 = 26244 ≤ 791015625`. -/
+theorem positive_prefixAware_omegaCeiling_passes :
+    checkLeaf (.omegaCeiling 3 [3, 5])
+      { exactVals := [(3, 2)], prefixProd := 81, sigmaPrefix := 121,
+        higherDivs := [(5, 10)], minPrime := 7 } 10000000000 = true := by
+  decide
+
+/-- Negative kernel check: prefix-aware `omegaCeiling` rejects when `forcedDiv < omegaUpperBoundAuxCore m A`. -/
+theorem negative_prefixAware_omegaCeiling_small_forcedDiv_rejected :
+    checkLeaf (.omegaCeiling 3 [3, 5])
+      { exactVals := [(3, 2)], prefixProd := 81, sigmaPrefix := 121,
+        higherDivs := [(5, 2)], minPrime := 7 } 10000 = false := by
+  decide
+
+/-- Positive kernel check: partial-prefix `cofactorPowDvd` (with `fixedSuffix = none`) closes
+    `3^12 ‖ N` for `N ≤ 10^10` via `(2 * 3^12 - 3)^2 ≥ 3^2 + 8 * 10^10`. -/
+theorem positive_partialPrefix_cofactorPowDvd_passes :
+    checkLeaf (.cofactorPowDvd 3 6) (BranchCtx.root.withExact 3 6) 10000000000 = true := by
+  decide
+
+/-- Negative kernel check: partial-prefix `cofactorPowDvd` rejects when `(2 * p^(2e) - p)^2 < p^2 + 8 * bound`. -/
+theorem negative_partialPrefix_cofactorPowDvd_large_bound_rejected :
+    checkLeaf (.cofactorPowDvd 3 6) (BranchCtx.root.withExact 3 6) 1000000000000 = false := by
+  decide
+
 
 end UALBF.Certificate.SoundnessTests

@@ -130,6 +130,8 @@ abbrev StraddleTree := UALBF.Kernel.RefutationTree
 
 abbrev StraddleTree.starve : StraddleTree := .leaf .straddleStarve
 abbrev StraddleTree.overflow : StraddleTree := .leaf .straddleOverflow
+abbrev StraddleTree.omegaCeiling : StraddleTree := .leaf .omegaCeiling
+abbrev StraddleTree.cofactorPowDvd (idx : Nat) : StraddleTree := .leaf (.cofactorPowDvd idx)
 abbrev StraddleTree.split (idx nextE : Nat) (gapWits : List ExpWitness)
     (loFixed hiGe : StraddleTree) : StraddleTree :=
   .splitExpGap idx nextE gapWits loFixed hiGe
@@ -141,6 +143,10 @@ def checkStraddle (has3 : Bool) (primesInS : List Nat) (entries : List Entry) :
     Nat.ble (uNumOf entries) (Nat.mul 2 (uDenOf entries))
   | _ + 1, .leaf .straddleOverflow =>
     Nat.blt (Nat.add (Nat.mul 2 (lDenOf entries)) 1) (lNumOf entries)
+  | _ + 1, .leaf .omegaCeiling =>
+    UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries entries 0
+  | _ + 1, .leaf (.cofactorPowDvd idx) =>
+    UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries entries 0 idx
   | fuel + 1, .splitExpGap idx nextE gapWits loFixed hiGe =>
     match getEntry? idx entries with
     | none => false

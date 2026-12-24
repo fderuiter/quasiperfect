@@ -24,16 +24,7 @@ def shardTree : CertTree :=
       (.leaf (.mod8ExpBound 3 5))
       (.splitPrimePower 3 6
         (.leaf .targetBound)
-        (.splitMinPrime 5
-          (.leaf .suffixCongruence)
-          [
-            (5,
-              (.splitPrimePower 5 1
-                (.leaf .targetBound)
-                (.leaf (.mod8ExpBound 5 1))
-                (.leaf (.abundancyTailBound 0))))
-          ]
-          (.leaf (.abundancyTailBound 2)))
+        (.leaf (.cofactorPowDvd 3 6))
         (.splitPrimePower 3 7
           (.leaf .targetBound)
           (.leaf (.mod8ExpBound 3 7))

@@ -276,4 +276,46 @@ theorem test_cofactorPowDvd_rejects_incomplete :
         rem := 0 } = false := by
   decide
 
+/-- Positive test: prefix-aware `omegaCeiling` closes a `k = 7, m = 1` branch whose `lDen`
+    exceeds `omegaUpperBoundAuxCore 1 A` (far below the prefix-blind `omegaUpperBound 7`). -/
+theorem test_prefixAware_omegaCeiling_accepts :
+    checkLeaf .omegaCeiling
+      { entries :=
+          [{ p := 19, e := 20, fixed := false }, { p := 17, e := 2, fixed := true },
+           { p := 13, e := 6, fixed := true }, { p := 11, e := 4, fixed := true },
+           { p := 7, e := 4, fixed := true }, { p := 5, e := 6, fixed := true },
+           { p := 3, e := 4, fixed := true }]
+        lastP := 19
+        rem := 0 } = true := by
+  decide
+
+/-- Negative test: prefix-aware `omegaCeiling` rejects when `lDen < omegaUpperBoundAuxCore 1 A`. -/
+theorem test_prefixAware_omegaCeiling_rejects_below :
+    checkLeaf .omegaCeiling
+      { entries :=
+          [{ p := 19, e := 18, fixed := false }, { p := 17, e := 2, fixed := true },
+           { p := 13, e := 6, fixed := true }, { p := 11, e := 4, fixed := true },
+           { p := 7, e := 4, fixed := true }, { p := 5, e := 6, fixed := true },
+           { p := 3, e := 4, fixed := true }]
+        lastP := 19
+        rem := 0 } = false := by
+  decide
+
+/-- Positive test: partial-prefix `cofactorPowDvd` closes a `rem = 1` state when
+    `(2 * p^e - p)^2 ≥ p^2 + 8 * omegaUpperBoundAuxCore m' A'`. -/
+theorem test_partialPrefix_cofactorPowDvd_accepts :
+    checkLeaf (.cofactorPowDvd 0)
+      { entries := [{ p := 5, e := 30, fixed := true }, { p := 3, e := 4, fixed := true }]
+        lastP := 5
+        rem := 1 } = true := by
+  decide
+
+/-- Negative test: partial-prefix `cofactorPowDvd` rejects when the target entry is unfixed. -/
+theorem test_partialPrefix_cofactorPowDvd_rejects_unfixed :
+    checkLeaf (.cofactorPowDvd 0)
+      { entries := [{ p := 5, e := 30, fixed := false }, { p := 3, e := 4, fixed := true }]
+        lastP := 5
+        rem := 1 } = false := by
+  decide
+
 end UALBF.QPN.Div3Omega8

@@ -266,4 +266,82 @@ def omegaUpperBoundCore (k : Nat) : Nat :=
       (Nat.pow 2 (Nat.pow 4 k))
       (Nat.pow (Nat.mul 4 k) (Nat.pow 2 (Nat.sub (Nat.mul 2 k) 1))))
 
+/-- Pure-`Init` prefix-aware doubly exponential upper bound `F(m, A)` matching
+    `UALBF.QPN.UpperBoundByOmega.omegaUpperBoundAux`:
+    - `m = 0 ↦ A`
+    - `m = 1 ↦ 4 * A ^ 2`
+    - `m ≥ 2 ↦ (4 * m * A ^ 2) ^ (2 ^ (2 * m - 1))`. -/
+def omegaUpperBoundAuxCore : Nat → Nat → Nat
+  | 0, A => A
+  | 1, A => Nat.mul 4 (Nat.mul A A)
+  | m, A =>
+    Nat.pow (Nat.mul (Nat.mul 4 m) (Nat.mul A A))
+      (Nat.pow 2 (Nat.sub (Nat.mul 2 m) 1))
+
+/-- Product `∏_{x fixed} x.p ^ x.e` of all fixed prime-power entries in `es`. -/
+def fixedProdOf : List Entry → Nat
+  | [] => 1
+  | x :: xs =>
+    cond x.fixed (Nat.mul (Nat.pow x.p x.e) (fixedProdOf xs)) (fixedProdOf xs)
+
+/-- Product `∏_{i ≠ idx, x_i fixed} x_i.p ^ x_i.e` of all fixed entries except index `idx`. -/
+def fixedProdExcluding : Nat → List Entry → Nat
+  | _, [] => 1
+  | 0, _ :: xs => fixedProdOf xs
+  | i + 1, x :: xs =>
+    cond x.fixed
+      (Nat.mul (Nat.pow x.p x.e) (fixedProdExcluding i xs))
+      (fixedProdExcluding i xs)
+
+/-- Count of unfixed entries (`x.fixed = false`) in `es`. -/
+def unfixedCountOf : List Entry → Nat
+  | [] => 0
+  | x :: xs => cond x.fixed (unfixedCountOf xs) (Nat.add 1 (unfixedCountOf xs))
+
+/-- Total remaining unfixed prime count `unfixedCountOf es + rem`. -/
+def remainingUnfixedCount (es : List Entry) (rem : Nat) : Nat :=
+  Nat.add (unfixedCountOf es) rem
+
+/-- Pure-`Nat` quadratic cofactor-power ceiling check backed by `qpn_cofactor_pow_sq_bound`:
+    returns `true` iff `2 ≤ e`, `2 ∣ e`, and `p^2 + 8 * B ≤ (2 * p^e - p)^2`,
+    refuting any quasiperfect `N ≤ B` with exact valuation `p^e ‖ N`. -/
+def checkCofactorSqExceeds (p e B : Nat) : Bool :=
+  let pPow := Nat.pow p e
+  let lhs := Nat.sub (Nat.mul 2 pPow) p
+  Nat.ble 2 e &&
+  Nat.beq (Nat.mod e 2) 0 &&
+  Nat.ble (Nat.add (Nat.mul p p) (Nat.mul 8 B)) (Nat.mul lhs lhs)
+
+/-- Canonical prefix-aware `ω(N)` ceiling check on an `Entry` list with at most `rem`
+    additional prime factors outside `es`:
+    - When `m = remainingUnfixedCount es rem > 0`, compares `omegaUpperBoundAuxCore m (fixedProdOf es)`
+      against `lDenOf es` (backed by `qpn_prefix_upper_bound`).
+    - When `m = 0`, compares `omegaUpperBoundCore (es.length + rem)` against `lDenOf es`. -/
+def checkOmegaCeilingEntries (es : List Entry) (rem : Nat) : Bool :=
+  let m := remainingUnfixedCount es rem
+  cond (Nat.blt 0 m)
+    (Nat.ble (omegaUpperBoundAuxCore m (fixedProdOf es)) (lDenOf es))
+    (Nat.ble (omegaUpperBoundCore (Nat.add es.length rem)) (lDenOf es))
+
+/-- Canonical generalized cofactor prime-power refutation check on an `Entry` list:
+    requires `getEntry? idx es = some x` with `x.fixed = true`, and accepts either:
+    1. Full-leaf divisibility (`rem = 0 ∧ allFixed es`) via `qpn_cofactor_pow_dvd`, or
+    2. Partial-prefix quadratic cofactor ceiling via `qpn_cofactor_pow_sq_bound` combined with
+       `omegaUpperBoundAuxCore (remainingUnfixedCount es rem + 1) (fixedProdExcluding idx es)`. -/
+def checkCofactorPowDvdEntries (es : List Entry) (rem idx : Nat) : Bool :=
+  match getEntry? idx es with
+  | none => false
+  | some x =>
+    x.fixed &&
+    ((Nat.beq rem 0 && allFixed es &&
+      (let sigP := sigmaPP x.p x.e
+       let pPow := Nat.pow x.p x.e
+       let sigAll := lNumOf es
+       Nat.blt 0 sigP &&
+       Nat.beq (Nat.mod sigAll sigP) 0 &&
+       !(Nat.beq (Nat.mod (Nat.sub (Nat.add (Nat.div sigAll sigP) x.p) 1) pPow) 0))) ||
+     checkCofactorSqExceeds x.p x.e
+       (omegaUpperBoundAuxCore (Nat.add (remainingUnfixedCount es rem) 1)
+         (fixedProdExcluding idx es)))
+
 end UALBF.QPN.ReflectiveCertCore

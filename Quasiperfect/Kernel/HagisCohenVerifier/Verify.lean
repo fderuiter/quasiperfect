@@ -388,6 +388,12 @@ lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
         simp only at hcheck
         have hs' := applyMultilinearLifts_valid h_qpn [(idx, eNext, wits)] hml hs
         exact ih c es' lastP rem hcheck hs'
+    | .leaf .omegaCeiling =>
+      exact UALBF.QPN.ReflectiveCertSoundness.checkOmegaCeilingEntries_sound
+        h_qpn hs.entries_valid hs.rem_bound hcheck
+    | .leaf (.cofactorPowDvd idx) =>
+      exact UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound
+        h_qpn hs.entries_valid hs.rem_bound hcheck
 
 
 lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
