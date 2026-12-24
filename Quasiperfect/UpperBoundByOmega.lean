@@ -64,6 +64,49 @@ lemma omegaUpperBoundAux_mono_A (m : ℕ) {A₁ A₂ : ℕ} (hA : A₁ ≤ A₂)
     dsimp only [omegaUpperBoundAux]
     exact Nat.pow_le_pow_left (Nat.mul_le_mul_left (4 * (m' + 2)) (Nat.pow_le_pow_left hA 2)) _
 
+lemma omegaUpperBoundAuxCore_eq (m A : ℕ) :
+    UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore m A = omegaUpperBoundAux m A := by
+  match m with
+  | 0 => rfl
+  | 1 =>
+    simp [UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore, omegaUpperBoundAux, pow_two]
+  | m' + 2 =>
+    simp [UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore, omegaUpperBoundAux, pow_two]
+
+lemma omegaUpperBoundAux_mono_m {m₁ m₂ A : ℕ} (hm₁ : 1 ≤ m₁) (hm : m₁ ≤ m₂) (hA : 1 ≤ A) :
+    omegaUpperBoundAux m₁ A ≤ omegaUpperBoundAux m₂ A := by
+  match m₁, m₂ with
+  | 0, _ => omega
+  | 1, 1 => exact le_rfl
+  | 1, m' + 2 =>
+    dsimp only [omegaUpperBoundAux]
+    have hbase : 4 * A ^ 2 ≤ 4 * (m' + 2) * A ^ 2 := by
+      have : 4 ≤ 4 * (m' + 2) := by omega
+      exact Nat.mul_le_mul_right (A ^ 2) this
+    have hexp : 1 ≤ 2 ^ (2 * (m' + 2) - 1) := Nat.one_le_pow _ 2 (by decide)
+    have hpos : 1 ≤ 4 * (m' + 2) * A ^ 2 := by
+      have hA2 : 1 ≤ A ^ 2 := Nat.one_le_pow 2 A (by omega)
+      nlinarith
+    calc 4 * A ^ 2
+        ≤ 4 * (m' + 2) * A ^ 2 := hbase
+      _ = (4 * (m' + 2) * A ^ 2) ^ 1 := (pow_one _).symm
+      _ ≤ (4 * (m' + 2) * A ^ 2) ^ (2 ^ (2 * (m' + 2) - 1)) :=
+          Nat.pow_le_pow_right (by omega) hexp
+  | m₁' + 2, m₂' + 2 =>
+    dsimp only [omegaUpperBoundAux]
+    have hbase : 4 * (m₁' + 2) * A ^ 2 ≤ 4 * (m₂' + 2) * A ^ 2 :=
+      Nat.mul_le_mul_right (A ^ 2) (Nat.mul_le_mul_left 4 hm)
+    have hexp : 2 ^ (2 * (m₁' + 2) - 1) ≤ 2 ^ (2 * (m₂' + 2) - 1) :=
+      Nat.pow_le_pow_right (by decide) (by omega)
+    have hpos : 1 ≤ 4 * (m₁' + 2) * A ^ 2 := by
+      have hA2 : 1 ≤ A ^ 2 := Nat.one_le_pow 2 A (by omega)
+      nlinarith
+    calc (4 * (m₁' + 2) * A ^ 2) ^ (2 ^ (2 * (m₁' + 2) - 1))
+        ≤ (4 * (m₂' + 2) * A ^ 2) ^ (2 ^ (2 * (m₁' + 2) - 1)) :=
+          Nat.pow_le_pow_left hbase _
+      _ ≤ (4 * (m₂' + 2) * A ^ 2) ^ (2 ^ (2 * (m₂' + 2) - 1)) :=
+          Nat.pow_le_pow_right (by omega) hexp
+
 lemma omegaUpperBound_eq_small {k : ℕ} (hk1 : 1 ≤ k) (hk8 : k ≤ 8) :
     omegaUpperBound k = 2 ^ (4 ^ k) := by
   unfold omegaUpperBound UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore
@@ -1120,6 +1163,39 @@ theorem qpn_prefix_upper_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
       exact lt_of_lt_of_le hN_q (pow_le_pow_left₀ (by positivity) hle _)
     dsimp only [omegaUpperBoundAux]
     exact_mod_cast hlt_q
+
+/-- **Monotone Prefix-Aware Upper Bound**: for any quasiperfect `N`, `S ⊆ N.primeFactors`,
+    and `m ≥ 1` with `(N.primeFactors \ S).card ≤ m`, `N < omegaUpperBoundAux m A`. -/
+@[ualbf_core_theorem]
+theorem qpn_prefix_upper_bound_le {N m : ℕ} (h_qpn : IsQuasiperfect N)
+    (hm : 1 ≤ m) {S : Finset ℕ} (hS : S ⊆ N.primeFactors)
+    (hcard : (N.primeFactors \ S).card ≤ m) :
+    N < omegaUpperBoundAux m (∏ p ∈ S, p ^ N.factorization p) := by
+  set A := ∏ p ∈ S, p ^ N.factorization p
+  have hA_pos : 1 ≤ A :=
+    Finset.one_le_prod' fun p hp => Nat.one_le_pow _ _ (Nat.prime_of_mem_primeFactors (hS hp)).pos
+  by_cases h0 : (N.primeFactors \ S).card = 0
+  · have hdiff : N.primeFactors \ S = ∅ := Finset.card_eq_zero.mp h0
+    have hSeq : S = N.primeFactors := by
+      ext p
+      constructor
+      · exact fun hp => hS hp
+      · intro hp
+        by_contra hnot
+        exact Finset.notMem_empty p (hdiff ▸ Finset.mem_sdiff.mpr ⟨hp, hnot⟩)
+    have hAN : A = N := by
+      dsimp only [A]
+      rw [hSeq]
+      exact Nat.prod_factorization_pow_eq_self h_qpn.1.ne'
+    have hlt1 : N < omegaUpperBoundAux 1 A := by
+      rw [hAN]
+      dsimp only [omegaUpperBoundAux]
+      have hN1 : 1 ≤ N := h_qpn.1
+      nlinarith
+    exact lt_of_lt_of_le hlt1 (omegaUpperBoundAux_mono_m (by decide) hm hA_pos)
+  · have hcard1 : 1 ≤ (N.primeFactors \ S).card := by omega
+    have hlt := qpn_prefix_upper_bound h_qpn (N.primeFactors \ S).card hcard1 S hS rfl
+    exact lt_of_lt_of_le hlt (omegaUpperBoundAux_mono_m hcard1 hcard hA_pos)
 
 private lemma prod_range_le_of_one_le {a b : ℕ} (hab : a ≤ b) (f : ℕ → ℚ)
     (hf : ∀ i < b, 1 ≤ f i) :

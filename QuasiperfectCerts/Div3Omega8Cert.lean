@@ -35,4 +35,39 @@ theorem qpn_div_3_not_div_5_omega_ge_8 {N : ℕ}
   intro hferm
   exact h5 (Nat.dvd_of_mem_primeFactors hferm.2.2.1)
 
+/-- Certified 7-prime branch state closed by prefix-aware `LeafReason.omegaCeiling` (`m = 1`
+    unfixed prime `19^20` over fixed 6-prime prefix `{3^4, 5^6, 7^4, 11^4, 13^6, 17^2}`). -/
+def prefixOmegaCeilingState : PartitionState :=
+  { entries :=
+      [{ p := 19, e := 20, fixed := false }, { p := 17, e := 2, fixed := true },
+       { p := 13, e := 6, fixed := true }, { p := 11, e := 4, fixed := true },
+       { p := 7, e := 4, fixed := true }, { p := 5, e := 6, fixed := true },
+       { p := 3, e := 4, fixed := true }]
+    lastP := 19
+    rem := 0 }
+
+theorem prefixOmegaCeiling_cert_ok : checkLeaf .omegaCeiling prefixOmegaCeilingState = true := by
+  decide
+
+/-- Pure-kernel refutation of `prefixOmegaCeilingState` via `LeafReason.omegaCeiling`. -/
+theorem prefixOmegaCeiling_branch_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+    (hs : ValidState N prefixOmegaCeilingState) : False :=
+  checkLeaf_sound h_qpn h3 hs prefixOmegaCeiling_cert_ok
+
+/-- Certified partial-prefix branch state (`rem = 1`, `5^30 ‖ N`, `3^4 ‖ N`) closed by
+    generalized `LeafReason.cofactorPowDvd`. -/
+def partialCofactorPowDvdState : PartitionState :=
+  { entries := [{ p := 5, e := 30, fixed := true }, { p := 3, e := 4, fixed := true }]
+    lastP := 5
+    rem := 1 }
+
+theorem partialCofactorPowDvd_cert_ok :
+    checkLeaf (.cofactorPowDvd 0) partialCofactorPowDvdState = true := by
+  decide
+
+/-- Pure-kernel refutation of `partialCofactorPowDvdState` via `LeafReason.cofactorPowDvd`. -/
+theorem partialCofactorPowDvd_branch_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+    (hs : ValidState N partialCofactorPowDvdState) : False :=
+  checkLeaf_sound h_qpn h3 hs partialCofactorPowDvd_cert_ok
+
 end UALBF.QPN.Div3Omega8.Div3Omega8Cert

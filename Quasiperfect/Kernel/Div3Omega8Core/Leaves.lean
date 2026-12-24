@@ -316,19 +316,8 @@ def checkLeaf (reason : LeafReason) (st : PartitionState) : Bool :=
   | .eulerCeiling =>
     isEulerCeilingExceeded (eNumOf st.entries) (eDenOf st.entries)
   | .omegaCeiling =>
-    Nat.ble (UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore (Nat.add st.entries.length st.rem))
-      (lDenOf st.entries)
+    UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries st.entries st.rem
   | .cofactorPowDvd idx =>
-    Nat.beq st.rem 0 &&
-    allFixed st.entries &&
-    match st.entries[idx]? with
-    | none => false
-    | some x =>
-      let sigP := sigmaPP x.p x.e
-      let pPow := Nat.pow x.p x.e
-      let sigAll := lNumOf st.entries
-      Nat.blt 0 sigP &&
-      Nat.beq (Nat.mod sigAll sigP) 0 &&
-      !(Nat.beq (Nat.mod (Nat.sub (Nat.add (Nat.div sigAll sigP) x.p) 1) pPow) 0)
+    UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries st.entries st.rem idx
 
 end UALBF.QPN.Div3Omega8

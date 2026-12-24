@@ -1,4 +1,5 @@
 import NumberTheory.ReflectivePrimitives
+import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.ValuationOrderCore
 /-!
 # Pure-Kernel Mod-24 Reflective Quadratic Checker (`15 ∣ N`, `Ω(N) = 20`)
@@ -293,7 +294,11 @@ inductive Div15Omega20Check where
   | quadNoRoot (N6 S6 : Nat) : Div15Omega20Check
   /-- Single depth-9 chunk of the `(167, 449, 107960)` mod-24 sweep. -/
   | p4Chunk (m0 : Nat) : Div15Omega20Check
-  deriving Repr, BEq
+  /-- Prefix-aware ω-ceiling refutation over a certified prime-power prefix `es` with `rem` remaining primes. -/
+  | omegaCeiling (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem : Nat) : Div15Omega20Check
+  /-- Cofactor power-divisibility / partial-prefix quadratic refutation at entry `idx`. -/
+  | cofactorPowDvd (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem idx : Nat) : Div15Omega20Check
+  deriving Repr
 
 /-- Pure-Init dispatcher for `LeafPlugin.div15Omega20`. -/
 def checkDiv15Omega20 : Div15Omega20Check → Bool
@@ -314,5 +319,7 @@ def checkDiv15Omega20 : Div15Omega20Check → Bool
     check167_449_Chunk 4114
   | .quadNoRoot N6 S6 => checkQuadNoRoot N6 S6
   | .p4Chunk m0 => check167_449_Chunk m0
+  | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
+  | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
 
 end UALBF.QPN.Div15Omega20

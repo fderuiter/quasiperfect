@@ -117,6 +117,10 @@ inductive LeafPlugin where
   | sigmaSmoothnessRange (rs : List Nat) (lo depth : Nat) : LeafPlugin
   /-- `15 ∣ N, Ω(N) = 20` mod-24 quadratic bracket check (`Div15Omega20.checkDiv15Omega20`). -/
   | div15Omega20 (chk : UALBF.QPN.Div15Omega20.Div15Omega20Check) : LeafPlugin
+  /-- Prefix-aware ω-ceiling leaf for entry-list `RefutationTree` verifiers. -/
+  | omegaCeiling : LeafPlugin
+  /-- Cofactor power-divisibility / partial-prefix quadratic leaf for entry-list `RefutationTree` verifiers. -/
+  | cofactorPowDvd (idx : Nat) : LeafPlugin
   deriving Repr
 
 /-- Unified zero-Mathlib refutation tree AST supporting exhaustive case splits,

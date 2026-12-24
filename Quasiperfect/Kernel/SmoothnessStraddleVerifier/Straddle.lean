@@ -181,6 +181,16 @@ lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List ℕ}
           _ ≤ (lNumOf entries - 2 * lDenOf entries) * lDenOf entries :=
               Nat.mul_le_mul_right _ hge2
       exact qpn_abundant_contra h_qpn hT hlo hpMin h1 h2
+      | omegaCeiling =>
+        have hrem : (N.primeFactors \ (entries.map (·.p)).toFinset).card ≤ 0 := by
+          rw [hfull, Finset.sdiff_self]; simp
+        exact UALBF.QPN.ReflectiveCertSoundness.checkOmegaCeilingEntries_sound
+          h_qpn hv.toShared hrem hcheck
+      | cofactorPowDvd idx =>
+        have hrem : (N.primeFactors \ (entries.map (·.p)).toFinset).card ≤ 0 := by
+          rw [hfull, Finset.sdiff_self]; simp
+        exact UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound
+          h_qpn hv.toShared hrem hcheck
       | _ => simp [checkStraddle] at hcheck
     | splitExpGap idx nextE gapWits loFixed hiGe =>
       unfold checkStraddle at hcheck

@@ -2,6 +2,7 @@ import Quasiperfect.Kernel.ReflectiveCertSoundness.Entries
 import Quasiperfect.Kernel.ReflectiveCertSoundness.ExpWitness
 import Quasiperfect.Kernel.ReflectiveCertSoundness.Bounds
 import Quasiperfect.Kernel.ReflectiveCertSoundness.Sweep
+import Quasiperfect.Kernel.ReflectiveCertSoundness.OmegaCofactor
 /-!
 # Shared Soundness Library for QPN Reflective Verifiers (Public Facade)
 

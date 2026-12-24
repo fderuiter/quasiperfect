@@ -33,12 +33,7 @@ open UALBF.QPN.SmoothnessStraddle
 /-! ### Part 1: Five-Partition Euler Ceiling & Finite `P`-Interval Trees -/
 
 /-- Full five-partition Euler ceiling check dispatching all five proven ceilings from
-    `Quasiperfect/Constants.lean`:
-    - `3 ∣ N ∧ 11 ∣ N`: `EULER_CEILING_DIV_33` (`200171 / 100000`)
-    - `3 ∣ N`: `EULER_CEILING_DIV_3` (`20092 / 10000`)
-    - `3 ∤ N ∧ 5 ∤ N ∧ 7 ∤ N`: `EULER_CEILING_COPRIME_105` (`200074 / 100000`)
-    - `3 ∤ N ∧ 19 ∣ N`: `EULER_CEILING_COPRIME_3_DIV_19` (`200088 / 100000`)
-    - `3 ∤ N`: `EULER_CEILING_NUM / EULER_CEILING_DEN` (`20067 / 10000`). -/
+    `Quasiperfect/Constants.lean` (`DIV_33`, `DIV_3`, `COPRIME_105`, `COPRIME_3_DIV_19`, base). -/
 def isEulerCeilingExceeded5 (has3 no3 no5 no7 has11 has19 : Bool) (eNum eDen : Nat) : Bool :=
   cond has3
     (cond has11
@@ -90,18 +85,16 @@ abbrev SecondLargestTree := UALBF.Kernel.RefutationTree
 
 abbrev SecondLargestTree.starve : SecondLargestTree := .leaf .secondLargestStarve
 abbrev SecondLargestTree.overflow : SecondLargestTree := .leaf .secondLargestOverflow
+abbrev SecondLargestTree.omegaCeiling : SecondLargestTree := .leaf .omegaCeiling
+abbrev SecondLargestTree.cofactorPowDvd (idx : Nat) : SecondLargestTree := .leaf (.cofactorPowDvd idx)
 abbrev SecondLargestTree.pInterval (pCands : List PCandidateCert) : SecondLargestTree :=
   UALBF.Kernel.RefutationTree.pInterval pCands
-abbrev SecondLargestTree.p2Interval (p2Hi : Nat) (p2Cands : List PCandidateCert) :
-    SecondLargestTree :=
+abbrev SecondLargestTree.p2Interval (p2Hi : Nat) (p2Cands : List PCandidateCert) : SecondLargestTree :=
   UALBF.Kernel.RefutationTree.p2Interval p2Hi p2Cands
 abbrev SecondLargestTree.split (idx nextE : Nat) (gapWits : List ExpWitness)
-    (loFixed hiGe : SecondLargestTree) : SecondLargestTree :=
-  .splitExpGap idx nextE gapWits loFixed hiGe
+    (loFixed hiGe : SecondLargestTree) : SecondLargestTree := .splitExpGap idx nextE gapWits loFixed hiGe
 
-/-- Pure-kernel 1-prime checker for `SecondLargestTree` over `entries` representing a
-    cofactor subset `N.primeFactors.erase P` with `P ≥ p1Min` and `(starveNum / starveDen)`
-    starvation floor. -/
+/-- Pure-kernel 1-prime checker for `SecondLargestTree` over `entries` (`rem = 1`). -/
 def checkSecondLargestTree (p1Min starveNum starveDen : Nat) (has3 : Bool) (chosen : List Nat)
     (entries : List Entry) : Nat → SecondLargestTree → Bool
   | 0, _ => false
@@ -109,6 +102,10 @@ def checkSecondLargestTree (p1Min starveNum starveDen : Nat) (has3 : Bool) (chos
     Nat.ble (Nat.mul starveDen (uNumOf entries)) (Nat.mul starveNum (uDenOf entries))
   | _ + 1, .leaf .secondLargestOverflow =>
     Nat.ble (Nat.mul 2 (lDenOf entries)) (lNumOf entries)
+  | _ + 1, .leaf .omegaCeiling =>
+    UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries entries 1
+  | _ + 1, .leaf (.cofactorPowDvd idx) =>
+    UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries entries 1 idx
   | fuel + 1, .pInterval pCands =>
     let lN := lNumOf entries
     let lD := lDenOf entries
@@ -180,6 +177,10 @@ def checkMultiPrimeTree (strippedCount p1Min starveNum starveDen : Nat) (has3 : 
       Nat.ble (Nat.mul starveDen (uNumOf entries)) (Nat.mul starveNum (uDenOf entries))
     | _ + 1, .leaf .secondLargestOverflow =>
       Nat.ble (Nat.mul 2 (lDenOf entries)) (lNumOf entries)
+    | _ + 1, .leaf .omegaCeiling =>
+      UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries entries strippedCount
+    | _ + 1, .leaf (.cofactorPowDvd idx) =>
+      UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries entries strippedCount idx
     | fuel + 1, .p2Interval p2Hi p2Cands =>
       let uN := uNumOf entries
       let uD := uDenOf entries
@@ -479,19 +480,16 @@ def checkMultiPrimeShard (strippedCount p1Min starveNum starveDen : Nat) (useDiv
     st.eNum st.eDen st.uNum st.uDen st.lNum st.lDen st.mask st.bit
 
 /-- Parameterized 1-prime wrapper for `checkMultiPrimeSkeletonAux` with `ω ≥ 8` pruning enabled. -/
-def checkSecondLargestSkeletonAux (p1Min starveNum starveDen : Nat)
-    (specs : List SmoothnessShardSpec)
+def checkSecondLargestSkeletonAux (p1Min starveNum starveDen : Nat) (specs : List SmoothnessShardSpec)
     (depth : Nat) (rest : List Nat) (sufNum sufDen remLen : Nat) (chosen : List Nat)
     (has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool)
     (count eNum eDen uNum uDen lNum lDen mask bit : Nat) : Bool :=
   checkMultiPrimeSkeletonAux 1 p1Min starveNum starveDen true specs depth rest sufNum sufDen remLen chosen
     has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 count eNum eDen uNum uDen lNum lDen mask bit
-
 /-- Parameterized pure-kernel skeleton verifier checking prefix shards down to `splitDepth`. -/
-def checkSecondLargestSkeleton (p1Min starveNum starveDen : Nat)
-    (primes : List Nat) (splitDepth : Nat) (specs : List SmoothnessShardSpec) : Bool :=
+def checkSecondLargestSkeleton (p1Min starveNum starveDen : Nat) (primes : List Nat)
+    (splitDepth : Nat) (specs : List SmoothnessShardSpec) : Bool :=
   checkMultiPrimeSkeleton 1 p1Min starveNum starveDen true primes splitDepth specs
-
 /-- Parameterized pure-kernel shard verifier invoked by each independent shard module via `rfl`. -/
 def checkSecondLargestShard (p1Min starveNum starveDen : Nat) (fuel : Nat) (st : ShardState)
     (certs : BTree SecondLargestSubsetCert) : Bool :=
