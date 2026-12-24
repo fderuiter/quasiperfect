@@ -2,6 +2,7 @@ import Quasiperfect.Kernel.Soundness.Tree
 import Quasiperfect.Kernel.FarkasLP
 import Quasiperfect.Kernel.LRATBridge
 import Quasiperfect.Kernel.QuadFormNeg2CertVerifier
+import Quasiperfect.Kernel.EllipticTailVerifier
 import Quasiperfect.ValuationOrderCert
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier
 import Quasiperfect.Kernel.Div15Omega20Verifier
@@ -127,6 +128,47 @@ theorem checkStandaloneLeafPlugin_quadFormNeg2_lower_bound_sound
     ∀ n : ℕ, IsQuasiperfect n → m0 ^ 2 ∣ n → Nat.Coprime m0 (n / m0 ^ 2) →
       m0 ^ 2 * rMin ^ 2 ≤ n :=
   UALBF.Certificate.QuadFormNeg2Cert.checkQuadFormNeg2Cert_lower_bound_sound h
+
+/-- Soundness bridge for the `.ellipticTail` leaf plugin (abundant prefix overflow). -/
+@[ualbf_core_theorem]
+theorem checkStandaloneLeafPlugin_ellipticTail_onePrimeOverflow_sound
+    {m0 D : ℕ} {m0Cert : NumberTheory.PrimalityCert.FactorCert}
+    (h : checkStandaloneLeafPlugin
+      (.ellipticTail (.onePrimeOverflow m0 D m0Cert)) = true) :
+    ∀ p a : ℕ, p.Prime → 1 ≤ a → Nat.Coprime m0 p →
+      ¬ IsQuasiperfect (m0 ^ 2 * p ^ (2 * a)) :=
+  UALBF.Certificate.EllipticTailCert.checkEllipticTailCert_onePrimeOverflow_sound h
+
+/-- Soundness bridge for the `.ellipticTail` leaf plugin (sharded one-prime range sweep). -/
+@[ualbf_core_theorem]
+theorem checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+    {m0 D lo depth : ℕ} {m0Cert : NumberTheory.PrimalityCert.FactorCert}
+    (h : checkStandaloneLeafPlugin
+      (.ellipticTail (.onePrimeRange m0 D m0Cert lo depth)) = true) :
+    ∀ p a : ℕ, p.Prime → lo ≤ p → p < lo + 2 * 2 ^ depth → 1 ≤ a → Nat.Coprime m0 p →
+      ¬ IsQuasiperfect (m0 ^ 2 * p ^ (2 * a)) :=
+  UALBF.Certificate.EllipticTailCert.checkEllipticTailCert_onePrimeRange_sound h
+
+/-- Soundness bridge for the `.ellipticTail` leaf plugin (full one-prime tail closure). -/
+@[ualbf_core_theorem]
+theorem checkStandaloneLeafPlugin_ellipticTail_onePrimeFull_sound
+    {m0 D depth : ℕ} {m0Cert : NumberTheory.PrimalityCert.FactorCert}
+    (h : checkStandaloneLeafPlugin
+      (.ellipticTail (.onePrimeFull m0 D m0Cert depth)) = true) :
+    ∀ p a : ℕ, p.Prime → 1 ≤ a → Nat.Coprime m0 p →
+      ¬ IsQuasiperfect (m0 ^ 2 * p ^ (2 * a)) :=
+  UALBF.Certificate.EllipticTailCert.checkEllipticTailCert_onePrimeFull_sound h
+
+/-- Soundness bridge for the `.ellipticTail` leaf plugin (sub-critical two-prime closure). -/
+@[ualbf_core_theorem]
+theorem checkStandaloneLeafPlugin_ellipticTail_twoPrimeSubcritical_sound
+    {m0 D p qMin : ℕ} {m0Cert : NumberTheory.PrimalityCert.FactorCert}
+    {pCert : NumberTheory.PrimalityCert.PrimalityCert}
+    (h : checkStandaloneLeafPlugin
+      (.ellipticTail (.twoPrimeSubcritical m0 D p m0Cert pCert qMin)) = true) :
+    ∀ a q b : ℕ, 1 ≤ a → q.Prime → q ≠ p → qMin ≤ q → 1 ≤ b → Nat.Coprime m0 q →
+      ¬ IsQuasiperfect (m0 ^ 2 * p ^ (2 * a) * q ^ (2 * b)) :=
+  UALBF.Certificate.EllipticTailCert.checkEllipticTailCert_twoPrimeSubcritical_sound h
 
 /-- Soundness bridge for the `.primeFloorTable` leaf plugin (`ValuationOrder.PrimeFloorEntry`). -/
 @[ualbf_core_theorem]

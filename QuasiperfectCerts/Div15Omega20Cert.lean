@@ -1,5 +1,8 @@
 import Quasiperfect.Kernel.Div15Omega20Verifier
+import Quasiperfect.Kernel.QuadFormNeg2BottleneckCerts
+import Quasiperfect.Kernel.RefutationTree.Soundness
 import QuasiperfectCerts.Div15Omega20CertAssembly
+import QuasiperfectCerts.EllipticTailCert
 /-!
 # Certified Pure-Kernel Refutation of `15 ∣ N, Ω(N) = 20`
 
@@ -62,5 +65,24 @@ theorem qpn_div15_omega20_partial_cofactorPowDvd_refuted {N : ℕ} (h_qpn : IsQu
     (hrem : (N.primeFactors \ (div15Omega20_cofactorPowDvd_entries.map (·.p)).toFinset).card ≤ 1) :
     False :=
   checkDiv15Omega20_cofactorPowDvd_sound h_qpn hv hrem div15Omega20_cofactorPowDvd_ok
+
+/-- Pure-kernel refutation of `3^4 * 5^6 * 7^2 ‖ N` via `LeafPlugin.quadFormNeg2`. -/
+theorem qpn_div15_omega20_quadFormNeg2_7875_refuted {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_dvd : 7875 ^ 2 ∣ N) (h_cop : Nat.Coprime 7875 (N / 7875 ^ 2)) :
+    False := by
+  have hvalid :
+      UALBF.Kernel.checkStandaloneLeafPlugin
+        (.quadFormNeg2 UALBF.Certificate.QuadFormNeg2BottleneckCerts.certPrefix7875) = true :=
+    UALBF.Certificate.QuadFormNeg2BottleneckCerts.certPrefix7875_valid
+  unfold UALBF.Certificate.QuadFormNeg2BottleneckCerts.certPrefix7875 at hvalid
+  exact UALBF.Kernel.checkStandaloneLeafPlugin_quadFormNeg2_coprime_obstruction_sound
+    hvalid N h_qpn h_dvd h_cop
+
+/-- Pure-kernel one-prime tail refutation of `3^4 * 5^6 * 17^2 * p^(2a)` inside the
+    `Div15Omega20` certificate suite, backed by `LeafPlugin.ellipticTail`. -/
+theorem qpn_div15_omega20_ellipticTail_19125_refuted :
+    ∀ p a : ℕ, p.Prime → 1 ≤ a → Nat.Coprime 19125 p →
+      ¬ IsQuasiperfect (19125 ^ 2 * p ^ (2 * a)) :=
+  UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_19125
 
 end UALBF.QPN.Div15Omega20

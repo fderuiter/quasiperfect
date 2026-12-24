@@ -1,4 +1,5 @@
 import NumberTheory.ReflectivePrimitives
+import Quasiperfect.Kernel.QuadFormNeg2CertCore
 import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.ValuationOrderCore
 /-!
@@ -298,6 +299,8 @@ inductive Div15Omega20Check where
   | omegaCeiling (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem : Nat) : Div15Omega20Check
   /-- Cofactor power-divisibility / partial-prefix quadratic refutation at entry `idx`. -/
   | cofactorPowDvd (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem idx : Nat) : Div15Omega20Check
+  /-- `ℤ[√(-2)]` norm-split bottleneck certificate (`QuadFormNeg2Cert`). -/
+  | quadFormNeg2 (cert : UALBF.Certificate.QuadFormNeg2Cert.QuadFormNeg2Cert) : Div15Omega20Check
   deriving Repr
 
 /-- Pure-Init dispatcher for `LeafPlugin.div15Omega20`. -/
@@ -321,5 +324,6 @@ def checkDiv15Omega20 : Div15Omega20Check → Bool
   | .p4Chunk m0 => check167_449_Chunk m0
   | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
   | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
+  | .quadFormNeg2 cert => UALBF.Certificate.QuadFormNeg2Cert.checkQuadFormNeg2Cert cert
 
 end UALBF.QPN.Div15Omega20

@@ -74,6 +74,8 @@ import Quasiperfect.Kernel.Div3Omega8Verifier.Leaves
 import Quasiperfect.Kernel.Div3Omega8Verifier.Primitives
 import Quasiperfect.Kernel.Div3Omega8Verifier.Sweep
 import Quasiperfect.Kernel.Div3Omega8Verifier.Tree
+import Quasiperfect.Kernel.EllipticTailCore
+import Quasiperfect.Kernel.EllipticTailVerifier
 import Quasiperfect.Kernel.FarkasLP
 import Quasiperfect.Kernel.FarkasLP.Core
 import Quasiperfect.Kernel.FarkasLP.LogBounds

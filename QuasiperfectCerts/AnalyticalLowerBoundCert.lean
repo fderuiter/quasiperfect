@@ -35,7 +35,7 @@ theorem qpn_lower_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N
     1120715823281223115632126515625 ≤ N := by
   by_cases h5 : 5 ∣ N
   · by_cases h17 : 17 ∣ N
-    · exact qpn_lower_bound_div_3_5_17 h_qpn h3 h5 h17
+    · exact le_trans (by decide) (qpn_lower_bound_div_3_5_17 h_qpn h3 h5 h17)
     · by_cases h23 : 23 ∣ N
       · exact qpn_lower_bound_div_3_5_23 h_qpn h3 h5 h23
       · exact qpn_lower_bound_div_3_5_not_17_23 h_qpn h3 h5 h17 h23

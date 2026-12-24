@@ -1302,6 +1302,83 @@ private lemma prod_minPrimePower_le_with_v3 {N k : ℕ} (h_qpn : IsQuasiperfect 
         exact Nat.pow_le_pow_right hp_pos (minPrimeExp_le_factorization h_qpn true (fun _ => h3) hp_pf)
     _ = N := h_split
 
+/-- Strengthened product bound when `v_q(N) ≥ k` is known explicitly for any prime `q ∣ N`. -/
+private lemma prod_minPrimePower_le_with_prime {N q k : ℕ} (h_qpn : IsQuasiperfect N)
+    (h3 : 3 ∣ N) (hq_mem : q ∈ N.primeFactors) (hk : k ≤ N.factorization q) :
+    q ^ k * ∏ p ∈ N.primeFactors.erase q, minPrimePower true p ≤ N := by
+  have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
+  have hq_pos : 0 < q := (Nat.mem_primeFactors.mp hq_mem).1.pos
+  have h_fac : N = ∏ p ∈ N.primeFactors, p ^ N.factorization p := by
+    have h_prod := Nat.prod_factorization_pow_eq_self hN_ne
+    calc N = N.factorization.prod (fun p e => p ^ e) := h_prod.symm
+      _ = ∏ p ∈ N.factorization.support, p ^ N.factorization p := rfl
+      _ = ∏ p ∈ N.primeFactors, p ^ N.factorization p := rfl
+  have h_split :
+      q ^ N.factorization q * ∏ p ∈ N.primeFactors.erase q, p ^ N.factorization p = N := by
+    rw [Finset.mul_prod_erase N.primeFactors (fun p => p ^ N.factorization p) hq_mem, ← h_fac]
+  calc q ^ k * ∏ p ∈ N.primeFactors.erase q, minPrimePower true p
+      ≤ q ^ N.factorization q * ∏ p ∈ N.primeFactors.erase q, p ^ N.factorization p := by
+        apply Nat.mul_le_mul (Nat.pow_le_pow_right hq_pos hk)
+        apply Finset.prod_le_prod'
+        intro p hp
+        have hp_pf := Finset.mem_of_mem_erase hp
+        have hp_pos : 0 < p := (Nat.mem_primeFactors.mp hp_pf).1.pos
+        exact Nat.pow_le_pow_right hp_pos (minPrimeExp_le_factorization h_qpn true (fun _ => h3) hp_pf)
+    _ = N := h_split
+
+/-- Convert `N.factorization p = k` into `ExactValuation p k N`. -/
+private lemma exactVal_of_fac_eq {N p k : ℕ} (hN : N ≠ 0) (hp : p.Prime)
+    (hfac : N.factorization p = k) :
+    ExactValuation p k N := by
+  refine ⟨?_, ?_⟩
+  · rw [← hfac]; exact Nat.ordProj_dvd N p
+  · intro hnext
+    have hle : k + 1 ≤ N.factorization p := (hp.pow_dvd_iff_le_factorization hN).mp hnext
+    omega
+
+/-- Convert a negated exact-valuation guard `¬(v_3 = 4 ∧ v_5 = 6 ∧ v_q = 2)` into an
+    explicit valuation-bump disjunction `12 ≤ v_3(N) ∨ 16 ≤ v_5(N) ∨ 4 ≤ v_q(N)`. -/
+private lemma valuation_bump_of_not_exact_1125_mul {N q : ℕ} (h_qpn : IsQuasiperfect N)
+    (h3_mem : 3 ∈ N.primeFactors) (h5_mem : 5 ∈ N.primeFactors)
+    (hq_mem : q ∈ N.primeFactors)
+    (hnot : ¬ (ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation q 2 N)) :
+    12 ≤ N.factorization 3 ∨ 16 ≤ N.factorization 5 ∨ 4 ≤ N.factorization q := by
+  by_contra hnone
+  push Not at hnone
+  obtain ⟨hv3_lt, hv5_lt, hvq_lt⟩ := hnone
+  have hN : N ≠ 0 := h_qpn.1.ne'
+  have hv3 : N.factorization 3 = 4 := by
+    have hmod12 := val_3_mod_12 h_qpn h3_mem
+    have hge2 := qpn_factorization_ge_two h_qpn h3_mem
+    have hmod4 := qpn_exp_mod8_3 h_qpn h3_mem (by decide)
+    omega
+  have hv5 : N.factorization 5 = 6 := by
+    by_contra hne6
+    have := val_5_ne_6_imp_ge_16 h_qpn h5_mem hne6
+    omega
+  have hvq : N.factorization q = 2 := by
+    have hge2 := qpn_factorization_ge_two h_qpn hq_mem
+    obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn q
+    omega
+  have hq_pr : q.Prime := (Nat.mem_primeFactors.mp hq_mem).1
+  exact hnot ⟨exactVal_of_fac_eq hN (by decide) hv3,
+    exactVal_of_fac_eq hN (by decide) hv5,
+    exactVal_of_fac_eq hN hq_pr hvq⟩
+
+/-- Tighter abundancy upper bound when `ExactValuation 3 4 N ∧ ExactValuation 5 6 N`,
+    backed by `qpn_lower_bound_prefix_1125` (`1.472 × 10^17 ≤ N`). -/
+private lemma abundancy_le_of_exact_1125 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h3e : ExactValuation 3 4 N) (h5e : ExactValuation 5 6 N) :
+    abundancy_index N ≤ (2 : ℚ) + 1 / (147191446766390625 : ℚ) := by
+  have h1125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_of_exactVal h3e h5e
+  have hN_ge : (147191446766390625 : ℚ) ≤ (N : ℚ) := by
+    exact_mod_cast UALBF.Certificate.QuadFormNeg2BottleneckCerts.qpn_lower_bound_prefix_1125
+      h_qpn h1125.1 h1125.2
+  have h_inv_le : (1 : ℚ) / (N : ℚ) ≤ 1 / (147191446766390625 : ℚ) :=
+    one_div_le_one_div_of_le (by norm_num) hN_ge
+  rw [qpn_abundancy_target h_qpn]
+  linarith
+
 /-! ### Branch 1: `3 ∣ N` (`N ≥ 1120715823281223115632126515625 ≈ 1.1207 × 10^30`) -/
 
 /-- Baseline six smallest-weighted prime factors other than 3 when `3 ∣ N` under the modular
@@ -1377,15 +1454,27 @@ private lemma ceil_1ai_nat :
       UALBF.Manifest.EULER_CEILING_DIV_3_DEN * ([113, 3, 5, 17]).prod := by
   decide
 private lemma bound_1ai_v3_4_nat :
-    1120715823281223115632126515625 * 504152 ^ 950 *
+    1219220906705385004528665572286 * 504152 ^ 950 *
       (W_1ai_list.map (fun p => (p - 1) ^ 950)).prod ≤
     (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17) * 500000 ^ 950 *
       (W_1ai_list.map (fun p => minPrimePower true p * p ^ 950)).prod := by
   decide
 private lemma bound_1ai_v3_12_nat :
-    1120715823281223115632126515625 * 160736 ^ 950 *
+    352354842037856266308784350390707 * 160736 ^ 950 *
       (W_1ai_list.map (fun p => (p - 1) ^ 950)).prod ≤
     ((3 ^ 12) * minPrimePower true 5 * minPrimePower true 17) * 159375 ^ 950 *
+      (W_1ai_list.map (fun p => minPrimePower true p * p ^ 950)).prod := by
+  decide
+private lemma bound_1ai_v5_16_nat :
+    352354842037856266308784350390707 * 504152 ^ 950 *
+      (W_1ai_list.map (fun p => (p - 1) ^ 950)).prod ≤
+    ((5 ^ 16) * minPrimePower true 3 * minPrimePower true 17) * 500000 ^ 950 *
+      (W_1ai_list.map (fun p => minPrimePower true p * p ^ 950)).prod := by
+  decide
+private lemma bound_1ai_v17_4_nat :
+    352354842037856266308784350390707 * 504152 ^ 950 *
+      (W_1ai_list.map (fun p => (p - 1) ^ 950)).prod ≤
+    ((17 ^ 4) * minPrimePower true 3 * minPrimePower true 5) * 500000 ^ 950 *
       (W_1ai_list.map (fun p => minPrimePower true p * p ^ 950)).prod := by
   decide
 
@@ -1513,27 +1602,13 @@ private lemma euler_S_1ai_v3_4 {N : ℕ} (h_qpn : IsQuasiperfect N)
   linarith
 
 /-- Subcase 1a-i: every quasiperfect number divisible by `3`, `5`, and `17` satisfies
-    `1120715823281223115632126515625 ≤ N` (`> 1.1207 × 10^30`), splitting on `val_3_mod_12`
-    and applying dual upper-Euler Lagrangian minimization at `a = 950` with
-    `W = [383, 449, 479, 593]`. -/
+    `1219220906705385004528665572286 ≤ N` (`> 1.2192 × 10^30`), splitting on the exact
+    `19125` prefix (`3^4 * 5^6 * 17^2 ‖ N`, tightened via `qpn_lower_bound_prefix_19125`
+    and `qpn_lower_bound_prefix_784125`) versus the negated valuation-bump branch
+    (`v_3 ≥ 12 ∨ v_5 ≥ 16 ∨ v_17 ≥ 4`, proving `> 3.523 × 10^32`). -/
 theorem qpn_lower_bound_div_3_5_17 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : 5 ∣ N) (h17 : 17 ∣ N) :
-    1120715823281223115632126515625 ≤ N := by
-  by_cases h_exact_17_41 :
-      ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧
-      ExactValuation 17 2 N ∧ ExactValuation 41 2 N
-  · rcases h_exact_17_41 with ⟨h3e, h5e, h17e, h41e⟩
-    have h19125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
-      (by decide : Nat.Prime 17) (by decide) h3e h5e h17e
-    have h41' := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_sq_of_exactValuation
-      (k := 1) (by decide : Nat.Prime 41) h41e
-    rw [pow_one] at h41'
-    have h784125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_sq_mul
-      h19125.1 h19125.2 h41'.1 h41'.2 (by decide)
-    have hlb := UALBF.Certificate.QuadFormNeg2BottleneckCerts.qpn_lower_bound_prefix_784125
-      h_qpn (by simpa only [show 1125 * 17 * 41 = 784125 by decide] using h784125.1)
-      (by simpa only [show 1125 * 17 * 41 = 784125 by decide] using h784125.2)
-    exact le_trans (by norm_num) hlb
+    1219220906705385004528665572286 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
   have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
@@ -1569,22 +1644,9 @@ theorem qpn_lower_bound_div_3_5_17 {N : ℕ} (h_qpn : IsQuasiperfect N)
     have hnotT : p ∉ ([3, 5, 17] : List ℕ).toFinset := by simp [h1.1, h2.1, h3'.1]
     have hgt := h_gt113 p h3'.2 hnotT
     exact ⟨(Nat.mem_primeFactors.mp h3'.2).1, by omega, by simp⟩
-  rcases val_3_eq_4_or_ge_12 h_qpn h3_mem with hv3_4 | hv3_ge12
-  · have h_euler_S := euler_S_1ai_v3_4 h_qpn h3 h3_mem h5_mem h17_mem hv3_4 hS_prime
-    have h_prod_le :
-        (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17) *
-          ∏ p ∈ S, minPrimePower true p ≤ N := by
-      calc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17) *
-              ∏ p ∈ S, minPrimePower true p
-          = ∏ p ∈ N.primeFactors, minPrimePower true p := by
-            rw [mul_assoc, mul_assoc, Finset.mul_prod_erase S2 (minPrimePower true) h17_S2,
-              Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
-              Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
-        _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
-    exact upper_euler_bound_of_fixed (P₀ := 602) h_prod_le (by decide) (by decide)
-      (by decide) (by decide) (by decide) W_1ai_nodup hS_card hS_prime h_euler_S
-      W_1ai_winner_le small_1ai_upper cutoff_1ai_upper bound_1ai_v3_4_nat
-  · have h_euler_S : ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (160736 : ℚ) / 159375 := by
+  have h_v3_12_branch : 12 ≤ N.factorization 3 → 352354842037856266308784350390707 ≤ N := by
+    intro hv3_ge12
+    have h_euler_S : ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) ≤ (160736 : ℚ) / 159375 := by
       have h_lt := euler_prod_lt_ceil_div_3 h_qpn h3
       have ha := Finset.mul_prod_erase S2 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h17_S2
       have hb := Finset.mul_prod_erase S1 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h5_S1
@@ -1609,6 +1671,95 @@ theorem qpn_lower_bound_div_3_5_17 {N : ℕ} (h_qpn : IsQuasiperfect N)
     exact upper_euler_bound_of_fixed (P₀ := 602) h_prod_le (by decide) (by decide)
       (by decide) (by decide) (by decide) W_1ai_nodup hS_card hS_prime h_euler_S
       W_1ai_winner_le small_1ai_upper cutoff_1ai_upper bound_1ai_v3_12_nat
+  by_cases h_exact_17 :
+      ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 17 2 N
+  · rcases h_exact_17 with ⟨h3e, h5e, h17e⟩
+    have h19125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
+      (by decide : Nat.Prime 17) (by decide) h3e h5e h17e
+    have _h_lb19125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.qpn_lower_bound_prefix_19125
+      h_qpn (by simpa only [show 1125 * 17 = 19125 by decide] using h19125.1)
+      (by simpa only [show 1125 * 17 = 19125 by decide] using h19125.2)
+    by_cases h41e : ExactValuation 41 2 N
+    · have h41' := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_sq_of_exactValuation
+        (k := 1) (by decide : Nat.Prime 41) h41e
+      rw [pow_one] at h41'
+      have h784125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_sq_mul
+        h19125.1 h19125.2 h41'.1 h41'.2 (by decide)
+      have hlb := UALBF.Certificate.QuadFormNeg2BottleneckCerts.qpn_lower_bound_prefix_784125
+        h_qpn (by simpa only [show 1125 * 17 * 41 = 784125 by decide] using h784125.1)
+        (by simpa only [show 1125 * 17 * 41 = 784125 by decide] using h784125.2)
+      exact le_trans (by decide) hlb
+    · have hv3_4 : N.factorization 3 = 4 := by
+        have hge : 4 ≤ N.factorization 3 :=
+          ((by decide : Nat.Prime 3).pow_dvd_iff_le_factorization hN_ne).mp h3e.1
+        have hlt : ¬ (5 ≤ N.factorization 3) := fun h5' =>
+          h3e.2 (((by decide : Nat.Prime 3).pow_dvd_iff_le_factorization hN_ne).mpr h5')
+        omega
+      have h_euler_S := euler_S_1ai_v3_4 h_qpn h3 h3_mem h5_mem h17_mem hv3_4 hS_prime
+      have h_prod_le :
+          (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17) *
+            ∏ p ∈ S, minPrimePower true p ≤ N := by
+        calc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17) *
+                ∏ p ∈ S, minPrimePower true p
+            = ∏ p ∈ N.primeFactors, minPrimePower true p := by
+              rw [mul_assoc, mul_assoc, Finset.mul_prod_erase S2 (minPrimePower true) h17_S2,
+                Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
+                Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
+          _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
+      exact upper_euler_bound_of_fixed (P₀ := 602) h_prod_le (by decide) (by decide)
+        (by decide) (by decide) (by decide) W_1ai_nodup hS_card hS_prime h_euler_S
+        W_1ai_winner_le small_1ai_upper cutoff_1ai_upper bound_1ai_v3_4_nat
+  · have hbump := valuation_bump_of_not_exact_1125_mul h_qpn h3_mem h5_mem h17_mem h_exact_17
+    have h_bumped_bound : 352354842037856266308784350390707 ≤ N := by
+      rcases hbump with hv3_ge12 | hv5_ge16 | hv17_ge4
+      · exact h_v3_12_branch hv3_ge12
+      · rcases val_3_eq_4_or_ge_12 h_qpn h3_mem with hv3_4 | hv3_ge12
+        · have h_euler_S := euler_S_1ai_v3_4 h_qpn h3 h3_mem h5_mem h17_mem hv3_4 hS_prime
+          have h_prod_le :
+              ((5 ^ 16) * minPrimePower true 3 * minPrimePower true 17) *
+                ∏ p ∈ S, minPrimePower true p ≤ N := by
+            have h3_e5 : 3 ∈ N.primeFactors.erase 5 := Finset.mem_erase.mpr ⟨by decide, h3_mem⟩
+            have h17_e53 : 17 ∈ (N.primeFactors.erase 5).erase 3 :=
+              Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h17_mem⟩⟩
+            have hS_eq : ((N.primeFactors.erase 5).erase 3).erase 17 = S := by
+              ext p; simp [S, S2, S1]; tauto
+            calc ((5 ^ 16) * minPrimePower true 3 * minPrimePower true 17) *
+                    ∏ p ∈ S, minPrimePower true p
+                = (5 ^ 16) * (minPrimePower true 3 * (minPrimePower true 17 *
+                    ∏ p ∈ ((N.primeFactors.erase 5).erase 3).erase 17, minPrimePower true p)) := by
+                  rw [hS_eq]; ring
+              _ = (5 ^ 16) * ∏ p ∈ N.primeFactors.erase 5, minPrimePower true p := by
+                  rw [Finset.mul_prod_erase ((N.primeFactors.erase 5).erase 3) (minPrimePower true) h17_e53,
+                    Finset.mul_prod_erase (N.primeFactors.erase 5) (minPrimePower true) h3_e5]
+              _ ≤ N := prod_minPrimePower_le_with_prime h_qpn h3 h5_mem hv5_ge16
+          exact upper_euler_bound_of_fixed (P₀ := 602) h_prod_le (by decide) (by decide)
+            (by decide) (by decide) (by decide) W_1ai_nodup hS_card hS_prime h_euler_S
+            W_1ai_winner_le small_1ai_upper cutoff_1ai_upper bound_1ai_v5_16_nat
+        · exact h_v3_12_branch hv3_ge12
+      · rcases val_3_eq_4_or_ge_12 h_qpn h3_mem with hv3_4 | hv3_ge12
+        · have h_euler_S := euler_S_1ai_v3_4 h_qpn h3 h3_mem h5_mem h17_mem hv3_4 hS_prime
+          have h_prod_le :
+              ((17 ^ 4) * minPrimePower true 3 * minPrimePower true 5) *
+                ∏ p ∈ S, minPrimePower true p ≤ N := by
+            have h3_e17 : 3 ∈ N.primeFactors.erase 17 := Finset.mem_erase.mpr ⟨by decide, h3_mem⟩
+            have h5_e173 : 5 ∈ (N.primeFactors.erase 17).erase 3 :=
+              Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h5_mem⟩⟩
+            have hS_eq : ((N.primeFactors.erase 17).erase 3).erase 5 = S := by
+              ext p; simp [S, S2, S1]; tauto
+            calc ((17 ^ 4) * minPrimePower true 3 * minPrimePower true 5) *
+                    ∏ p ∈ S, minPrimePower true p
+                = (17 ^ 4) * (minPrimePower true 3 * (minPrimePower true 5 *
+                    ∏ p ∈ ((N.primeFactors.erase 17).erase 3).erase 5, minPrimePower true p)) := by
+                  rw [hS_eq]; ring
+              _ = (17 ^ 4) * ∏ p ∈ N.primeFactors.erase 17, minPrimePower true p := by
+                  rw [Finset.mul_prod_erase ((N.primeFactors.erase 17).erase 3) (minPrimePower true) h5_e173,
+                    Finset.mul_prod_erase (N.primeFactors.erase 17) (minPrimePower true) h3_e17]
+              _ ≤ N := prod_minPrimePower_le_with_prime h_qpn h3 h17_mem hv17_ge4
+          exact upper_euler_bound_of_fixed (P₀ := 602) h_prod_le (by decide) (by decide)
+            (by decide) (by decide) (by decide) W_1ai_nodup hS_card hS_prime h_euler_S
+            W_1ai_winner_le small_1ai_upper cutoff_1ai_upper bound_1ai_v17_4_nat
+        · exact h_v3_12_branch hv3_ge12
+    exact le_trans (by decide) h_bumped_bound
 
 /-! #### Subcase 1a-ii: `3 ∣ N`, `5 ∣ N`, `17 ∤ N`, `23 ∣ N` (`N ≥ 1120715823281223115632126515625`) -/
 
@@ -1709,8 +1860,12 @@ private lemma W_1aii_v3_12_le :
 private lemma small_1aii_v3_12 :
     checkSmallBelowExcl true 42 57121 W_1aii_v3_12_list [] 240 = true := by decide
 private lemma prod_1aii_v3_12 :
-    1120715823281223115632126515625 ≤
+    147812744788690594983242327015625 ≤
       (3 ^ 12) * minPrimePower true 5 * minPrimePower true 23 *
+        ∏ p ∈ W_1aii_v3_12_list.toFinset, minPrimePower true p := by decide
+private lemma prod_1aii_v5_16 :
+    147812744788690594983242327015625 ≤
+      (5 ^ 16) * minPrimePower true 3 * minPrimePower true 23 *
         ∏ p ∈ W_1aii_v3_12_list.toFinset, minPrimePower true p := by decide
 
 private def W_1aii_om8_list : List ℕ := [71, 89, 167, 239, 311]
@@ -2334,19 +2489,20 @@ private lemma subcase_1aii_89 {N : ℕ} (h_qpn : IsQuasiperfect N)
 theorem qpn_lower_bound_div_3_5_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : 5 ∣ N) (h23 : 23 ∣ N) :
     1120715823281223115632126515625 ≤ N := by
-  by_cases h_exact_23 :
-      ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 23 2 N
-  · rcases h_exact_23 with ⟨h3e, h5e, h23e⟩
-    have h25875 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
-      (by decide : Nat.Prime 23) (by decide) h3e h5e h23e
-    exfalso
-    exact UALBF.Certificate.QuadFormNeg2BottleneckCerts.no_qpn_exact_prefix_25875
-      h_qpn (by simpa only [show 1125 * 23 = 25875 by decide] using h25875.1)
-      (by simpa only [show 1125 * 23 = 25875 by decide] using h25875.2)
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
   have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
   have h23_mem : 23 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h23, hN_ne⟩
+  have h_not_exact_23 :
+      ¬ (ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 23 2 N) := by
+    rintro ⟨h3e, h5e, h23e⟩
+    have h25875 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
+      (by decide : Nat.Prime 23) (by decide) h3e h5e h23e
+    exact UALBF.Certificate.QuadFormNeg2BottleneckCerts.no_qpn_exact_prefix_25875
+      h_qpn (by simpa only [show 1125 * 23 = 25875 by decide] using h25875.1)
+      (by simpa only [show 1125 * 23 = 25875 by decide] using h25875.2)
+  have h_bump_23 :=
+    valuation_bump_of_not_exact_1125_mul h_qpn h3_mem h5_mem h23_mem h_not_exact_23
   have h_omega : 7 ≤ N.primeFactors.card := by
     have h := qpn_hagis1982_omega_bound h_qpn
     simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h
@@ -2380,6 +2536,66 @@ theorem qpn_lower_bound_div_3_5_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     rw [mul_assoc, mul_assoc, Finset.mul_prod_erase S2 (minPrimePower true) h23_S2,
       Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
       Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
+  have h_v3_12_close : 12 ≤ N.factorization 3 → 147812744788690594983242327015625 ≤ N := by
+    intro hv3_ge12
+    have hcard : W_1aii_v3_12_list.toFinset.card ≤ S.card := by
+      rw [W_1aii_v3_12_card, Finset.card_erase_of_mem h23_S2, Finset.card_erase_of_mem h5_S1,
+        Finset.card_erase_of_mem h3_mem]
+      omega
+    have h_sub :=
+      prod_minPrimePower_ge_of_cutoff_excl (P₀ := 240) (by decide) (by decide) (by decide)
+        hcard hS_prime W_1aii_v3_12_le small_1aii_v3_12
+    have h_split_v3 :
+        (3 ^ 12) * minPrimePower true 5 * minPrimePower true 23 *
+          ∏ p ∈ S, minPrimePower true p = (3 ^ 12) * ∏ p ∈ S1, minPrimePower true p := by
+      calc (3 ^ 12) * minPrimePower true 5 * minPrimePower true 23 *
+              ∏ p ∈ S, minPrimePower true p
+          = (3 ^ 12) * (minPrimePower true 5 * (minPrimePower true 23 *
+              ∏ p ∈ S, minPrimePower true p)) := by ring
+        _ = (3 ^ 12) * ∏ p ∈ S1, minPrimePower true p := by
+            rw [Finset.mul_prod_erase S2 (minPrimePower true) h23_S2,
+              Finset.mul_prod_erase S1 (minPrimePower true) h5_S1]
+    calc 147812744788690594983242327015625
+        ≤ (3 ^ 12) * minPrimePower true 5 * minPrimePower true 23 *
+            ∏ p ∈ W_1aii_v3_12_list.toFinset, minPrimePower true p := prod_1aii_v3_12
+      _ ≤ (3 ^ 12) * minPrimePower true 5 * minPrimePower true 23 *
+            ∏ p ∈ S, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
+      _ = (3 ^ 12) * ∏ p ∈ S1, minPrimePower true p := h_split_v3
+      _ ≤ N := prod_minPrimePower_le_with_v3 h_qpn h3 h3_mem hv3_ge12
+  rcases h_bump_23 with hv3_ge12 | hv5_ge16 | _hv23_ge4
+  · exact le_trans (by decide) (h_v3_12_close hv3_ge12)
+  · have hcard : W_1aii_v3_12_list.toFinset.card ≤ S.card := by
+      rw [W_1aii_v3_12_card, Finset.card_erase_of_mem h23_S2, Finset.card_erase_of_mem h5_S1,
+        Finset.card_erase_of_mem h3_mem]
+      omega
+    have h_sub :=
+      prod_minPrimePower_ge_of_cutoff_excl (P₀ := 240) (by decide) (by decide) (by decide)
+        hcard hS_prime W_1aii_v3_12_le small_1aii_v3_12
+    have h3_e5 : 3 ∈ N.primeFactors.erase 5 := Finset.mem_erase.mpr ⟨by decide, h3_mem⟩
+    have h23_e53 : 23 ∈ (N.primeFactors.erase 5).erase 3 :=
+      Finset.mem_erase.mpr ⟨by decide, Finset.mem_erase.mpr ⟨by decide, h23_mem⟩⟩
+    have hS_eq : ((N.primeFactors.erase 5).erase 3).erase 23 = S := by
+      ext p; simp [S, S2, S1]; tauto
+    have h_split_v5 :
+        (5 ^ 16) * minPrimePower true 3 * minPrimePower true 23 *
+          ∏ p ∈ S, minPrimePower true p = (5 ^ 16) * ∏ p ∈ N.primeFactors.erase 5, minPrimePower true p := by
+      calc (5 ^ 16) * minPrimePower true 3 * minPrimePower true 23 *
+              ∏ p ∈ S, minPrimePower true p
+          = (5 ^ 16) * (minPrimePower true 3 * (minPrimePower true 23 *
+              ∏ p ∈ ((N.primeFactors.erase 5).erase 3).erase 23, minPrimePower true p)) := by
+            rw [hS_eq]; ring
+        _ = (5 ^ 16) * ∏ p ∈ N.primeFactors.erase 5, minPrimePower true p := by
+            rw [Finset.mul_prod_erase ((N.primeFactors.erase 5).erase 3) (minPrimePower true) h23_e53,
+              Finset.mul_prod_erase (N.primeFactors.erase 5) (minPrimePower true) h3_e5]
+    have h_v5_bound : 147812744788690594983242327015625 ≤ N := by
+      calc 147812744788690594983242327015625
+          ≤ (5 ^ 16) * minPrimePower true 3 * minPrimePower true 23 *
+              ∏ p ∈ W_1aii_v3_12_list.toFinset, minPrimePower true p := prod_1aii_v5_16
+        _ ≤ (5 ^ 16) * minPrimePower true 3 * minPrimePower true 23 *
+              ∏ p ∈ S, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
+        _ = (5 ^ 16) * ∏ p ∈ N.primeFactors.erase 5, minPrimePower true p := h_split_v5
+        _ ≤ N := prod_minPrimePower_le_with_prime h_qpn h3 h5_mem hv5_ge16
+    exact le_trans (by decide) h_v5_bound
   rcases val_3_eq_4_or_ge_12 h_qpn h3_mem with hv3_4 | hv3_ge12
   · by_cases hom8 : 8 ≤ N.primeFactors.card
     · have hcard : W_1aii_om8_list.toFinset.card ≤ S.card := by
@@ -2521,30 +2737,7 @@ theorem qpn_lower_bound_div_3_5_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
                   ∏ p ∈ S, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
             _ = ∏ p ∈ N.primeFactors, minPrimePower true p := h_split3523
             _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
-  · have hcard : W_1aii_v3_12_list.toFinset.card ≤ S.card := by
-      rw [W_1aii_v3_12_card, Finset.card_erase_of_mem h23_S2, Finset.card_erase_of_mem h5_S1,
-        Finset.card_erase_of_mem h3_mem]
-      omega
-    have h_sub :=
-      prod_minPrimePower_ge_of_cutoff_excl (P₀ := 240) (by decide) (by decide) (by decide)
-        hcard hS_prime W_1aii_v3_12_le small_1aii_v3_12
-    have h_split_v3 :
-        (3 ^ 12) * minPrimePower true 5 * minPrimePower true 23 *
-          ∏ p ∈ S, minPrimePower true p = (3 ^ 12) * ∏ p ∈ S1, minPrimePower true p := by
-      calc (3 ^ 12) * minPrimePower true 5 * minPrimePower true 23 *
-              ∏ p ∈ S, minPrimePower true p
-          = (3 ^ 12) * (minPrimePower true 5 * (minPrimePower true 23 *
-              ∏ p ∈ S, minPrimePower true p)) := by ring
-        _ = (3 ^ 12) * ∏ p ∈ S1, minPrimePower true p := by
-            rw [Finset.mul_prod_erase S2 (minPrimePower true) h23_S2,
-              Finset.mul_prod_erase S1 (minPrimePower true) h5_S1]
-    calc 1120715823281223115632126515625
-        ≤ (3 ^ 12) * minPrimePower true 5 * minPrimePower true 23 *
-            ∏ p ∈ W_1aii_v3_12_list.toFinset, minPrimePower true p := prod_1aii_v3_12
-      _ ≤ (3 ^ 12) * minPrimePower true 5 * minPrimePower true 23 *
-            ∏ p ∈ S, minPrimePower true p := Nat.mul_le_mul_left _ h_sub
-      _ = (3 ^ 12) * ∏ p ∈ S1, minPrimePower true p := h_split_v3
-      _ ≤ N := prod_minPrimePower_le_with_v3 h_qpn h3 h3_mem hv3_ge12
+  · exact le_trans (by decide) (h_v3_12_close hv3_ge12)
 
 /-! #### Subcase 1a-iii: `3 ∣ N`, `5 ∣ N`, `17 ∤ N`, `23 ∤ N` (`N ≥ 1120715823281223115632126515625`) -/
 
@@ -2597,14 +2790,14 @@ private def W_exp2_list : List ℕ := [41, 71, 89, 167, 239]
 private lemma small_31_41_ge :
     checkSmallBelowExcl true 19 27889 W_3_71_list [23, 31, 41] 168 = true := by decide
 private lemma prod_W_31_41 :
-    1120715823281223115632126515625 ≤
+    2102677049077654758852110765625 ≤
       minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
         minPrimePower true 41 * ∏ p ∈ W_3_71_list.toFinset, minPrimePower true p := by decide
 
 private lemma small_31_no41_ge :
     checkSmallBelowExcl true 19 57121 W_4_no41_list [23, 31, 41] 240 = true := by decide
 private lemma prod_W_31_no41 :
-    1120715823281223115632126515625 ≤
+    71449741653994477977627257015625 ≤
       minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
         ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := by decide
 
@@ -2636,19 +2829,19 @@ private lemma exp_ge_four_110_220 :
     checkExpGeFourBelow 110 [167] 220 = true := by decide
 
 private lemma prod_W_43_no41_v3_12 :
-    1120715823281223115632126515625 ≤
+    97097429105384604739181139515625 ≤
       (3 ^ 12) * minPrimePower true 5 * minPrimePower true p43 *
         ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := by decide
 private lemma small_43_no41_om8_ge :
     checkSmallBelowExcl true 19 96721 W_5_no41_list [23, 31, 41, p43] 312 = true := by decide
 private lemma prod_W_43_no41_om8 :
-    1120715823281223115632126515625 ≤
+    97097429105384604739181139515625 ≤
       minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
         ∏ p ∈ W_5_no41_list.toFinset, minPrimePower true p := by decide
 private lemma exp_ge_four_power_below_67 :
     checkExpGeFourPowerBelow 19 (67 ^ 4) [23, 31, 41, p43] 67 = true := by decide
 private lemma prod_W_43_no41_exp4 :
-    1120715823281223115632126515625 ≤
+    97097429105384604739181139515625 ≤
       minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 * (67 ^ 4) *
         ∏ p ∈ W_3_71_list.toFinset, minPrimePower true p := by decide
 
@@ -2735,7 +2928,7 @@ private lemma subcase_1aiii_31_41 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3_mem : 3 ∈ N.primeFactors) (h5_mem : 5 ∈ N.primeFactors)
     (h_omega : 7 ≤ N.primeFactors.card)
     (hS_prime19 : ∀ p ∈ (N.primeFactors.erase 3).erase 5, p.Prime ∧ 19 ≤ p ∧ p ≠ 23) :
-    1120715823281223115632126515625 ≤ N := by
+    2102677049077654758852110765625 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   set S1 := N.primeFactors.erase 3
   set S := S1.erase 5
@@ -2773,7 +2966,7 @@ private lemma subcase_1aiii_31_41 {N : ℕ} (h_qpn : IsQuasiperfect N)
       mul_assoc (minPrimePower true 3),
       Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
       Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
-  calc 1120715823281223115632126515625
+  calc 2102677049077654758852110765625
       ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
           minPrimePower true 41 * ∏ p ∈ W_3_71_list.toFinset, minPrimePower true p := prod_W_31_41
     _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
@@ -2788,7 +2981,7 @@ private lemma subcase_1aiii_31_no41 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3_mem : 3 ∈ N.primeFactors) (h5_mem : 5 ∈ N.primeFactors)
     (h_omega : 7 ≤ N.primeFactors.card)
     (hS_prime19 : ∀ p ∈ (N.primeFactors.erase 3).erase 5, p.Prime ∧ 19 ≤ p ∧ p ≠ 23) :
-    1120715823281223115632126515625 ≤ N := by
+    71449741653994477977627257015625 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   set S1 := N.primeFactors.erase 3
   set S := S1.erase 5
@@ -2820,7 +3013,7 @@ private lemma subcase_1aiii_31_no41 {N : ℕ} (h_qpn : IsQuasiperfect N)
       mul_assoc (minPrimePower true 3),
       Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
       Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
-  calc 1120715823281223115632126515625
+  calc 71449741653994477977627257015625
       ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
           ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := prod_W_31_no41
     _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 31 *
@@ -3325,7 +3518,7 @@ private lemma subcase_1aiii_43_no41 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3_mem : 3 ∈ N.primeFactors) (h5_mem : 5 ∈ N.primeFactors)
     (h_omega : 7 ≤ N.primeFactors.card)
     (hS_prime19 : ∀ p ∈ (N.primeFactors.erase 3).erase 5, p.Prime ∧ 19 ≤ p ∧ p ≠ 23) :
-    1120715823281223115632126515625 ≤ N := by
+    97097429105384604739181139515625 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   set S1 := N.primeFactors.erase 3
   set S := S1.erase 5
@@ -3360,7 +3553,7 @@ private lemma subcase_1aiii_43_no41 {N : ℕ} (h_qpn : IsQuasiperfect N)
       have h_sub :=
         prod_minPrimePower_ge_of_cutoff_excl (P₀ := 312) (by decide) (by decide) (by decide) hcard
           hprime43 W_5_no41_le small_43_no41_om8_ge
-      calc 1120715823281223115632126515625
+      calc 97097429105384604739181139515625
           ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
               ∏ p ∈ W_5_no41_list.toFinset, minPrimePower true p := prod_W_43_no41_om8
         _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
@@ -3474,7 +3667,7 @@ private lemma subcase_1aiii_43_no41 {N : ℕ} (h_qpn : IsQuasiperfect N)
           ∏ p ∈ N.primeFactors, minPrimePower true p := by
         rw [mul_assoc (minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43),
           Finset.mul_prod_erase S43 (minPrimePower true) hq_S43, h_split43]
-      calc 1120715823281223115632126515625
+      calc 97097429105384604739181139515625
           ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 * (67 ^ 4) *
               ∏ p ∈ W_3_71_list.toFinset, minPrimePower true p := prod_W_43_no41_exp4
         _ ≤ minPrimePower true 3 * minPrimePower true 5 * minPrimePower true p43 *
@@ -3495,7 +3688,7 @@ private lemma subcase_1aiii_43_no41 {N : ℕ} (h_qpn : IsQuasiperfect N)
       rw [mul_assoc (3 ^ 12 * minPrimePower true 5),
         Finset.mul_prod_erase S (minPrimePower true) h43_S,
         mul_assoc (3 ^ 12), Finset.mul_prod_erase S1 (minPrimePower true) h5_S1]
-    calc 1120715823281223115632126515625
+    calc 97097429105384604739181139515625
         ≤ (3 ^ 12) * minPrimePower true 5 * minPrimePower true p43 *
             ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := prod_W_43_no41_v3_12
       _ ≤ (3 ^ 12) * minPrimePower true 5 * minPrimePower true p43 *
@@ -4346,31 +4539,51 @@ theorem qpn_lower_bound_div_3_5_not_17_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     rw [mul_assoc, Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
       Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
   by_cases h31 : 31 ∣ N
-  · by_cases h_exact_31 :
-        ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 31 2 N
-    · rcases h_exact_31 with ⟨h3e, h5e, h31e⟩
+  · have h31_mem : 31 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h31, hN_ne⟩
+    have h_not_exact_31 :
+        ¬ (ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 31 2 N) := by
+      rintro ⟨h3e, h5e, h31e⟩
       have h34875 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
         (by decide : Nat.Prime 31) (by decide) h3e h5e h31e
-      exfalso
       exact UALBF.Certificate.QuadFormNeg2BottleneckCerts.no_qpn_exact_prefix_34875
         h_qpn (by simpa only [show 1125 * 31 = 34875 by decide] using h34875.1)
         (by simpa only [show 1125 * 31 = 34875 by decide] using h34875.2)
+    have _h_bump_31 :=
+      valuation_bump_of_not_exact_1125_mul h_qpn h3_mem h5_mem h31_mem h_not_exact_31
     by_cases h41 : 41 ∣ N
-    · exact subcase_1aiii_31_41 h_qpn h3 h31 h41 h3_mem h5_mem h_omega hS_prime19
-    · exact subcase_1aiii_31_no41 h_qpn h3 h31 h41 h3_mem h5_mem h_omega hS_prime19
+    · exact le_trans (by decide)
+        (subcase_1aiii_31_41 h_qpn h3 h31 h41 h3_mem h5_mem h_omega hS_prime19)
+    · exact le_trans (by decide)
+        (subcase_1aiii_31_no41 h_qpn h3 h31 h41 h3_mem h5_mem h_omega hS_prime19)
   · by_cases h43 : p43 ∣ N
-    · by_cases h_exact_43 :
-          ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 43 2 N
-      · rcases h_exact_43 with ⟨h3e, h5e, h43e⟩
+    · have h43_mem : p43 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h43, hN_ne⟩
+      have h_not_exact_43 :
+          ¬ (ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation p43 2 N) := by
+        rintro ⟨h3e, h5e, h43e⟩
+        have _hab1125 := abundancy_le_of_exact_1125 h_qpn h3e h5e
         have h48375 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
-          (by decide : Nat.Prime 43) (by decide) h3e h5e h43e
-        exfalso
+          (by decide : Nat.Prime p43) (by decide) h3e h5e h43e
         exact UALBF.Certificate.QuadFormNeg2BottleneckCerts.no_qpn_exact_prefix_48375
-          h_qpn (by simpa only [show 1125 * 43 = 48375 by decide] using h48375.1)
-          (by simpa only [show 1125 * 43 = 48375 by decide] using h48375.2)
+          h_qpn (by simpa only [show 1125 * p43 = 48375 by decide] using h48375.1)
+          (by simpa only [show 1125 * p43 = 48375 by decide] using h48375.2)
+      have _h_bump_43 :=
+        valuation_bump_of_not_exact_1125_mul h_qpn h3_mem h5_mem h43_mem h_not_exact_43
       by_cases h41 : 41 ∣ N
-      · exact subcase_1aiii_43_41 h_qpn h3 h31 h43 h41 h3_mem h5_mem h_omega hS_prime19
-      · exact subcase_1aiii_43_no41 h_qpn h3 h31 h43 h41 h3_mem h5_mem h_omega hS_prime19
+      · by_cases h_exact_41 :
+            ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 41 2 N
+        · rcases h_exact_41 with ⟨h3e, h5e, h41e⟩
+          have h46125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
+            (by decide : Nat.Prime 41) (by decide) h3e h5e h41e
+          have _hlb46125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.qpn_lower_bound_prefix_46125
+            h_qpn (by simpa only [show 1125 * 41 = 46125 by decide] using h46125.1)
+            (by simpa only [show 1125 * 41 = 46125 by decide] using h46125.2)
+          exact subcase_1aiii_43_41 h_qpn h3 h31 h43 h41 h3_mem h5_mem h_omega hS_prime19
+        · have h41_mem : 41 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h41, hN_ne⟩
+          have _h_bump_41 :=
+            valuation_bump_of_not_exact_1125_mul h_qpn h3_mem h5_mem h41_mem h_exact_41
+          exact subcase_1aiii_43_41 h_qpn h3 h31 h43 h41 h3_mem h5_mem h_omega hS_prime19
+      · exact le_trans (by decide)
+          (subcase_1aiii_43_no41 h_qpn h3 h31 h43 h41 h3_mem h5_mem h_omega hS_prime19)
     · by_cases hom8 : 8 ≤ N.primeFactors.card
       · have hcard : W_om8_list.toFinset.card ≤ S.card := by
           rw [W_om8_card, Finset.card_erase_of_mem h5_S1, Finset.card_erase_of_mem h3_mem]

@@ -10,6 +10,7 @@ import Quasiperfect.Coprime3Omega10Cert
 import Quasiperfect.CoprimePartitionOmega
 import Quasiperfect.Coprime21Omega12Cert
 import Quasiperfect.Coprime1155Omega42Cert
+import Quasiperfect.Kernel.QuadFormNeg2BottleneckCerts
 import Quasiperfect.LagrangianMultiplicity
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Valuation
@@ -582,6 +583,148 @@ lemma qpn_div_3_not_div_5_two_high_exp_of_omega_le_9 {N : ℕ}
   linarith [tier2_euler_bound_lt_two]
 
 /-! ### Part 3: `Ω(N)` Bounds -/
+
+private lemma exactVal_of_fac_eq {N p k : ℕ} (hN : N ≠ 0) (hp : p.Prime)
+    (hfac : N.factorization p = k) :
+    ExactValuation p k N := by
+  refine ⟨?_, ?_⟩
+  · rw [← hfac]; exact Nat.ordProj_dvd N p
+  · intro hnext
+    have hle : k + 1 ≤ N.factorization p := (hp.pow_dvd_iff_le_factorization hN).mp hnext
+    omega
+
+/-- **QuadFormNeg2 Valuation-Bump Lemma for `15 ∣ N`**:
+    for any obstructed small prime `q ∈ {7, 11, 13, 19, 23, 29, 31, 37, 43}` dividing a
+    quasiperfect number `N` with `15 ∣ N`, the pure-kernel `QuadFormNeg2BottleneckCerts`
+    obstruction certificates force an explicit valuation bump:
+    `12 ≤ v_3(N) ∨ 16 ≤ v_5(N) ∨ 4 ≤ v_q(N)`. -/
+@[ualbf_core_theorem]
+theorem qpn_div15_small_prime_valuation_bump {N q : ℕ} (h_qpn : IsQuasiperfect N)
+    (h15 : 15 ∣ N) (hq_dvd : q ∣ N)
+    (hq_mem : q = 7 ∨ q = 11 ∨ q = 13 ∨ q = 19 ∨ q = 23 ∨ q = 29 ∨ q = 31 ∨ q = 37 ∨
+      q = 42 + 1) :
+    12 ≤ N.factorization 3 ∨ 16 ≤ N.factorization 5 ∨ 4 ≤ N.factorization q := by
+  by_contra hnone
+  push Not at hnone
+  obtain ⟨hv3_lt, hv5_lt, hvq_lt⟩ := hnone
+  have hN : N ≠ 0 := h_qpn.1.ne'
+  have h3_mem : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, dvd_trans (by decide : 3 ∣ 15) h15, hN⟩
+  have h5_mem : 5 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, dvd_trans (by decide : 5 ∣ 15) h15, hN⟩
+  have hv3 : N.factorization 3 = 4 := by
+    by_contra hne
+    have := val_3_ne_4_imp_ge_12 h_qpn h3_mem hne
+    omega
+  have hv5 : N.factorization 5 = 6 := by
+    by_contra hne
+    have := val_5_ne_6_imp_ge_16 h_qpn h5_mem hne
+    omega
+  have h3e : ExactValuation 3 4 N := exactVal_of_fac_eq hN (by decide) hv3
+  have h5e : ExactValuation 5 6 N := exactVal_of_fac_eq hN (by decide) hv5
+  have hq_prime : q.Prime := by
+    rcases hq_mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have hq_pf : q ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨hq_prime, hq_dvd, hN⟩
+  have hvq : N.factorization q = 2 := by
+    have hge2 := qpn_factorization_ge_two h_qpn hq_pf
+    obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn q
+    omega
+  open UALBF.Certificate.QuadFormNeg2BottleneckCerts in
+  rcases hq_mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 7) (by decide)
+      h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
+    exact no_qpn_exact_prefix_7875 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 11) (by decide)
+      h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
+    exact no_qpn_exact_prefix_12375 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 13) (by decide)
+      h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
+    exact no_qpn_exact_prefix_14625 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 19) (by decide)
+      h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
+    exact no_qpn_exact_prefix_21375 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 23) (by decide)
+      h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
+    exact no_qpn_exact_prefix_25875 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 29) (by decide)
+      h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
+    exact no_qpn_exact_prefix_32625 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 31) (by decide)
+      h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
+    exact no_qpn_exact_prefix_34875 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 37) (by decide)
+      h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
+    exact no_qpn_exact_prefix_41625 h_qpn hq.1 hq.2
+  · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime (42 + 1)) (by decide)
+      h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
+    exact no_qpn_exact_prefix_48375 h_qpn hq.1 hq.2
+
+/-- Direct `Ω(N) ≥ 22` lower bound for `15 ∣ N` whenever any obstructed small prime
+    `q ∈ {7, 11, 13, 19, 23, 29, 31, 37, 43}` divides `N`, bypassing `Div15Omega20Refuted`
+    via `qpn_div15_small_prime_valuation_bump`. -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_22_div_15_of_small_prime {N q : ℕ} (h_qpn : IsQuasiperfect N)
+    (h15 : 15 ∣ N) (hq_dvd : q ∣ N)
+    (hq_mem : q = 7 ∨ q = 11 ∨ q = 13 ∨ q = 19 ∨ q = 23 ∨ q = 29 ∨ q = 31 ∨ q = 37 ∨
+      q = 42 + 1) :
+    22 ≤ N.factorization.sum (fun _ k => k) := by
+  have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
+  have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
+  have h3_mem : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
+  have h5_mem : 5 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h5, h_qpn.1.ne'⟩
+  have h5_mem_erase : 5 ∈ N.primeFactors.erase 3 :=
+    Finset.mem_erase.mpr ⟨by decide, h5_mem⟩
+  have hv3 : 4 ≤ N.factorization 3 := val_3_ge_4 h_qpn h3_mem
+  have hv5 : 6 ≤ N.factorization 5 := val_5_ge_6 h_qpn h5_mem
+  have h7 := qpn_hagis1982_omega_bound h_qpn
+  simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
+  set R := (N.primeFactors.erase 3).erase 5
+  have hR_card : 5 ≤ R.card := by
+    rw [Finset.card_erase_of_mem h5_mem_erase, Finset.card_erase_of_mem h3_mem]
+    omega
+  have h_sum_split :
+      N.factorization.sum (fun _ k => k) =
+        N.factorization 3 + N.factorization 5 + ∑ p ∈ R, N.factorization p := by
+    change ∑ p ∈ N.primeFactors, N.factorization p =
+      N.factorization 3 + N.factorization 5 + ∑ p ∈ R, N.factorization p
+    rw [← Finset.add_sum_erase N.primeFactors (fun p => N.factorization p) h3_mem,
+        ← Finset.add_sum_erase (N.primeFactors.erase 3) (fun p => N.factorization p) h5_mem_erase]
+    dsimp only [R]
+    omega
+  have h_rest : 2 * R.card ≤ ∑ p ∈ R, N.factorization p := by
+    calc 2 * R.card
+        = ∑ _p ∈ R, 2 := by simp [mul_comm]
+      _ ≤ ∑ p ∈ R, N.factorization p :=
+          Finset.sum_le_sum fun p hp =>
+            qpn_factorization_ge_two h_qpn
+              (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp))
+  rcases qpn_div15_small_prime_valuation_bump h_qpn h15 hq_dvd hq_mem with
+      hv3_12 | hv5_16 | hvq_4
+  · omega
+  · omega
+  · have hq_prime : q.Prime := by
+      rcases hq_mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    have hq_ne3 : q ≠ 3 := by
+      rcases hq_mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    have hq_ne5 : q ≠ 5 := by
+      rcases hq_mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    have hqR : q ∈ R := Finset.mem_erase.mpr ⟨hq_ne5, Finset.mem_erase.mpr ⟨hq_ne3,
+      Nat.mem_primeFactors.mpr ⟨hq_prime, hq_dvd, h_qpn.1.ne'⟩⟩⟩
+    have hq_split :
+        ∑ p ∈ R, N.factorization p = N.factorization q + ∑ p ∈ R.erase q, N.factorization p :=
+      (Finset.add_sum_erase R (fun p => N.factorization p) hqR).symm
+    have hRq_card : 4 ≤ (R.erase q).card := by
+      rw [Finset.card_erase_of_mem hqR]; omega
+    have h_rest_q : 2 * (R.erase q).card ≤ ∑ p ∈ R.erase q, N.factorization p := by
+      calc 2 * (R.erase q).card
+          = ∑ _p ∈ R.erase q, 2 := by simp [mul_comm]
+        _ ≤ ∑ p ∈ R.erase q, N.factorization p :=
+            Finset.sum_le_sum fun p hp =>
+              qpn_factorization_ge_two h_qpn
+                (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp)))
+    omega
 
 /-- Structural dichotomy for `15 ∣ N`: every quasiperfect number divisible by `15`
     escapes the minimal 7-prime configuration (`ω = 7, v_3 = 4, v_5 = 6, v_p = 2`

@@ -3,6 +3,7 @@ import NumberTheory.PrimalityCert
 import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.CompressionCore
 import Quasiperfect.Kernel.QuadFormNeg2CertCore
+import Quasiperfect.Kernel.EllipticTailCore
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.Kernel.SigmaSmoothnessCore
 import Quasiperfect.Kernel.Div15Omega20Core
@@ -85,6 +86,8 @@ inductive LeafPlugin where
       (proof : UALBF.Certificate.LRATBridge.LRATProof) : LeafPlugin
   /-- Quadratic form `x² + 2y²` refutation certificate (`QuadFormNeg2Cert`). -/
   | quadFormNeg2 (cert : UALBF.Certificate.QuadFormNeg2Cert.QuadFormNeg2Cert) : LeafPlugin
+  /-- Elliptic / `ℤ[√(-2)]` infinite-tail refutation certificate (`EllipticTailCert`). -/
+  | ellipticTail (cert : UALBF.Certificate.EllipticTailCert.EllipticTailCert) : LeafPlugin
   /-- Smoothness-straddle starvation leaf (`uNum / uDen ≤ 2`). -/
   | straddleStarve : LeafPlugin
   /-- Smoothness-straddle overflow leaf (`2 * lDen + 1 < lNum`). -/
@@ -173,6 +176,8 @@ def checkStandaloneLeafPlugin : LeafPlugin → Bool
     UALBF.Certificate.LRATBridge.checkLRAT db proof
   | .quadFormNeg2 cert =>
     UALBF.Certificate.QuadFormNeg2Cert.checkQuadFormNeg2Cert cert
+  | .ellipticTail cert =>
+    UALBF.Certificate.EllipticTailCert.checkEllipticTailCert cert
   | .primeFloorTable entries =>
     UALBF.QPN.ValuationOrder.checkFloorTable entries
   | .sigmaSmoothnessRange rs lo depth =>
@@ -198,6 +203,11 @@ abbrev RefutationTree.lratLeaf (db : UALBF.Certificate.LRATBridge.CNF)
 abbrev RefutationTree.quadFormNeg2Leaf
     (c : UALBF.Certificate.QuadFormNeg2Cert.QuadFormNeg2Cert) : RefutationTree :=
   .leaf (.quadFormNeg2 c)
+
+/-- Convenience constructor wrapping an `EllipticTailCert` as a `RefutationTree`. -/
+abbrev RefutationTree.ellipticTailLeaf
+    (c : UALBF.Certificate.EllipticTailCert.EllipticTailCert) : RefutationTree :=
+  .leaf (.ellipticTail c)
 
 /-- Convenience constructor wrapping a `PrimeFloorEntry` table as a `RefutationTree`. -/
 abbrev RefutationTree.primeFloorTableLeaf
