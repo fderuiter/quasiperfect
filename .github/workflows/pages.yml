@@ -29,6 +29,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      deployments: read
       attestations: write
       id-token: write
     outputs:
@@ -185,6 +186,81 @@ jobs:
             return 1
           }
 
+          find_latest_pages_deployment() {
+            local page=1
+            local max_pages=5
+            while [ "${page}" -le "${max_pages}" ]; do
+              local deps_json
+              deps_json="$(gh api "repos/${REPO}/deployments?environment=github-pages&per_page=100&page=${page}")" || return 1
+              local total_in_page
+              total_in_page="$(printf '%s' "${deps_json}" | jq 'if type == "array" then length else error("expected array") end')" || return 1
+              if [ "${total_in_page}" -eq 0 ]; then
+                break
+              fi
+              local candidates
+              candidates="$(printf '%s' "${deps_json}" | jq -r '
+                .[]
+                | select(.ref == "main" or .ref == "refs/heads/main")
+                | "\(.id)\t\(.sha // "")"
+              ')" || return 1
+              local dep_id dep_sha
+              while IFS=$'\t' read -r dep_id dep_sha; do
+                [ -z "${dep_id}" ] && continue
+                local statuses_json
+                statuses_json="$(gh api --paginate --slurp "repos/${REPO}/deployments/${dep_id}/statuses?per_page=100")" || return 1
+                local is_success
+                is_success="$(printf '%s' "${statuses_json}" | jq '
+                  if type == "array" then
+                    ([.[] | .[] | select(.state != "inactive")][0].state // "") == "success"
+                  else
+                    error("expected array")
+                  end
+                ')" || return 1
+                if [ "${is_success}" = "true" ]; then
+                  printf '%s\n' "${dep_sha}"
+                  return 0
+                fi
+              done <<< "${candidates}"
+              if [ "${total_in_page}" -lt 100 ]; then
+                break
+              fi
+              page=$((page + 1))
+            done
+            printf '\n'
+            return 0
+          }
+
+          compare_commits_status() {
+            local base_sha="$1"
+            local head_sha="$2"
+            local compare_json status
+            compare_json="$(gh api "repos/${REPO}/compare/${base_sha}...${head_sha}")" || return 1
+            status="$(printf '%s' "${compare_json}" | jq -r '.status // empty')" || return 1
+            case "${status}" in
+              identical|ahead|behind|diverged)
+                printf '%s\n' "${status}"
+                return 0
+                ;;
+              *)
+                return 1
+                ;;
+            esac
+          }
+
+          fail_closed_with_recovery() {
+            local err_msg="$1"
+            local summary_msg="$2"
+            echo "::error::${err_msg}"
+            {
+              echo "### GitHub Pages Deployment Failed"
+              echo ""
+              echo "${summary_msg}"
+              echo ""
+              echo "**Recovery:** Trigger \`workflow_dispatch\` on \`Build and Deploy GitHub Pages Site\` (\`.github/workflows/pages.yml\`) to rebuild and deploy both surfaces."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+
           if ! TRIGGER_JOBS_JSON="$(fetch_run_jobs "${RUN_ID}")"; then
             echo "::error::Failed to verify publication-gate status for upstream run ${RUN_ID} via GitHub API; aborting deployment."
             {
@@ -220,83 +296,182 @@ jobs:
           HAS_SITE="$(printf '%s' "${ARTIFACTS_JSON}" | jq '[.[] | (.artifacts // [])[] | select(.name == "static-site" and .expired == false)] | length > 0')"
           HAS_PAPER="$(printf '%s' "${ARTIFACTS_JSON}" | jq '[.[] | (.artifacts // [])[] | select(.name == "compiled-paper" and .expired == false)] | length > 0')"
 
+          WATERMARK_SUMMARY=""
+
           if [ "${HAS_SITE}" = "false" ] && [ "${HAS_PAPER}" = "false" ]; then
-            echo "Upstream workflow_run ${RUN_ID} did not upload static-site or compiled-paper; skipping GitHub Pages deployment."
-            {
-              echo "### GitHub Pages Deployment Skipped"
-              echo ""
-              echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) did not produce \`static-site\` or \`compiled-paper\` artifacts (e.g. non-site, non-paper \`main\` push such as \`docs/assets/*.png\`)."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "has_artifacts=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+            validate_commit_sha "triggering workflow_run" "${RUN_SHA}" || exit 1
 
-          missing_attestations=()
-          if [ "${HAS_SITE}" = "true" ]; then
-            attest_site_rc=0
-            has_passing_attestation_job "${TRIGGER_JOBS_JSON}" "static-site" || attest_site_rc=$?
-            if [ "${attest_site_rc}" -ne 0 ]; then
-              missing_attestations+=("Attest Static Site Provenance (\`attest-site\`) for \`static-site\`")
+            if ! DEPLOYED_SHA="$(find_latest_pages_deployment)"; then
+              fail_closed_with_recovery \
+                "Failed to query github-pages deployment watermark via GitHub Deployments API for run ${RUN_ID}; aborting deployment." \
+                "Unable to query the latest successful \`github-pages\` deployment watermark via the GitHub Deployments API while evaluating zero-artifact run \`${RUN_ID}\` (\`${RUN_SHA}\`)."
             fi
-          fi
-          if [ "${HAS_PAPER}" = "true" ]; then
-            attest_paper_rc=0
-            has_passing_attestation_job "${TRIGGER_JOBS_JSON}" "compiled-paper" || attest_paper_rc=$?
-            if [ "${attest_paper_rc}" -ne 0 ]; then
-              missing_attestations+=("Attest Compiled Paper Provenance (\`attest-paper\`) for \`compiled-paper\`")
+
+            if [ -n "${DEPLOYED_SHA}" ]; then
+              validate_commit_sha "github-pages deployment watermark" "${DEPLOYED_SHA}" || exit 1
             fi
-          fi
-          if [ "${#missing_attestations[@]}" -gt 0 ]; then
-            echo "::error::Upstream workflow_run ${RUN_ID} uploaded artifact(s) without passing provenance attestation job(s); aborting GitHub Pages deployment."
-            {
-              echo "### GitHub Pages Deployment Failed"
-              echo ""
-              echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) uploaded artifact(s) without required provenance attestation job(s) completing with \`success\`:"
-              echo ""
-              for item in "${missing_attestations[@]}"; do
-                echo "- ${item}"
-              done
-              echo ""
-              echo "**Recovery:** Re-run the upstream \`Unified Publication & Verification Build\` workflow on \`main\` so the required attestation job(s) succeed, or trigger \`workflow_dispatch\` on \`Build and Deploy GitHub Pages Site\` (\`.github/workflows/pages.yml\`) to rebuild, attest, and deploy both surfaces."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
 
-          SITE_RUN_ID="${RUN_ID}"
-          SITE_SHA="${RUN_SHA}"
-          PAPER_RUN_ID="${RUN_ID}"
-          PAPER_SHA="${RUN_SHA}"
-          SITE_SOURCE="triggering run"
-          PAPER_SOURCE="triggering run"
+            if ! SITE_MATCH="$(find_counterpart_run "static-site")"; then
+              fail_closed_with_recovery \
+                "Zero-artifact run ${RUN_ID} could not locate an unexpired attested static-site artifact in prior passing main runs." \
+                "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) uploaded zero site/paper artifacts, and no unexpired attested \`static-site\` artifact was found in prior passing \`main\` runs."
+            fi
+            IFS=$'\t' read -r SITE_RUN_ID SITE_SHA <<< "${SITE_MATCH}"
 
-          if [ "${HAS_SITE}" = "true" ] && [ "${HAS_PAPER}" = "false" ]; then
-            if ! MATCH="$(find_counterpart_run "compiled-paper")"; then
-              echo "::error::Single-surface run ${RUN_ID} uploaded static-site without compiled-paper, and no unexpired attested compiled-paper artifact was found in prior passing main runs."
+            if ! PAPER_MATCH="$(find_counterpart_run "compiled-paper")"; then
+              fail_closed_with_recovery \
+                "Zero-artifact run ${RUN_ID} could not locate an unexpired attested compiled-paper artifact in prior passing main runs." \
+                "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) uploaded zero site/paper artifacts, and no unexpired attested \`compiled-paper\` artifact was found in prior passing \`main\` runs."
+            fi
+            IFS=$'\t' read -r PAPER_RUN_ID PAPER_SHA <<< "${PAPER_MATCH}"
+
+            validate_commit_sha "static-site" "${SITE_SHA}" || exit 1
+            validate_commit_sha "compiled-paper" "${PAPER_SHA}" || exit 1
+
+            if ! SITE_TO_RUN_STATUS="$(compare_commits_status "${SITE_SHA}" "${RUN_SHA}")"; then
+              fail_closed_with_recovery \
+                "Failed to verify commit ancestry for static-site (${SITE_SHA}) against run ${RUN_ID} (${RUN_SHA}) via GitHub Compare API." \
+                "Unable to verify commit ancestry of \`static-site\` (\`${SITE_SHA}\`) relative to triggering commit \`${RUN_SHA}\` via the GitHub Compare API."
+            fi
+            if [ "${SITE_TO_RUN_STATUS}" != "identical" ] && [ "${SITE_TO_RUN_STATUS}" != "ahead" ]; then
+              fail_closed_with_recovery \
+                "Resolved static-site commit ${SITE_SHA} is not equal to or an ancestor of triggering commit ${RUN_SHA} (compare status: ${SITE_TO_RUN_STATUS})." \
+                "Resolved \`static-site\` commit (\`${SITE_SHA}\`, run \`${SITE_RUN_ID}\`) is not equal to or an ancestor of triggering \`main\` commit \`${RUN_SHA}\` (compare status: \`${SITE_TO_RUN_STATUS}\`)."
+            fi
+
+            if ! PAPER_TO_RUN_STATUS="$(compare_commits_status "${PAPER_SHA}" "${RUN_SHA}")"; then
+              fail_closed_with_recovery \
+                "Failed to verify commit ancestry for compiled-paper (${PAPER_SHA}) against run ${RUN_ID} (${RUN_SHA}) via GitHub Compare API." \
+                "Unable to verify commit ancestry of \`compiled-paper\` (\`${PAPER_SHA}\`) relative to triggering commit \`${RUN_SHA}\` via the GitHub Compare API."
+            fi
+            if [ "${PAPER_TO_RUN_STATUS}" != "identical" ] && [ "${PAPER_TO_RUN_STATUS}" != "ahead" ]; then
+              fail_closed_with_recovery \
+                "Resolved compiled-paper commit ${PAPER_SHA} is not equal to or an ancestor of triggering commit ${RUN_SHA} (compare status: ${PAPER_TO_RUN_STATUS})." \
+                "Resolved \`compiled-paper\` commit (\`${PAPER_SHA}\`, run \`${PAPER_RUN_ID}\`) is not equal to or an ancestor of triggering \`main\` commit \`${RUN_SHA}\` (compare status: \`${PAPER_TO_RUN_STATUS}\`)."
+            fi
+
+            if [ -z "${DEPLOYED_SHA}" ]; then
+              SITE_SOURCE="recovered via deployment-watermark lookback (initial bootstrap)"
+              PAPER_SOURCE="recovered via deployment-watermark lookback (initial bootstrap)"
+              WATERMARK_SUMMARY="Deployment watermark (\`github-pages\`): none (initial bootstrap — treating attested \`main\` artifacts as ahead)."
+            else
+              if ! DEPLOYED_TO_RUN_STATUS="$(compare_commits_status "${DEPLOYED_SHA}" "${RUN_SHA}")"; then
+                fail_closed_with_recovery \
+                  "Failed to verify commit ancestry for github-pages deployment watermark (${DEPLOYED_SHA}) against run ${RUN_ID} (${RUN_SHA}) via GitHub Compare API." \
+                  "Unable to verify commit ancestry of live \`github-pages\` deployment watermark (\`${DEPLOYED_SHA}\`) relative to triggering commit \`${RUN_SHA}\` via the GitHub Compare API."
+              fi
+              if [ "${DEPLOYED_TO_RUN_STATUS}" != "identical" ] && [ "${DEPLOYED_TO_RUN_STATUS}" != "ahead" ]; then
+                fail_closed_with_recovery \
+                  "Live github-pages deployment watermark ${DEPLOYED_SHA} is not an ancestor of triggering commit ${RUN_SHA} (compare status: ${DEPLOYED_TO_RUN_STATUS})." \
+                  "Live \`github-pages\` deployment watermark (\`${DEPLOYED_SHA}\`) is not an ancestor of triggering \`main\` commit \`${RUN_SHA}\` (compare status: \`${DEPLOYED_TO_RUN_STATUS}\`)."
+              fi
+
+              if ! SITE_VS_DEPLOYED="$(compare_commits_status "${DEPLOYED_SHA}" "${SITE_SHA}")"; then
+                fail_closed_with_recovery \
+                  "Failed to compare static-site commit ${SITE_SHA} against github-pages deployment watermark ${DEPLOYED_SHA} via GitHub Compare API." \
+                  "Unable to compare \`static-site\` commit (\`${SITE_SHA}\`) against live \`github-pages\` deployment watermark (\`${DEPLOYED_SHA}\`) via the GitHub Compare API."
+              fi
+              if ! PAPER_VS_DEPLOYED="$(compare_commits_status "${DEPLOYED_SHA}" "${PAPER_SHA}")"; then
+                fail_closed_with_recovery \
+                  "Failed to compare compiled-paper commit ${PAPER_SHA} against github-pages deployment watermark ${DEPLOYED_SHA} via GitHub Compare API." \
+                  "Unable to compare \`compiled-paper\` commit (\`${PAPER_SHA}\`) against live \`github-pages\` deployment watermark (\`${DEPLOYED_SHA}\`) via the GitHub Compare API."
+              fi
+
+              if [ "${SITE_VS_DEPLOYED}" = "diverged" ] || [ "${PAPER_VS_DEPLOYED}" = "diverged" ]; then
+                fail_closed_with_recovery \
+                  "Artifact commit history diverged from github-pages deployment watermark ${DEPLOYED_SHA} (static-site: ${SITE_VS_DEPLOYED}, compiled-paper: ${PAPER_VS_DEPLOYED})." \
+                  "Resolved artifact commit history diverged from live \`github-pages\` deployment watermark (\`${DEPLOYED_SHA}\`): \`static-site\` is \`${SITE_VS_DEPLOYED}\` (\`${SITE_SHA}\`) and \`compiled-paper\` is \`${PAPER_VS_DEPLOYED}\` (\`${PAPER_SHA}\`)."
+              fi
+
+              if [ "${SITE_VS_DEPLOYED}" != "ahead" ] && [ "${PAPER_VS_DEPLOYED}" != "ahead" ]; then
+                echo "Live GitHub Pages (${DEPLOYED_SHA}) is already up to date with static-site run ${SITE_RUN_ID} (${SITE_SHA}, ${SITE_VS_DEPLOYED}) and compiled-paper run ${PAPER_RUN_ID} (${PAPER_SHA}, ${PAPER_VS_DEPLOYED}); skipping GitHub Pages deployment."
+                {
+                  echo "### GitHub Pages Deployment Skipped"
+                  echo ""
+                  echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) did not produce \`static-site\` or \`compiled-paper\` artifacts, and live GitHub Pages (\`${DEPLOYED_SHA}\`) is already up to date."
+                  echo ""
+                  echo "| Surface | Artifact | Run ID | Commit SHA | Status vs. Deployment Watermark |"
+                  echo "| --- | --- | --- | --- | --- |"
+                  echo "| Deployment watermark | \`github-pages\` | — | \`${DEPLOYED_SHA}\` | live deployment |"
+                  echo "| Static site | \`static-site\` | \`${SITE_RUN_ID}\` | \`${SITE_SHA}\` | \`${SITE_VS_DEPLOYED}\` |"
+                  echo "| Compiled paper | \`compiled-paper\` | \`${PAPER_RUN_ID}\` | \`${PAPER_SHA}\` | \`${PAPER_VS_DEPLOYED}\` |"
+                } >> "$GITHUB_STEP_SUMMARY"
+                echo "has_artifacts=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+
+              SITE_SOURCE="recovered via deployment-watermark lookback (${SITE_VS_DEPLOYED} vs. watermark)"
+              PAPER_SOURCE="recovered via deployment-watermark lookback (${PAPER_VS_DEPLOYED} vs. watermark)"
+              WATERMARK_SUMMARY="Deployment watermark (\`github-pages\`): \`${DEPLOYED_SHA}\` (\`static-site\`: \`${SITE_VS_DEPLOYED}\`, \`compiled-paper\`: \`${PAPER_VS_DEPLOYED}\`)."
+            fi
+          else
+            missing_attestations=()
+            if [ "${HAS_SITE}" = "true" ]; then
+              attest_site_rc=0
+              has_passing_attestation_job "${TRIGGER_JOBS_JSON}" "static-site" || attest_site_rc=$?
+              if [ "${attest_site_rc}" -ne 0 ]; then
+                missing_attestations+=("Attest Static Site Provenance (\`attest-site\`) for \`static-site\`")
+              fi
+            fi
+            if [ "${HAS_PAPER}" = "true" ]; then
+              attest_paper_rc=0
+              has_passing_attestation_job "${TRIGGER_JOBS_JSON}" "compiled-paper" || attest_paper_rc=$?
+              if [ "${attest_paper_rc}" -ne 0 ]; then
+                missing_attestations+=("Attest Compiled Paper Provenance (\`attest-paper\`) for \`compiled-paper\`")
+              fi
+            fi
+            if [ "${#missing_attestations[@]}" -gt 0 ]; then
+              echo "::error::Upstream workflow_run ${RUN_ID} uploaded artifact(s) without passing provenance attestation job(s); aborting GitHub Pages deployment."
               {
                 echo "### GitHub Pages Deployment Failed"
                 echo ""
-                echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) uploaded \`static-site\` without \`compiled-paper\`, and no unexpired attested \`compiled-paper\` artifact was found in prior passing \`main\` runs."
+                echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) uploaded artifact(s) without required provenance attestation job(s) completing with \`success\`:"
                 echo ""
-                echo "**Recovery:** Trigger \`workflow_dispatch\` on \`Build and Deploy GitHub Pages Site\` (\`.github/workflows/pages.yml\`) to rebuild and deploy both surfaces."
+                for item in "${missing_attestations[@]}"; do
+                  echo "- ${item}"
+                done
+                echo ""
+                echo "**Recovery:** Re-run the upstream \`Unified Publication & Verification Build\` workflow on \`main\` so the required attestation job(s) succeed, or trigger \`workflow_dispatch\` on \`Build and Deploy GitHub Pages Site\` (\`.github/workflows/pages.yml\`) to rebuild, attest, and deploy both surfaces."
               } >> "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
-            IFS=$'\t' read -r PAPER_RUN_ID PAPER_SHA <<< "${MATCH}"
-            PAPER_SOURCE="reused from prior passing main run"
-          elif [ "${HAS_SITE}" = "false" ] && [ "${HAS_PAPER}" = "true" ]; then
-            if ! MATCH="$(find_counterpart_run "static-site")"; then
-              echo "::error::Single-surface run ${RUN_ID} uploaded compiled-paper without static-site, and no unexpired attested static-site artifact was found in prior passing main runs."
-              {
-                echo "### GitHub Pages Deployment Failed"
-                echo ""
-                echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) uploaded \`compiled-paper\` without \`static-site\`, and no unexpired attested \`static-site\` artifact was found in prior passing \`main\` runs."
-                echo ""
-                echo "**Recovery:** Trigger \`workflow_dispatch\` on \`Build and Deploy GitHub Pages Site\` (\`.github/workflows/pages.yml\`) to rebuild and deploy both surfaces."
-              } >> "$GITHUB_STEP_SUMMARY"
-              exit 1
+
+            SITE_RUN_ID="${RUN_ID}"
+            SITE_SHA="${RUN_SHA}"
+            PAPER_RUN_ID="${RUN_ID}"
+            PAPER_SHA="${RUN_SHA}"
+            SITE_SOURCE="triggering run"
+            PAPER_SOURCE="triggering run"
+
+            if [ "${HAS_SITE}" = "true" ] && [ "${HAS_PAPER}" = "false" ]; then
+              if ! MATCH="$(find_counterpart_run "compiled-paper")"; then
+                echo "::error::Single-surface run ${RUN_ID} uploaded static-site without compiled-paper, and no unexpired attested compiled-paper artifact was found in prior passing main runs."
+                {
+                  echo "### GitHub Pages Deployment Failed"
+                  echo ""
+                  echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) uploaded \`static-site\` without \`compiled-paper\`, and no unexpired attested \`compiled-paper\` artifact was found in prior passing \`main\` runs."
+                  echo ""
+                  echo "**Recovery:** Trigger \`workflow_dispatch\` on \`Build and Deploy GitHub Pages Site\` (\`.github/workflows/pages.yml\`) to rebuild and deploy both surfaces."
+                } >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
+              IFS=$'\t' read -r PAPER_RUN_ID PAPER_SHA <<< "${MATCH}"
+              PAPER_SOURCE="reused from prior passing main run"
+            elif [ "${HAS_SITE}" = "false" ] && [ "${HAS_PAPER}" = "true" ]; then
+              if ! MATCH="$(find_counterpart_run "static-site")"; then
+                echo "::error::Single-surface run ${RUN_ID} uploaded compiled-paper without static-site, and no unexpired attested static-site artifact was found in prior passing main runs."
+                {
+                  echo "### GitHub Pages Deployment Failed"
+                  echo ""
+                  echo "Upstream \`Unified Publication & Verification Build\` run \`${RUN_ID}\` (\`${RUN_SHA}\`) uploaded \`compiled-paper\` without \`static-site\`, and no unexpired attested \`static-site\` artifact was found in prior passing \`main\` runs."
+                  echo ""
+                  echo "**Recovery:** Trigger \`workflow_dispatch\` on \`Build and Deploy GitHub Pages Site\` (\`.github/workflows/pages.yml\`) to rebuild and deploy both surfaces."
+                } >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
+              IFS=$'\t' read -r SITE_RUN_ID SITE_SHA <<< "${MATCH}"
+              SITE_SOURCE="reused from prior passing main run"
             fi
-            IFS=$'\t' read -r SITE_RUN_ID SITE_SHA <<< "${MATCH}"
-            SITE_SOURCE="reused from prior passing main run"
           fi
 
           validate_commit_sha "static-site" "${SITE_SHA}" || exit 1
@@ -306,6 +481,10 @@ jobs:
           {
             echo "### GitHub Pages Artifact Resolution"
             echo ""
+            if [ -n "${WATERMARK_SUMMARY}" ]; then
+              echo "${WATERMARK_SUMMARY}"
+              echo ""
+            fi
             echo "| Surface | Artifact | Run ID | Commit SHA | Source |"
             echo "| --- | --- | --- | --- | --- |"
             echo "| Static site | \`static-site\` | \`${SITE_RUN_ID}\` | \`${SITE_SHA}\` | ${SITE_SOURCE} |"
