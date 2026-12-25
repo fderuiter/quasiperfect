@@ -656,11 +656,13 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     build_perm_block = build_perm_match.group(1)
     assert "actions: read" in build_perm_block
     assert "contents: read" in build_perm_block
+    assert "deployments: read" in build_perm_block
     assert "attestations: write" in build_perm_block
     assert "id-token: write" in build_perm_block
     assert "contents: write" not in build_perm_block
     assert "pages: write" not in build_perm_block
     assert "actions: write" not in build_perm_block
+    assert "deployments: write" not in build_perm_block
 
     # Freshness guard runs before check-artifacts on workflow_run without checking out the repository
     assert "outputs:\n      should_deploy:" in build_block
@@ -714,6 +716,9 @@ def test_pages_workflow_checksums_and_provenance() -> None:
         "actions/workflows/${WORKFLOW_ID}/runs?branch=main&status=completed&per_page=100"
         in build_block
     )
+    assert "deployments?environment=github-pages&per_page=100" in wf_run_segment
+    assert "deployments/${dep_id}/statuses?per_page=100" in wf_run_segment
+    assert "repos/${REPO}/compare/${base_sha}...${head_sha}" in wf_run_segment
     assert 'and .name == "Unified Publication & Verification Build"' in build_block
     assert 'and (.conclusion == "success" or .conclusion == "failure")' in build_block
     assert 'and .event != "pull_request"' in build_block
@@ -1079,6 +1084,12 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
         jobs_pages_by_run: dict[str, list[list[dict[str, Any]]]] | None = None,
         jobs_error_runs: set[str] | None = None,
         workflow_runs_pages: dict[int, list[dict[str, Any]]] | None = None,
+        deployments_pages: dict[int, list[dict[str, Any]]] | None = None,
+        deployments_error: bool = False,
+        deployment_statuses_by_id: dict[str, list[dict[str, Any]]] | None = None,
+        deployment_statuses_error_ids: set[str] | None = None,
+        compare_statuses: dict[str, str] | None = None,
+        compare_error_pairs: set[str] | None = None,
     ) -> tuple[subprocess.CompletedProcess[str], dict[str, str], str, list[str]]:
         case_dir = tmp_path / case_name
         case_dir.mkdir(parents=True, exist_ok=True)
@@ -1104,6 +1115,16 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
                     "workflow_runs_pages": {
                         str(k): v for k, v in (workflow_runs_pages or {}).items()
                     },
+                    "deployments_pages": {
+                        str(k): v for k, v in (deployments_pages or {}).items()
+                    },
+                    "deployments_error": deployments_error,
+                    "deployment_statuses_by_id": deployment_statuses_by_id or {},
+                    "deployment_statuses_error_ids": sorted(
+                        deployment_statuses_error_ids or set()
+                    ),
+                    "compare_statuses": compare_statuses or {},
+                    "compare_error_pairs": sorted(compare_error_pairs or set()),
                 }
             ),
             encoding="utf-8",
@@ -1157,6 +1178,38 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
                     assert qs.get("status") == ["completed"], f"unexpected status filter: {qs}"
                     payload = {"workflow_runs": state["workflow_runs_pages"].get(page, [])}
                     print(json.dumps(payload))
+                    sys.exit(0)
+
+                m_deps = re.fullmatch(r"repos/[^/]+/[^/]+/deployments", parsed.path)
+                if m_deps:
+                    assert qs.get("environment") == ["github-pages"], f"unexpected environment filter: {qs}"
+                    if state["deployments_error"]:
+                        print("simulated deployments API error", file=sys.stderr)
+                        sys.exit(1)
+                    page = qs.get("page", ["1"])[0]
+                    print(json.dumps(state["deployments_pages"].get(page, [])))
+                    sys.exit(0)
+
+                m_dep_statuses = re.fullmatch(r"repos/[^/]+/[^/]+/deployments/([^/]+)/statuses", parsed.path)
+                if m_dep_statuses:
+                    dep_id = m_dep_statuses.group(1)
+                    if dep_id in state["deployment_statuses_error_ids"]:
+                        print("simulated deployment statuses API error", file=sys.stderr)
+                        sys.exit(1)
+                    statuses = state["deployment_statuses_by_id"].get(dep_id, [])
+                    print(json.dumps([statuses] if slurp else statuses))
+                    sys.exit(0)
+
+                m_compare = re.fullmatch(r"repos/[^/]+/[^/]+/compare/([^/]+)", parsed.path)
+                if m_compare:
+                    pair = m_compare.group(1)
+                    if pair in state["compare_error_pairs"]:
+                        print("simulated compare API error", file=sys.stderr)
+                        sys.exit(1)
+                    if pair not in state["compare_statuses"]:
+                        print(f"unmocked compare pair: {pair}", file=sys.stderr)
+                        sys.exit(1)
+                    print(json.dumps({"status": state["compare_statuses"][pair]}))
                     sys.exit(0)
 
                 print(f"Unexpected mock gh invocation: {args}", file=sys.stderr)
@@ -1477,17 +1530,303 @@ def test_pages_workflow_artifact_resolution_paths(tmp_path: Path) -> None:
     for blocked_id in ("3995", "3994"):
         assert all(f"/runs/{blocked_id}/artifacts" not in c for c in calls)
 
-    # 4. Zero-artifact push (e.g. docs/assets/*.png): skips deployment cleanly with exit 0
+    # 4a. Trailing zero-artifact push (e.g. docs/assets/*.png) when live github-pages is already up to date: skips cleanly with exit 0
+    sha_500 = make_sha("d", "500")
+    sha_499 = make_sha("d", "499")
+    sha_498 = make_sha("d", "498")
     proc, outputs, summary, calls = run_check(
-        case_name="zero_artifacts_skip",
+        case_name="zero_artifacts_skip_up_to_date",
         run_id="500",
-        run_sha=make_sha("d", "500"),
-        artifacts_by_run={"500": [{"name": "lean-manifest", "expired": False}]},
+        run_sha=sha_500,
+        artifacts_by_run={
+            "500": [{"name": "lean-manifest", "expired": False}],
+            "499": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": False},
+            ],
+        },
+        workflow_runs_pages={
+            1: [make_run(500, sha_500), make_run(499, sha_499)],
+        },
+        deployments_pages={
+            1: [
+                {"id": 9002, "ref": "main", "sha": sha_499},
+                {"id": 9001, "ref": "main", "sha": sha_498},
+            ],
+        },
+        deployment_statuses_by_id={
+            "9002": [{"state": "success"}, {"state": "in_progress"}],
+        },
+        compare_statuses={
+            f"{sha_499}...{sha_500}": "ahead",
+            f"{sha_499}...{sha_499}": "identical",
+        },
     )
     assert proc.returncode == 0, proc.stderr
     assert outputs == {"has_artifacts": "false"}
     assert "GitHub Pages Deployment Skipped" in summary
-    assert all("/workflows/" not in c for c in calls)
+    assert "already up to date" in summary
+    assert sha_499 in summary and "499" in summary
+    assert any("deployments?environment=github-pages" in c for c in calls)
+
+    # 4b. Trailing zero-artifact tip run recovering an earlier undeployed release (Dec 24 c8c1e9b2 -> 99c4b392 / Dec 25 67779839 -> 8a9370a1 scenario)
+    sha_dec25_old_deploy = make_sha("1", "0001")
+    sha_dec25_site_paper = "67779839a1a4fba3367af1a78b7c8a444ce8546e"
+    sha_dec25_trailing_png = "8a9370a1f33ab48877d5a5a03e5f1c0b8d38955c"
+    proc, outputs, summary, calls = run_check(
+        case_name="zero_artifacts_recover_undeployed_release",
+        run_id="51824483736",
+        run_sha=sha_dec25_trailing_png,
+        artifacts_by_run={
+            "51824483736": [{"name": "lean-manifest", "expired": False}],
+            "51824476262": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": False},
+            ],
+        },
+        workflow_runs_pages={
+            1: [
+                make_run(51824483736, sha_dec25_trailing_png),
+                make_run(51824476262, sha_dec25_site_paper),
+            ],
+        },
+        deployments_pages={
+            1: [
+                # Failed deployment and non-main deployment must be skipped to find last successful main deployment
+                {"id": 9103, "ref": "feature", "sha": sha_dec25_trailing_png},
+                {"id": 9102, "ref": "main", "sha": sha_dec25_site_paper},
+                {"id": 9101, "ref": "main", "sha": sha_dec25_old_deploy},
+            ],
+        },
+        deployment_statuses_by_id={
+            "9102": [{"state": "failure"}, {"state": "in_progress"}],
+            "9101": [{"state": "success"}, {"state": "in_progress"}],
+        },
+        compare_statuses={
+            f"{sha_dec25_site_paper}...{sha_dec25_trailing_png}": "ahead",
+            f"{sha_dec25_old_deploy}...{sha_dec25_trailing_png}": "ahead",
+            f"{sha_dec25_old_deploy}...{sha_dec25_site_paper}": "ahead",
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {
+        "has_artifacts": "true",
+        "site_run_id": "51824476262",
+        "paper_run_id": "51824476262",
+        "site_sha": sha_dec25_site_paper,
+        "paper_sha": sha_dec25_site_paper,
+    }
+    assert sha_dec25_old_deploy in summary
+    assert "51824476262" in summary and sha_dec25_site_paper in summary
+    assert all("/deployments/9103/statuses" not in c for c in calls)
+
+    # 4c. Single-surface update ahead of DEPLOYED_SHA (site ahead, paper behind watermark) still deploys both surfaces
+    sha_520_paper = make_sha("2", "520")
+    sha_521_deployed = make_sha("2", "521")
+    sha_522_site = make_sha("2", "522")
+    sha_523_png = make_sha("2", "523")
+    proc, outputs, summary, _ = run_check(
+        case_name="zero_artifacts_single_surface_ahead",
+        run_id="523",
+        run_sha=sha_523_png,
+        artifacts_by_run={
+            "523": [],
+            "522": [{"name": "static-site", "expired": False}],
+            "520": [{"name": "compiled-paper", "expired": False}],
+        },
+        jobs_pages_by_run={
+            "522": passing_gate_jobs(
+                site_attest_conclusion="success",
+                paper_attest_conclusion="skipped",
+            ),
+            "520": passing_gate_jobs(
+                site_attest_conclusion="skipped",
+                paper_attest_conclusion="success",
+            ),
+        },
+        workflow_runs_pages={
+            1: [
+                make_run(523, sha_523_png),
+                make_run(522, sha_522_site),
+                make_run(520, sha_520_paper),
+            ],
+        },
+        deployments_pages={
+            1: [{"id": 9201, "ref": "refs/heads/main", "sha": sha_521_deployed}],
+        },
+        deployment_statuses_by_id={
+            "9201": [{"state": "inactive"}, {"state": "success"}],
+        },
+        compare_statuses={
+            f"{sha_522_site}...{sha_523_png}": "ahead",
+            f"{sha_520_paper}...{sha_523_png}": "ahead",
+            f"{sha_521_deployed}...{sha_523_png}": "ahead",
+            f"{sha_521_deployed}...{sha_522_site}": "ahead",
+            f"{sha_521_deployed}...{sha_520_paper}": "behind",
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {
+        "has_artifacts": "true",
+        "site_run_id": "522",
+        "paper_run_id": "520",
+        "site_sha": sha_522_site,
+        "paper_sha": sha_520_paper,
+    }
+    assert sha_521_deployed in summary
+    assert "522" in summary and "520" in summary
+
+    # 4d. Initial bootstrap (no prior successful github-pages deployment): treats attested main artifacts as ahead and deploys
+    sha_530_build = make_sha("3", "530")
+    sha_531_png = make_sha("3", "531")
+    proc, outputs, summary, _ = run_check(
+        case_name="zero_artifacts_initial_bootstrap",
+        run_id="531",
+        run_sha=sha_531_png,
+        artifacts_by_run={
+            "531": [],
+            "530": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": False},
+            ],
+        },
+        workflow_runs_pages={
+            1: [make_run(531, sha_531_png), make_run(530, sha_530_build)],
+        },
+        deployments_pages={1: []},
+        compare_statuses={
+            f"{sha_530_build}...{sha_531_png}": "ahead",
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert outputs == {
+        "has_artifacts": "true",
+        "site_run_id": "530",
+        "paper_run_id": "530",
+        "site_sha": sha_530_build,
+        "paper_sha": sha_530_build,
+    }
+    assert "initial bootstrap" in summary
+    assert "530" in summary and sha_530_build in summary
+
+    # 4e. Fail closed on Deployments API failure
+    sha_540 = make_sha("4", "540")
+    proc, outputs, summary, _ = run_check(
+        case_name="zero_artifacts_deployments_api_error",
+        run_id="540",
+        run_sha=sha_540,
+        artifacts_by_run={"540": []},
+        deployments_error=True,
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "workflow_dispatch" in summary
+
+    # 4f. Fail closed on Deployment statuses API failure
+    sha_541 = make_sha("4", "541")
+    proc, outputs, summary, _ = run_check(
+        case_name="zero_artifacts_deployment_statuses_api_error",
+        run_id="541",
+        run_sha=sha_541,
+        artifacts_by_run={"541": []},
+        deployments_pages={
+            1: [{"id": 9401, "ref": "main", "sha": make_sha("4", "540")}]
+        },
+        deployment_statuses_error_ids={"9401"},
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "workflow_dispatch" in summary
+
+    # 4g. Fail closed on Compare API failure
+    sha_550_build = make_sha("5", "550")
+    sha_551_png = make_sha("5", "551")
+    proc, outputs, summary, _ = run_check(
+        case_name="zero_artifacts_compare_api_error",
+        run_id="551",
+        run_sha=sha_551_png,
+        artifacts_by_run={
+            "551": [],
+            "550": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": False},
+            ],
+        },
+        workflow_runs_pages={
+            1: [make_run(551, sha_551_png), make_run(550, sha_550_build)],
+        },
+        deployments_pages={1: [{"id": 9501, "ref": "main", "sha": sha_550_build}]},
+        deployment_statuses_by_id={"9501": [{"state": "success"}]},
+        compare_error_pairs={f"{sha_550_build}...{sha_551_png}"},
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "workflow_dispatch" in summary
+
+    # 4h. Fail closed when DEPLOYED_SHA is not an ancestor of RUN_SHA
+    sha_560_build = make_sha("6", "560")
+    sha_561_png = make_sha("6", "561")
+    sha_562_diverged_deploy = make_sha("6", "562")
+    proc, outputs, summary, _ = run_check(
+        case_name="zero_artifacts_non_ancestor_deployed_sha",
+        run_id="561",
+        run_sha=sha_561_png,
+        artifacts_by_run={
+            "561": [],
+            "560": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": False},
+            ],
+        },
+        workflow_runs_pages={
+            1: [make_run(561, sha_561_png), make_run(560, sha_560_build)],
+        },
+        deployments_pages={
+            1: [{"id": 9601, "ref": "main", "sha": sha_562_diverged_deploy}],
+        },
+        deployment_statuses_by_id={"9601": [{"state": "success"}]},
+        compare_statuses={
+            f"{sha_560_build}...{sha_561_png}": "ahead",
+            f"{sha_562_diverged_deploy}...{sha_561_png}": "diverged",
+        },
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "not an ancestor" in summary
+    assert "workflow_dispatch" in summary
+
+    # 4i. Fail closed when required attested artifact is expired/missing during zero-artifact lookback
+    sha_570_old_deploy = make_sha("7", "570")
+    sha_571_expired = make_sha("7", "571")
+    sha_572_png = make_sha("7", "572")
+    proc, outputs, summary, _ = run_check(
+        case_name="zero_artifacts_expired_artifact",
+        run_id="572",
+        run_sha=sha_572_png,
+        artifacts_by_run={
+            "572": [],
+            "571": [
+                {"name": "static-site", "expired": False},
+                {"name": "compiled-paper", "expired": True},
+            ],
+        },
+        workflow_runs_pages={
+            1: [make_run(572, sha_572_png), make_run(571, sha_571_expired)],
+        },
+        deployments_pages={
+            1: [{"id": 9701, "ref": "main", "sha": sha_570_old_deploy}],
+        },
+        deployment_statuses_by_id={"9701": [{"state": "success"}]},
+    )
+    assert proc.returncode != 0
+    assert outputs.get("has_artifacts") != "true"
+    assert "GitHub Pages Deployment Failed" in summary
+    assert "compiled-paper" in summary
+    assert "workflow_dispatch" in summary
 
     # 5a. Missing/expired/unattested counterpart on site-only push: fails closed with recovery guidance
     sha_600 = make_sha("e", "600")
