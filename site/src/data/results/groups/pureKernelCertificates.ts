@@ -55,5 +55,25 @@ export const pureKernelCertificatesGroup: NarrativeGroup = {
       theorems: ['UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound'],
       kind: 'unconditional',
     },
+    {
+      id: 'farkas-dual-lp-frontier-soundness',
+      title: 'Pure-Kernel Farkas-Dual LP Discharging & Frontier Bounds',
+      whatItSays:
+        'If the pure-kernel checker checkQPNFarkasCert accepts a prime basis B, typed QPN linear constraints R (abundancy, cardinality, unit bounds, pairwise cyclotomic exclusions, and discharging cuts), and non-negative rational dual multipliers y, then no quasiperfect number N satisfies those constraints. This yields single-certificate proofs of omega(N) >= 9 when 5, 7, 11, 13 do not divide N, omega(N) >= 9 when 3 does not divide N and not (5 | N and 7 | N), and omega(N) >= 15 when gcd(N, 15) = 1.',
+      proofIntuition:
+        'Using 9-digit lower bounds on log 2 and tight Padé rational upper bounds on log(p / (p - 1)), every justified QPN row reduces to a real linear inequality satisfied by the prime-factor indicator vector of N. Taking the y-weighted non-negative linear combination produces a strict rational contradiction checked directly by pure-kernel decide.',
+      whyItMatters:
+        'Compresses deep branch-and-bound prime-factor refutations into compact, auditable exact-rational dual certificates produced outside the Trusted Computing Base and verified inside Lean 4 under standard axioms alone.',
+      mathTex: String.raw`\operatorname{checkQPNFarkasCert}(B, R, y) = \mathrm{true} \implies \neg \operatorname{IsQuasiperfect}(N)`,
+      mathLabel: 'Soundness of pure-kernel Farkas-dual LP certificates for quasiperfect numbers',
+      theorems: [
+        'UALBF.Certificate.FarkasLP.qpn_general_farkas_sound',
+        'UALBF.QPN.FarkasFrontier.farkas_div3_tail_omega_ge_9',
+        'UALBF.QPN.FarkasFrontier.farkas_coprime3_pair_excl_omega_ge_9',
+        'UALBF.QPN.FarkasFrontier.coprime3PairExclOmega9_not_qpn',
+        'UALBF.QPN.FarkasFrontierCert.farkas_coprime15_omega_ge_15',
+      ],
+      kind: 'unconditional',
+    },
   ],
 };
