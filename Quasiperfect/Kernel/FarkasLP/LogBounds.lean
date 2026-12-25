@@ -1,4 +1,5 @@
 import Quasiperfect.Kernel.FarkasLP.Core
+import Quasiperfect.Kernel.FarkasLP.PadeBounds
 
 namespace UALBF.Certificate.FarkasLP
 open UALBF
@@ -199,13 +200,9 @@ theorem qpn_log_abundancy_gt_log_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
   rw [Real.log_prod h_ne0] at h_log
   exact h_log
 
-/-- Rational lower bound `693 / 1000 < Real.log 2` backed by Mathlib's `Real.log_two_gt_d9`. -/
-lemma qnum_log_two_lower : ((⟨693, 1000⟩ : QNum).toReal) < Real.log 2 := by
-  unfold QNum.toReal
-  calc ((693 : ℤ) : ℝ) / (1000 : ℕ)
-      < (69314 : ℝ) / 100000 := by norm_num
-    _ < (0.6931471803 : ℝ) := by norm_num
-    _ < Real.log 2 := Real.log_two_gt_d9
+/-- Rational lower bound `693147180 / 10^9 < Real.log 2` backed by Mathlib's `Real.log_two_gt_d9`. -/
+lemma qnum_log_two_lower : QNum.logTwoLower.toReal < Real.log 2 :=
+  qnum_log_two_lower_tight
 
 /-! ### Part 5: QPN Prime-Indicator Discharging System & Cyclotomic Constraints -/
 
@@ -343,16 +340,16 @@ lemma qpn_cardinality_linear_bound (N : ℕ) (basis : List ℕ) (hnodup : basis.
 /-- **QPN Logarithmic Abundancy Linear Inequality**:
     For any QPN `N`, nodup prime basis `basis` (all `≥ 2`), and tail prime lower bound
     `tailPrime ≥ 2` such that every `p ∈ N.primeFactors` outside `basis` satisfies `tailPrime ≤ p`:
-    `693 / 1000 ≤ ∑_{j < m} logEulerUpper(basis[j]) * x_j + logEulerUpper(tailPrime) * x_tail`. -/
+    `logTwoLower ≤ ∑_{j < m} logEulerUpperPade(basis[j]) * x_j + logEulerUpperPade(tailPrime) * x_tail`. -/
 @[ualbf_core_theorem]
 theorem qpn_log_abundancy_linear_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (basis : List ℕ) (hnodup : basis.Nodup) (hge2 : ∀ p ∈ basis, 2 ≤ p)
     (tailPrime : ℕ) (htail_ge2 : 2 ≤ tailPrime)
     (htail : ∀ p ∈ N.primeFactors, p ∉ basis → tailPrime ≤ p) :
-    ((⟨693, 1000⟩ : QNum).toReal) ≤
+    QNum.logTwoLower.toReal ≤
       (∑ j ∈ Finset.range basis.length,
-        (QNum.logEulerUpper (basis.getD j 0)).toReal * qpnIndicator N basis j) +
-      (QNum.logEulerUpper tailPrime).toReal * qpnIndicator N basis basis.length := by
+        (QNum.logEulerUpperPade (basis.getD j 0)).toReal * qpnIndicator N basis j) +
+      (QNum.logEulerUpperPade tailPrime).toReal * qpnIndicator N basis basis.length := by
   have hlog2 := qpn_log_abundancy_gt_log_two h_qpn
   have hlow := qnum_log_two_lower
   have hsplit : ∑ p ∈ N.primeFactors, Real.log ((p : ℝ) / ((p : ℝ) - 1)) =
@@ -365,14 +362,14 @@ theorem qpn_log_abundancy_linear_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
       ∑ p ∈ N.primeFactors.filter (fun p => p ∈ basis),
         Real.log ((p : ℝ) / ((p : ℝ) - 1)) ≤
       ∑ p ∈ N.primeFactors.filter (fun p => p ∈ basis),
-        (QNum.logEulerUpper p).toReal := by
+        (QNum.logEulerUpperPade p).toReal := by
     apply Finset.sum_le_sum
     intro p hp
-    exact log_euler_factor_le_upper (hge2 p (Finset.mem_filter.mp hp).2)
+    exact log_euler_factor_le_pade (hge2 p (Finset.mem_filter.mp hp).2)
   have h_out_le :
       ∑ p ∈ N.primeFactors.filter (fun p => p ∉ basis),
         Real.log ((p : ℝ) / ((p : ℝ) - 1)) ≤
-      (QNum.logEulerUpper tailPrime).toReal * qpnIndicator N basis basis.length := by
+      (QNum.logEulerUpperPade tailPrime).toReal * qpnIndicator N basis basis.length := by
     have htail_val : qpnIndicator N basis basis.length =
         ((N.primeFactors.filter (fun p => p ∉ basis)).card : ℝ) := by
       unfold qpnIndicator
@@ -381,17 +378,17 @@ theorem qpn_log_abundancy_linear_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     calc ∑ p ∈ N.primeFactors.filter (fun p => p ∉ basis),
           Real.log ((p : ℝ) / ((p : ℝ) - 1))
         ≤ ∑ _p ∈ N.primeFactors.filter (fun p => p ∉ basis),
-          (QNum.logEulerUpper tailPrime).toReal := by
+          (QNum.logEulerUpperPade tailPrime).toReal := by
           apply Finset.sum_le_sum
           intro p hp
           have hpf := (Finset.mem_filter.mp hp).1
           have hnot := (Finset.mem_filter.mp hp).2
           exact le_trans (log_euler_factor_antitone htail_ge2 (htail p hpf hnot))
-            (log_euler_factor_le_upper htail_ge2)
+            (log_euler_factor_le_pade htail_ge2)
       _ = ((N.primeFactors.filter (fun p => p ∉ basis)).card : ℝ) *
-            (QNum.logEulerUpper tailPrime).toReal := by
+            (QNum.logEulerUpperPade tailPrime).toReal := by
           rw [Finset.sum_const, nsmul_eq_mul]
-  have h_basis_eq := sum_basis_indicator N basis hnodup (fun p => (QNum.logEulerUpper p).toReal)
+  have h_basis_eq := sum_basis_indicator N basis hnodup (fun p => (QNum.logEulerUpperPade p).toReal)
   rw [h_basis_eq]
   linarith
 

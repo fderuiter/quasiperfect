@@ -1,6 +1,7 @@
 import Lean.Data.Json
 import Quasiperfect.Kernel.CompressionCore
 import Quasiperfect.Kernel.RefutationTree.Core
+import Search.SimplexSolver
 
 /-!
 # `cert-emitter`: Native Farkas-Dual LP & Verified LRAT Witness Emitter
@@ -26,6 +27,7 @@ open Lean
 open UALBF.Certificate.FarkasLP
 open UALBF.Certificate.LRATBridge
 open UALBF.Kernel
+open Search.SimplexSolver
 
 /-! ### Part 1: JSON Serialization for Kernel Certificate Types -/
 
@@ -102,41 +104,53 @@ def buildPairExclusionRow (numVars a b : Nat) : LinearConstraint :=
     The dual puts weight `w_b - w_tail` on `x_a + x_b ≤ 1` and `w_a - w_b` on `x_a ≤ 1`,
     reducing the dual RHS by `w_b - w_tail` relative to the unconstrained LP. -/
 def emitFarkasWithPairExclusion (basis : List Nat) (tailPrime k a b : Nat) : FarkasCert :=
-  let base := buildOmegaFarkasCert basis tailPrime k
-  let numVars := basis.length + 1
-  let wTail := QNum.logEulerUpper tailPrime
-  let pa := basis.getD a 2
-  let pb := basis.getD b 2
-  let wa := QNum.logEulerUpper pa
-  let wb := QNum.logEulerUpper pb
-  let pairRow := buildPairExclusionRow numVars a b
-  let yPair :=
-    let d := QNum.sub wb wTail
-    cond d.isNonneg d QNum.zero
-  let adjUnitMults := (List.range basis.length).map fun j =>
-    if j == a then
-      let d := QNum.sub wa wb
-      cond d.isNonneg d QNum.zero
-    else if j == b then
-      QNum.zero
-    else
-      let d := QNum.sub (QNum.logEulerUpper (basis.getD j 2)) wTail
-      cond d.isNonneg d QNum.zero
-  { numVars := numVars
-    constraints := base.constraints ++ [pairRow]
-    multipliers := QNum.one :: wTail :: (adjUnitMults ++ [yPair]) }
+  lowerQPNFarkasCert basis (buildPairExclQPNRows basis tailPrime k a b)
+    (buildPairExclMultipliers basis tailPrime a b)
 
 /-- Coprime-to-3 `ω(N) ≥ 9` Farkas certificate with cyclotomic exclusion `x_5 + x_7 ≤ 1`:
     even without fixing `5 ∤ N` or `7 ∤ N` separately, a single 11-row Farkas LP
     witness refutes `ω(N) ≤ 8` whenever `{5, 7}` cannot both divide `N`. -/
 def coprime3PairExclOmega9Cert : FarkasCert :=
-  emitFarkasWithPairExclusion [5, 7, 11, 13, 17, 19, 23, 29] 31 8 0 1
+  emitFarkasWithPairExclusion coprime3PairExclBasis 31 8 0 1
 
 /-- Coprime-to-15 `ω(N) ≥ 15` Farkas certificate (16 rows vs. sharded DFS trees),
     verified in the Lean kernel by `coprime15Omega15Cert_valid` and self-checked
     at runtime by `checkFarkasCert` in `lake exe cert-emitter`. -/
 def coprime15Omega15Cert : FarkasCert :=
-  buildOmegaFarkasCert [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59] 61 14
+  buildOmegaFarkasCert [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, (42 + 1), 47, 53, 59] 61 14
+
+/-- Multi-row QPN LP system combining abundancy, cardinality `ω(N) ≤ 8`, unit bounds,
+    and two cyclotomic pair exclusions `x_5 + x_7 ≤ 1` and `x_11 + x_13 ≤ 1`. -/
+def coprime3TwoPairExclRows : List QPNLinearRow :=
+  buildPairExclQPNRows coprime3PairExclBasis 31 8 0 1 ++ [.pairExclusion 2 3]
+
+/-- Dynamically solve a typed `QPNLinearRow` system with the exact-rational Bland simplex
+    solver, self-check with `checkQPNFarkasCert`, and serialize to JSON. -/
+def solveQPNToJson (label namePrefix : String) (basis : List Nat)
+    (rows : List QPNLinearRow) : Json :=
+  match solveQPNFarkasDual basis rows with
+  | some (mults, pivots) =>
+    let cert := lowerQPNFarkasCert basis rows mults
+    let ok := checkQPNFarkasCert basis rows mults
+    Json.mkObj [
+      ("label", Json.str label),
+      ("solver", Json.str "exact_rational_bland_simplex"),
+      ("simplex_pivots", Json.num pivots),
+      ("num_vars", Json.num cert.numVars),
+      ("num_rows", Json.num rows.length),
+      ("verified_by_qpn_checker", Json.bool ok),
+      ("dual_rhs", qnumToJson (dualRhs cert.constraints mults)),
+      ("multipliers", Json.arr (mults.toArray.map qnumToJson)),
+      ("constraints", Json.arr (cert.constraints.toArray.map constraintToJson)),
+      ("lean_definition", Json.str (renderLeanQPNFarkasDef namePrefix basis rows mults))
+    ]
+  | none =>
+    Json.mkObj [
+      ("label", Json.str label),
+      ("solver", Json.str "exact_rational_bland_simplex"),
+      ("verified_by_qpn_checker", Json.bool false),
+      ("error", Json.str "LP system is primal feasible or pivot budget exhausted")
+    ]
 
 /-! ### Part 3: Coupled Modular + LTE + Mod-8 SAT/LRAT Witness Emitter -/
 
@@ -176,6 +190,8 @@ theorem extendedCoupledProof_valid :
 /-! ### Part 5: CLI Entry Point (`lake exe cert-emitter`) -/
 
 def buildSummaryJson : Json :=
+  let dynDiv3Ok := (solveQPNFarkasDual div3TailBasis div3TailOmega9Rows).isSome
+  let dynTwoPairOk := (solveQPNFarkasDual coprime3PairExclBasis coprime3TwoPairExclRows).isSome
   Json.mkObj [
     ("tool", Json.str "cert-emitter"),
     ("farkas_witnesses", Json.arr #[
@@ -184,6 +200,12 @@ def buildSummaryJson : Json :=
       farkasCertToJson "coprime3_not7_omega_ge_9" coprime21Omega9Cert,
       farkasCertToJson "coprime3_pair_excl_omega_ge_9" coprime3PairExclOmega9Cert,
       farkasCertToJson "coprime15_omega_ge_15" coprime15Omega15Cert
+    ]),
+    ("solved_qpn_witnesses", Json.arr #[
+      solveQPNToJson "div3_tail_omega_ge_9_simplex" "div3TailOmega9Simplex"
+        div3TailBasis div3TailOmega9Rows,
+      solveQPNToJson "coprime3_two_pair_excl_omega_ge_9_simplex" "coprime3TwoPairSimplex"
+        coprime3PairExclBasis coprime3TwoPairExclRows
     ]),
     ("lrat_witnesses", Json.arr #[
       lratCertToJson "coupled_modular_lte_mod8_demo" coupledDemoCNF coupledDemoProof,
@@ -195,6 +217,10 @@ def buildSummaryJson : Json :=
       checkFarkasCert coprime21Omega9Cert &&
       checkFarkasCert coprime3PairExclOmega9Cert &&
       checkFarkasCert coprime15Omega15Cert &&
+      checkQPNFarkasCert div3TailBasis div3TailOmega9Rows div3TailOmega9Mults &&
+      checkQPNFarkasCert coprime3PairExclBasis coprime3PairExclOmega9Rows coprime3PairExclOmega9Mults &&
+      dynDiv3Ok &&
+      dynTwoPairOk &&
       checkLRAT coupledDemoCNF coupledDemoProof &&
       checkLRAT extendedCoupledCNF extendedCoupledProof
     ))
@@ -206,16 +232,20 @@ private inductive CliAction where
   deriving BEq, Repr
 
 def validModes : List String :=
-  ["summary", "farkas-omega8", "farkas-omega9", "farkas-coprime15", "lrat-demo"]
+  [ "summary", "farkas-omega8", "farkas-omega9", "farkas-div3-omega9",
+    "farkas-coprime15", "solve-qpn", "emit-lean", "lrat-demo" ]
 
 def usageText : String :=
   "Usage: lake exe cert-emitter [mode] [--help]\n" ++
-  "  summary           Emit all Farkas-dual LP and LRAT witnesses (default)\n" ++
-  "  farkas-omega8     Emit div3 tail omega(N) >= 8 Farkas LP witness\n" ++
-  "  farkas-omega9     Emit coprime-to-3 pair-exclusion omega(N) >= 9 Farkas LP witness\n" ++
-  "  farkas-coprime15  Emit coprime-to-15 omega(N) >= 15 Farkas LP witness\n" ++
-  "  lrat-demo         Emit coupled modular + LTE + mod-8 LRAT refutation witness\n" ++
-  "  -h, --help        Show this help message\n"
+  "  summary             Emit all Farkas-dual LP and LRAT witnesses (default)\n" ++
+  "  farkas-omega8       Emit div3 tail omega(N) >= 8 Farkas LP witness\n" ++
+  "  farkas-omega9       Emit coprime-to-3 pair-exclusion omega(N) >= 9 Farkas LP witness\n" ++
+  "  farkas-div3-omega9  Solve and emit tight div3 tail omega(N) >= 9 Farkas LP witness\n" ++
+  "  farkas-coprime15    Emit coprime-to-15 omega(N) >= 15 Farkas LP witness\n" ++
+  "  solve-qpn           Dynamically solve multi-pair QPN LP system via exact-rational simplex\n" ++
+  "  emit-lean           Emit Lean 4 certificate definitions from exact-rational simplex\n" ++
+  "  lrat-demo           Emit coupled modular + LTE + mod-8 LRAT refutation witness\n" ++
+  "  -h, --help          Show this help message\n"
 
 private def parseArgs : List String → Except String CliAction
   | [] => .ok (.emit "summary")
@@ -243,6 +273,15 @@ def run (args : List String) : IO UInt32 := do
     IO.println usageText
     return 0
   | .emit mode =>
+    if mode == "emit-lean" then
+      match solveQPNFarkasDual div3TailBasis div3TailOmega9Rows with
+      | some (mults, _) =>
+        IO.println (renderLeanQPNFarkasDef "div3TailOmega9Solved"
+          div3TailBasis div3TailOmega9Rows mults)
+        return 0
+      | none =>
+        IO.eprintln "ERROR: exact-rational simplex solver failed to find Farkas dual witness"
+        return 1
     let out : Lean.Json :=
       match mode with
       | "farkas-omega8" =>
@@ -251,9 +290,15 @@ def run (args : List String) : IO UInt32 := do
       | "farkas-omega9" =>
         farkasCertToJson "coprime3_pair_excl_omega_ge_9"
           coprime3PairExclOmega9Cert
+      | "farkas-div3-omega9" =>
+        solveQPNToJson "div3_tail_omega_ge_9_simplex" "div3TailOmega9Simplex"
+          div3TailBasis div3TailOmega9Rows
       | "farkas-coprime15" =>
         farkasCertToJson "coprime15_omega_ge_15"
           coprime15Omega15Cert
+      | "solve-qpn" =>
+        solveQPNToJson "coprime3_two_pair_excl_omega_ge_9_simplex" "coprime3TwoPairSimplex"
+          coprime3PairExclBasis coprime3TwoPairExclRows
       | "lrat-demo" =>
         lratCertToJson "coupled_modular_lte_mod8_demo"
           UALBF.Certificate.LRATBridge.coupledDemoCNF

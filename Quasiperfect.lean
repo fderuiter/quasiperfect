@@ -33,6 +33,7 @@ import Quasiperfect.Coprime3Omega9Cert
 import Quasiperfect.CoprimePartitionOmega
 import Quasiperfect.CyclotomicGraph
 import Quasiperfect.EllipticClosure
+import Quasiperfect.FarkasFrontier
 import Quasiperfect.Fixed64
 import Quasiperfect.HagisCohen
 import Quasiperfect.HagisCohenCert
@@ -79,6 +80,8 @@ import Quasiperfect.Kernel.EllipticTailVerifier
 import Quasiperfect.Kernel.FarkasLP
 import Quasiperfect.Kernel.FarkasLP.Core
 import Quasiperfect.Kernel.FarkasLP.LogBounds
+import Quasiperfect.Kernel.FarkasLP.PadeBounds
+import Quasiperfect.Kernel.FarkasLP.RowSoundness
 import Quasiperfect.Kernel.HagisCohenCore
 import Quasiperfect.Kernel.HagisCohenVerifier
 import Quasiperfect.Kernel.HagisCohenVerifier.LastPrime

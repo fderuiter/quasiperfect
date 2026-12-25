@@ -55,5 +55,20 @@ export const pureKernelCertificatesGroup: NarrativeGroup = {
       theorems: ['UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound'],
       kind: 'unconditional',
     },
+    {
+      id: 'farkas-dual-lp-frontier-soundness',
+      title: 'Pure-Kernel Farkas-Dual LP Discharging & Frontier Bounds',
+      whatItSays:
+        'If the pure-kernel checker checkQPNFarkasCert accepts a prime basis B, typed QPN linear constraints R (abundancy, cardinality, unit bounds, pairwise exclusions, and discharging cuts), and non-negative rational dual multipliers y, then no quasiperfect number N satisfies R. This yields single-certificate proofs of omega(N) >= 9 for 5, 7, 11, 13 not dividing N, omega(N) >= 9 for coprime-3 pair exclusions, and omega(N) >= 15 for gcd(N, 15) = 1.',
+      proofIntuition:
+        'Using 9-digit log 2 lower bounds and Padé rational upper bounds on log(p / (p - 1)), each justified QPN row reduces to a real linear inequality on the prime-factor indicator vector of N; the y-weighted combination yields a strict rational contradiction checked by pure-kernel decide.',
+      whyItMatters:
+        'Compresses deep prime-factor refutations into compact exact-rational dual certificates produced outside the TCB and verified in Lean 4 under standard axioms alone.',
+      theorems: [
+        'UALBF.Certificate.FarkasLP.qpn_general_farkas_sound',
+        'UALBF.QPN.FarkasFrontier.farkas_div3_tail_omega_ge_9',
+      ],
+      kind: 'unconditional',
+    },
   ],
 };

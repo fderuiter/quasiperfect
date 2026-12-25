@@ -178,15 +178,19 @@ reflecting the logical dependency structure of the proofs:
     Certificate-instantiated bound modules under \texttt{Quasiperfect\allowbreak{}Certs/}---including
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Sigma\allowbreak{}Smoothness281\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Largest\allowbreak{}Prime\allowbreak{}Factor\allowbreak{}Cert.\allowbreak{}lean},
-    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Multiplicity\allowbreak{}Bounds\allowbreak{}Cert.\allowbreak{}lean}, and
-    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Analytical\allowbreak{}Lower\allowbreak{}Bound\allowbreak{}Cert.\allowbreak{}lean}---together with the compositional
+    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Multiplicity\allowbreak{}Bounds\allowbreak{}Cert.\allowbreak{}lean},
+    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Analytical\allowbreak{}Lower\allowbreak{}Bound\allowbreak{}Cert.\allowbreak{}lean}, and
+    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Farkas\allowbreak{}Frontier\allowbreak{}Cert.\allowbreak{}lean}---together with the compositional
     sharded proof-tree certificate checker
     (\texttt{Certificate/\allowbreak{}Soundness.\allowbreak{}lean}), the pure-Init
     primality and compositeness witness checkers
     (\texttt{Certificate/\allowbreak{}WitnessCore.\allowbreak{}lean} and
     \texttt{Certificate/\allowbreak{}WitnessSoundness.\allowbreak{}lean}), the
-    pure-kernel Farkas-dual LP discharging verifier
-    (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}FarkasLP.\allowbreak{}lean}), the
+    pure-kernel Farkas-dual LP discharging verifier and frontier wiring
+    (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}FarkasLP.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}FarkasLP/\allowbreak{}PadeBounds.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}FarkasLP/\allowbreak{}RowSoundness.\allowbreak{}lean}, and
+    \texttt{Quasiperfect/\allowbreak{}FarkasFrontier.\allowbreak{}lean}), the
     pure-kernel verified RUP/LRAT refutation bridge
     (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge.\allowbreak{}lean}),
     pure-kernel $\mathbb{Z}[\sqrt{-2}]$ norm-split bottleneck certificates
@@ -194,8 +198,9 @@ reflecting the logical dependency structure of the proofs:
     the pure-kernel reflective elliptic infinite-tail checker and verifier
     (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}EllipticTailCore.\allowbreak{}lean} and
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}EllipticTailVerifier.\allowbreak{}lean}), and
-    the non-TCB search executables in \texttt{Search/}
-    (\texttt{Search/\allowbreak{}ZSqrt2Hunter.\allowbreak{}lean} and
+    the non-TCB search executables and exact-rational LP solver in \texttt{Search/}
+    (\texttt{Search/\allowbreak{}ZSqrt2Hunter.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}SimplexSolver.\allowbreak{}lean}, and
     \texttt{Search/\allowbreak{}CertEmitter.\allowbreak{}lean}).
 \end{enumerate}
 Finally, \texttt{Search/\allowbreak{}Export\allowbreak{}Manifest.lean} traverses the
