@@ -24,6 +24,7 @@ def excludedLiteralBoundSections : Array String := #[
   "multiplicity_bounds",
   "divisor_count_bounds",
   "omega_upper_bounds",
+  "structural_bounds",
   "lattice_target_penalty_base",
   "lattice_precision_tolerance",
   -- Ordinary small primes (3, 5, 7, ..., 727) appear legitimately in general
@@ -89,7 +90,8 @@ def literalAuditExemptModules : Array Name := #[
   `Search.ExportManifest,
   `Search.ExportManifest.LiteralAudit,
   `Search.ExportManifest.ManifestJson,
-  `Search.ExportManifest.Tests
+  `Search.ExportManifest.Tests,
+  `Search.ExportManifest.DiscoveryTests
 ]
 
 /-- Generated certificate modules are exempt only when rooted directly under

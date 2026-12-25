@@ -1606,6 +1606,7 @@ private lemma euler_S_1ai_v3_4 {N : ℕ} (h_qpn : IsQuasiperfect N)
     `19125` prefix (`3^4 * 5^6 * 17^2 ‖ N`, tightened via `qpn_lower_bound_prefix_19125`
     and `qpn_lower_bound_prefix_784125`) versus the negated valuation-bump branch
     (`v_3 ≥ 12 ∨ v_5 ≥ 16 ∨ v_17 ≥ 4`, proving `> 3.523 × 10^32`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_lower_bound_div_3_5_17 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : 5 ∣ N) (h17 : 17 ∣ N) :
     1219220906705385004528665572286 ≤ N := by
@@ -6102,7 +6103,7 @@ private lemma bound_cop15_mod9_nat :
     bound), coupling `qpn_mod_nine_one_or_seven_unique_prime` (`≤ 1` exempt prime, worst
     `p₀ = 73`, drop `73^2 = 5329`) with `improvedPrimeFloorTable_sound` and `E(N) > 2`
     at `λ = 1710`, `M = 1`. -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_lower_bound_coprime_15_mod_nine_one_or_seven {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h_cop15 : N.gcd 15 = 1)
     (hmod : N % 9 = 1 ∨ N % 9 = 7) :
@@ -6225,7 +6226,7 @@ private lemma bound_cop15_mod27_nat :
     bound), coupling `qpn_mod_27_four_or_twentytwo_at_most_two_primes` (`≤ 2` exempt primes,
     worst pair `{73, 97}`, drops `5329` and `5026 / 5`) with `improvedPrimeFloorTable_sound`
     and `E(N) > 2` at `λ = 1550`, `M = 1`. -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_lower_bound_coprime_15_mod_27_four_or_twentytwo {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h_cop15 : N.gcd 15 = 1)
     (hmod : N % 27 = 4 ∨ N % 27 = 22) :
@@ -6374,7 +6375,7 @@ private lemma bound_div5_mod9_nat :
     bound), coupling `qpn_mod_nine_one_or_seven_unique_prime` (`≤ 1` exempt prime, worst
     `p₀ = 31`, drop `31^2 = 961`), `qpn_coprime_3_omega_ge_10` (`ω(N) ≥ 10`),
     `improvedPrimeFloorTable_sound`, and `E(N) > 2` at `λ = 355`, `M = 100`. -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h_cop3 : N.gcd 3 = 1) (h5 : 5 ∣ N)
     (hmod : N % 9 = 1 ∨ N % 9 = 7) :

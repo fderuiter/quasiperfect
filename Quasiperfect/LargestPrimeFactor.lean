@@ -282,7 +282,7 @@ theorem largestPrimeFactor_sigma_ge_of_valuation {N p : ℕ} (h_qpn : IsQuasiper
 /-- 3x sharpened valuation-driven lower bound on `P^+(2N + 1)` via split-real BHV and
     Cattaneo mod-8 arithmetic: whenever `v_p(N) ≡ 2 (mod 4)`,
     `6 * v_p(N) + 7 ≤ largestPrimeFactor (2 * N + 1)`. -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem largestPrimeFactor_sigma_ge_six_mul_add_seven {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (hv_mod4 : N.factorization p % 4 = 2) :
     6 * N.factorization p + 7 ≤ largestPrimeFactor (2 * N + 1) :=

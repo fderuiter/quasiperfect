@@ -24,6 +24,7 @@ export const GET: APIRoute = () => {
       multiplicity_bounds: bounds.multiplicity_bounds,
       divisor_count_bounds: bounds.divisor_count_bounds,
       omega_upper_bounds: bounds.omega_upper_bounds,
+      structural_bounds: bounds.structural_bounds,
       euler_ceiling: bounds.euler_ceiling,
       overflow_threshold: bounds.overflow_threshold,
       search_bounds: bounds.search_bounds,

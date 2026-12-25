@@ -376,7 +376,7 @@ theorem exists_prime_dvd_ge_101 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     proved purely by Lean 4 kernel reduction (`rfl`) via the 55-node, 0-leaf multi-prime
     cofactor certificate with exact `(354816/188471, 2)` abundancy trapping
     (`P_1 ≥ 97`, `P_2 ≥ 67`, `P_3 ≥ 29`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem fourthLargestPrimeFactor_ge_23 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     23 ≤ fourthLargestPrimeFactor N := by
   have h97 : 97 ≤ largestPrimeFactor N := largestPrimeFactor_ge_97 h_qpn
@@ -452,7 +452,7 @@ theorem exists_four_primes_dvd_ge_23_29_67_97 {N : ℕ} (h_qpn : IsQuasiperfect 
     hp_eq.symm ▸ h23, hq_eq.symm ▸ h29, hr_eq.symm ▸ h67, hs_eq.symm ▸ h97⟩
 
 /-- Unconditional four-prime product bound `4334833 ≤ P^+(N) * P_2^+(N) * P_3^+(N) * P_4^+(N)`. -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem largestPrimeFactor_mul_second_mul_third_mul_fourth_ge_4334833 {N : ℕ}
     (h_qpn : IsQuasiperfect N) :
     4334833 ≤ largestPrimeFactor N * secondLargestPrimeFactor N * thirdLargestPrimeFactor N *
@@ -462,7 +462,7 @@ theorem largestPrimeFactor_mul_second_mul_third_mul_fourth_ge_4334833 {N : ℕ}
       (fourthLargestPrimeFactor_ge_23 h_qpn))
 
 /-- Unconditional lower bound `31 ≤ P_3^+(N)` via the 2-leaf `.p2Interval` pair-trapping certificate (`rfl`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem thirdLargestPrimeFactor_ge_31 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     31 ≤ thirdLargestPrimeFactor N := by
   have h97 : 97 ≤ largestPrimeFactor N := largestPrimeFactor_ge_97 h_qpn

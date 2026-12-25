@@ -22,9 +22,9 @@ export const multiplicityDivisorBoundsGroup: NarrativeGroup = {
       theorems: [
         'UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22',
         'UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_15',
-        'UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_3_not_div_5',
-        'UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_22_div_5_coprime_3',
-        'UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_32_coprime_15',
+        'UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_24_div_3_not_div_5',
+        'UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_36_div_5_coprime_3',
+        'UALBF.QPN.MultiplicityBounds.qpn_bigOmega_ge_84_coprime_15',
       ],
       boundRefs: [
         { key: 'big_omega_n_unconditional', label: 'Unconditional Omega(N)' },
@@ -71,11 +71,11 @@ export const multiplicityDivisorBoundsGroup: NarrativeGroup = {
       mathTex: String.raw`\tau(N) \ge {{bound:tau_n_unconditional}} \;\; (\text{unconditional}), \qquad \gcd(N, 15) = 1 \implies \tau(N) \ge {{bound:tau_n_coprime_15}}`,
       mathLabel: 'Lower bounds on the divisor count tau(N)',
       theorems: [
-        'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_14175',
-        'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_14175_div_15',
+        'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_19845',
+        'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_19845_div_15',
         'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_30375_div_3_not_div_5',
         'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_137781_div_5_coprime_3',
-        'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_43046721_coprime_15',
+        'UALBF.QPN.MultiplicityBounds.qpn_tau_ge_342566866811_coprime_15',
       ],
       boundRefs: [
         { key: 'tau_n_unconditional', label: 'Unconditional tau(N)' },

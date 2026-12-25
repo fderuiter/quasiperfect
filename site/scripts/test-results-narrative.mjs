@@ -57,11 +57,15 @@ const baseBounds = {
     k8_decimal_digits: 19729,
   },
   prime_factor_bounds: {
-    largest_prime_factor_n: { value: 97 },
-    second_largest_prime_factor_n: { value: 53 },
-    largest_two_prime_factors_product: { value: 5141 },
-    third_largest_prime_factor_n: { value: 29 },
-    largest_three_prime_factors_product: { value: 149089 },
+    largest_prime_factor_n: { value: 101 },
+    second_largest_prime_factor_n: { value: 67 },
+    largest_two_prime_factors_product: { value: 6499 },
+    third_largest_prime_factor_n: { value: 31 },
+    largest_three_prime_factors_product: { value: 188471 },
+    fourth_largest_prime_factor_n: { value: 23 },
+    largest_four_prime_factors_product: { value: 4334833 },
+    omega_eq_7_second_prime_upper: { value: 13 },
+    omega_eq_7_third_prime_upper: { value: 67 },
     largest_prime_factor_sigma: { value: 281 },
   },
   multiplicity_bounds: {
@@ -85,12 +89,16 @@ const baseBounds = {
   },
   divisor_count_bounds: {
     tau_n: {
-      value: 8505,
+      value: 19845,
       branches: {
-        div_15: { value: 8505 },
+        div_15: { value: 19845 },
         div_3_not_div_5: { value: 30375 },
-        div_5_coprime_3: { value: 45927 },
-        coprime_15: { value: 43046721 },
+        div_5_coprime_3: { value: 137781 },
+        coprime_15: { value: 342566866811 },
+        coprime_21: { value: 1240029 },
+        coprime_105: { value: 7625597484987 },
+        coprime_1155: { value_exact: '109418989131512359209' },
+        coprime_15015: { value_exact: '381520424476945831628649898809' },
       },
     },
   },
@@ -323,6 +331,13 @@ assert.equal(resolveBoundValue('omega_upper_k7_digits', baseBounds, 'plain'), '4
 assert.equal(resolveBoundValue('omega_upper_k7_digits', baseBounds, 'tex'), '4933');
 assert.equal(resolveBoundValue('omega_upper_k8_digits', baseBounds, 'plain'), '19,729');
 assert.equal(resolveBoundValue('omega_upper_k8_digits', baseBounds, 'tex'), '19729');
+assert.equal(resolveBoundValue('fourth_lpf_n', baseBounds, 'plain'), '23');
+assert.equal(resolveBoundValue('lpf_quad_product', baseBounds, 'plain'), '4,334,833');
+assert.equal(resolveBoundValue('omega_eq_7_second_prime_upper', baseBounds, 'plain'), '13');
+assert.equal(resolveBoundValue('omega_eq_7_third_prime_upper', baseBounds, 'plain'), '67');
+assert.equal(resolveBoundValue('tau_n_coprime_15', baseBounds, 'plain'), '342,566,866,811');
+assert.equal(resolveBoundValue('tau_n_coprime_1155', baseBounds, 'plain'), '109,418,989,131,512,359,209');
+assert.equal(resolveBoundValue('tau_n_coprime_15015', baseBounds, 'plain'), '381,520,424,476,945,831,628,649,898,809');
 
 // 14. Exact 3-way parity between site/src/data/results/groups/*.ts, groupRegistry.ts, and index.ts
 {
