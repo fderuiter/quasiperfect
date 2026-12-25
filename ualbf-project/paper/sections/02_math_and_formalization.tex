@@ -198,9 +198,16 @@ reflecting the logical dependency structure of the proofs:
     the pure-kernel reflective elliptic infinite-tail checker and verifier
     (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}EllipticTailCore.\allowbreak{}lean} and
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}EllipticTailVerifier.\allowbreak{}lean}), and
-    the non-TCB search executables and exact-rational LP solver in \texttt{Search/}
+    the non-TCB search executables, exact-rational LP and SAT/LRAT solvers,
+    shard-partitioning drivers, and deterministic zero-Mathlib emitter in \texttt{Search/}
     (\texttt{Search/\allowbreak{}ZSqrt2Hunter.\allowbreak{}lean},
-    \texttt{Search/\allowbreak{}SimplexSolver.\allowbreak{}lean}, and
+    \texttt{Search/\allowbreak{}SimplexSolver.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}LratSolver.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}CertSearch.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}SmoothnessSearch.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}LeanEmitterCore.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}LeanEmitter.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}CertEmitterCli.\allowbreak{}lean}, and
     \texttt{Search/\allowbreak{}CertEmitter.\allowbreak{}lean}).
 \end{enumerate}
 Finally, \texttt{Search/\allowbreak{}Export\allowbreak{}Manifest.lean} traverses the
