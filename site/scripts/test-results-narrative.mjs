@@ -337,10 +337,7 @@ assert.equal(resolveBoundValue('omega_eq_7_second_prime_upper', baseBounds, 'pla
 assert.equal(resolveBoundValue('omega_eq_7_third_prime_upper', baseBounds, 'plain'), '67');
 assert.equal(resolveBoundValue('tau_n_coprime_15', baseBounds, 'plain'), '342,566,866,811');
 assert.equal(resolveBoundValue('tau_n_coprime_1155', baseBounds, 'plain'), '109,418,989,131,512,359,209');
-assert.equal(
-  resolveBoundValue('tau_n_coprime_15015', baseBounds, 'plain'),
-  '381,520,424,476,945,831,628,649,898,809',
-);
+assert.equal(resolveBoundValue('tau_n_coprime_15015', baseBounds, 'plain'), '381,520,424,476,945,831,628,649,898,809');
 
 // 14. Exact 3-way parity between site/src/data/results/groups/*.ts, groupRegistry.ts, and index.ts
 {
