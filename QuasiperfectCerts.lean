@@ -11,6 +11,7 @@ import QuasiperfectCerts.EllipticTailCertShard1125
 import QuasiperfectCerts.EllipticTailCertShard19125
 import QuasiperfectCerts.EllipticTailCertShard46125A
 import QuasiperfectCerts.EllipticTailCertShard46125B
+import QuasiperfectCerts.FarkasFrontierCert
 import QuasiperfectCerts.FourthLargest23Cert
 import QuasiperfectCerts.LargestPrimeFactorCert
 import QuasiperfectCerts.MultiplicityBoundsCert

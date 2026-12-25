@@ -63,6 +63,24 @@ def logEulerUpper (p : Nat) : QNum :=
   let den : Nat := 6 * (m * (m * m))
   norm num den
 
+/-- 9-digit rational lower bound on `Real.log 2`, justified by Mathlib `Real.log_two_gt_d9`. -/
+def logTwoLower : QNum := ⟨693147180, 1000000000⟩
+
+/-- Tight Padé-series rational upper bound on `log(p / (p - 1))` for `p ≥ 2`.
+    Setting `m = 2p - 1` and `u = 1 / m`, `p / (p - 1) = (1 + u) / (1 - u)` and
+    `log((1 + u) / (1 - u)) ≤ 2 * (u + u^3 / 3 + u^5 / (5 * (1 - u^2)))
+                             = 2 * (15 * m^4 - 10 * m^2 - 2) / (15 * m^3 * (m^2 - 1))`. -/
+def logEulerUpperPade (p : Nat) : QNum :=
+  if p < 2 then zero
+  else
+    let m := 2 * p - 1
+    let m2 := m * m
+    let m3 := m2 * m
+    let m4 := m2 * m2
+    let num : Int := Int.ofNat (2 * (15 * m4 - 10 * m2 - 2))
+    let den : Nat := 15 * m3 * (m2 - 1)
+    norm num den
+
 end QNum
 
 /-! ### Part 2: Linear Constraints & Farkas-Dual Certificate Checker -/
@@ -135,9 +153,9 @@ def checkFarkasCert (cert : FarkasCert) : Bool :=
     `tailPrime`, and omega cap `k` (`ω(N) ≤ k`). -/
 def buildBaseConstraints (basis : List Nat) (tailPrime k : Nat) : List LinearConstraint :=
   let m := basis.length
-  let abundCoeffs := (basis.map (fun p => QNum.neg (QNum.logEulerUpper p))) ++
-    [QNum.neg (QNum.logEulerUpper tailPrime)]
-  let abundRow : LinearConstraint := ⟨abundCoeffs, ⟨-693, 1000⟩⟩
+  let abundCoeffs := (basis.map (fun p => QNum.neg (QNum.logEulerUpperPade p))) ++
+    [QNum.neg (QNum.logEulerUpperPade tailPrime)]
+  let abundRow : LinearConstraint := ⟨abundCoeffs, QNum.neg QNum.logTwoLower⟩
   let cardRow : LinearConstraint := ⟨List.replicate (m + 1) QNum.one, QNum.ofNat k⟩
   let unitRows : List LinearConstraint :=
     (List.range m).map fun j =>
@@ -146,9 +164,9 @@ def buildBaseConstraints (basis : List Nat) (tailPrime k : Nat) : List LinearCon
 
 /-- Build an analytical Farkas dual multiplier vector for `buildBaseConstraints basis tailPrime k`. -/
 def buildBaseMultipliers (basis : List Nat) (tailPrime : Nat) : List QNum :=
-  let wTail := QNum.logEulerUpper tailPrime
+  let wTail := QNum.logEulerUpperPade tailPrime
   let unitMults := basis.map fun p =>
-    let diff := QNum.sub (QNum.logEulerUpper p) wTail
+    let diff := QNum.sub (QNum.logEulerUpperPade p) wTail
     cond diff.isNonneg diff QNum.zero
   QNum.one :: wTail :: unitMults
 
@@ -158,6 +176,82 @@ def buildOmegaFarkasCert (basis : List Nat) (tailPrime k : Nat) : FarkasCert :=
   { numVars := basis.length + 1
     constraints := buildBaseConstraints basis tailPrime k
     multipliers := buildBaseMultipliers basis tailPrime }
+
+/-! ### Part 2b: Extensible Typed `QPNLinearRow` System & Verifier -/
+
+/-- Extensible typed linear inequality rows over the QPN prime-indicator vector
+    `x = (x_0, ..., x_{m-1}, x_tail)` for a prime basis `basis` of length `m`. -/
+inductive QPNLinearRow where
+  /-- Logarithmic abundancy row:
+      `-∑_{j < m} logEulerUpperPade(basis[j]) * x_j - logEulerUpperPade(tailPrime) * x_tail ≤ -logTwoLower`. -/
+  | abundancy (tailPrime : Nat)
+  /-- Cardinality upper bound: `∑_{j ≤ m} x_j ≤ k` (i.e. `ω(N) ≤ k`). -/
+  | cardinality (k : Nat)
+  /-- Unit indicator upper bound: `x_j ≤ 1`. -/
+  | unitBound (j : Nat)
+  /-- Cyclotomic / pairwise prime exclusion: `x_a + x_b ≤ 1`. -/
+  | pairExclusion (a b : Nat)
+  /-- General Pace Nielsen discharging cut: `∑_j coeffs[j] * x_j ≤ rhs`. -/
+  | dischargingCut (coeffs : List QNum) (rhs : QNum)
+  deriving Repr, BEq, Inhabited
+
+/-- Lower a typed `QPNLinearRow` into a raw `LinearConstraint` over `basis.length + 1` variables. -/
+def QPNLinearRow.toLinearConstraint (basis : List Nat) : QPNLinearRow → LinearConstraint
+  | .abundancy tailPrime =>
+    let coeffs := (basis.map (fun p => QNum.neg (QNum.logEulerUpperPade p))) ++
+      [QNum.neg (QNum.logEulerUpperPade tailPrime)]
+    ⟨coeffs, QNum.neg QNum.logTwoLower⟩
+  | .cardinality k =>
+    ⟨List.replicate (basis.length + 1) QNum.one, QNum.ofNat k⟩
+  | .unitBound j =>
+    ⟨(List.replicate j QNum.zero) ++ [QNum.one], QNum.one⟩
+  | .pairExclusion a b =>
+    let numVars := basis.length + 1
+    let coeffs := (List.range numVars).map fun j =>
+      if j == a || j == b then QNum.one else QNum.zero
+    ⟨coeffs, QNum.one⟩
+  | .dischargingCut coeffs rhs =>
+    ⟨coeffs, rhs⟩
+
+/-- Lower a typed `QPNLinearRow` system and dual multipliers into a `FarkasCert`. -/
+def lowerQPNFarkasCert (basis : List Nat) (rows : List QPNLinearRow)
+    (multipliers : List QNum) : FarkasCert :=
+  { numVars := basis.length + 1
+    constraints := rows.map (QPNLinearRow.toLinearConstraint basis)
+    multipliers := multipliers }
+
+/-- Pure-kernel checker for typed QPN Farkas-dual LP certificates. -/
+def checkQPNFarkasCert (basis : List Nat) (rows : List QPNLinearRow)
+    (multipliers : List QNum) : Bool :=
+  checkFarkasCert (lowerQPNFarkasCert basis rows multipliers)
+
+/-- Build the standard typed QPN rows (abundancy, cardinality, unit bounds) for `(basis, tailPrime, k)`. -/
+def buildOmegaQPNRows (basis : List Nat) (tailPrime k : Nat) : List QPNLinearRow :=
+  .abundancy tailPrime :: .cardinality k :: (List.range basis.length).map QPNLinearRow.unitBound
+
+/-- Build typed QPN rows with an additional pairwise cyclotomic exclusion `x_a + x_b ≤ 1`. -/
+def buildPairExclQPNRows (basis : List Nat) (tailPrime k a b : Nat) : List QPNLinearRow :=
+  buildOmegaQPNRows basis tailPrime k ++ [.pairExclusion a b]
+
+/-- Analytical dual multipliers for `buildPairExclQPNRows basis tailPrime k a b`
+    when `basis[a] < basis[b] < tailPrime`. -/
+def buildPairExclMultipliers (basis : List Nat) (tailPrime a b : Nat) : List QNum :=
+  let wTail := QNum.logEulerUpperPade tailPrime
+  let wa := QNum.logEulerUpperPade (basis.getD a 2)
+  let wb := QNum.logEulerUpperPade (basis.getD b 2)
+  let yPair :=
+    let d := QNum.sub wb wTail
+    cond d.isNonneg d QNum.zero
+  let adjUnitMults := (List.range basis.length).map fun j =>
+    if j == a then
+      let d := QNum.sub wa wb
+      cond d.isNonneg d QNum.zero
+    else if j == b then
+      QNum.zero
+    else
+      let d := QNum.sub (QNum.logEulerUpperPade (basis.getD j 2)) wTail
+      cond d.isNonneg d QNum.zero
+  QNum.one :: wTail :: (adjUnitMults ++ [yPair])
 
 /-- Prime basis for coprime-to-15 (`3 ∤ N`, `5 ∤ N`) refuting `ω(N) ≤ 8` in one LP step. -/
 def coprime15Basis : List Nat := [7, 11, 13, 17, 19, 23, 29, 31]
@@ -173,12 +267,31 @@ def coprime21Basis : List Nat := [5, 11, 13, 17, 19, 23, 29, 31]
 def coprime21Omega9Cert : FarkasCert :=
   buildOmegaFarkasCert coprime21Basis 37 8
 
-/-- Prime basis for `3 ∣ N` with `{5, 7, 11, 13}` excluded, refuting `ω(N) ≤ 7` (`ω(N) ≥ 8`). -/
+/-- Prime basis for `3 ∣ N` with `{5, 7, 11, 13}` excluded, refuting `ω(N) ≤ 7` and `ω(N) ≤ 8`. -/
 def div3TailBasis : List Nat := [3, 17, 19, 23, 29, 31, 37]
 
 /-- Pure-kernel Farkas certificate refuting `5, 7, 11, 13 ∤ N` and `ω(N) ≤ 7`. -/
 def div3Omega8Cert : FarkasCert :=
   buildOmegaFarkasCert div3TailBasis 41 7
+
+/-- Typed QPN rows for the tight `3 ∣ N`, `{5, 7, 11, 13} ∤ N`, `ω(N) ≤ 8` regime (`ω(N) ≥ 9`). -/
+def div3TailOmega9Rows : List QPNLinearRow :=
+  buildOmegaQPNRows div3TailBasis 41 8
+
+/-- Analytical dual multipliers for `div3TailOmega9Rows`. -/
+def div3TailOmega9Mults : List QNum :=
+  buildBaseMultipliers div3TailBasis 41
+
+/-- Prime basis for coprime-to-3 with `{5, 7}` pairwise exclusion refuting `ω(N) ≤ 8`. -/
+def coprime3PairExclBasis : List Nat := [5, 7, 11, 13, 17, 19, 23, 29]
+
+/-- Typed QPN rows for coprime-to-3 with pair exclusion `x_5 + x_7 ≤ 1` refuting `ω(N) ≤ 8`. -/
+def coprime3PairExclOmega9Rows : List QPNLinearRow :=
+  buildPairExclQPNRows coprime3PairExclBasis 31 8 0 1
+
+/-- Analytical dual multipliers for `coprime3PairExclOmega9Rows`. -/
+def coprime3PairExclOmega9Mults : List QNum :=
+  buildPairExclMultipliers coprime3PairExclBasis 31 0 1
 
 end UALBF.Certificate.FarkasLP
 
