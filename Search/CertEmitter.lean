@@ -2,6 +2,8 @@ import Lean.Data.Json
 import Quasiperfect.Kernel.CompressionCore
 import Quasiperfect.Kernel.RefutationTree.Core
 import Search.SimplexSolver
+import Search.LratSolver
+import Search.CertEmitterCli
 
 /-!
 # `cert-emitter`: Native Farkas-Dual LP & Verified LRAT Witness Emitter
@@ -228,15 +230,18 @@ def buildSummaryJson : Json :=
 
 private inductive CliAction where
   | showHelp
-  | emit (mode : String)
-  deriving BEq, Repr
+  | emitMode (mode : String)
+  | emitShards (opts : Search.CertEmitterCli.EmitOptions)
+  | solveLrat (opts : Search.CertEmitterCli.EmitOptions)
+  deriving Repr
 
 def validModes : List String :=
   [ "summary", "farkas-omega8", "farkas-omega9", "farkas-div3-omega9",
     "farkas-coprime15", "solve-qpn", "emit-lean", "lrat-demo" ]
 
 def usageText : String :=
-  "Usage: lake exe cert-emitter [mode] [--help]\n" ++
+  "Usage: lake exe cert-emitter [mode | subcommand] [options] [--help]\n" ++
+  "Legacy / JSON summary modes:\n" ++
   "  summary             Emit all Farkas-dual LP and LRAT witnesses (default)\n" ++
   "  farkas-omega8       Emit div3 tail omega(N) >= 8 Farkas LP witness\n" ++
   "  farkas-omega9       Emit coprime-to-3 pair-exclusion omega(N) >= 9 Farkas LP witness\n" ++
@@ -245,14 +250,45 @@ def usageText : String :=
   "  solve-qpn           Dynamically solve multi-pair QPN LP system via exact-rational simplex\n" ++
   "  emit-lean           Emit Lean 4 certificate definitions from exact-rational simplex\n" ++
   "  lrat-demo           Emit coupled modular + LTE + mod-8 LRAT refutation witness\n" ++
+  "Native Lean 4 solver & .lean shard generator subcommands:\n" ++
+  "  solve-lrat [opts]   Dynamically synthesize and verify SAT/LRAT refutation proofs\n" ++
+  "  emit [opts]         Synthesize, self-verify, and emit zero-Mathlib .lean shards + assembly\n" ++
+  "    --family <f>          farkas|lrat|bound|sigma-smoothness|smoothness|second-largest|\n" ++
+  "                          div3-omega8|div15-omega20|all (default: all)\n" ++
+  "    --out-dir <dir>       Output directory for generated .lean shard/assembly files\n" ++
+  "    --format <fmt>        lean|json (default: lean for emit, json for solve-lrat)\n" ++
+  "    --module-prefix <p>   Lean module prefix for generated imports (default: GeneratedCerts)\n" ++
+  "    --bound <N>           Target bound for bound/smoothness/second-largest families\n" ++
+  "    --split-depth <D>     Shard-partitioning depth (alias: --shard-budget)\n" ++
+  "    --shard-depth <D>     Per-shard tree depth for sigma-smoothness\n" ++
+  "    --max-heartbeats <H>  Emitted set_option maxHeartbeats (default: 4000000)\n" ++
+  "    --max-rec-depth <R>   Emitted set_option maxRecDepth (default: 4096)\n" ++
+  "    --basis <p1,p2,...>   Custom prime basis for farkas LP synthesis\n" ++
+  "    --tail-prime <p>      Custom tail lower-bound prime for farkas LP synthesis\n" ++
+  "    --omega-cap <k>       Custom omega(N) <= k cap for farkas LP synthesis\n" ++
+  "    --pair-excl <a:b>     Add cyclotomic pair exclusion row x_a + x_b <= 1 (repeatable)\n" ++
   "  -h, --help          Show this help message\n"
 
 private def parseArgs : List String → Except String CliAction
-  | [] => .ok (.emit "summary")
+  | [] => .ok (.emitMode "summary")
   | "--help" :: _ | "-h" :: _ => .ok .showHelp
+  | "emit" :: rest =>
+    if rest.contains "--help" || rest.contains "-h" then
+      .ok .showHelp
+    else
+      match Search.CertEmitterCli.parseEmitFlags {} rest with
+      | .ok opts => .ok (.emitShards opts)
+      | .error e => .error e
+  | "solve-lrat" :: rest =>
+    if rest.contains "--help" || rest.contains "-h" then
+      .ok .showHelp
+    else
+      match Search.CertEmitterCli.parseEmitFlags { format := "json" } rest with
+      | .ok opts => .ok (.solveLrat opts)
+      | .error e => .error e
   | [mode] =>
     if validModes.contains mode then
-      .ok (.emit mode)
+      .ok (.emitMode mode)
     else
       .error s!"Unknown argument: {mode}"
   | mode :: extra :: _ =>
@@ -272,7 +308,11 @@ def run (args : List String) : IO UInt32 := do
   | .showHelp =>
     IO.println usageText
     return 0
-  | .emit mode =>
+  | .emitShards opts =>
+    Search.CertEmitterCli.runEmit opts
+  | .solveLrat opts =>
+    Search.CertEmitterCli.runSolveLrat opts
+  | .emitMode mode =>
     if mode == "emit-lean" then
       match solveQPNFarkasDual div3TailBasis div3TailOmega9Rows with
       | some (mults, _) =>

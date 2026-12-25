@@ -395,6 +395,81 @@ jobs:
             exit 1
           fi
 
+      - name: Round-Trip Verify cert-emitter Native Shard Generation & Axioms
+        run: |
+          set -euo pipefail
+          RT_ROOT="${RUNNER_TEMP}/cert-emitter-roundtrip"
+          RT_ROOT_2="${RUNNER_TEMP}/cert-emitter-roundtrip-2"
+          rm -rf "${RT_ROOT}" "${RT_ROOT_2}"
+          mkdir -p "${RT_ROOT}/CertRoundTrip" "${RT_ROOT_2}/CertRoundTrip"
+
+          lake exe cert-emitter solve-lrat | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data.get("tool") == "cert-emitter", f"unexpected tool: {data}"
+          assert data.get("command") == "solve-lrat", f"unexpected command: {data}"
+          assert data.get("verified_by_kernel_checker") is True, f"LRAT synthesis failed: {data}"
+          '
+
+          lake exe cert-emitter emit --family all --out-dir "${RT_ROOT}/CertRoundTrip" --module-prefix CertRoundTrip >/dev/null
+          lake exe cert-emitter emit --family all --out-dir "${RT_ROOT_2}/CertRoundTrip" --module-prefix CertRoundTrip >/dev/null
+          diff -ru "${RT_ROOT}/CertRoundTrip" "${RT_ROOT_2}/CertRoundTrip"
+
+          BASE_LEAN_PATH="$(lake env printenv LEAN_PATH)"
+          export LEAN_PATH="${RT_ROOT}:${BASE_LEAN_PATH}"
+          for f in "${RT_ROOT}"/CertRoundTrip/*Shard*.lean; do
+            lake env lean --root="${RT_ROOT}" -DwarningAsError=true -o "${f%.lean}.olean" "$f"
+          done
+          for f in "${RT_ROOT}"/CertRoundTrip/*.lean; do
+            case "$f" in
+              *Shard*.lean) continue ;;
+            esac
+            lake env lean --root="${RT_ROOT}" -DwarningAsError=true -o "${f%.lean}.olean" "$f"
+          done
+
+          cat > "${RT_ROOT}/CheckAxioms.lean" <<'EOF'
+          import CertRoundTrip.FarkasGenCert
+          import CertRoundTrip.LratGenCert
+          import CertRoundTrip.BoundGenCertAssembly
+          import CertRoundTrip.SigmaSmoothnessGenCertAssembly
+          import CertRoundTrip.SmoothnessGenCertAssembly
+          import CertRoundTrip.SecondLargestGenCertAssembly
+          import CertRoundTrip.Div3Omega8GenCertAssembly
+          import CertRoundTrip.Div15Omega20GenCertAssembly
+
+          #print axioms UALBF.Generated.FarkasGenCert.farkasGen_cert_valid
+          #print axioms UALBF.Generated.LratGenCert.lratGen_lrat_valid
+          #print axioms UALBF.Generated.BoundGenCert.skeleton_ok
+          #print axioms UALBF.Generated.SigmaSmoothnessGenCert.all_shards_ok
+          #print axioms UALBF.Generated.SmoothnessGenCert.pool_ok
+          #print axioms UALBF.Generated.SmoothnessGenCert.skel_ok
+          #print axioms UALBF.Generated.SecondLargestGenCert.pool_ok
+          #print axioms UALBF.Generated.SecondLargestGenCert.skel_ok
+          #print axioms UALBF.Generated.Div3Omega8GenCert.skeleton_ok
+          #print axioms UALBF.Generated.Div15Omega20GenCert.all_shards_ok
+          EOF
+
+          AXIOM_OUT="$(lake env lean --root="${RT_ROOT}" -DwarningAsError=true "${RT_ROOT}/CheckAxioms.lean" 2>&1)"
+          printf '%s\n' "${AXIOM_OUT}"
+          printf '%s\n' "${AXIOM_OUT}" | python3 -I -c '
+          import re, sys
+          allowed = {"propext", "Classical.choice", "Quot.sound"}
+          lines = [line.strip() for line in sys.stdin if line.strip()]
+          checked = 0
+          for line in lines:
+              if "does not depend on any axioms" in line:
+                  checked += 1
+                  continue
+              m = re.match(r"^\x27([^\x27]+)\x27 depends on axioms: \[([^\]]*)\]$", line)
+              assert m, f"Unexpected #print axioms line: {line}"
+              axioms = {a.strip() for a in m.group(2).split(",") if a.strip()}
+              bad = axioms - allowed
+              assert not bad, f"Disallowed axioms in {m.group(1)}: {bad}"
+              checked += 1
+          assert checked == 10, f"Expected 10 emitted assembly/cert theorems checked, got {checked}"
+          '
+          rm -rf "${RT_ROOT}" "${RT_ROOT_2}"
+
       - name: Run ExportManifest MetaM Adversarial Gate Tests
         run: |
           set -euo pipefail
