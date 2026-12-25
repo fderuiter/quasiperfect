@@ -500,7 +500,7 @@ theorem qpn_sigma_prime_power_exp_dvd {N q k p r : ℕ} (h_qpn : IsQuasiperfect 
 
 /-- Per-component non-squareness via `Quasiperfect.LjunggrenBridge`: for every prime factor
     `p ∈ N.primeFactors` with `(p, v_p(N)) ≠ (3, 4)`, `σ(p ^ v_p(N))` is not a perfect square. -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_component_sigma_not_square {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (hne : ¬ (p = 3 ∧ N.factorization p = 4)) :
     ¬ IsSquare (sigma (p ^ (N.factorization p))) :=
@@ -509,7 +509,7 @@ theorem qpn_component_sigma_not_square {N p : ℕ} (h_qpn : IsQuasiperfect N)
 /-- Composite-index `ω(2 * N + 1) ≥ 3` corollary via `Quasiperfect.BHVBridge`:
     if some prime factor `p ∈ N.primeFactors` has `τ(v_p(N) + 1) ≥ 4`, then
     `2 * N + 1` has at least `3` distinct prime factors. -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_two_mul_add_one_omega_ge_three_of_tau_ge_four {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (htau : 4 ≤ (N.factorization p + 1).divisors.card) :
     3 ≤ (2 * N + 1).primeFactors.card := by

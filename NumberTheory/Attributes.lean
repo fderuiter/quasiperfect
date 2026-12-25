@@ -28,4 +28,12 @@ initialize conditionalHypothesisAttr : Lean.TagAttribute ←
   Lean.registerTagAttribute `conditional_hypothesis
     "Marks a Prop hypothesis that renders any theorem referencing it in its type conditional."
 
+/-- Marks a pure-kernel theorem that must be verified and exported in a structured
+    section of `manifest.json` by `Search/ExportManifest/BoundCatalog.lean` and
+    `Search/ExportManifest/ManifestJson.lean`. Any `@[ualbf_manifest_bound]`
+    declaration not handled by the manifest exporter fails closed. -/
+initialize ualbfManifestBoundAttr : Lean.TagAttribute ←
+  Lean.registerTagAttribute `ualbf_manifest_bound
+    "Marks a pure-kernel theorem for structured export in manifest.json."
+
 end NumberTheory.Attributes

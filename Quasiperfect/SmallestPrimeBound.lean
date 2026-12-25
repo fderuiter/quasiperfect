@@ -419,7 +419,7 @@ private lemma P7_p2_ge_17_prod_lt_2 :
     satisfies `p₂(N) ≤ 13`. Otherwise `p₂(N) ≥ 17`, and Euler monotonicity with
     `P = {3, 17, 19, 23, 29, 31, 37}` at `T = 41` gives `∏ p/(p-1) ≤ 1.934577 < 2`,
     contradicting `qpn_prod_ratio_gt_two`. -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_omega_eq_7_secondPrime_le_13 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
     secondPrime h_qpn ≤ 13 := by
@@ -481,7 +481,7 @@ private lemma P7_p3_ge_71_prod_lt_2 :
     satisfies `p₃(N) ≤ 67`. Otherwise `p₃(N) ≥ 71`, and since `p₁(N) = 3` and `p₂(N) ≥ 5`,
     Euler monotonicity with `{3, 5, 71, 73, 79, 83, 89}` gives
     `∏ p/(p-1) ≤ 3024658859/1512935424 < 2`, contradicting `qpn_prod_ratio_gt_two`. -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_omega_eq_7_thirdPrime_le_67 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
     thirdPrime h_qpn ≤ 67 := by

@@ -3385,7 +3385,7 @@ private lemma qpn_head_exp_floor_true_of_mod3 {N p : ℕ} (h_qpn : IsQuasiperfec
     product. Whenever `7 ∈ S → 4 ≤ v_7(N)` (covering `p₀ ≠ 7`, `7 ∤ N`, and `19 ∣ N` via
     `val_7_ge_4_of_div_19`), the head-product excess drops from `3,288.83 ppm` to at most
     `415.50 ppm` (`< 100041550 / 100000000`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem head_product_bound_mod_nine_one_or_seven_ge7_251 {N : ℕ}
     (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7)
     (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
@@ -3442,7 +3442,7 @@ theorem head_product_bound_mod_nine_one_or_seven_ge7_251 {N : ℕ}
     `improvedPrimeFloorTable_sound`. Whenever `7 ∈ S → 4 ≤ v_7(N)` (covering `p₀ ≠ 7`, `7 ∤ N`,
     and `19 ∣ N` via `val_7_ge_4_of_div_19`), the `7 ≤ p ≤ 251` excess drops from `3,288.83 ppm`
     to `315.871 ppm` (`< 1000315871 / 1000000000`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem head_product_bound_mod_nine_one_or_seven_cert_ge7_251 {N : ℕ}
     (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7)
     (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
@@ -3517,7 +3517,7 @@ theorem head_product_bound_mod_nine_one_or_seven_cert_ge7_251 {N : ℕ}
 
 /-- Corollary for `N % 9 ∈ {1, 7}` and `7 ∤ N` (so `p₀ ≠ 7`): the `7 ≤ p ≤ 251` head-product
     excess is `< 415.50 ppm` (base) and `< 315.871 ppm` (certified floors). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem head_product_bound_mod_nine_not_div_7_ge7_251 {N : ℕ}
     (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7) (h7 : ¬ (7 ∣ N))
     (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
@@ -3529,7 +3529,7 @@ theorem head_product_bound_mod_nine_not_div_7_ge7_251 {N : ℕ}
 
 /-- Corollary for `N % 9 ∈ {1, 7}` and `19 ∣ N` (lifting `v_7(N) ≥ 4` via `val_7_ge_4_of_div_19`):
     the `7 ≤ p ≤ 251` head-product excess is `< 315.871 ppm` (certified floors). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem head_product_bound_mod_nine_div_19_ge7_251 {N : ℕ}
     (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7) (h19 : 19 ∣ N)
     (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)

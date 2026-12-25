@@ -3,16 +3,29 @@ import type { BoundSelectorId } from './types';
 
 export type InterpolationFormat = 'plain' | 'tex';
 
-function formatInt(value: number): string {
+function formatInt(value: number | string): string {
+  if (typeof value === 'string') {
+    return value.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
   return value.toLocaleString('en-US');
 }
 
-function getBranchValue(branches: Record<string, { value: number }> | undefined, key: string, section: string): number {
+function getBranchValue(
+  branches: Record<string, { value?: number; value_exact?: string }> | undefined,
+  key: string,
+  section: string,
+): number | string {
   const entry = branches?.[key];
-  if (!entry || typeof entry.value !== 'number') {
+  if (!entry) {
     throw new Error(`Missing manifest bound branch "${section}.branches.${key}"`);
   }
-  return entry.value;
+  if (typeof entry.value === 'number') {
+    return entry.value;
+  }
+  if (typeof entry.value_exact === 'string' && entry.value_exact.length > 0) {
+    return entry.value_exact;
+  }
+  throw new Error(`Missing manifest bound branch value "${section}.branches.${key}"`);
 }
 
 export function resolveBoundValue(
@@ -91,6 +104,14 @@ export function resolveBoundValue(
       return String(bounds.prime_factor_bounds.third_largest_prime_factor_n.value);
     case 'lpf_triple_product':
       return formatInt(bounds.prime_factor_bounds.largest_three_prime_factors_product.value);
+    case 'fourth_lpf_n':
+      return String(bounds.prime_factor_bounds.fourth_largest_prime_factor_n.value);
+    case 'lpf_quad_product':
+      return formatInt(bounds.prime_factor_bounds.largest_four_prime_factors_product.value);
+    case 'omega_eq_7_second_prime_upper':
+      return String(bounds.prime_factor_bounds.omega_eq_7_second_prime_upper.value);
+    case 'omega_eq_7_third_prime_upper':
+      return String(bounds.prime_factor_bounds.omega_eq_7_third_prime_upper.value);
     case 'lpf_sigma':
       return String(bounds.prime_factor_bounds.largest_prime_factor_sigma.value);
     case 'big_omega_n_unconditional':
@@ -139,6 +160,14 @@ export function resolveBoundValue(
       return formatInt(getBranchValue(bounds.divisor_count_bounds.tau_n.branches, 'div_5_coprime_3', 'tau_n'));
     case 'tau_n_coprime_15':
       return formatInt(getBranchValue(bounds.divisor_count_bounds.tau_n.branches, 'coprime_15', 'tau_n'));
+    case 'tau_n_coprime_21':
+      return formatInt(getBranchValue(bounds.divisor_count_bounds.tau_n.branches, 'coprime_21', 'tau_n'));
+    case 'tau_n_coprime_105':
+      return formatInt(getBranchValue(bounds.divisor_count_bounds.tau_n.branches, 'coprime_105', 'tau_n'));
+    case 'tau_n_coprime_1155':
+      return formatInt(getBranchValue(bounds.divisor_count_bounds.tau_n.branches, 'coprime_1155', 'tau_n'));
+    case 'tau_n_coprime_15015':
+      return formatInt(getBranchValue(bounds.divisor_count_bounds.tau_n.branches, 'coprime_15015', 'tau_n'));
     case 'highest_verified_log10':
       return bounds.verified_bounds.highest_verified_log10 === null
         ? '0'
@@ -190,6 +219,10 @@ export const VALID_BOUND_SELECTORS: ReadonlySet<string> = new Set<BoundSelectorI
   'lpf_product',
   'third_lpf_n',
   'lpf_triple_product',
+  'fourth_lpf_n',
+  'lpf_quad_product',
+  'omega_eq_7_second_prime_upper',
+  'omega_eq_7_third_prime_upper',
   'lpf_sigma',
   'big_omega_n_unconditional',
   'big_omega_n_div_15',
@@ -205,6 +238,10 @@ export const VALID_BOUND_SELECTORS: ReadonlySet<string> = new Set<BoundSelectorI
   'tau_n_div_3_not_div_5',
   'tau_n_div_5_coprime_3',
   'tau_n_coprime_15',
+  'tau_n_coprime_21',
+  'tau_n_coprime_105',
+  'tau_n_coprime_1155',
+  'tau_n_coprime_15015',
   'highest_verified_log10',
   'highest_sharded_cert_log10',
   'conjecture_name',

@@ -1,6 +1,7 @@
 import Lean
 import Quasiperfect.Basic
 import Search.ExportManifest
+import Search.ExportManifest.DiscoveryTests
 
 /-!
 # MetaM Adversarial Regression Test Suite for `Search.ExportManifest`
@@ -407,32 +408,14 @@ private def testCoreOnlyCliParsing : MetaM Unit := do
        `highest_analytical_log10`, backward-compatible `highest_verified_log10`,
        and per-milestone `verification_method` values. -/
 private def testTypedMilestoneBounds : MetaM Unit := do
-  let dummyNat : VerifiedNatBound :=
-    { theoremName := `T, moduleName := `M, pureKernel := true, value := 1 }
-  let dummySigma : VerifiedSigmaPrimeBound :=
-    { primary := dummyNat, equivalentTheorem := `T }
-  let dummyBranched : VerifiedBranchedNatBound :=
-    { unconditional := dummyNat, branches := [] }
-  let dummyRef : VerifiedTheoremRef :=
-    { theoremName := `T, moduleName := `M, pureKernel := true }
   let mkBundle (optCert : Option (VerifiedNatBound × Nat))
       (certs : Array VerifiedCertMilestone) : VerifiedBoundsBundle := {
-    omegaPrasadSunitha := dummyNat, omegaDiv5Coprime3 := dummyNat,
-    omegaHagis1982 := dummyNat, omegaNotDiv15 := dummyNat,
-    omegaCoprime21 := dummyNat, omegaCoprime105 := dummyNat,
-    omegaCoprime1155 := dummyNat, omegaCoprime15015 := dummyNat,
-    lbUnconditional := { dummyNat with
+    (default : VerifiedBoundsBundle) with
+    lbUnconditional := {
       theoremName := `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional,
       moduleName := `Quasiperfect.AnalyticalLowerBound,
+      pureKernel := true,
       value := 10 ^ 30 },
-    lbDiv3 := dummyNat, lbCoprime3 := dummyNat, lbCoprime15 := dummyNat,
-    lbCoprime21 := dummyNat, lbCoprime105 := dummyNat,
-    lbCoprime1155 := dummyNat, lbCoprime15015 := dummyNat,
-    lpfN := dummyNat, secondLpfN := dummyNat, lpfProduct := dummyNat,
-    thirdLpfN := dummyNat, lpfTripleProduct := dummyNat, lpfSigma := dummySigma,
-    bigOmegaN := dummyBranched, bigOmegaTwoNPlusOne := dummyBranched,
-    tauN := dummyBranched, upperByOmega := dummyRef,
-    upperOfOmegaLe := dummyRef, finiteOfOmegaLe := dummyRef,
     omegaUpperK7Digits := 4933, omegaUpperK8Digits := 19729,
     optionalBound10Cert := optCert, discoveredCertMilestones := certs
   }
@@ -487,6 +470,7 @@ private def runAllTests : MetaM Unit := do
     testOrphanModuleGate
     testCoreOnlyCliParsing
     testTypedMilestoneBounds
+    Search.ExportManifest.DiscoveryTests.runDiscoveryTests
   finally
     setEnv savedEnv
   IO.println "Search.ExportManifest.Tests: ALL MetaM adversarial gate tests passed."

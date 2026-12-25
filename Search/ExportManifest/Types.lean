@@ -281,6 +281,35 @@ structure VerifiedCertMilestone where
   log10 : Nat
   deriving Inhabited
 
+structure VerifiedStructuralBounds where
+  -- PR #958 mod-9 head-product ceilings
+  mod9HeadProductBase : VerifiedTheoremRef
+  mod9HeadProductCert : VerifiedTheoremRef
+  mod9HeadProductNotDiv7 : VerifiedTheoremRef
+  mod9HeadProductDiv19 : VerifiedTheoremRef
+  -- PR #982 BHV and Ljunggren structural bounds
+  bhvSigmaLpfSixMulAddSeven : VerifiedTheoremRef
+  ljunggrenOddValCattaneoGeSix : VerifiedTheoremRef
+  ljunggrenComponentSigmaNotSquare : VerifiedTheoremRef
+  bhvTwoNPlusOneOmegaGeThreeOfTauGeFour : VerifiedTheoremRef
+  deriving Inhabited
+
+def VerifiedStructuralBounds.toJson (s : VerifiedStructuralBounds) : Json :=
+  Json.mkObj [
+    ("mod_9_head_product_ceilings", Json.mkObj [
+      ("base_ge7_251", s.mod9HeadProductBase.toJson),
+      ("cert_ge7_251", s.mod9HeadProductCert.toJson),
+      ("not_div_7_ge7_251", s.mod9HeadProductNotDiv7.toJson),
+      ("div_19_ge7_251", s.mod9HeadProductDiv19.toJson)
+    ]),
+    ("bhv_ljunggren_bounds", Json.mkObj [
+      ("sigma_lpf_six_mul_add_seven", s.bhvSigmaLpfSixMulAddSeven.toJson),
+      ("odd_val_cattaneo_components_ge_six", s.ljunggrenOddValCattaneoGeSix.toJson),
+      ("component_sigma_not_square", s.ljunggrenComponentSigmaNotSquare.toJson),
+      ("two_mul_add_one_omega_ge_three_of_tau_ge_four", s.bhvTwoNPlusOneOmegaGeThreeOfTauGeFour.toJson)
+    ])
+  ]
+
 structure VerifiedBoundsBundle where
   -- Cross-verified omega bounds
   omegaPrasadSunitha : VerifiedNatBound
@@ -295,18 +324,27 @@ structure VerifiedBoundsBundle where
   -- Analytical lower bounds
   lbUnconditional : VerifiedNatBound
   lbDiv3 : VerifiedNatBound
+  lbDiv5Coprime3 : VerifiedNatBound
+  lbDiv3Div5Div17 : VerifiedNatBound
   lbCoprime3 : VerifiedNatBound
   lbCoprime15 : VerifiedNatBound
   lbCoprime21 : VerifiedNatBound
   lbCoprime105 : VerifiedNatBound
   lbCoprime1155 : VerifiedNatBound
   lbCoprime15015 : VerifiedNatBound
+  lbCoprime15Mod9 : VerifiedNatBound
+  lbCoprime15Mod27 : VerifiedNatBound
+  lbDiv5Coprime3Mod9 : VerifiedNatBound
   -- Prime factor bounds
   lpfN : VerifiedNatBound
   secondLpfN : VerifiedNatBound
   lpfProduct : VerifiedNatBound
   thirdLpfN : VerifiedNatBound
   lpfTripleProduct : VerifiedNatBound
+  fourthLpfN : VerifiedNatBound
+  lpfQuadProduct : VerifiedNatBound
+  omega7SecondPrimeUpper : VerifiedNatBound
+  omega7ThirdPrimeUpper : VerifiedNatBound
   lpfSigma : VerifiedSigmaPrimeBound
   -- Multiplicity bounds
   bigOmegaN : VerifiedBranchedNatBound
@@ -319,9 +357,12 @@ structure VerifiedBoundsBundle where
   finiteOfOmegaLe : VerifiedTheoremRef
   omegaUpperK7Digits : Nat
   omegaUpperK8Digits : Nat
+  -- Structured PR #958 / #982 bounds
+  structuralBounds : VerifiedStructuralBounds
   -- Optional Bound10Cert certificate bound
   optionalBound10Cert : Option (VerifiedNatBound × Nat)
   -- MetaM-verified certificate milestones discovered in QuasiperfectCerts
   discoveredCertMilestones : Array VerifiedCertMilestone
+  deriving Inhabited
 
 end Search.ExportManifest

@@ -123,7 +123,7 @@ theorem qpn_card_odd_val_cattaneo_components_ge {N : ℕ} (h_qpn : IsQuasiperfec
 /-- Unconditionally, at least `6` prime-power components of any quasiperfect number `N`
     emit an odd-multiplicity Cattaneo prime (combining Ljunggren non-squareness with
     Hagis-Cohen `ω(N) ≥ 7`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_card_odd_val_cattaneo_components_ge_six {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ S : Finset ℕ, S ⊆ N.primeFactors ∧ 6 ≤ S.card ∧
       ∀ p ∈ S, ∃ q : ℕ, q.Prime ∧

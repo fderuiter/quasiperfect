@@ -1025,7 +1025,7 @@ theorem qpn_bigOmega_ge_30_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Branch `gcd(N, 21) = 1`: `Ω(N) ≥ 36` (splits on `5 ∣ N`: `qpn_bigOmega_ge_36_div_5_coprime_3`
     when `5 ∣ N`, and `qpn_bigOmega_ge_84_coprime_15` when `¬(5 ∣ N)`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_bigOmega_ge_36_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 21 = 1) :
     36 ≤ N.factorization.sum (fun _ k => k) := by
@@ -1048,7 +1048,7 @@ theorem qpn_bigOmega_ge_24_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Branch `gcd(N, 105) = 1`: `Ω(N) ≥ 84` (from `gcd(N, 15) = 1` and
     `qpn_bigOmega_ge_84_coprime_15`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_bigOmega_ge_84_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 105 = 1) :
     84 ≤ N.factorization.sum (fun _ k => k) := by
@@ -1064,7 +1064,7 @@ theorem qpn_bigOmega_ge_54_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
   le_trans (by omega) (qpn_bigOmega_ge_84_coprime_105 h_qpn h_coprime)
 
 /-- Branch `gcd(N, 1155) = 1`: `Ω(N) ≥ 84` (from `ω(N) ≥ 42` and `v_p(N) ≥ 2`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_bigOmega_ge_84_coprime_1155 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 1155 = 1) :
     84 ≤ N.factorization.sum (fun _ k => k) := by
@@ -1078,7 +1078,7 @@ theorem qpn_bigOmega_ge_84_coprime_1155 {N : ℕ} (h_qpn : IsQuasiperfect N)
   omega
 
 /-- Branch `gcd(N, 15015) = 1`: `Ω(N) ≥ 124` (from `ω(N) ≥ 62` and `v_p(N) ≥ 2`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_bigOmega_ge_124_coprime_15015 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15015 = 1) :
     124 ≤ N.factorization.sum (fun _ k => k) := by
@@ -1408,7 +1408,7 @@ theorem qpn_tau_ge_14348907_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
 /-- Branch `gcd(N, 21) = 1`: `τ(N) ≥ 1240029 = 7 * 3^11`
     (splits on `5 ∣ N`: `v_5(N) ≥ 6` and `ω(N) ≥ 12` when `5 ∣ N`, and
     `qpn_tau_ge_342566866811_coprime_15` when `¬(5 ∣ N)`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_tau_ge_1240029_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 21 = 1) :
     1240029 ≤ N.divisors.card := by
@@ -1455,7 +1455,7 @@ theorem qpn_tau_ge_531441_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-- Branch `gcd(N, 105) = 1`: `τ(N) ≥ 7625597484987 = 3^27`
     (since `ω(N) ≥ 27` and `v_p(N) ≥ 2` for every prime factor `p ∣ N`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_tau_ge_7625597484987_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 105 = 1) :
     7625597484987 ≤ N.divisors.card := by
@@ -1473,7 +1473,7 @@ theorem qpn_tau_ge_7625597484987_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N
 
 /-- Branch `gcd(N, 1155) = 1`: `τ(N) ≥ 109418989131512359209 = 3^42`
     (since `ω(N) ≥ 42` and `v_p(N) ≥ 2` for every prime factor `p ∣ N`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_tau_ge_109418989131512359209_coprime_1155 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 1155 = 1) :
     109418989131512359209 ≤ N.divisors.card := by
@@ -1491,7 +1491,7 @@ theorem qpn_tau_ge_109418989131512359209_coprime_1155 {N : ℕ} (h_qpn : IsQuasi
 
 /-- Branch `gcd(N, 15015) = 1`: `τ(N) ≥ 381520424476945831628649898809 = 3^62`
     (since `ω(N) ≥ 62` and `v_p(N) ≥ 2` for every prime factor `p ∣ N`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_tau_ge_381520424476945831628649898809_coprime_15015 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15015 = 1) :
     381520424476945831628649898809 ≤ N.divisors.card := by

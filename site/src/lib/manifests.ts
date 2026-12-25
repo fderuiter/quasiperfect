@@ -77,6 +77,12 @@ export interface VerifiedNatBound extends VerifiedTheoremRef {
   value: number;
 }
 
+export interface VerifiedExactNatBound extends VerifiedTheoremRef {
+  value_exact: string;
+}
+
+export type VerifiedNatOrExactBound = VerifiedNatBound | VerifiedExactNatBound;
+
 export interface VerifiedExactBigIntBound extends VerifiedTheoremRef {
   value_exact: string;
   log10_floor: number;
@@ -87,7 +93,7 @@ export interface VerifiedSigmaPrimeBound extends VerifiedNatBound {
 }
 
 export interface VerifiedBranchedNatBound extends VerifiedNatBound {
-  branches: Record<string, VerifiedNatBound>;
+  branches: Record<string, VerifiedNatOrExactBound>;
 }
 
 export type VerificationMethod = 'sharded_certificate' | 'analytical_proof' | 'roadmap_target';
@@ -122,12 +128,17 @@ export interface BoundsManifest {
   analytical_lower_bounds: {
     unconditional: VerifiedExactBigIntBound;
     div_3: VerifiedExactBigIntBound;
+    div_5_coprime_3: VerifiedExactBigIntBound;
+    div_3_5_17: VerifiedExactBigIntBound;
     coprime_3: VerifiedExactBigIntBound;
     coprime_15: VerifiedExactBigIntBound;
     coprime_21: VerifiedExactBigIntBound;
     coprime_105: VerifiedExactBigIntBound;
     coprime_1155: VerifiedExactBigIntBound;
     coprime_15015: VerifiedExactBigIntBound;
+    coprime_15_mod_9_one_or_seven: VerifiedExactBigIntBound;
+    coprime_15_mod_27_four_or_twentytwo: VerifiedExactBigIntBound;
+    div_5_coprime_3_mod_9_one_or_seven: VerifiedExactBigIntBound;
   };
   prime_factor_bounds: {
     largest_prime_factor_n: VerifiedNatBound;
@@ -135,6 +146,10 @@ export interface BoundsManifest {
     largest_two_prime_factors_product: VerifiedNatBound;
     third_largest_prime_factor_n: VerifiedNatBound;
     largest_three_prime_factors_product: VerifiedNatBound;
+    fourth_largest_prime_factor_n: VerifiedNatBound;
+    largest_four_prime_factors_product: VerifiedNatBound;
+    omega_eq_7_second_prime_upper: VerifiedNatBound;
+    omega_eq_7_third_prime_upper: VerifiedNatBound;
     largest_prime_factor_sigma: VerifiedSigmaPrimeBound;
   };
   multiplicity_bounds: {
@@ -150,6 +165,20 @@ export interface BoundsManifest {
     qpn_finite_of_omega_le: VerifiedTheoremRef;
     k7_decimal_digits: number;
     k8_decimal_digits: number;
+  };
+  structural_bounds: {
+    mod_9_head_product_ceilings: {
+      base_ge7_251: VerifiedTheoremRef;
+      cert_ge7_251: VerifiedTheoremRef;
+      not_div_7_ge7_251: VerifiedTheoremRef;
+      div_19_ge7_251: VerifiedTheoremRef;
+    };
+    bhv_ljunggren_bounds: {
+      sigma_lpf_six_mul_add_seven: VerifiedTheoremRef;
+      odd_val_cattaneo_components_ge_six: VerifiedTheoremRef;
+      component_sigma_not_square: VerifiedTheoremRef;
+      two_mul_add_one_omega_ge_three_of_tau_ge_four: VerifiedTheoremRef;
+    };
   };
   search_bounds: {
     modular_obstructions: { is_axiomatic: boolean };
@@ -397,7 +426,9 @@ export function loadBoundsManifest(): BoundsManifest {
     !data.divisor_count_bounds?.tau_n ||
     !data.omega_upper_bounds?.qpn_upper_bound_by_omega ||
     typeof data.omega_upper_bounds?.k7_decimal_digits !== 'number' ||
-    typeof data.omega_upper_bounds?.k8_decimal_digits !== 'number'
+    typeof data.omega_upper_bounds?.k8_decimal_digits !== 'number' ||
+    !data.structural_bounds?.mod_9_head_product_ceilings ||
+    !data.structural_bounds?.bhv_ljunggren_bounds
   ) {
     throw new Error(
       'manifest.json bounds is missing required MetaM-verified bound sections (coprime_partition_omega_bounds, analytical_lower_bounds, prime_factor_bounds, multiplicity_bounds, divisor_count_bounds, omega_upper_bounds)',

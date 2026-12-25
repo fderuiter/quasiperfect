@@ -3,6 +3,7 @@ import Search.ExportManifest.Types
 import Search.ExportManifest.Sha256
 import Search.ExportManifest.AxiomAudit
 import Search.ExportManifest.BoundVerifier
+import Search.ExportManifest.BoundDiscovery
 import Search.ExportManifest.BoundCatalog
 import Search.ExportManifest.LiteralAudit
 import Search.ExportManifest.ManifestJson

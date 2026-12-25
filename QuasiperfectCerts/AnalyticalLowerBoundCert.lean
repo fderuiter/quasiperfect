@@ -44,7 +44,7 @@ theorem qpn_lower_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N
 /-- Abundancy-coupled analytical lower bound for any quasiperfect number with
     `gcd(N, 3) = 1` and `5 ∣ N`:
     `N ≥ 7292757873400699608605460968673544906190685` (`> 7.2927 × 10^42`). -/
-@[ualbf_core_theorem]
+@[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_lower_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_cop3 : N.gcd 3 = 1) (h5 : 5 ∣ N) :
     7292757873400699608605460968673544906190685 ≤ N :=

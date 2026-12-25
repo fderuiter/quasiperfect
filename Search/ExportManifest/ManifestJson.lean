@@ -169,12 +169,17 @@ def boundsJson (modNames : Array Name)
     ("analytical_lower_bounds", Json.mkObj [
       ("unconditional", verified.lbUnconditional.toJson),
       ("div_3", verified.lbDiv3.toJson),
+      ("div_5_coprime_3", verified.lbDiv5Coprime3.toJson),
+      ("div_3_5_17", verified.lbDiv3Div5Div17.toJson),
       ("coprime_3", verified.lbCoprime3.toJson),
       ("coprime_15", verified.lbCoprime15.toJson),
       ("coprime_21", verified.lbCoprime21.toJson),
       ("coprime_105", verified.lbCoprime105.toJson),
       ("coprime_1155", verified.lbCoprime1155.toJson),
-      ("coprime_15015", verified.lbCoprime15015.toJson)
+      ("coprime_15015", verified.lbCoprime15015.toJson),
+      ("coprime_15_mod_9_one_or_seven", verified.lbCoprime15Mod9.toJson),
+      ("coprime_15_mod_27_four_or_twentytwo", verified.lbCoprime15Mod27.toJson),
+      ("div_5_coprime_3_mod_9_one_or_seven", verified.lbDiv5Coprime3Mod9.toJson)
     ]),
     ("prime_factor_bounds", Json.mkObj [
       ("largest_prime_factor_n", verified.lpfN.toJson),
@@ -182,6 +187,10 @@ def boundsJson (modNames : Array Name)
       ("largest_two_prime_factors_product", verified.lpfProduct.toJson),
       ("third_largest_prime_factor_n", verified.thirdLpfN.toJson),
       ("largest_three_prime_factors_product", verified.lpfTripleProduct.toJson),
+      ("fourth_largest_prime_factor_n", verified.fourthLpfN.toJson),
+      ("largest_four_prime_factors_product", verified.lpfQuadProduct.toJson),
+      ("omega_eq_7_second_prime_upper", verified.omega7SecondPrimeUpper.toJson),
+      ("omega_eq_7_third_prime_upper", verified.omega7ThirdPrimeUpper.toJson),
       ("largest_prime_factor_sigma", verified.lpfSigma.toJson)
     ]),
     ("multiplicity_bounds", Json.mkObj [
@@ -198,6 +207,7 @@ def boundsJson (modNames : Array Name)
       ("k7_decimal_digits", Json.num verified.omegaUpperK7Digits),
       ("k8_decimal_digits", Json.num verified.omegaUpperK8Digits)
     ]),
+    ("structural_bounds", verified.structuralBounds.toJson),
     ("search_bounds", Json.mkObj [
       ("modular_obstructions", Json.mkObj [("is_axiomatic", Json.bool false)]),
       ("target_max_log10", Json.mkObj [("value", Json.num UALBF.Manifest.TARGET_MAX_LOG10), ("is_axiomatic", Json.bool false)]),

@@ -56,6 +56,7 @@
         "multiplicity_bounds",
         "divisor_count_bounds",
         "omega_upper_bounds",
+        "structural_bounds",
         "euler_ceiling",
         "overflow_threshold",
         "search_bounds",
@@ -103,18 +104,29 @@
           "required": [
             "unconditional",
             "div_3",
+            "div_5_coprime_3",
+            "div_3_5_17",
             "coprime_3",
             "coprime_15",
             "coprime_21",
             "coprime_105",
             "coprime_1155",
-            "coprime_15015"
+            "coprime_15015",
+            "coprime_15_mod_9_one_or_seven",
+            "coprime_15_mod_27_four_or_twentytwo",
+            "div_5_coprime_3_mod_9_one_or_seven"
           ],
           "properties": {
             "unconditional": {
               "$ref": "#/definitions/verifiedExactBigIntBound"
             },
             "div_3": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "div_5_coprime_3": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "div_3_5_17": {
               "$ref": "#/definitions/verifiedExactBigIntBound"
             },
             "coprime_3": {
@@ -134,6 +146,15 @@
             },
             "coprime_15015": {
               "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "coprime_15_mod_9_one_or_seven": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "coprime_15_mod_27_four_or_twentytwo": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
+            },
+            "div_5_coprime_3_mod_9_one_or_seven": {
+              "$ref": "#/definitions/verifiedExactBigIntBound"
             }
           }
         },
@@ -146,6 +167,10 @@
             "largest_two_prime_factors_product",
             "third_largest_prime_factor_n",
             "largest_three_prime_factors_product",
+            "fourth_largest_prime_factor_n",
+            "largest_four_prime_factors_product",
+            "omega_eq_7_second_prime_upper",
+            "omega_eq_7_third_prime_upper",
             "largest_prime_factor_sigma"
           ],
           "properties": {
@@ -162,6 +187,18 @@
               "$ref": "#/definitions/verifiedNatBound"
             },
             "largest_three_prime_factors_product": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "fourth_largest_prime_factor_n": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "largest_four_prime_factors_product": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "omega_eq_7_second_prime_upper": {
+              "$ref": "#/definitions/verifiedNatBound"
+            },
+            "omega_eq_7_third_prime_upper": {
               "$ref": "#/definitions/verifiedNatBound"
             },
             "largest_prime_factor_sigma": {
@@ -219,6 +256,40 @@
             "k8_decimal_digits": {
               "type": "integer",
               "minimum": 1
+            }
+          }
+        },
+        "structural_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mod_9_head_product_ceilings", "bhv_ljunggren_bounds"],
+          "properties": {
+            "mod_9_head_product_ceilings": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["base_ge7_251", "cert_ge7_251", "not_div_7_ge7_251", "div_19_ge7_251"],
+              "properties": {
+                "base_ge7_251": { "$ref": "#/definitions/verifiedTheoremRef" },
+                "cert_ge7_251": { "$ref": "#/definitions/verifiedTheoremRef" },
+                "not_div_7_ge7_251": { "$ref": "#/definitions/verifiedTheoremRef" },
+                "div_19_ge7_251": { "$ref": "#/definitions/verifiedTheoremRef" }
+              }
+            },
+            "bhv_ljunggren_bounds": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sigma_lpf_six_mul_add_seven",
+                "odd_val_cattaneo_components_ge_six",
+                "component_sigma_not_square",
+                "two_mul_add_one_omega_ge_three_of_tau_ge_four"
+              ],
+              "properties": {
+                "sigma_lpf_six_mul_add_seven": { "$ref": "#/definitions/verifiedTheoremRef" },
+                "odd_val_cattaneo_components_ge_six": { "$ref": "#/definitions/verifiedTheoremRef" },
+                "component_sigma_not_square": { "$ref": "#/definitions/verifiedTheoremRef" },
+                "two_mul_add_one_omega_ge_three_of_tau_ge_four": { "$ref": "#/definitions/verifiedTheoremRef" }
+              }
             }
           }
         },
@@ -632,6 +703,34 @@
         }
       }
     },
+    "verifiedExactNatBound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["theorem", "module", "pure_kernel", "value_exact"],
+      "properties": {
+        "theorem": {
+          "type": "string",
+          "minLength": 1
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pure_kernel": {
+          "type": "boolean"
+        },
+        "value_exact": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
+        }
+      }
+    },
+    "verifiedNatOrExactBound": {
+      "oneOf": [
+        { "$ref": "#/definitions/verifiedNatBound" },
+        { "$ref": "#/definitions/verifiedExactNatBound" }
+      ]
+    },
     "verifiedExactBigIntBound": {
       "type": "object",
       "additionalProperties": false,
@@ -707,7 +806,7 @@
         "branches": {
           "type": "object",
           "additionalProperties": {
-            "$ref": "#/definitions/verifiedNatBound"
+            "$ref": "#/definitions/verifiedNatOrExactBound"
           }
         }
       }

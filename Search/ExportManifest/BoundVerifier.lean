@@ -26,6 +26,8 @@ inductive BranchPred where
   | dvd (k : Nat)
   | notDvd (k : Nat)
   | gcdEqOne (k : Nat)
+  | modOr (m r1 r2 : Nat)
+  | omegaEq (k : Nat)
   deriving BEq, Repr, Inhabited
 
 inductive BranchKind where
@@ -41,7 +43,12 @@ inductive BranchKind where
   | coprime15015
   | div3NotDiv5
   | div5Coprime3
-  deriving BEq, Repr
+  | div3Div5Div17
+  | coprime15Mod9OneOrSeven
+  | coprime15Mod27FourOrTwentyTwo
+  | div5Coprime3Mod9OneOrSeven
+  | omegaEq7
+  deriving BEq, Repr, Inhabited
 
 def BranchKind.expectedPreds : BranchKind → List BranchPred
   | .unconditional => []
@@ -56,6 +63,11 @@ def BranchKind.expectedPreds : BranchKind → List BranchPred
   | .coprime15015 => [.gcdEqOne 15015]
   | .div3NotDiv5 => [.dvd 3, .notDvd 5]
   | .div5Coprime3 => [.gcdEqOne 3, .dvd 5]
+  | .div3Div5Div17 => [.dvd 3, .dvd 5, .dvd 17]
+  | .coprime15Mod9OneOrSeven => [.gcdEqOne 15, .modOr 9 1 7]
+  | .coprime15Mod27FourOrTwentyTwo => [.gcdEqOne 15, .modOr 27 4 22]
+  | .div5Coprime3Mod9OneOrSeven => [.gcdEqOne 3, .dvd 5, .modOr 9 1 7]
+  | .omegaEq7 => [.omegaEq 7]
 
 def verifyPureTheorem (auditedRecords : Std.HashMap String TheoremRecord)
     (declName : Name) : MetaM (Name × TheoremVal) := do
@@ -137,17 +149,59 @@ private def matchGcdEqOneOn (ty : Expr) (nFVar : Expr) (k : Nat) : MetaM Bool :=
       return (← extractNatExpr (lhs.getArg! 1)) == some k && (← extractNatExpr rhs) == some 1
   return false
 
+private def matchModEqOn (ty : Expr) (nFVar : Expr) (m r : Nat) : MetaM Bool := do
+  let ty := ty.consumeMData
+  if ty.isAppOfArity ``Eq 3 then
+    let lhs := (ty.getArg! 1).consumeMData
+    let rhs := (ty.getArg! 2).consumeMData
+    let modMatches ←
+      if lhs.isAppOfArity ``HMod.hMod 6 && (lhs.getArg! 4).consumeMData == nFVar then
+        pure ((← extractNatExpr (lhs.getArg! 5)) == some m)
+      else if lhs.isAppOfArity ``Mod.mod 4 && (lhs.getArg! 2).consumeMData == nFVar then
+        pure ((← extractNatExpr (lhs.getArg! 3)) == some m)
+      else if lhs.isAppOfArity ``Nat.mod 2 && (lhs.getArg! 0).consumeMData == nFVar then
+        pure ((← extractNatExpr (lhs.getArg! 1)) == some m)
+      else
+        pure false
+    if modMatches then
+      return (← extractNatExpr rhs) == some r
+  return false
+
+private def matchModOrOn (ty : Expr) (nFVar : Expr) (m r1 r2 : Nat) : MetaM Bool := do
+  let ty := ty.consumeMData
+  if ty.isAppOfArity ``Or 2 then
+    let a := ty.getArg! 0
+    let b := ty.getArg! 1
+    if (← matchModEqOn a nFVar m r1) && (← matchModEqOn b nFVar m r2) then
+      return true
+    if (← matchModEqOn a nFVar m r2) && (← matchModEqOn b nFVar m r1) then
+      return true
+  return false
+
+private def matchOmegaEqOn (ty : Expr) (nFVar : Expr) (k : Nat) : MetaM Bool := do
+  let ty := ty.consumeMData
+  if ty.isAppOfArity ``Eq 3 then
+    let lhs := (ty.getArg! 1).consumeMData
+    let rhs := (ty.getArg! 2).consumeMData
+    if lhs.isAppOfArity `Finset.card 2 then
+      let inner := (lhs.getArg! 1).consumeMData
+      if inner.isAppOfArity `Nat.primeFactors 1 && (inner.getArg! 0).consumeMData == nFVar then
+        return (← extractNatExpr rhs) == some k
+  return false
+
 private def matchBranchPred (ty : Expr) (nFVar : Expr) : BranchPred → MetaM Bool
   | .dvd k => matchDvdOn ty nFVar k
   | .notDvd k => matchNotDvdOn ty nFVar k
   | .gcdEqOne k => matchGcdEqOneOn ty nFVar k
+  | .modOr m r1 r2 => matchModOrOn ty nFVar m r1 r2
+  | .omegaEq k => matchOmegaEqOn ty nFVar k
 
 /-- Strictly verifies that `fvars` consists of:
     1. Exactly one `(N : ℕ)` binder,
     2. Exactly one `(h_qpn : IsQuasiperfect N)` bound to that exact `N`, and
     3. A 1-to-1 match for every predicate in `branch.expectedPreds` bound to `N`,
        with zero extraneous or contradictory hypotheses. -/
-private def verifyBinders (declName : Name) (fvars : Array Expr) (branch : BranchKind) :
+def verifyBinders (declName : Name) (fvars : Array Expr) (branch : BranchKind) :
     MetaM Expr := do
   let mut natVars : Array Expr := #[]
   for fv in fvars do
@@ -217,6 +271,31 @@ def verifyLeLowerBound (auditedRecords : Std.HashMap String TheoremRecord)
     pureKernel := true
     value := boundVal
     includeLog10 := includeLog10
+  }
+
+def verifyLeUpperBound (auditedRecords : Std.HashMap String TheoremRecord)
+    (declName : Name) (expectedLhsConst : Name)
+    (branch : BranchKind := .unconditional) : MetaM VerifiedNatBound := do
+  let (modName, val) ← verifyPureTheorem auditedRecords declName
+  let boundVal ← Meta.forallTelescopeReducing val.type fun fvars body => do
+    let nFVar ← verifyBinders declName fvars branch
+    let body := body.consumeMData
+    if !body.isAppOfArity ``LE.le 4 then
+      throwError "Bound verification failed for {declName}: expected conclusion of shape `lhs ≤ c`, got {body}"
+    let lhs := (body.getArg! 2).consumeMData
+    let rhs := body.getArg! 3
+    if !lhs.getUsedConstants.contains expectedLhsConst then
+      throwError "Bound verification failed for {declName}: LHS {lhs} does not reference expected constant {expectedLhsConst}"
+    if !lhs.containsFVar nFVar.fvarId! then
+      throwError "Bound verification failed for {declName}: LHS {lhs} does not reference bound variable N"
+    let some n ← extractNatExpr rhs
+      | throwError "Bound verification failed for {declName}: could not extract Nat literal from RHS {rhs}"
+    return n
+  return {
+    theoremName := declName
+    moduleName := modName
+    pureKernel := true
+    value := boundVal
   }
 
 def verifyExistsPrimeFactorGeBound (auditedRecords : Std.HashMap String TheoremRecord)
