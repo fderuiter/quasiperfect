@@ -125,6 +125,7 @@ import Quasiperfect.Kernel.SmoothnessStraddleVerifier.DFSState
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.Incremental
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.IncrementalState
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.IncrementalStep
+import Quasiperfect.Kernel.SmoothnessStraddleVerifier.IncrementalStepHelpers
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.Primitives
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.Straddle
 import Quasiperfect.Kernel.Soundness
