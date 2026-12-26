@@ -197,6 +197,102 @@ def runDiscoveryTests : MetaM Unit := do
     let handledSorry : Std.HashSet Name := handledOk.insert sorryName
     assertFails "verifyManifestBoundCoverage rejects sorryAx @[ualbf_manifest_bound]"
       (verifyManifestBoundCoverage emptyRecs #[mkTestRecord sorryName] handledSorry)
+
+    -- 8. Typed milestone bounds: verify `highest_sharded_cert_log10`,
+    --    `highest_analytical_log10`, backward-compatible `highest_verified_log10`,
+    --    and per-milestone `verification_method` values.
+    let mkBundle (optCert : Option (VerifiedNatBound × Nat))
+        (certs : Array VerifiedCertMilestone) : VerifiedBoundsBundle := {
+      (default : VerifiedBoundsBundle) with
+      lbUnconditional := {
+        theoremName := `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional,
+        moduleName := `Quasiperfect.AnalyticalLowerBound,
+        pureKernel := true,
+        value := 10 ^ 30 },
+      omegaUpperK7Digits := 4933, omegaUpperK8Digits := 19729,
+      optionalBound10Cert := optCert, discoveredCertMilestones := certs
+    }
+    let certM : VerifiedCertMilestone := {
+      theoremName := `UALBF.Certificate.Bound10Cert.no_qpn_le_10_10,
+      moduleName := `QuasiperfectCerts.Bound10Cert,
+      file := "QuasiperfectCerts/Bound10Cert.lean",
+      boundValue := 10 ^ 10, log10 := 10
+    }
+    let mods := #[`QuasiperfectCerts.Bound10CertShard0, `QuasiperfectCerts.Bound10CertShard1]
+    let hashes : Std.HashMap String String :=
+      Std.HashMap.emptyWithCapacity 2
+        |>.insert "QuasiperfectCerts/Bound10Cert.lean" "aaa"
+        |>.insert "Quasiperfect/AnalyticalLowerBound.lean" "bbb"
+    let hasField (j : Json) (k : String) (expected : Json) : Bool :=
+      match j.getObjVal? k with
+      | .ok v => v == expected
+      | .error _ => false
+    let jWithCert := deriveVerifiedBoundsJson mods hashes (mkBundle none #[certM])
+    assertTrue "highest_verified_log10 == 30" (hasField jWithCert "highest_verified_log10" (Json.num 30))
+    assertTrue "highest_sharded_cert_log10 == 10" (hasField jWithCert "highest_sharded_cert_log10" (Json.num 10))
+    assertTrue "highest_analytical_log10 == 30" (hasField jWithCert "highest_analytical_log10" (Json.num 30))
+    let .ok (Json.arr ms) := jWithCert.getObjVal? "milestones"
+      | throwError "milestones array missing"
+    assertTrue "4 milestones emitted" (ms.size == 4)
+    assertTrue "ms[0] verification_method == sharded_certificate"
+      (hasField ms[0]! "verification_method" (Json.str "sharded_certificate"))
+    assertTrue "ms[0] shard_count == 2" (hasField ms[0]! "shard_count" (Json.num 2))
+    assertTrue "ms[1] verification_method == analytical_proof"
+      (hasField ms[1]! "verification_method" (Json.str "analytical_proof"))
+    assertTrue "ms[2] verification_method == roadmap_target"
+      (hasField ms[2]! "verification_method" (Json.str "roadmap_target"))
+    assertTrue "ms[3] verification_method == roadmap_target"
+      (hasField ms[3]! "verification_method" (Json.str "roadmap_target"))
+    let jNoCert := deriveVerifiedBoundsJson #[] hashes (mkBundle none #[])
+    assertTrue "no-cert highest_sharded_cert_log10 == null"
+      (hasField jNoCert "highest_sharded_cert_log10" Json.null)
+    assertTrue "no-cert highest_analytical_log10 == 30"
+      (hasField jNoCert "highest_analytical_log10" (Json.num 30))
+
+    -- 9. Bound certificate verifier: rejects vacuous True, extra False hyp, and misnamed no_qpn_le_10_45.
+    let bound10 := mkNatLit (10 ^ 10)
+    let natTy := Expr.const ``Nat []
+    let mkIsQpn (n : Expr) : Expr := Expr.app (Expr.const isQuasiperfectName []) n
+    let addThm (name : Name) (ty val : Expr) : MetaM Unit := do
+      let env ← getEnv
+      match env.addDeclCore 0 (.thmDecl { name := name, levelParams := [], type := ty, value := val }) none with
+      | .ok env' => setEnv env'
+      | .error e => throwError "addThm failed for {name}: {e.toMessageData {}}"
+    let vacuousTy ← Meta.withLocalDeclD `N natTy fun n => do
+      let leTy ← Meta.mkAppM ``LE.le #[n, bound10]
+      Meta.withLocalDeclD `h_le leTy fun hLe =>
+        Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn =>
+          Meta.mkForallFVars #[n, hLe, hQpn] (Expr.const ``True [])
+    let vacuousVal ← Meta.withLocalDeclD `N natTy fun n => do
+      let leTy ← Meta.mkAppM ``LE.le #[n, bound10]
+      Meta.withLocalDeclD `h_le leTy fun hLe =>
+        Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn =>
+          Meta.mkLambdaFVars #[n, hLe, hQpn] (Expr.const ``True.intro [])
+    addThm `Test.forged_vacuous_true vacuousTy vacuousVal
+    assertFails "verifyBoundCert rejects True conclusion"
+      (verifyBoundCert emptyRecs `Test.forged_vacuous_true)
+
+    let extraFalseTy ← Meta.withLocalDeclD `N natTy fun n => do
+      let leTy ← Meta.mkAppM ``LE.le #[n, bound10]
+      Meta.withLocalDeclD `h_le leTy fun hLe =>
+        Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn =>
+          Meta.withLocalDeclD `h_false (Expr.const ``False []) fun hF =>
+            Meta.mkForallFVars #[n, hLe, hQpn, hF] (Expr.const ``False [])
+    let extraFalseVal ← Meta.withLocalDeclD `N natTy fun n => do
+      let leTy ← Meta.mkAppM ``LE.le #[n, bound10]
+      Meta.withLocalDeclD `h_le leTy fun hLe =>
+        Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn =>
+          Meta.withLocalDeclD `h_false (Expr.const ``False []) fun hF =>
+            Meta.mkLambdaFVars #[n, hLe, hQpn, hF] hF
+    addThm `Test.forged_cert_extra_false extraFalseTy extraFalseVal
+    assertFails "verifyBoundCert rejects extra False hyp"
+      (verifyBoundCert emptyRecs `Test.forged_cert_extra_false)
+
+    addThm `QuasiperfectCerts.Forged.no_qpn_le_10_45 (Expr.const ``True []) (Expr.const ``True.intro [])
+    let forgedRec := { mkTestRecord `QuasiperfectCerts.Forged.no_qpn_le_10_45 "QuasiperfectCerts" with
+      module := "QuasiperfectCerts.Forged", file := "QuasiperfectCerts/Forged.lean" }
+    assertFails "discoverVerifiedCertBounds rejects no_qpn_le_10_45 : True"
+      (discoverVerifiedCertBounds emptyRecs #[forgedRec])
   finally
     setEnv savedEnv
 

@@ -65,22 +65,50 @@ private def moduleLeafName (modName : Name) : String :=
   | .str _ s => s
   | _ => modName.toString
 
+private def isAsciiUpper (c : Char) : Bool :=
+  'A' ≤ c && c ≤ 'Z'
+
+private def isAsciiAlpha (c : Char) : Bool :=
+  ('A' ≤ c && c ≤ 'Z') || ('a' ≤ c && c ≤ 'z')
+
+private def isAsciiDigit (c : Char) : Bool :=
+  '0' ≤ c && c ≤ '9'
+
+private def isAsciiAlphaNum (c : Char) : Bool :=
+  isAsciiAlpha c || isAsciiDigit c
+
+private def isValidCertSuffix (suffix : String) : Bool :=
+  suffix.isEmpty ||
+  suffix == "Assembly" ||
+  (suffix.startsWith "Shard" &&
+    let shardDigits := (suffix.drop 5).toString
+    !shardDigits.isEmpty && shardDigits.all isAsciiDigit)
+
+/-- Structural detection of generated numeric certificate module leaf names:
+    `<UppercaseAlnumPrefix><Digits>Cert[Assembly|Shard<Digits>]`.
+    Matches all generated numeric certificate families (e.g. `Bound10Cert*`,
+    `Div3Omega8Cert*`, `Div15Omega20Cert*`, `FourthLargest23Cert`) while keeping
+    hand-written summary modules without a trailing numeric bound before `Cert`
+    (`AnalyticalLowerBoundCert`, `LargestPrimeFactorCert`, `MultiplicityBoundsCert`,
+    `SmallestPrimeBoundCert`) strictly audited. -/
 private def isGeneratedCertModuleLeaf (leaf : String) : Bool :=
-  let prefixes : Array String := #[
-    "Bound", "Div3Omega", "SecondLargest", "Smoothness", "SigmaSmoothness", "ThirdLargest"
-  ]
-  prefixes.any fun pfx =>
-    if leaf.startsWith pfx then
-      let rest := (leaf.drop pfx.length).toString
-      match rest.splitOn "Cert" with
-      | [digits, suffix] =>
-        digits.toNat?.isSome &&
-          (suffix.isEmpty ||
-           suffix == "Assembly" ||
-           (suffix.startsWith "Shard" && ((suffix.drop 5).toString).toNat?.isSome))
-      | _ => false
-    else
+  match leaf.splitOn "Cert" with
+  | [stem, suffix] =>
+    if !isValidCertSuffix suffix then
       false
+    else
+      match stem.toList with
+      | [] => false
+      | first :: _ =>
+        let chars := stem.toList
+        if !isAsciiUpper first || !chars.all isAsciiAlphaNum then
+          false
+        else
+          let rev := chars.reverse
+          let trailingDigits := rev.takeWhile isAsciiDigit
+          let prefixPart := rev.dropWhile isAsciiDigit
+          !trailingDigits.isEmpty && !prefixPart.isEmpty
+  | _ => false
 
 /-- Exact canonical allowlist of modules exempt from hardcoded manifest literal
     auditing (never matched by leaf name, so spoofed modules like

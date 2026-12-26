@@ -87,20 +87,32 @@ def findMissingOleans (mods : Array Name) : IO (Array Name) := do
 
 inductive CliMode where
   | full (outPath : Option System.FilePath)
-  | coreOnly
+  | coreOnly (coreAuditOut : Option System.FilePath)
+  | fromCoreAudit (coreAuditPath : System.FilePath) (outPath : Option System.FilePath)
   deriving BEq, Repr
 
 def parseCliArgs (args : List String) : Except String CliMode :=
   match args with
   | [] => .ok (.full none)
-  | ["--output", p] => .ok (.full (some p))
-  | ["-o", p] => .ok (.full (some p))
-  | ["--core-only"] => .ok .coreOnly
+  | ["--output", p] | ["-o", p] => .ok (.full (some p))
+  | ["--core-only"] => .ok (.coreOnly none)
+  | ["--core-only", "--core-audit-out", p] | ["--core-audit-out", p, "--core-only"] =>
+    .ok (.coreOnly (some p))
+  | ["--from-core-audit", cp] => .ok (.fromCoreAudit cp none)
+  | ["--from-core-audit", cp, "--output", p]
+  | ["--from-core-audit", cp, "-o", p]
+  | ["--output", p, "--from-core-audit", cp]
+  | ["-o", p, "--from-core-audit", cp] =>
+    .ok (.fromCoreAudit cp (some p))
   | _ =>
     if args.contains "--core-only" && (args.contains "--output" || args.contains "-o") then
       .error "ERROR: --core-only cannot be combined with --output/-o (core-only mode never writes a manifest)."
+    else if args.contains "--core-only" && args.contains "--from-core-audit" then
+      .error "ERROR: --core-only cannot be combined with --from-core-audit."
+    else if args.contains "--core-audit-out" && !args.contains "--core-only" then
+      .error "ERROR: --core-audit-out requires --core-only."
     else
-      .error "Usage: export-manifest [--core-only | --output <path>]"
+      .error "Usage: export-manifest [--core-only [--core-audit-out <path>] | [--from-core-audit <path>] [--output <path>]]"
 
 private def checkModuleLayerImports (modName : Name) (target : String)
     (imports : Array Import) : Array LayerViolation := Id.run do
@@ -118,6 +130,24 @@ private def checkModuleLayerImports (modName : Name) (target : String)
             }
   return viols
 
+private def loadAndVerifyCoreAudit (corePath : System.FilePath) :
+    IO (Except String (CoreAuditArtifact × Std.HashSet Name × Std.HashMap String String)) := do
+  let raw ←
+    try
+      IO.FS.readFile corePath
+    catch e =>
+      return .error s!"Failed to read core audit artifact '{corePath}': {e}"
+  let json ← match Json.parse raw with
+    | .ok j => pure j
+    | .error err => return .error s!"Invalid JSON in core audit artifact '{corePath}': {err}"
+  let artifact ← match CoreAuditArtifact.fromJson? json with
+    | .ok a => pure a
+    | .error err => return .error s!"Invalid core audit artifact '{corePath}': {err}"
+  let coreDiskModules ← discoverAllLibraryModules coreLibraryTargets
+  match ← verifyCoreAuditArtifact artifact coreDiskModules with
+  | .ok (verifiedMods, verifiedChecksums) => return .ok (artifact, verifiedMods, verifiedChecksums)
+  | .error err => return .error err
+
 def run (args : List String) : IO UInt32 := do
   let cliMode ← match parseCliArgs args with
     | .ok mode => pure mode
@@ -126,9 +156,19 @@ def run (args : List String) : IO UInt32 := do
       return 2
 
   let isCoreOnly := match cliMode with
-    | .coreOnly => true
-    | .full _ => false
+    | .coreOnly _ => true
+    | .full _ | .fromCoreAudit _ _ => false
   let activeTargets := if isCoreOnly then coreLibraryTargets else libraryTargets
+
+  let verifiedCore? : Option (CoreAuditArtifact × Std.HashSet Name × Std.HashMap String String) ←
+    match cliMode with
+    | .fromCoreAudit corePath _ =>
+      match ← loadAndVerifyCoreAudit corePath with
+      | .ok res => pure (some res)
+      | .error msg =>
+        IO.eprintln s!"ERROR: {msg}"
+        return 1
+    | .full _ | .coreOnly _ => pure none
 
   initSearchPath (← findSysroot)
 
@@ -172,26 +212,6 @@ def run (args : List String) : IO UInt32 := do
   for t in libraryTargets do
     targetModules := targetModules.insert t #[]
     targetAuditedCounts := targetAuditedCounts.insert t 0
-  for modName in modNames do
-    if let some t := moduleRootTarget modName then
-      auditedModuleSet := auditedModuleSet.insert modName
-      let prev := targetModules.getD t #[]
-      targetModules := targetModules.insert t (prev.push modName.toString)
-
-  let modData := env.header.moduleData
-  let mut layerViolations : Array LayerViolation := #[]
-  let mut moduleTasks : Array (String × Task (Except IO.Error ModuleAuditResult)) := #[]
-  for idx in [:modNames.size] do
-    let modName := modNames[idx]!
-    if let some target := moduleRootTarget modName then
-      if h : idx < modData.size then
-        layerViolations := layerViolations ++ checkModuleLayerImports modName target modData[idx].imports
-        let constNames := modData[idx].constNames
-        let task ← IO.asTask (prio := .default) do
-          let (res, _) ← (auditSingleModule modName target constNames csimpState true).toIO
-            { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := env }
-          return res
-        moduleTasks := moduleTasks.push (target, task)
 
   let mut records : Array TheoremRecord := #[]
   let mut opaqueRecords : Array OpaqueRecord := #[]
@@ -199,56 +219,104 @@ def run (args : List String) : IO UInt32 := do
   let mut tcbViolations : Array TcbViolation := #[]
   let mut classificationConflicts : Array ClassificationConflict := #[]
   let mut totalAuditedDecls : Nat := 0
-  for (target, task) in moduleTasks do
-    let res ← IO.ofExcept task.get
-    records := records ++ res.records
-    opaqueRecords := opaqueRecords ++ res.opaqueRecords
-    axiomViolations := axiomViolations ++ res.axiomViolations
-    tcbViolations := tcbViolations ++ res.tcbViolations
-    classificationConflicts := classificationConflicts ++ res.classificationConflicts
-    totalAuditedDecls := totalAuditedDecls + res.auditedCount
-    targetAuditedCounts := targetAuditedCounts.insert target
-      (targetAuditedCounts.getD target 0 + res.auditedCount)
+  let mut layerViolations : Array LayerViolation := #[]
 
-  -- Import each isolated Search module (standalone executables + test suite) ONCE into an
-  -- isolated environment (avoiding `_root_.main` collisions and keeping test declarations out of
-  -- `theorems` / `opaque_declarations`) and reuse for axiom, TCB, layer, and literal audits.
+  if let some (artifact, verifiedCoreMods, _) := verifiedCore? then
+    auditedModuleSet := verifiedCoreMods
+    records := artifact.records
+    opaqueRecords := artifact.opaqueRecords
+    totalAuditedDecls := artifact.totalAuditedDecls
+    for (t, c) in artifact.targetAuditedCounts do
+      targetAuditedCounts := targetAuditedCounts.insert t c
+
+  for modName in modNames do
+    if let some t := moduleRootTarget modName then
+      let prev := targetModules.getD t #[]
+      targetModules := targetModules.insert t (prev.push modName.toString)
+      if verifiedCore?.isNone || t == "QuasiperfectCerts" then
+        auditedModuleSet := auditedModuleSet.insert modName
+
+  let modData := env.header.moduleData
+  let mainCacheRef ← IO.mkRef ({} : AxiomCache)
+  let mainAuditAction : CoreM (Array TheoremRecord × Array OpaqueRecord × Array AxiomViolation ×
+      Array TcbViolation × Array ClassificationConflict × Array LayerViolation ×
+      Nat × Std.HashMap String Nat) := do
+    let mut recs : Array TheoremRecord := #[]
+    let mut opqs : Array OpaqueRecord := #[]
+    let mut axViols : Array AxiomViolation := #[]
+    let mut tcbViols : Array TcbViolation := #[]
+    let mut conflicts : Array ClassificationConflict := #[]
+    let mut lViols : Array LayerViolation := #[]
+    let mut audited : Nat := 0
+    let mut tCounts : Std.HashMap String Nat := {}
+    for idx in [:modNames.size] do
+      let modName := modNames[idx]!
+      if let some target := moduleRootTarget modName then
+        if verifiedCore?.isNone || target == "QuasiperfectCerts" then
+          if h : idx < modData.size then
+            lViols := lViols ++ checkModuleLayerImports modName target modData[idx].imports
+            let res ← auditSingleModuleCached mainCacheRef modName target modData[idx].constNames csimpState true
+            recs := recs ++ res.records
+            opqs := opqs ++ res.opaqueRecords
+            axViols := axViols ++ res.axiomViolations
+            tcbViols := tcbViols ++ res.tcbViolations
+            conflicts := conflicts ++ res.classificationConflicts
+            audited := audited + res.auditedCount
+            tCounts := tCounts.insert target (tCounts.getD target 0 + res.auditedCount)
+    return (recs, opqs, axViols, tcbViols, conflicts, lViols, audited, tCounts)
+
+  let ((mRecs, mOpqs, mAxViols, mTcbViols, mConflicts, mLViols, mAudited, mTCounts), _) ←
+    mainAuditAction.toIO { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := env }
+  records := records ++ mRecs
+  opaqueRecords := opaqueRecords ++ mOpqs
+  axiomViolations := axiomViolations ++ mAxViols
+  tcbViolations := tcbViolations ++ mTcbViols
+  classificationConflicts := classificationConflicts ++ mConflicts
+  layerViolations := layerViolations ++ mLViols
+  totalAuditedDecls := totalAuditedDecls + mAudited
+  for (t, c) in mTCounts.toArray do
+    targetAuditedCounts := targetAuditedCounts.insert t (targetAuditedCounts.getD t 0 + c)
+
+  -- In full / core-only mode, import each isolated Search module ONCE into an isolated
+  -- environment and reuse for axiom, TCB, layer, and literal audits.
   let mut execEnvs : Array (Name × Environment × Array (Name × Array Name)) := #[]
-  for execMod in isolatedSearchModules do
-    let execEnv ← importModules #[{ module := execMod }] {}
-    let execCsimp := Compiler.CSimp.ext.getState execEnv
-    let execModNames := execEnv.header.moduleNames
-    let execModData := execEnv.header.moduleData
-    let mut execOwnedMods : Array (Name × Array Name) := #[]
-    for idx in [:execModNames.size] do
-      let m := execModNames[idx]!
-      if moduleRootTarget m == some "Search" && !auditedModuleSet.contains m then
-        if h : idx < execModData.size then
-          auditedModuleSet := auditedModuleSet.insert m
-          layerViolations := layerViolations ++ checkModuleLayerImports m "Search" execModData[idx].imports
-          execOwnedMods := execOwnedMods.push (m, execModData[idx].constNames)
-    let execAuditAction : CoreM (Array AxiomViolation × Array TcbViolation ×
-        Array ClassificationConflict × Nat) := do
-      let mut axViols : Array AxiomViolation := #[]
-      let mut tcbViols : Array TcbViolation := #[]
-      let mut conflicts : Array ClassificationConflict := #[]
-      let mut audited : Nat := 0
-      for (m, constNames) in execOwnedMods do
-        let res ← auditSingleModule m "Search" constNames execCsimp false
-        axViols := axViols ++ res.axiomViolations
-        tcbViols := tcbViols ++ res.tcbViolations
-        conflicts := conflicts ++ res.classificationConflicts
-        audited := audited + res.auditedCount
-      return (axViols, tcbViols, conflicts, audited)
-    let ((modAxViols, modTcbViols, modConflicts, modAudited), _) ←
-      execAuditAction.toIO { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := execEnv }
-    axiomViolations := axiomViolations ++ modAxViols
-    tcbViolations := tcbViolations ++ modTcbViols
-    classificationConflicts := classificationConflicts ++ modConflicts
-    totalAuditedDecls := totalAuditedDecls + modAudited
-    targetAuditedCounts := targetAuditedCounts.insert "Search"
-      (targetAuditedCounts.getD "Search" 0 + modAudited)
-    execEnvs := execEnvs.push (execMod, execEnv, execOwnedMods)
+  if verifiedCore?.isNone then
+    for execMod in isolatedSearchModules do
+      let execEnv ← importModules #[{ module := execMod }] {}
+      let execCsimp := Compiler.CSimp.ext.getState execEnv
+      let execModNames := execEnv.header.moduleNames
+      let execModData := execEnv.header.moduleData
+      let mut execOwnedMods : Array (Name × Array Name) := #[]
+      for idx in [:execModNames.size] do
+        let m := execModNames[idx]!
+        if moduleRootTarget m == some "Search" && !auditedModuleSet.contains m then
+          if h : idx < execModData.size then
+            auditedModuleSet := auditedModuleSet.insert m
+            layerViolations := layerViolations ++ checkModuleLayerImports m "Search" execModData[idx].imports
+            execOwnedMods := execOwnedMods.push (m, execModData[idx].constNames)
+      let execCacheRef ← IO.mkRef ({} : AxiomCache)
+      let execAuditAction : CoreM (Array AxiomViolation × Array TcbViolation ×
+          Array ClassificationConflict × Nat) := do
+        let mut axViols : Array AxiomViolation := #[]
+        let mut tcbViols : Array TcbViolation := #[]
+        let mut conflicts : Array ClassificationConflict := #[]
+        let mut audited : Nat := 0
+        for (m, constNames) in execOwnedMods do
+          let res ← auditSingleModuleCached execCacheRef m "Search" constNames execCsimp false
+          axViols := axViols ++ res.axiomViolations
+          tcbViols := tcbViols ++ res.tcbViolations
+          conflicts := conflicts ++ res.classificationConflicts
+          audited := audited + res.auditedCount
+        return (axViols, tcbViols, conflicts, audited)
+      let ((modAxViols, modTcbViols, modConflicts, modAudited), _) ←
+        execAuditAction.toIO { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := execEnv }
+      axiomViolations := axiomViolations ++ modAxViols
+      tcbViolations := tcbViolations ++ modTcbViols
+      classificationConflicts := classificationConflicts ++ modConflicts
+      totalAuditedDecls := totalAuditedDecls + modAudited
+      targetAuditedCounts := targetAuditedCounts.insert "Search"
+        (targetAuditedCounts.getD "Search" 0 + modAudited)
+      execEnvs := execEnvs.push (execMod, execEnv, execOwnedMods)
 
   records := dedupTheoremRecords records
   opaqueRecords := dedupOpaqueRecords opaqueRecords
@@ -286,22 +354,38 @@ def run (args : List String) : IO UInt32 := do
       IO.eprintln s!"  - {filePath} ({modName})"
     return 1
 
-  let outPath ← match cliMode with
-    | .coreOnly =>
-      IO.eprintln s!"Core-only MetaM audit passed ({auditedModuleSet.size} modules, {totalAuditedDecls} audited declarations, 0 axiom violations, 0 TCB escapes, 0 classification conflicts, 0 layering violations, 0 orphan modules)"
-      return 0
-    | .full p => pure p
-
   -- Compute FIPS 180-4 SHA-256 digests strictly for modules verified in `auditedModuleSet`
-  -- (including the four root aggregators: NumberTheory.lean, Quasiperfect.lean,
-  -- QuasiperfectCerts.lean, Search.lean).
-  let mut fileChecksums : Std.HashMap String String := {}
+  -- (reusing already-verified core digests in `--from-core-audit` mode).
+  let mut fileChecksums : Std.HashMap String String :=
+    match verifiedCore? with
+    | some (_, _, verifiedChecksums) => verifiedChecksums
+    | none => {}
   let sortedAuditedMods := auditedModuleSet.toArray.qsort (fun a b => a.toString < b.toString)
   for modName in sortedAuditedMods do
     let rel := moduleToFile modName
     if !fileChecksums.contains rel then
       let digest ← sha256File (rel : System.FilePath)
       fileChecksums := fileChecksums.insert rel digest
+
+  let outPath ← match cliMode with
+    | .coreOnly coreOut? =>
+      if let some coreOut := coreOut? then
+        let coreRecs := records.map fun r => { r with checksum := fileChecksums.getD r.file "" }
+        let coreCounts : Array (String × Nat) := coreLibraryTargets.map fun t =>
+          (t, targetAuditedCounts.getD t 0)
+        let artifact : CoreAuditArtifact := {
+          auditedModules := sortedAuditedMods.map Name.toString
+          targetAuditedCounts := coreCounts
+          totalAuditedDecls := totalAuditedDecls
+          fileChecksums := fileChecksums.toArray.qsort (fun a b => a.1 < b.1)
+          records := coreRecs
+          opaqueRecords := opaqueRecords
+        }
+        IO.FS.writeFile coreOut (artifact.toJson.pretty ++ "\n")
+        IO.eprintln s!"Wrote core audit artifact ({sortedAuditedMods.size} modules, {coreRecs.size} theorems, {totalAuditedDecls} audited declarations) to {coreOut}"
+      IO.eprintln s!"Core-only MetaM audit passed ({auditedModuleSet.size} modules, {totalAuditedDecls} audited declarations, 0 axiom violations, 0 TCB escapes, 0 classification conflicts, 0 layering violations, 0 orphan modules)"
+      return 0
+    | .full p | .fromCoreAudit _ p => pure p
 
   records := records.map fun r => { r with checksum := fileChecksums.getD r.file "" }
   let sortedProofFiles := (fileChecksums.toArray.qsort (fun a b => a.1 < b.1)).map fun (rel, csum) =>
@@ -347,14 +431,32 @@ def run (args : List String) : IO UInt32 := do
     let viols ← IO.ofExcept task.get
     literalViolations := literalViolations ++ viols
 
-  -- Reuse the already-loaded standalone executable environments for literal auditing (single-pass).
-  for (_, execEnv, execOwnedMods) in execEnvs do
-    for (m, constNames) in execOwnedMods do
-      if !isLiteralAuditExemptModule m then
-        let (modLitViols, _) ←
-          (auditModuleLiterals execEnv m "Search" constNames forbiddenLiterals).toIO
-            { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := execEnv }
-        literalViolations := literalViolations ++ modLitViols
+  -- Literal-audit standalone executable environments (in `--from-core-audit` mode, audit all
+  -- non-exempt isolated Search submodules not already in `modNames`).
+  if verifiedCore?.isSome then
+    let mut litSeen : Std.HashSet Name := modNames.foldl (fun s m => s.insert m) {}
+    for execMod in standaloneSearchExecutables do
+      let execEnv ← importModules #[{ module := execMod }] {}
+      let execModNames := execEnv.header.moduleNames
+      let execModData := execEnv.header.moduleData
+      for idx in [:execModNames.size] do
+        let m := execModNames[idx]!
+        if moduleRootTarget m == some "Search" && !litSeen.contains m then
+          litSeen := litSeen.insert m
+          if !isLiteralAuditExemptModule m then
+            if h : idx < execModData.size then
+              let (modLitViols, _) ←
+                (auditModuleLiterals execEnv m "Search" execModData[idx].constNames forbiddenLiterals).toIO
+                  { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := execEnv }
+              literalViolations := literalViolations ++ modLitViols
+  else
+    for (_, execEnv, execOwnedMods) in execEnvs do
+      for (m, constNames) in execOwnedMods do
+        if !isLiteralAuditExemptModule m then
+          let (modLitViols, _) ←
+            (auditModuleLiterals execEnv m "Search" constNames forbiddenLiterals).toIO
+              { fileName := "<export-manifest>", fileMap := default, maxHeartbeats := 0 } { env := execEnv }
+          literalViolations := literalViolations ++ modLitViols
 
   literalViolations := literalViolations.qsort fun a b =>
     if a.module != b.module then a.module < b.module
