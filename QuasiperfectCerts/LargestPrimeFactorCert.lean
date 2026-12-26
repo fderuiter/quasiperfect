@@ -372,6 +372,25 @@ theorem exists_prime_dvd_ge_101 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 101) h101)
   exact ⟨p, Nat.prime_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hp_mem, hp_eq.symm ▸ h101⟩
 
+/-- Unconditional existential witness of two distinct prime factors `p < q` dividing `N`
+    with `67 ≤ p` and `101 ≤ q`. -/
+@[ualbf_core_theorem]
+theorem exists_two_primes_dvd_ge_67_101 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ p q : ℕ, p.Prime ∧ q.Prime ∧ p < q ∧ p ∣ N ∧ q ∣ N ∧ 67 ≤ p ∧ 101 ≤ q := by
+  have h101 : 101 ≤ largestPrimeFactor N := largestPrimeFactor_ge_101 h_qpn
+  have h67 : 67 ≤ secondLargestPrimeFactor N := secondLargestPrimeFactor_ge_67 h_qpn
+  obtain ⟨q, hq_mem, hq_eq⟩ :=
+    exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 101) h101)
+  obtain ⟨p, hp_erase, hp_eq⟩ :=
+    exists_mem_primeFactors_eq_secondLargestPrimeFactor (le_trans (by decide : 1 ≤ 67) h67)
+  have hp_mem : p ∈ N.primeFactors := Finset.mem_of_mem_erase hp_erase
+  have hlt : p < q := by
+    rw [hp_eq, hq_eq]
+    exact secondLargestPrimeFactor_lt_largestPrimeFactor (le_trans (by decide : 1 ≤ 67) h67)
+  exact ⟨p, q, Nat.prime_of_mem_primeFactors hp_mem, Nat.prime_of_mem_primeFactors hq_mem,
+    hlt, Nat.dvd_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hq_mem,
+    hp_eq.symm ▸ h67, hq_eq.symm ▸ h101⟩
+
 /-- Unconditional lower bound `23 ≤ P_4^+(N)` for every quasiperfect number `N`,
     proved purely by Lean 4 kernel reduction (`rfl`) via the 55-node, 0-leaf multi-prime
     cofactor certificate with exact `(354816/188471, 2)` abundancy trapping
