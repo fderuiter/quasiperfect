@@ -113,7 +113,7 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
   },
   'Quasiperfect/Kernel/SigmaSmoothnessVerifier.lean': {
     summary:
-      'Modular soundness bridge for the 88-shard pure-kernel certificate (sigma_smoothness_281_small_primes) wired into RefutationTree via LeafPlugin.sigmaSmoothnessRange.',
+      'Modular soundness bridge for the 88-shard pure-kernel certificate (sigma_smoothness_281_small_primes) wired into polymorphic RefutationTree via SigmaSmoothnessLeaf.',
   },
   'UALBF/QPN/Div3Omega8Core.lean': {
     includeWithoutTheorems: true,
@@ -134,7 +134,7 @@ const MODULE_OVERRIDES: Record<string, ModuleOverride> = {
   'Quasiperfect/Kernel/RefutationTree/Soundness.lean': {
     id: 'RefutationTreeSoundness',
     summary:
-      'Unified RefutationTree and modular LeafPlugin soundness theorems (checkRefutationTree_sound, checkShardedRefutationTree_sound).',
+      'Polymorphic RefutationTree soundness theorems (checkRefutationTree_sound, checkShardedRefutationTree_sound) parameterized over per-verifier leaf types.',
   },
   'UALBF/Certificate/WitnessSoundness.lean': {
     row: 5,

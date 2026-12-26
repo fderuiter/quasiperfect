@@ -2479,11 +2479,14 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "check_lean_fmt.sh" not in lean_certs_block
     assert "check-code-quality.sh" not in lean_certs_block
     assert "uses: ./.github/actions/setup-lean" in lean_certs_block
+    assert "lake build QuasiperfectCerts" in lean_certs_block
     assert (
         "lake build NumberTheory Quasiperfect QuasiperfectCerts Search"
-        in lean_certs_block
+        not in lean_certs_block
     )
-    assert "lake build export-manifest zsqrt2-hunter cert-emitter" in lean_certs_block
+    assert (
+        "lake build export-manifest zsqrt2-hunter cert-emitter" not in lean_certs_block
+    )
     assert "name: lean-core-audit" in lean_certs_block
     assert (
         "lake exe export-manifest --from-core-audit core-audit.json --output manifest.json"
@@ -3967,6 +3970,10 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
         "'Quasiperfect.lean', 'Quasiperfect/**/*.lean', "
         "'Search.lean', 'Search/**/*.lean') }}"
     )
+    certs_core_hash = (
+        "${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', "
+        "'Quasiperfect.lean', 'Quasiperfect/**/*.lean') }}"
+    )
     certs_hash = (
         "${{ hashFiles('QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean') }}"
     )
@@ -3988,7 +3995,7 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
     expected_certs_toolchain_prefix = (
         f"lean-certs-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{toolchain_hash}-"
     )
-    expected_certs_core_prefix = f"{expected_certs_toolchain_prefix}{core_hash}-"
+    expected_certs_core_prefix = f"{expected_certs_toolchain_prefix}{certs_core_hash}-"
     expected_certs_key = f"{expected_certs_core_prefix}{certs_hash}"
 
     single_cache_targets = [

@@ -112,16 +112,16 @@ theorem checkTreeFuel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
       cases plugin with
       | div3Leaf reason =>
         exact checkLeaf_sound h_qpn h3 hs hcheck
-      | div3AssumeNotFermatHighExp =>
+      | assumeNotFermatHighExp =>
         simp only [checkTreeFuel] at hcheck
         cases allowFermat with
         | false => simp at hcheck
         | true =>
           simp only [cond_true] at hcheck
           exact hfermat rfl (checkFermatHighExpState_sound hs hcheck)
-      | div3LastPrimeRange lo hi wits =>
+      | lastPrimeRange lo hi wits =>
         exact checkLastPrimeRange_sound h_qpn h3 hs hcheck
-      | div3MultilinearResolve lifts =>
+      | multilinearResolve lifts =>
         simp only [checkTreeFuel] at hcheck
         cases hml : applyMultilinearLifts lifts st.entries with
         | none => rw [hml] at hcheck; cases hcheck
@@ -134,7 +134,6 @@ theorem checkTreeFuel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
           have hlo := (validEntries_bounds hs'.entries_valid).2.2.2.1
           have hpMin := validEntries_lDen_le_N h_qpn hs'.entries_valid
           exact qpn_abundant_contra h_qpn hsub hlo hpMin hgt hgap
-      | _ => simp [checkTreeFuel] at hcheck
     | shardRef shardId =>
       simp only [checkTreeFuel] at hcheck
       cases hopt : specsOpt with

@@ -118,7 +118,7 @@ def renderCertTreeAux : Nat → CertTree → String
   | 0, _ => "(.leaf .targetBound)"
   | fuel + 1, t =>
     match t with
-    | UALBF.Kernel.RefutationTree.leaf (.schema r) =>
+    | UALBF.Kernel.RefutationTree.leaf r =>
       s!"(CertTree.leaf {renderLeafReason r})"
     | UALBF.Kernel.RefutationTree.shardRef sid =>
       s!"(CertTree.shardRef \"{sid}\")"
@@ -207,7 +207,7 @@ def renderPartitionState (st : PartitionState) : String :=
   let es := "[" ++ ", ".intercalate (st.entries.map renderEntry) ++ "]"
   s!"  \{ entries := {es}, lastP := {st.lastP}, rem := {st.rem} }"
 
-def renderDiv3LeafReason : UALBF.Kernel.OmegaLeafReason → String
+def renderDiv3LeafReason : UALBF.QPN.Div3Omega8.OmegaLeafReason → String
   | .abundant => "LeafReason.abundant"
   | .abundancyStarvation qs T => s!"(LeafReason.abundancyStarvation {renderNatList qs} {T})"
   | .tailStarvation => "LeafReason.tailStarvation"
@@ -228,7 +228,7 @@ def renderDiv3CertAux : Nat → Div3Cert → String
     match t with
     | UALBF.Kernel.RefutationTree.leaf (.div3Leaf r) =>
       s!"(Div3Cert.leaf {renderDiv3LeafReason r})"
-    | UALBF.Kernel.RefutationTree.leaf .div3AssumeNotFermatHighExp =>
+    | UALBF.Kernel.RefutationTree.leaf .assumeNotFermatHighExp =>
       "Div3Cert.assumeNotFermatHighExp"
     | UALBF.Kernel.RefutationTree.shardRef sid =>
       s!"(Div3Cert.shardRef \"{sid}\")"

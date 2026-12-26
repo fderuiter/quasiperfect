@@ -523,16 +523,15 @@ jobs:
           path: |
             .lake/build/lib/lean/QuasiperfectCerts*
             .lake/build/ir/QuasiperfectCerts*
-          key: lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}-${{ hashFiles('QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean') }}
+          key: lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean') }}-${{ hashFiles('QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean') }}
           restore-keys: |
-            lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}-
+            lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean') }}-
             lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
 
-      - name: Build Lean 4 Certificates & Proof Libraries (Warnings as Errors)
+      - name: Build Lean 4 Certificates (Warnings as Errors)
         run: |
           set -euo pipefail
-          lake build NumberTheory Quasiperfect QuasiperfectCerts Search
-          lake build export-manifest zsqrt2-hunter cert-emitter
+          lake build QuasiperfectCerts
 
       - name: Download Core Audit Artifact
         if: needs.lean-core.result == 'success'

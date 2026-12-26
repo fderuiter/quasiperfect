@@ -30,7 +30,6 @@ export const ellipticClosureAndBottlenecksGroup: NarrativeGroup = {
         'UALBF.QPN.EllipticClosure.qpn_two_prime_tail_fixed_first_prime_finite',
         'UALBF.QPN.EllipticClosure.qpn_two_prime_tail_subcritical_joint_finite',
         'UALBF.Certificate.EllipticTailCert.checkEllipticTailCert_onePrimeFull_sound',
-        'UALBF.Kernel.checkStandaloneLeafPlugin_ellipticTail_onePrimeFull_sound',
         'UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_1125',
         'UALBF.QPN.EllipticTailCert.qpn_two_prime_tail_subcritical_closed_1125_31',
       ],

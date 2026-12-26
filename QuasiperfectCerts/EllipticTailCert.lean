@@ -1,5 +1,6 @@
+import Quasiperfect.Kernel.EllipticTailVerifier
 import Quasiperfect.Kernel.QuadFormNeg2BottleneckCerts
-import Quasiperfect.Kernel.RefutationTree.Soundness
+import Quasiperfect.Kernel.QuadFormNeg2CertVerifier
 import QuasiperfectCerts.EllipticTailCertShard1125
 import QuasiperfectCerts.EllipticTailCertShard19125
 import QuasiperfectCerts.EllipticTailCertShard46125A
@@ -11,8 +12,8 @@ import QuasiperfectCerts.EllipticTailCertShard46125B
 Assembles the Layer 3 zero-Mathlib `decide` shards into unconditional fixed-`m₀`
 one-prime infinite-tail closure theorems for all four `3^4 * 5^6` bottleneck prefixes
 (`m₀ ∈ {1125, 19125, 46125, 784125}`), certifies concrete sub-critical two-prime
-infinite-tail closures, and invokes both `LeafPlugin.ellipticTail` and
-`LeafPlugin.quadFormNeg2` through `UALBF.Kernel.checkStandaloneLeafPlugin`.
+infinite-tail closures, and invokes both `EllipticTailCert` and `QuadFormNeg2Cert`
+soundness bridges directly.
 
 Zero `sorry`, zero `admit`, zero custom axioms, and zero `native_decide`.
 -/
@@ -21,10 +22,10 @@ namespace UALBF.QPN.EllipticTailCert
 
 open UALBF
 open NumberTheory.PrimalityCert
-open UALBF.Kernel
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.EllipticClosure
 open UALBF.Certificate.EllipticTailCert
+open UALBF.Certificate.QuadFormNeg2Cert
 open UALBF.Certificate.QuadFormNeg2BottleneckCerts
 
 /-! ### Part 1: Unconditional Fixed-`m₀` One-Prime Infinite-Tail Closure -/
@@ -35,7 +36,7 @@ open UALBF.Certificate.QuadFormNeg2BottleneckCerts
 theorem qpn_one_prime_tail_closed_1125 :
     ∀ p a : ℕ, p.Prime → 1 ≤ a → Nat.Coprime 1125 p →
       ¬ IsQuasiperfect (1125 ^ 2 * p ^ (2 * a)) :=
-  checkStandaloneLeafPlugin_ellipticTail_onePrimeFull_sound ellipticTail_1125_full_ok
+  checkEllipticTailCert_onePrimeFull_sound ellipticTail_1125_full_ok
 
 private lemma odd_prime_ge_three_of_qpn_tail {m0 p a : ℕ} (hp : p.Prime) (ha : 1 ≤ a)
     (h_qpn : IsQuasiperfect (m0 ^ 2 * p ^ (2 * a))) :
@@ -72,15 +73,15 @@ theorem qpn_one_prime_tail_closed_19125 :
       Nat.mul_le_mul hge (Nat.sub_le_sub_right hge 1)
     omega
   by_cases h0 : p < 8195
-  · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+  · exact checkEllipticTailCert_onePrimeRange_sound
       ellipticTail_19125_chunk0_ok p a hp hp_ge3 (by omega) ha hcop h_qpn
   · by_cases h1 : p < 16387
-    · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+    · exact checkEllipticTailCert_onePrimeRange_sound
         ellipticTail_19125_chunk1_ok p a hp (by omega) (by omega) ha hcop h_qpn
     · by_cases h2 : p < 24579
-      · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+      · exact checkEllipticTailCert_onePrimeRange_sound
           ellipticTail_19125_chunk2_ok p a hp (by omega) (by omega) ha hcop h_qpn
-      · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+      · exact checkEllipticTailCert_onePrimeRange_sound
           ellipticTail_19125_chunk3_ok p a hp (by omega) (by omega) ha hcop h_qpn
 
 /-- Unconditional one-prime infinite-tail closure for `m₀ = 46125` (`3^4 * 5^6 * 41^2`):
@@ -103,27 +104,27 @@ theorem qpn_one_prime_tail_closed_46125 :
       Nat.mul_le_mul hge (Nat.sub_le_sub_right hge 1)
     omega
   by_cases h0 : p < 8195
-  · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+  · exact checkEllipticTailCert_onePrimeRange_sound
       ellipticTail_46125_chunk0_ok p a hp hp_ge3 (by omega) ha hcop h_qpn
   · by_cases h1 : p < 16387
-    · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+    · exact checkEllipticTailCert_onePrimeRange_sound
         ellipticTail_46125_chunk1_ok p a hp (by omega) (by omega) ha hcop h_qpn
     · by_cases h2 : p < 24579
-      · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+      · exact checkEllipticTailCert_onePrimeRange_sound
           ellipticTail_46125_chunk2_ok p a hp (by omega) (by omega) ha hcop h_qpn
       · by_cases h3 : p < 32771
-        · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+        · exact checkEllipticTailCert_onePrimeRange_sound
             ellipticTail_46125_chunk3_ok p a hp (by omega) (by omega) ha hcop h_qpn
         · by_cases h4 : p < 40963
-          · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+          · exact checkEllipticTailCert_onePrimeRange_sound
               ellipticTail_46125_chunk4_ok p a hp (by omega) (by omega) ha hcop h_qpn
           · by_cases h5 : p < 49155
-            · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+            · exact checkEllipticTailCert_onePrimeRange_sound
                 ellipticTail_46125_chunk5_ok p a hp (by omega) (by omega) ha hcop h_qpn
             · by_cases h6 : p < 57347
-              · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+              · exact checkEllipticTailCert_onePrimeRange_sound
                   ellipticTail_46125_chunk6_ok p a hp (by omega) (by omega) ha hcop h_qpn
-              · exact checkStandaloneLeafPlugin_ellipticTail_onePrimeRange_sound
+              · exact checkEllipticTailCert_onePrimeRange_sound
                   ellipticTail_46125_chunk7_ok p a hp (by omega) (by omega) ha hcop h_qpn
 
 /-- FactorCert for `m₀ = 784125 = 3² * 5³ * 17 * 41`. -/
@@ -132,25 +133,23 @@ def factorCert784125 : FactorCert :=
     primeCerts := [.smallPrime 3, .smallPrime 5, .smallPrime 17, .smallPrime 41] }
 
 theorem ellipticTail_784125_overflow_ok :
-    checkStandaloneLeafPlugin
-      (.ellipticTail (.onePrimeOverflow 784125 1250067612211 factorCert784125)) = true := by
+    checkEllipticTailCert (.onePrimeOverflow 784125 1250067612211 factorCert784125) = true := by
   decide
 
 /-- Unconditional one-prime infinite-tail closure for `m₀ = 784125` (`3^4 * 5^6 * 17^2 * 41^2`):
     `σ(784125²) = 1,250,067,612,211 > 2 * 784125² = 1,229,704,031,250`, refuting every
-    one-prime tail `784125² * p^(2a)` via `LeafPlugin.ellipticTail (.onePrimeOverflow ...)`. -/
+    one-prime tail `784125² * p^(2a)` via `EllipticTailCert.onePrimeOverflow`. -/
 @[ualbf_core_theorem]
 theorem qpn_one_prime_tail_closed_784125 :
     ∀ p a : ℕ, p.Prime → 1 ≤ a → Nat.Coprime 784125 p →
       ¬ IsQuasiperfect (784125 ^ 2 * p ^ (2 * a)) :=
-  checkStandaloneLeafPlugin_ellipticTail_onePrimeOverflow_sound ellipticTail_784125_overflow_ok
+  checkEllipticTailCert_onePrimeOverflow_sound ellipticTail_784125_overflow_ok
 
-/-! ### Part 2: Sub-Critical Ordered Two-Prime Tail Closure via `LeafPlugin.ellipticTail` -/
+/-! ### Part 2: Sub-Critical Ordered Two-Prime Tail Closure via `EllipticTailCert` -/
 
 theorem ellipticTail_twoPrime_1125_31_ok :
-    checkStandaloneLeafPlugin
-      (.ellipticTail (.twoPrimeSubcritical 1125 2363251 31 factorCert1125
-        (.smallPrime 31) 32)) = true := by
+    checkEllipticTailCert
+      (.twoPrimeSubcritical 1125 2363251 31 factorCert1125 (.smallPrime 31) 32) = true := by
   decide
 
 /-- Ordered sub-critical two-prime tail closure for `(m₀ = 1125, p = 31)`:
@@ -159,12 +158,11 @@ theorem ellipticTail_twoPrime_1125_31_ok :
 theorem qpn_two_prime_tail_subcritical_closed_1125_31 :
     ∀ a q b : ℕ, 1 ≤ a → q.Prime → q ≠ 31 → 32 ≤ q → 1 ≤ b → Nat.Coprime 1125 q →
       ¬ IsQuasiperfect (1125 ^ 2 * 31 ^ (2 * a) * q ^ (2 * b)) :=
-  checkStandaloneLeafPlugin_ellipticTail_twoPrimeSubcritical_sound ellipticTail_twoPrime_1125_31_ok
+  checkEllipticTailCert_twoPrimeSubcritical_sound ellipticTail_twoPrime_1125_31_ok
 
 theorem ellipticTail_twoPrime_19125_251_ok :
-    checkStandaloneLeafPlugin
-      (.ellipticTail (.twoPrimeSubcritical 19125 725518057 251 factorCert19125
-        (.smallPrime 251) 252)) = true := by
+    checkEllipticTailCert
+      (.twoPrimeSubcritical 19125 725518057 251 factorCert19125 (.smallPrime 251) 252) = true := by
   decide
 
 /-- Ordered sub-critical two-prime tail closure for `(m₀ = 19125, p = 251)`:
@@ -173,12 +171,11 @@ theorem ellipticTail_twoPrime_19125_251_ok :
 theorem qpn_two_prime_tail_subcritical_closed_19125_251 :
     ∀ a q b : ℕ, 1 ≤ a → q.Prime → q ≠ 251 → 252 ≤ q → 1 ≤ b → Nat.Coprime 19125 q →
       ¬ IsQuasiperfect (19125 ^ 2 * 251 ^ (2 * a) * q ^ (2 * b)) :=
-  checkStandaloneLeafPlugin_ellipticTail_twoPrimeSubcritical_sound ellipticTail_twoPrime_19125_251_ok
+  checkEllipticTailCert_twoPrimeSubcritical_sound ellipticTail_twoPrime_19125_251_ok
 
 theorem ellipticTail_twoPrime_46125_53_ok :
-    checkStandaloneLeafPlugin
-      (.ellipticTail (.twoPrimeSubcritical 46125 4071881473 53 factorCert46125
-        (.smallPrime 53) 54)) = true := by
+    checkEllipticTailCert
+      (.twoPrimeSubcritical 46125 4071881473 53 factorCert46125 (.smallPrime 53) 54) = true := by
   decide
 
 /-- Ordered sub-critical two-prime tail closure for `(m₀ = 46125, p = 53)`:
@@ -187,52 +184,52 @@ theorem ellipticTail_twoPrime_46125_53_ok :
 theorem qpn_two_prime_tail_subcritical_closed_46125_53 :
     ∀ a q b : ℕ, 1 ≤ a → q.Prime → q ≠ 53 → 54 ≤ q → 1 ≤ b → Nat.Coprime 46125 q →
       ¬ IsQuasiperfect (46125 ^ 2 * 53 ^ (2 * a) * q ^ (2 * b)) :=
-  checkStandaloneLeafPlugin_ellipticTail_twoPrimeSubcritical_sound ellipticTail_twoPrime_46125_53_ok
+  checkEllipticTailCert_twoPrimeSubcritical_sound ellipticTail_twoPrime_46125_53_ok
 
-/-! ### Part 3: Layer 3 `LeafPlugin.quadFormNeg2` Bottleneck Dispatch -/
+/-! ### Part 3: Layer 3 `QuadFormNeg2Cert` Bottleneck Dispatch -/
 
-/-- Layer 3 `RefutationTree` dispatch for `LeafPlugin.quadFormNeg2` on `m₀ = 1125`. -/
+/-- Layer 3 dispatch for `QuadFormNeg2Cert` on `m₀ = 1125`. -/
 theorem qpn_lower_bound_prefix_1125_via_plugin {n : ℕ}
     (h_qpn : IsQuasiperfect n) (h_dvd : 1125 ^ 2 ∣ n)
     (h_cop : Nat.Coprime 1125 (n / 1125 ^ 2)) :
     147191446766390625 ≤ n := by
-  have hvalid : checkStandaloneLeafPlugin (.quadFormNeg2 certPrefix1125) = true :=
+  have hvalid : checkQuadFormNeg2Cert certPrefix1125 = true :=
     certPrefix1125_valid
   unfold certPrefix1125 at hvalid
-  have h := checkStandaloneLeafPlugin_quadFormNeg2_lower_bound_sound hvalid n h_qpn h_dvd h_cop
+  have h := checkQuadFormNeg2Cert_lower_bound_sound hvalid n h_qpn h_dvd h_cop
   omega
 
-/-- Layer 3 `RefutationTree` dispatch for `LeafPlugin.quadFormNeg2` on `m₀ = 19125`. -/
+/-- Layer 3 dispatch for `QuadFormNeg2Cert` on `m₀ = 19125`. -/
 theorem qpn_lower_bound_prefix_19125_via_plugin {n : ℕ}
     (h_qpn : IsQuasiperfect n) (h_dvd : 19125 ^ 2 ∣ n)
     (h_cop : Nat.Coprime 19125 (n / 19125 ^ 2)) :
     106529059985172135121265625 ≤ n := by
-  have hvalid : checkStandaloneLeafPlugin (.quadFormNeg2 certPrefix19125) = true :=
+  have hvalid : checkQuadFormNeg2Cert certPrefix19125 = true :=
     certPrefix19125_valid
   unfold certPrefix19125 at hvalid
-  have h := checkStandaloneLeafPlugin_quadFormNeg2_lower_bound_sound hvalid n h_qpn h_dvd h_cop
+  have h := checkQuadFormNeg2Cert_lower_bound_sound hvalid n h_qpn h_dvd h_cop
   omega
 
-/-- Layer 3 `RefutationTree` dispatch for `LeafPlugin.quadFormNeg2` on `m₀ = 46125`. -/
+/-- Layer 3 dispatch for `QuadFormNeg2Cert` on `m₀ = 46125`. -/
 theorem qpn_lower_bound_prefix_46125_via_plugin {n : ℕ}
     (h_qpn : IsQuasiperfect n) (h_dvd : 46125 ^ 2 ∣ n)
     (h_cop : Nat.Coprime 46125 (n / 46125 ^ 2)) :
     90232621776527993984390625 ≤ n := by
-  have hvalid : checkStandaloneLeafPlugin (.quadFormNeg2 certPrefix46125) = true :=
+  have hvalid : checkQuadFormNeg2Cert certPrefix46125 = true :=
     certPrefix46125_valid
   unfold certPrefix46125 at hvalid
-  have h := checkStandaloneLeafPlugin_quadFormNeg2_lower_bound_sound hvalid n h_qpn h_dvd h_cop
+  have h := checkQuadFormNeg2Cert_lower_bound_sound hvalid n h_qpn h_dvd h_cop
   omega
 
-/-- Layer 3 `RefutationTree` dispatch for `LeafPlugin.quadFormNeg2` on `m₀ = 784125`. -/
+/-- Layer 3 dispatch for `QuadFormNeg2Cert` on `m₀ = 784125`. -/
 theorem qpn_lower_bound_prefix_784125_via_plugin {n : ℕ}
     (h_qpn : IsQuasiperfect n) (h_dvd : 784125 ^ 2 ∣ n)
     (h_cop : Nat.Coprime 784125 (n / 784125 ^ 2)) :
     7336501866354321591803733892640625 ≤ n := by
-  have hvalid : checkStandaloneLeafPlugin (.quadFormNeg2 certPrefix784125) = true :=
+  have hvalid : checkQuadFormNeg2Cert certPrefix784125 = true :=
     certPrefix784125_valid
   unfold certPrefix784125 at hvalid
-  have h := checkStandaloneLeafPlugin_quadFormNeg2_lower_bound_sound hvalid n h_qpn h_dvd h_cop
+  have h := checkQuadFormNeg2Cert_lower_bound_sound hvalid n h_qpn h_dvd h_cop
   omega
 
 end UALBF.QPN.EllipticTailCert

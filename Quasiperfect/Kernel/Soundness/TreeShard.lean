@@ -208,14 +208,14 @@ lemma sortShardSpecs_mem {specs : List ShardSpec} {spec : ShardSpec}
 
 /-! ## Helper Lemmas for `checkRefutationTreeWith` -/
 
-lemma checkRefutationTreeWith_checkChildren_mem
-    {checkPlugin : UALBF.Kernel.LeafPlugin → BranchCtx → Nat → Bool}
+lemma checkRefutationTreeWith_checkChildren_mem {α : Type}
+    {checkLeaf : α → BranchCtx → Nat → Bool}
     {onShard : String → BranchCtx → Bool}
-    {children : List (Nat × UALBF.Kernel.RefutationTree)} {ctx : BranchCtx} {bound z : Nat}
-    (hch : checkRefutationTreeWith.checkChildren checkPlugin onShard children ctx bound = true)
+    {children : List (Nat × UALBF.Kernel.RefutationTree α)} {ctx : BranchCtx} {bound z : Nat}
+    (hch : checkRefutationTreeWith.checkChildren checkLeaf onShard children ctx bound = true)
     (hz : z ∈ children.map Prod.fst) :
     ∃ child, sizeOf child < sizeOf children ∧
-      checkRefutationTreeWith checkPlugin onShard child (ctx.withFixedSuffix z) bound = true := by
+      checkRefutationTreeWith checkLeaf onShard child (ctx.withFixedSuffix z) bound = true := by
   induction children with
   | nil => simp at hz
   | cons p rest ih =>
@@ -230,14 +230,14 @@ lemma checkRefutationTreeWith_checkChildren_mem
       simp only [List.cons.sizeOf_spec]
       omega
 
-lemma checkRefutationTreeWith_checkMinPrimeChildren_mem
-    {checkPlugin : UALBF.Kernel.LeafPlugin → BranchCtx → Nat → Bool}
+lemma checkRefutationTreeWith_checkMinPrimeChildren_mem {α : Type}
+    {checkLeaf : α → BranchCtx → Nat → Bool}
     {onShard : String → BranchCtx → Bool}
-    {children : List (Nat × UALBF.Kernel.RefutationTree)} {ctx : BranchCtx} {bound m pMax p : Nat}
-    (hch : checkRefutationTreeWith.checkMinPrimeChildren checkPlugin onShard children ctx bound m pMax = true)
+    {children : List (Nat × UALBF.Kernel.RefutationTree α)} {ctx : BranchCtx} {bound m pMax p : Nat}
+    (hch : checkRefutationTreeWith.checkMinPrimeChildren checkLeaf onShard children ctx bound m pMax = true)
     (hp : p ∈ children.map Prod.fst) :
     ∃ child, sizeOf child < sizeOf children ∧
-      checkRefutationTreeWith checkPlugin onShard child (ctx.withMinPrimeChoice p) bound = true := by
+      checkRefutationTreeWith checkLeaf onShard child (ctx.withMinPrimeChoice p) bound = true := by
   induction children with
   | nil => simp at hp
   | cons pair rest ih =>
@@ -252,22 +252,22 @@ lemma checkRefutationTreeWith_checkMinPrimeChildren_mem
       simp only [List.cons.sizeOf_spec]
       omega
 
-lemma checkRefutationTreeWith_congr
-    {checkPlugin : UALBF.Kernel.LeafPlugin → BranchCtx → Nat → Bool}
+lemma checkRefutationTreeWith_congr {α : Type}
+    {checkLeaf : α → BranchCtx → Nat → Bool}
     {f g : String → BranchCtx → Bool}
-    (hfg : ∀ s c, f s c = g s c) (tree : UALBF.Kernel.RefutationTree) (ctx : BranchCtx) (bound : Nat) :
-    checkRefutationTreeWith checkPlugin f tree ctx bound =
-      checkRefutationTreeWith checkPlugin g tree ctx bound := by
+    (hfg : ∀ s c, f s c = g s c) (tree : UALBF.Kernel.RefutationTree α) (ctx : BranchCtx) (bound : Nat) :
+    checkRefutationTreeWith checkLeaf f tree ctx bound =
+      checkRefutationTreeWith checkLeaf g tree ctx bound := by
   have hfun : f = g := funext fun s => funext fun c => hfg s c
   rw [hfun]
 
-lemma checkRefutationTreeWith_mono
-    {checkPlugin : UALBF.Kernel.LeafPlugin → BranchCtx → Nat → Bool}
+lemma checkRefutationTreeWith_mono {α : Type}
+    {checkLeaf : α → BranchCtx → Nat → Bool}
     {f g : String → BranchCtx → Bool}
     (hfg : ∀ s c, f s c = true → g s c = true)
-    (tree : UALBF.Kernel.RefutationTree) (ctx : BranchCtx) (bound : Nat)
-    (h : checkRefutationTreeWith checkPlugin f tree ctx bound = true) :
-    checkRefutationTreeWith checkPlugin g tree ctx bound = true := by
+    (tree : UALBF.Kernel.RefutationTree α) (ctx : BranchCtx) (bound : Nat)
+    (h : checkRefutationTreeWith checkLeaf f tree ctx bound = true) :
+    checkRefutationTreeWith checkLeaf g tree ctx bound = true := by
   match tree with
   | UALBF.Kernel.RefutationTree.leaf plugin =>
     simpa [checkRefutationTreeWith] using h
@@ -312,8 +312,8 @@ lemma checkRefutationTreeWith_mono
       refine ⟨⟨⟨checkRefutationTreeWith_mono hfg noMore _ bound hnm, hall⟩, ?_⟩,
               checkRefutationTreeWith_mono hfg tail _ bound htl⟩
       have hloop : ∀ cs, (∀ pc ∈ cs, sizeOf pc.2 < sizeOf children) →
-          checkRefutationTreeWith.checkMinPrimeChildren checkPlugin f cs ctx bound (nextOdd ctx.minPrime) pMax = true →
-          checkRefutationTreeWith.checkMinPrimeChildren checkPlugin g cs ctx bound (nextOdd ctx.minPrime) pMax = true := by
+          checkRefutationTreeWith.checkMinPrimeChildren checkLeaf f cs ctx bound (nextOdd ctx.minPrime) pMax = true →
+          checkRefutationTreeWith.checkMinPrimeChildren checkLeaf g cs ctx bound (nextOdd ctx.minPrime) pMax = true := by
         intro cs hsz hcs
         induction cs with
         | nil => rfl
@@ -339,8 +339,8 @@ lemma checkRefutationTreeWith_mono
       rcases h with ⟨⟨hb, hall⟩, hch⟩
       refine ⟨⟨hb, hall⟩, ?_⟩
       have hloop : ∀ cs, (∀ zc ∈ cs, sizeOf zc.2 < sizeOf children) →
-          checkRefutationTreeWith.checkChildren checkPlugin f cs ctx bound = true →
-          checkRefutationTreeWith.checkChildren checkPlugin g cs ctx bound = true := by
+          checkRefutationTreeWith.checkChildren checkLeaf f cs ctx bound = true →
+          checkRefutationTreeWith.checkChildren checkLeaf g cs ctx bound = true := by
         intro cs hsz hcs
         induction cs with
         | nil => rfl

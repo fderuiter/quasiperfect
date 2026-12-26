@@ -1,5 +1,10 @@
-import Quasiperfect.Kernel.SoundnessTests.Core
+import Quasiperfect.Kernel.CompressionCore
+import Quasiperfect.Kernel.Div15Omega20Core
+import Quasiperfect.Kernel.QuadFormNeg2CertCore
 import Quasiperfect.Kernel.RefutationTree.Soundness
+import Quasiperfect.Kernel.SigmaSmoothnessCore
+import Quasiperfect.Kernel.SoundnessTests.Core
+import Quasiperfect.Kernel.ValuationOrderCore
 
 namespace UALBF.Certificate.SoundnessTests
 
@@ -334,109 +339,91 @@ theorem negative_adaptive_cyclic_level_rejected :
   decide
 
 
-/-! ## Unified `RefutationTree` and `LeafPlugin` Soundness Tests -/
+/-! ## Polymorphic `RefutationTree` and Per-Verifier Leaf Soundness Tests -/
 
 /-- `RefutationTree` monolithic soundness test via `checkRefutationTree_sound`. -/
 theorem refutationTree_schema_100_passes :
-    checkRefutationTree checkSchemaLeafPlugin sampleValidTree100 100 = true := by
+    checkRefutationTree checkLeaf sampleValidTree100 100 = true := by
   decide
 
 theorem no_qpn_le_100_via_refutationTree : ∀ N ≤ 100, ¬ IsQuasiperfect N :=
-  checkRefutationTree_sound checkSchemaLeafPlugin checkSchemaLeafPlugin_bridge
+  checkRefutationTree_sound checkLeaf (fun r ctx bound N => @checkLeaf_sound r ctx bound N)
     sampleValidTree100 100 refutationTree_schema_100_passes
 
 /-- `RefutationTree` sharded soundness test via `checkShardedRefutationTree_sound`. -/
 theorem refutationTree_sharded_100_passes :
-    checkShardedRefutationTree checkSchemaLeafPlugin sampleShardedSkeleton100 100
+    checkShardedRefutationTree checkLeaf sampleShardedSkeleton100 100
       sampleShardSpecs100 sampleShardMap100 = true := by
   decide
 
 theorem no_qpn_le_100_sharded_via_refutationTree : ∀ N ≤ 100, ¬ IsQuasiperfect N :=
-  checkShardedRefutationTree_sound checkSchemaLeafPlugin checkSchemaLeafPlugin_bridge
+  checkShardedRefutationTree_sound checkLeaf (fun r ctx bound N => @checkLeaf_sound r ctx bound N)
     sampleShardedSkeleton100 100 sampleShardSpecs100 sampleShardMap100
     refutationTree_sharded_100_passes
 
-/-- `LeafPlugin.farkas` pure-kernel self-test via `checkStandaloneLeafPlugin`. -/
+/-- `FarkasCert` pure-kernel self-test via `checkFarkasCert`. -/
 theorem leafPlugin_farkas_passes :
-    checkStandaloneLeafPlugin (.farkas UALBF.Certificate.FarkasLP.div3Omega8Cert) = true := by
+    UALBF.Certificate.FarkasLP.checkFarkasCert UALBF.Certificate.FarkasLP.div3Omega8Cert = true := by
   decide
 
-/-- `LeafPlugin.lrat` pure-kernel self-test via `checkStandaloneLeafPlugin`. -/
+/-- `LRAT` pure-kernel self-test via `checkLRAT`. -/
 theorem leafPlugin_lrat_passes :
-    checkStandaloneLeafPlugin
-      (.lrat UALBF.Certificate.LRATBridge.coupledDemoCNF
-        UALBF.Certificate.LRATBridge.coupledDemoProof) = true := by
+    UALBF.Certificate.LRATBridge.checkLRAT
+      UALBF.Certificate.LRATBridge.coupledDemoCNF
+      UALBF.Certificate.LRATBridge.coupledDemoProof = true := by
   decide
 
-/-- `LeafPlugin.primeFloorTable` pure-kernel self-test via `checkStandaloneLeafPlugin`. -/
+/-- `PrimeFloorEntry` table pure-kernel self-test via `checkFloorTable`. -/
 theorem leafPlugin_primeFloorTable_passes :
-    checkStandaloneLeafPlugin
-      (.primeFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable) = true := by
+    UALBF.QPN.ValuationOrder.checkFloorTable
+      UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true := by
   decide
 
-/-- `LeafPlugin.quadFormNeg2` pure-kernel self-test via `checkStandaloneLeafPlugin`. -/
+/-- `QuadFormNeg2Cert` pure-kernel self-test via `checkQuadFormNeg2Cert`. -/
 theorem leafPlugin_quadFormNeg2_passes :
-    checkStandaloneLeafPlugin
-      (.quadFormNeg2 (.mod8Obstruction 15 403
+    UALBF.Certificate.QuadFormNeg2Cert.checkQuadFormNeg2Cert
+      (.mod8Obstruction 15 403
         { n := 15, factors := [(3, 1), (5, 1)],
           primeCerts := [.smallPrime 3, .smallPrime 5] }
-        13 (.smallPrime 13))) = true := by
+        13 (.smallPrime 13)) = true := by
   decide
 
-/-- Negative test: `checkSchemaLeafPlugin` rejects non-schema `LeafPlugin` variants. -/
-theorem negative_schemaPlugin_rejects_farkas :
-    checkSchemaLeafPlugin (.farkas UALBF.Certificate.FarkasLP.div3Omega8Cert)
-      BranchCtx.root 100 = false := by
-  decide
-
-/-- `LeafPlugin.div15Omega20` positive pure-kernel self-test (lightweight overflow check). -/
+/-- `Div15Omega20Check` positive pure-kernel self-test (lightweight overflow check). -/
 theorem leafPlugin_div15Omega20_overflow_passes :
-    checkStandaloneLeafPlugin (.div15Omega20 (.quadNoRoot 10 25)) = true := by
+    UALBF.QPN.Div15Omega20.checkDiv15Omega20 (.quadNoRoot 10 25) = true := by
   decide
 
-/-- `LeafPlugin.div15Omega20` positive pure-kernel self-test (lightweight quadratic bracket check). -/
+/-- `Div15Omega20Check` positive pure-kernel self-test (lightweight quadratic bracket check). -/
 theorem leafPlugin_div15Omega20_quad_passes :
-    checkStandaloneLeafPlugin (.div15Omega20 (.quadNoRoot 10 19)) = true := by
+    UALBF.QPN.Div15Omega20.checkDiv15Omega20 (.quadNoRoot 10 19) = true := by
   decide
 
-/-- `LeafPlugin.div15Omega20` negative pure-kernel self-test (exact integer root `k + 1 = 2`). -/
+/-- `Div15Omega20Check` negative pure-kernel self-test (exact integer root `k + 1 = 2`). -/
 theorem negative_leafPlugin_div15Omega20_root_rejected :
-    checkStandaloneLeafPlugin (.div15Omega20 (.quadNoRoot 6 7)) = false := by
+    UALBF.QPN.Div15Omega20.checkDiv15Omega20 (.quadNoRoot 6 7) = false := by
   decide
 
-/-- Negative test: `checkSchemaLeafPlugin` rejects `.div15Omega20` plugins. -/
-theorem negative_schemaPlugin_rejects_div15Omega20 :
-    checkSchemaLeafPlugin (.div15Omega20 (.quadNoRoot 10 25))
-      BranchCtx.root 100 = false := by
-  decide
-
-/-- `LeafPlugin.sigmaSmoothnessRange` positive pure-kernel self-test over `[17, 25)` for `[3, 5]`. -/
+/-- `SigmaSmoothnessLeaf` positive pure-kernel self-test over `[17, 25)` for `[3, 5]`. -/
 theorem leafPlugin_sigmaSmoothnessRange_small_passes :
-    checkStandaloneLeafPlugin (.sigmaSmoothnessRange [3, 5] 17 2) = true := by
+    UALBF.QPN.SigmaSmoothness281.checkSigmaSmoothnessLeaf ⟨[3, 5], 17, 2⟩ = true := by
   decide
 
-/-- `LeafPlugin.sigmaSmoothnessRange` positive pure-kernel self-test over `[17, 21)` for all `R281`. -/
+/-- `SigmaSmoothnessLeaf` positive pure-kernel self-test over `[17, 21)` for all `R281`. -/
 theorem leafPlugin_sigmaSmoothnessRange_R281_passes :
-    checkStandaloneLeafPlugin
-      (.sigmaSmoothnessRange UALBF.QPN.SigmaSmoothness281.R281 17 1) = true := by
+    UALBF.QPN.SigmaSmoothness281.checkSigmaSmoothnessLeaf
+      ⟨UALBF.QPN.SigmaSmoothness281.R281, 17, 1⟩ = true := by
   decide
 
-/-- `LeafPlugin.sigmaSmoothnessRange` positive pure-kernel self-test for allowed exceptions `(7, 3)` and `(3, 5)`. -/
+/-- `SigmaSmoothnessLeaf` positive pure-kernel self-test for allowed exceptions `(7, 3)` and `(3, 5)`. -/
 theorem leafPlugin_sigmaSmoothnessRange_exceptions_pass :
-    (checkStandaloneLeafPlugin (.sigmaSmoothnessRange [3] 7 0) &&
-     checkStandaloneLeafPlugin (.sigmaSmoothnessRange [5] 3 0)) = true := by
+    (UALBF.QPN.SigmaSmoothness281.checkSigmaSmoothnessLeaf ⟨[3], 7, 0⟩ &&
+     UALBF.QPN.SigmaSmoothness281.checkSigmaSmoothnessLeaf ⟨[5], 3, 0⟩) = true := by
   decide
 
-/-- `LeafPlugin.sigmaSmoothnessRange` negative pure-kernel self-test: `p = 1, r = 3` has
+/-- `SigmaSmoothnessLeaf` negative pure-kernel self-test: `p = 1, r = 3` has
     `σ(1^2) = 3` which is `DForR281 3`-smooth and not an allowed exception. -/
 theorem negative_leafPlugin_sigmaSmoothnessRange_smooth_rejected :
-    checkStandaloneLeafPlugin (.sigmaSmoothnessRange [3] 1 0) = false := by
-  decide
-
-/-- Negative test: `checkSchemaLeafPlugin` rejects `.sigmaSmoothnessRange` plugins. -/
-theorem negative_schemaPlugin_rejects_sigmaSmoothnessRange :
-    checkSchemaLeafPlugin (.sigmaSmoothnessRange [3, 5] 17 2)
-      BranchCtx.root 100 = false := by
+    UALBF.QPN.SigmaSmoothness281.checkSigmaSmoothnessLeaf ⟨[3], 1, 0⟩ = false := by
   decide
 
 end UALBF.Certificate.SoundnessTests

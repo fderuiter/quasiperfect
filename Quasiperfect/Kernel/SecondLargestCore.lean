@@ -52,8 +52,8 @@ def isEulerCeilingExceeded5 (has3 no3 no5 no7 has11 has19 : Bool) (eNum eDen : N
             (Nat.mul UALBF.Manifest.EULER_CEILING_DEN eNum))))
       false)
 
-/-- Unified `PCandidateNode RefutationTree` alias for finite `P`-interval candidates. -/
-abbrev PCandidateCert := UALBF.Kernel.PCandidateNode UALBF.Kernel.RefutationTree
+/-- Unified `PCandidateNode StraddleTree` alias for finite `P`-interval candidates. -/
+abbrev PCandidateCert := UALBF.Kernel.PCandidateNode StraddleTree
 abbrev PCandidateCert.composite : Nat → PCandidateCert := UALBF.Kernel.PCandidateNode.composite
 abbrev PCandidateCert.primeRefute : Nat → List ExpWitness → StraddleTree → PCandidateCert :=
   UALBF.Kernel.PCandidateNode.primeRefute
@@ -81,7 +81,7 @@ def checkPInterval (has3 : Bool) (chosen : List Nat) (entries : List Entry) (fue
     checkPInterval has3 chosen entries fuel (Nat.add cur 2) pHi cs
 
 /-- Unified `RefutationTree` alias for second-largest cofactor refutation trees. -/
-abbrev SecondLargestTree := UALBF.Kernel.RefutationTree
+abbrev SecondLargestTree := UALBF.Kernel.RefutationTree SmoothnessLeaf
 
 abbrev SecondLargestTree.starve : SecondLargestTree := .leaf .secondLargestStarve
 abbrev SecondLargestTree.overflow : SecondLargestTree := .leaf .secondLargestOverflow
