@@ -2464,12 +2464,15 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "lake build NumberTheory Quasiperfect Search" in lean_core_block
     assert "lake build export-manifest zsqrt2-hunter cert-emitter" in lean_core_block
     tests_cmd = "lake env lean -DwarningAsError=true Search/ExportManifest/Tests.lean"
-    core_only_cmd = "lake exe export-manifest --core-only"
+    core_only_cmd = (
+        "lake exe export-manifest --core-only --core-audit-out core-audit.json"
+    )
     assert tests_cmd in lean_core_block
     assert core_only_cmd in lean_core_block
     assert lean_core_block.index(tests_cmd) < lean_core_block.index(core_only_cmd)
+    assert "name: lean-core-audit" in lean_core_block
 
-    # lean-certs verifies QuasiperfectCerts, runs full pure-kernel MetaM export-manifest gate, and uploads lean-manifest
+    # lean-certs verifies QuasiperfectCerts, consumes lean-core-audit when lean-core ran, and uploads lean-manifest
     lean_certs_block = content[lean_certs_idx:fe_static_idx]
     assert "needs: [detect-changes, lean-core]" in lean_certs_block
     assert "needs.detect-changes.outputs.lean_certs == 'true'" in lean_certs_block
@@ -2481,6 +2484,11 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         in lean_certs_block
     )
     assert "lake build export-manifest zsqrt2-hunter cert-emitter" in lean_certs_block
+    assert "name: lean-core-audit" in lean_certs_block
+    assert (
+        "lake exe export-manifest --from-core-audit core-audit.json --output manifest.json"
+        in lean_certs_block
+    )
     assert "lake exe export-manifest --output manifest.json" in lean_certs_block
     assert "Literal Gates" in lean_certs_block
     export_manifest_files = [

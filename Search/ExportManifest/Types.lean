@@ -125,6 +125,38 @@ def TheoremRecord.toJson (r : TheoremRecord) : Json :=
   | some dep => Json.mkObj (base ++ [("hypothesis_dependency", Json.str dep)])
   | none => Json.mkObj base
 
+def TheoremRecord.fromJson? (j : Json) : Except String TheoremRecord := do
+  let name ← j.getObjValAs? String "name"
+  let mod ← j.getObjValAs? String "module"
+  let target ← j.getObjValAs? String "target"
+  let file ← j.getObjValAs? String "file"
+  let status ← j.getObjValAs? String "status"
+  let checksum ← j.getObjValAs? String "checksum"
+  let pureKernel ← j.getObjValAs? Bool "pure_kernel"
+  let axioms ← j.getObjValAs? (Array String) "axioms"
+  let usesSorry ← j.getObjValAs? Bool "uses_sorry"
+  let usesOfReduceBool ← j.getObjValAs? Bool "uses_of_reduce_bool"
+  let customAxioms ← j.getObjValAs? (Array String) "custom_axioms"
+  let hypDep ←
+    match j.getObjVal? "hypothesis_dependency" with
+    | .ok .null => pure none
+    | .ok v => some <$> FromJson.fromJson? v
+    | .error _ => pure none
+  return {
+    name := name
+    module := mod
+    target := target
+    file := file
+    status := status
+    checksum := checksum
+    hypothesisDependency := hypDep
+    axioms := axioms
+    pureKernel := pureKernel
+    usesSorry := usesSorry
+    usesOfReduceBool := usesOfReduceBool
+    customAxioms := customAxioms
+  }
+
 structure OpaqueRecord where
   name : String
   module : String
@@ -143,6 +175,34 @@ def OpaqueRecord.toJson (r : OpaqueRecord) : Json :=
     ("pure_kernel", Json.bool r.pureKernel),
     ("axioms", Json.arr (r.axioms.map Json.str))
   ]
+
+def OpaqueRecord.fromJson? (j : Json) : Except String OpaqueRecord := do
+  let name ← j.getObjValAs? String "name"
+  let mod ← j.getObjValAs? String "module"
+  let target ← j.getObjValAs? String "target"
+  let file ← j.getObjValAs? String "file"
+  let pureKernel ← j.getObjValAs? Bool "pure_kernel"
+  let axioms ← j.getObjValAs? (Array String) "axioms"
+  return {
+    name := name
+    module := mod
+    target := target
+    file := file
+    axioms := axioms
+    pureKernel := pureKernel
+  }
+
+/-- Digest-bound core audit handoff artifact emitted by `export-manifest --core-only --core-audit-out`
+    and verified fail-closed by `export-manifest --from-core-audit`. -/
+structure CoreAuditArtifact where
+  schemaVersion : String := "1.0"
+  auditedModules : Array String
+  targetAuditedCounts : Array (String × Nat)
+  totalAuditedDecls : Nat
+  fileChecksums : Array (String × String)
+  records : Array TheoremRecord
+  opaqueRecords : Array OpaqueRecord
+  deriving Inhabited
 
 structure TcbViolation where
   name : String

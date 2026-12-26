@@ -1,6 +1,7 @@
 import Lean
 import Quasiperfect.Constants
 import Search.ExportManifest.Types
+import Search.ExportManifest.Sha256
 
 /-!
 # Manifest JSON Serialization (Schema 2.0)
@@ -341,5 +342,118 @@ def buildManifestJson (toolchain : String)
     ("ghost_pruning_bindings", Json.mkObj []),
     ("bounds", boundsVal)
   ]
+
+def CoreAuditArtifact.toJson (a : CoreAuditArtifact) : Json :=
+  let sortedMods := a.auditedModules.qsort (· < ·)
+  let sortedCounts := a.targetAuditedCounts.qsort (fun x y => x.1 < y.1)
+  let sortedChecksums := a.fileChecksums.qsort (fun x y => x.1 < y.1)
+  Json.mkObj [
+    ("schema_version", Json.str a.schemaVersion),
+    ("audited_modules", Json.arr (sortedMods.map Json.str)),
+    ("target_audited_counts", Json.mkObj (sortedCounts.toList.map fun (t, c) => (t, Json.num c))),
+    ("total_audited_declarations", Json.num a.totalAuditedDecls),
+    ("file_checksums", Json.arr (sortedChecksums.map fun (f, c) =>
+      Json.mkObj [("file", Json.str f), ("checksum", Json.str c)])),
+    ("records", Json.arr (a.records.map TheoremRecord.toJson)),
+    ("opaque_records", Json.arr (a.opaqueRecords.map OpaqueRecord.toJson))
+  ]
+
+def CoreAuditArtifact.fromJson? (j : Json) : Except String CoreAuditArtifact := do
+  let ver ← j.getObjValAs? String "schema_version"
+  if ver != "1.0" then
+    .error s!"Unsupported core audit artifact schema_version '{ver}' (expected '1.0')"
+  let auditedModules ← j.getObjValAs? (Array String) "audited_modules"
+  let countsObj ← j.getObjVal? "target_audited_counts"
+  let mut targetCounts : Array (String × Nat) := #[]
+  for t in coreLibraryTargets do
+    let c ← countsObj.getObjValAs? Nat t
+    targetCounts := targetCounts.push (t, c)
+  let totalAuditedDecls ← j.getObjValAs? Nat "total_audited_declarations"
+  let checksumArr ← j.getObjValAs? (Array Json) "file_checksums"
+  let mut fileChecksums : Array (String × String) := #[]
+  for entry in checksumArr do
+    let f ← entry.getObjValAs? String "file"
+    let c ← entry.getObjValAs? String "checksum"
+    fileChecksums := fileChecksums.push (f, c)
+  let recArr ← j.getObjValAs? (Array Json) "records"
+  let mut records : Array TheoremRecord := #[]
+  for entry in recArr do
+    records := records.push (← TheoremRecord.fromJson? entry)
+  let opqArr ← j.getObjValAs? (Array Json) "opaque_records"
+  let mut opaqueRecords : Array OpaqueRecord := #[]
+  for entry in opqArr do
+    opaqueRecords := opaqueRecords.push (← OpaqueRecord.fromJson? entry)
+  return {
+    schemaVersion := ver
+    auditedModules := auditedModules
+    targetAuditedCounts := targetCounts
+    totalAuditedDecls := totalAuditedDecls
+    fileChecksums := fileChecksums
+    records := records
+    opaqueRecords := opaqueRecords
+  }
+
+/-- Fail-closed verification of a `CoreAuditArtifact` against the live core modules on disk.
+    Checks exact module-set equality (no missing or extra core modules, no duplicates),
+    pure-kernel invariants on all recorded core declarations, and exact FIPS 180-4 SHA-256
+    digests against the disk files via `hashFile`. -/
+def verifyCoreAuditArtifact (artifact : CoreAuditArtifact) (coreDiskModules : Array Name)
+    (hashFile : System.FilePath → IO String := sha256File) :
+    IO (Except String (Std.HashSet Name × Std.HashMap String String)) := do
+  let mut expectedModSet : Std.HashSet String := {}
+  let mut expectedFileSet : Std.HashSet String := {}
+  let mut diskModByName : Std.HashMap String Name := {}
+  for m in coreDiskModules do
+    let s := m.toString
+    expectedModSet := expectedModSet.insert s
+    expectedFileSet := expectedFileSet.insert (moduleToFile m)
+    diskModByName := diskModByName.insert s m
+
+  let mut artifactModSet : Std.HashSet String := {}
+  let mut auditedNameSet : Std.HashSet Name := {}
+  for mStr in artifact.auditedModules do
+    if artifactModSet.contains mStr then
+      return .error s!"Core audit artifact contains duplicate module '{mStr}'"
+    if !expectedModSet.contains mStr then
+      return .error s!"Core audit artifact contains unexpected/extra core module '{mStr}'"
+    artifactModSet := artifactModSet.insert mStr
+    if let some mName := diskModByName.get? mStr then
+      auditedNameSet := auditedNameSet.insert mName
+
+  for m in coreDiskModules do
+    if !artifactModSet.contains m.toString then
+      return .error s!"Core audit artifact is missing core module '{m}' ({moduleToFile m})"
+
+  let mut checksumMap : Std.HashMap String String := {}
+  for (rel, recorded) in artifact.fileChecksums do
+    if checksumMap.contains rel then
+      return .error s!"Core audit artifact contains duplicate file checksum entry '{rel}'"
+    if !expectedFileSet.contains rel then
+      return .error s!"Core audit artifact contains unexpected file checksum entry '{rel}'"
+    if recorded.length != 64 then
+      return .error s!"Core audit artifact has invalid SHA-256 length for '{rel}'"
+    let actual ← hashFile (rel : System.FilePath)
+    if actual.isEmpty || actual != recorded then
+      return .error s!"Core audit SHA-256 mismatch for '{rel}': recorded={recorded}, actual={actual}"
+    checksumMap := checksumMap.insert rel recorded
+
+  for m in coreDiskModules do
+    let rel := moduleToFile m
+    if !checksumMap.contains rel then
+      return .error s!"Core audit artifact is missing SHA-256 checksum for '{rel}'"
+
+  for r in artifact.records do
+    if !coreLibraryTargets.contains r.target then
+      return .error s!"Core audit artifact contains non-core theorem target '{r.target}' ({r.name})"
+    if !r.pureKernel || r.usesSorry || r.usesOfReduceBool || !r.customAxioms.isEmpty then
+      return .error s!"Core audit artifact contains non-pure-kernel theorem '{r.name}'"
+
+  for r in artifact.opaqueRecords do
+    if !coreLibraryTargets.contains r.target then
+      return .error s!"Core audit artifact contains non-core opaque target '{r.target}' ({r.name})"
+    if !r.pureKernel then
+      return .error s!"Core audit artifact contains non-pure-kernel opaque '{r.name}'"
+
+  return .ok (auditedNameSet, checksumMap)
 
 end Search.ExportManifest

@@ -104,6 +104,135 @@ def dedupOpaqueRecords (records : Array OpaqueRecord) : Array OpaqueRecord := Id
       out := out.push r
   return out
 
+/-- Persistent environment-wide memoization cache mapping each constant name to its
+    exact sorted transitive axiom array. -/
+structure AxiomCache where
+  cache : Std.HashMap Name (Array Name) := {}
+  deriving Inhabited
+
+/-- Direct dependency extraction mirroring `Lean.CollectAxioms.collect` across all
+    `ConstantInfo` constructors. Returns `(isAxiom, directDeps)`. -/
+private def directConstantDeps (privateEnv : Environment) (c : Name) : Bool × Array Name :=
+  match privateEnv.checked.get.find? c with
+  | some (.axiomInfo v)  => (true, v.type.getUsedConstants)
+  | some (.defnInfo v)   => (false, v.type.getUsedConstants ++ v.value.getUsedConstants)
+  | some (.thmInfo v)    => (false, v.type.getUsedConstants ++ v.value.getUsedConstants)
+  | some (.opaqueInfo v) => (false, v.type.getUsedConstants ++ v.value.getUsedConstants)
+  | some (.quotInfo _)   => (false, #[])
+  | some (.ctorInfo v)   => (false, v.type.getUsedConstants)
+  | some (.recInfo v)    => (false, v.type.getUsedConstants)
+  | some (.inductInfo v) => (false, v.type.getUsedConstants ++ v.ctors.toArray)
+  | none                 => (false, #[])
+
+private structure DfsFrame where
+  name : Name
+  deps : Array Name
+  depIdx : Nat
+  disc : Nat
+  lowlink : Nat
+  axioms : NameSet
+  deriving Inhabited
+
+/-- Total (non-`partial`) iterative Tarjan-SCC transitive axiom collector.
+    Visits each uncached constant in `privateEnv` at most once per audit pass,
+    persists exact sorted transitive axiom arrays for every completed SCC into
+    `AxiomCache`, and produces the exact same sorted axiom set as `Lean.collectAxioms`. -/
+def collectAxiomsMemoized (env : Environment) (cache : AxiomCache) (root : Name) :
+    Array Name × AxiomCache := Id.run do
+  if let some cached := cache.cache.get? root then
+    return (cached, cache)
+  let privateEnv := env.setExporting false
+  let mut memo := cache.cache
+  let mut nextDisc : Nat := 0
+  let mut dfsStack : Array DfsFrame := #[]
+  let mut tarjanStack : Array Name := #[]
+  let mut onTarjan : Std.HashMap Name Nat := {}
+  let (rootIsAx, rootDeps) := directConstantDeps privateEnv root
+  let rootInitAx : NameSet := if rootIsAx then ({} : NameSet).insert root else {}
+  dfsStack := dfsStack.push {
+    name := root
+    deps := rootDeps
+    depIdx := 0
+    disc := nextDisc
+    lowlink := nextDisc
+    axioms := rootInitAx
+  }
+  tarjanStack := tarjanStack.push root
+  onTarjan := onTarjan.insert root nextDisc
+  nextDisc := nextDisc + 1
+  let mut rootResult : Array Name := #[]
+  -- Total iteration bound: each constant is pushed/popped at most once plus one step per edge.
+  let maxSteps : Nat := 100000000
+  for _ in [:maxSteps] do
+    if dfsStack.isEmpty then
+      break
+    let topIdx := dfsStack.size - 1
+    let frame := dfsStack[topIdx]!
+    if h : frame.depIdx < frame.deps.size then
+      let dep := frame.deps[frame.depIdx]
+      let frame' := { frame with depIdx := frame.depIdx + 1 }
+      if let some cachedAxs := memo.get? dep then
+        let merged := cachedAxs.foldl (init := frame'.axioms) fun acc ax => acc.insert ax
+        dfsStack := dfsStack.set! topIdx { frame' with axioms := merged }
+      else if let some depDisc := onTarjan.get? dep then
+        dfsStack := dfsStack.set! topIdx { frame' with lowlink := Nat.min frame'.lowlink depDisc }
+      else
+        dfsStack := dfsStack.set! topIdx frame'
+        let (isAx, depDeps) := directConstantDeps privateEnv dep
+        let initAx : NameSet := if isAx then ({} : NameSet).insert dep else {}
+        let d := nextDisc
+        nextDisc := nextDisc + 1
+        dfsStack := dfsStack.push {
+          name := dep
+          deps := depDeps
+          depIdx := 0
+          disc := d
+          lowlink := d
+          axioms := initAx
+        }
+        tarjanStack := tarjanStack.push dep
+        onTarjan := onTarjan.insert dep d
+    else
+      dfsStack := dfsStack.pop
+      let mut sccResult : Option (Array Name) := none
+      if frame.lowlink == frame.disc then
+        let result := frame.axioms.toArray.qsort (fun a b => a.toString < b.toString)
+        sccResult := some result
+        let popBound := tarjanStack.size
+        for _ in [:popBound] do
+          if tarjanStack.isEmpty then
+            break
+          let w := tarjanStack.back!
+          tarjanStack := tarjanStack.pop
+          onTarjan := onTarjan.erase w
+          memo := memo.insert w result
+          if w == frame.name then
+            break
+      if !dfsStack.isEmpty then
+        let parentIdx := dfsStack.size - 1
+        let parent := dfsStack[parentIdx]!
+        let merged := frame.axioms.foldl (init := parent.axioms) fun acc ax => acc.insert ax
+        dfsStack := dfsStack.set! parentIdx {
+          parent with
+          axioms := merged
+          lowlink := Nat.min parent.lowlink frame.lowlink
+        }
+      else
+        rootResult := sccResult.getD (frame.axioms.toArray.qsort (fun a b => a.toString < b.toString))
+  return (rootResult, { cache := memo })
+
+def collectDeclAxiomsCached (cacheRef : IO.Ref AxiomCache) (declName : Name) :
+    CoreM (Array Name × Bool × Bool × Array Name) := do
+  let env ← getEnv
+  let cache ← cacheRef.get
+  let (axNames, cache') := collectAxiomsMemoized env cache declName
+  cacheRef.set cache'
+  let usesSorry := axNames.any isSorryAxiom
+  let usesReduceBool := axNames.any isOfReduceBoolAxiom
+  let custom := axNames.filter fun ax =>
+    !isStandardAxiom ax && !isSorryAxiom ax && !isOfReduceBoolAxiom ax
+  return (axNames, usesSorry, usesReduceBool, custom)
+
 def collectDeclAxioms (declName : Name) :
     CoreM (Array Name × Bool × Bool × Array Name) := do
   let rawAxioms ← Lean.collectAxioms declName
@@ -200,7 +329,7 @@ def classifyTheoremStatus (env : Environment) (declName : Name) (typeExpr : Expr
     else
       .ok ("proven", none)
 
-def auditSingleModule (modName : Name) (target : String)
+def auditSingleModuleCached (cacheRef : IO.Ref AxiomCache) (modName : Name) (target : String)
     (constNames : Array Name) (csimpState : Compiler.CSimp.State)
     (collectTheorems : Bool) : CoreM ModuleAuditResult := do
   let env ← getEnv
@@ -239,7 +368,7 @@ def auditSingleModule (modName : Name) (target : String)
             | .ok _ => pure ()
         if !isCompilerAuxDecl env declName then
           auditedCount := auditedCount + 1
-          let (axNames, usesSorry, usesReduceBool, custom) ← collectDeclAxioms declName
+          let (axNames, usesSorry, usesReduceBool, custom) ← collectDeclAxiomsCached cacheRef declName
           let pureKernel := !usesSorry && !usesReduceBool && custom.isEmpty
           if !pureKernel && gatedTargets.contains target then
             axiomViolations := axiomViolations.push {
@@ -291,5 +420,11 @@ def auditSingleModule (modName : Name) (target : String)
     classificationConflicts := classificationConflicts
     auditedCount := auditedCount
   }
+
+def auditSingleModule (modName : Name) (target : String)
+    (constNames : Array Name) (csimpState : Compiler.CSimp.State)
+    (collectTheorems : Bool) : CoreM ModuleAuditResult := do
+  let cacheRef ← IO.mkRef ({} : AxiomCache)
+  auditSingleModuleCached cacheRef modName target constNames csimpState collectTheorems
 
 end Search.ExportManifest

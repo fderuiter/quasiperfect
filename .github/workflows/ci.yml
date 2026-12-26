@@ -478,7 +478,17 @@ jobs:
       - name: Run Core-Only MetaM Axiom, TCB & Layering Gate
         run: |
           set -euo pipefail
-          lake exe export-manifest --core-only
+          lake exe export-manifest --core-only --core-audit-out core-audit.json
+
+      - name: Upload Core Audit Artifact
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lean-core-audit
+          path: |
+            core-audit.json
+          retention-days: 1
+          if-no-files-found: error
 
   # Stage 2: Certificate Verification, Manifest Export, Site Build, Audits & Paper
   lean-certs:
@@ -524,10 +534,23 @@ jobs:
           lake build NumberTheory Quasiperfect QuasiperfectCerts Search
           lake build export-manifest zsqrt2-hunter cert-emitter
 
+      - name: Download Core Audit Artifact
+        if: needs.lean-core.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lean-core-audit
+          path: .
+
       - name: Export Build-Time Manifest & Enforce Axiom, TCB, and Literal Gates
+        env:
+          LEAN_CORE_RESULT: ${{ needs.lean-core.result }}
         run: |
           set -euo pipefail
-          lake exe export-manifest --output manifest.json
+          if [ "${LEAN_CORE_RESULT}" = "success" ]; then
+            lake exe export-manifest --from-core-audit core-audit.json --output manifest.json
+          else
+            lake exe export-manifest --output manifest.json
+          fi
 
       - name: Upload Build-Time Manifest Artifact
         if: success()

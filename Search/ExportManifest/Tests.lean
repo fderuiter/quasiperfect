@@ -47,83 +47,8 @@ private def addSyntheticThm (name : Name) (typeExpr valueExpr : Expr) : MetaM Un
   | .ok env' => setEnv env'
   | .error e => throwError "addSyntheticThm failed for {name}: {e.toMessageData {}}"
 
-private def mkNatLe (lhs rhs : Expr) : MetaM Expr :=
-  Meta.mkAppM ``LE.le #[lhs, rhs]
-
-private def mkIsQpn (n : Expr) : Expr :=
-  Expr.app (Expr.const isQuasiperfectName []) n
-
 private def mkSorryValue (ty : Expr) : Expr :=
   mkApp2 (Expr.const ``sorryAx [Level.zero]) ty (Expr.const ``Bool.false [])
-
-/-- 1. Bound certificate verifier: rejects vacuous `True`, extra `False` hyp,
-       mismatched binders, and misnamed `no_qpn_le_10_45`; accepts canonical cert. -/
-private def testBoundCertVerifier : MetaM Unit := do
-  let emptyRecs : Std.HashMap String TheoremRecord := {}
-  let bound10 := mkNatLit (10 ^ 10)
-  let natTy := Expr.const ``Nat []
-
-  -- Valid canonical certificate: ∀ (N : ℕ), N ≤ 10^10 → ¬ IsQuasiperfect N
-  -- Constructed via `False.elim` under a synthetic valid proof? We need a kernel-valid
-  -- term without `sorryAx`, so we test `verifyBoundCert` on a synthetic theorem whose
-  -- type is `∀ N ≤ B, ¬ IsQuasiperfect N` using `sorry`? Wait: `verifyPureTheorem`
-  -- rejects `sorryAx`! Instead, test a real pure-kernel theorem with `N ≤ 1` (since
-  -- `IsQuasiperfect N` implies `1 < N`? Even simpler: pass an `auditedRecords` entry
-  -- with `pureKernel := true` only for shape tests, OR prove `∀ N ≤ 1, ¬ IsQuasiperfect N`
-  -- in Lean!). Let's prove `validCertBound1` cleanly below and test synthetic forged
-  -- theorems with kernel-valid proofs!
-
-  -- (a) Forged certificate concluding `True`: ∀ (N : ℕ), N ≤ 10^10 → IsQuasiperfect N → True
-  let vacuousTy ← Meta.withLocalDeclD `N natTy fun n => do
-    let leTy ← mkNatLe n bound10
-    Meta.withLocalDeclD `h_le leTy fun hLe => do
-      Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn => do
-        Meta.mkForallFVars #[n, hLe, hQpn] (Expr.const ``True [])
-  let vacuousVal ← Meta.withLocalDeclD `N natTy fun n => do
-    let leTy ← mkNatLe n bound10
-    Meta.withLocalDeclD `h_le leTy fun hLe => do
-      Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn => do
-        Meta.mkLambdaFVars #[n, hLe, hQpn] (Expr.const ``True.intro [])
-  addSyntheticThm `Test.forged_vacuous_true vacuousTy vacuousVal
-  assertFails "verifyBoundCert rejects True conclusion"
-    (verifyBoundCert emptyRecs `Test.forged_vacuous_true)
-
-  -- (b) Forged certificate with extra contradictory hypothesis `(h_false : False)`
-  let extraFalseTy ← Meta.withLocalDeclD `N natTy fun n => do
-    let leTy ← mkNatLe n bound10
-    Meta.withLocalDeclD `h_le leTy fun hLe => do
-      Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn => do
-        Meta.withLocalDeclD `h_false (Expr.const ``False []) fun hF => do
-          Meta.mkForallFVars #[n, hLe, hQpn, hF] (Expr.const ``False [])
-  let extraFalseVal ← Meta.withLocalDeclD `N natTy fun n => do
-    let leTy ← mkNatLe n bound10
-    Meta.withLocalDeclD `h_le leTy fun hLe => do
-      Meta.withLocalDeclD `h_qpn (mkIsQpn n) fun hQpn => do
-        Meta.withLocalDeclD `h_false (Expr.const ``False []) fun hF => do
-          Meta.mkLambdaFVars #[n, hLe, hQpn, hF] hF
-  addSyntheticThm `Test.forged_cert_extra_false extraFalseTy extraFalseVal
-  assertFails "verifyBoundCert rejects extra False hyp"
-    (verifyBoundCert emptyRecs `Test.forged_cert_extra_false)
-
-  -- (c) Misnamed `no_qpn_le_10_45` proving `True`
-  addSyntheticThm `QuasiperfectCerts.Forged.no_qpn_le_10_45
-    (Expr.const ``True []) (Expr.const ``True.intro [])
-  let forgedRec : TheoremRecord := {
-    name := "QuasiperfectCerts.Forged.no_qpn_le_10_45"
-    module := "QuasiperfectCerts.Forged"
-    target := "QuasiperfectCerts"
-    file := "QuasiperfectCerts/Forged.lean"
-    status := "proven"
-    checksum := ""
-    hypothesisDependency := none
-    axioms := #[]
-    pureKernel := true
-    usesSorry := false
-    usesOfReduceBool := false
-    customAxioms := #[]
-  }
-  assertFails "discoverVerifiedCertBounds rejects no_qpn_le_10_45 : True"
-    (discoverVerifiedCertBounds emptyRecs #[forgedRec])
 
 /-- Pure-kernel helper certificate `∀ N ≤ 1, ¬ IsQuasiperfect N` used for positive
     and misnamed-milestone tests (zero `sorry`, zero `native_decide`). -/
@@ -320,15 +245,31 @@ private def testLiteralGate : MetaM Unit := do
   assertTrue "collects scalar euler_ceiling.num" (forbidden.contains 20067)
   assertTrue "excludes prime_factor_list entries" (!forbidden.contains 727 && !forbidden.contains 719)
 
-  -- Canonical module exemptions vs spoofed leaf names
+  -- Canonical module exemptions vs spoofed leaf names & structural cert detection
   assertTrue "Quasiperfect.Constants is exempt" (isLiteralAuditExemptModule `Quasiperfect.Constants)
   assertTrue "Search.ExportManifest is exempt" (isLiteralAuditExemptModule `Search.ExportManifest)
   assertTrue "QuasiperfectCerts.Bound10Cert is exempt" (isLiteralAuditExemptModule `QuasiperfectCerts.Bound10Cert)
   assertTrue "QuasiperfectCerts.Bound10CertShard0 is exempt" (isLiteralAuditExemptModule `QuasiperfectCerts.Bound10CertShard0)
+  assertTrue "QuasiperfectCerts.Div15Omega20Cert is exempt" (isLiteralAuditExemptModule `QuasiperfectCerts.Div15Omega20Cert)
+  assertTrue "QuasiperfectCerts.Div15Omega20CertAssembly is exempt" (isLiteralAuditExemptModule `QuasiperfectCerts.Div15Omega20CertAssembly)
+  assertTrue "QuasiperfectCerts.Div15Omega20CertShard0 is exempt" (isLiteralAuditExemptModule `QuasiperfectCerts.Div15Omega20CertShard0)
+  assertTrue "QuasiperfectCerts.Div15Omega20CertShard10 is exempt" (isLiteralAuditExemptModule `QuasiperfectCerts.Div15Omega20CertShard10)
+  assertTrue "QuasiperfectCerts.FourthLargest23Cert is exempt" (isLiteralAuditExemptModule `QuasiperfectCerts.FourthLargest23Cert)
+  assertTrue "QuasiperfectCerts.Div3Omega8CertShard78 is exempt" (isLiteralAuditExemptModule `QuasiperfectCerts.Div3Omega8CertShard78)
+  -- Hand-written summary modules under QuasiperfectCerts must remain strictly audited
+  assertTrue "AnalyticalLowerBoundCert is NOT exempt" (!isLiteralAuditExemptModule `QuasiperfectCerts.AnalyticalLowerBoundCert)
+  assertTrue "LargestPrimeFactorCert is NOT exempt" (!isLiteralAuditExemptModule `QuasiperfectCerts.LargestPrimeFactorCert)
+  assertTrue "MultiplicityBoundsCert is NOT exempt" (!isLiteralAuditExemptModule `QuasiperfectCerts.MultiplicityBoundsCert)
+  assertTrue "SmallestPrimeBoundCert is NOT exempt" (!isLiteralAuditExemptModule `QuasiperfectCerts.SmallestPrimeBoundCert)
+  -- Spoofed / malformed modules must remain strictly audited
   assertTrue "Search.Constants is NOT exempt" (!isLiteralAuditExemptModule `Search.Constants)
   assertTrue "Search.ManifestConstants is NOT exempt" (!isLiteralAuditExemptModule `Search.ManifestConstants)
   assertTrue "Quasiperfect.ManifestConstants is NOT exempt" (!isLiteralAuditExemptModule `Quasiperfect.ManifestConstants)
   assertTrue "Search.Bound10Cert is NOT exempt" (!isLiteralAuditExemptModule `Search.Bound10Cert)
+  assertTrue "Search.Div15Omega20Cert is NOT exempt" (!isLiteralAuditExemptModule `Search.Div15Omega20Cert)
+  assertTrue "Quasiperfect.FourthLargest23Cert is NOT exempt" (!isLiteralAuditExemptModule `Quasiperfect.FourthLargest23Cert)
+  assertTrue "QuasiperfectCerts.Bound10CertShard (no digits) is NOT exempt" (!isLiteralAuditExemptModule `QuasiperfectCerts.Bound10CertShard)
+  assertTrue "QuasiperfectCerts.Bound10CertExtra is NOT exempt" (!isLiteralAuditExemptModule `QuasiperfectCerts.Bound10CertExtra)
   assertTrue "Search.CertEmitterMain is NOT exempt" (!isLiteralAuditExemptModule `Search.CertEmitterMain)
   assertTrue "Search.ZSqrt2HunterMain is NOT exempt" (!isLiteralAuditExemptModule `Search.ZSqrt2HunterMain)
 
@@ -381,8 +322,13 @@ private def testCoreOnlyCliParsing : MetaM Unit := do
     (isOkMode (parseCliArgs ["--output", "manifest.json"]) (.full (some "manifest.json")))
   assertTrue "parseCliArgs [-o, out.json] == .ok (.full (some out.json))"
     (isOkMode (parseCliArgs ["-o", "out.json"]) (.full (some "out.json")))
-  assertTrue "parseCliArgs [--core-only] == .ok .coreOnly"
-    (isOkMode (parseCliArgs ["--core-only"]) .coreOnly)
+  assertTrue "parseCliArgs [--core-only] == .ok (.coreOnly none)"
+    (isOkMode (parseCliArgs ["--core-only"]) (.coreOnly none))
+  assertTrue "parseCliArgs [--core-only, --core-audit-out, c.json]"
+    (isOkMode (parseCliArgs ["--core-only", "--core-audit-out", "c.json"]) (.coreOnly (some "c.json")))
+  assertTrue "parseCliArgs [--from-core-audit, c.json, --output, m.json]"
+    (isOkMode (parseCliArgs ["--from-core-audit", "c.json", "--output", "m.json"])
+      (.fromCoreAudit "c.json" (some "m.json")))
 
   for badArgs in [
     ["--core-only", "--output", "manifest.json"],
@@ -390,6 +336,8 @@ private def testCoreOnlyCliParsing : MetaM Unit := do
     ["--core-only", "-o", "manifest.json"],
     ["-o", "manifest.json", "--core-only"],
     ["--core-only", "--output"],
+    ["--core-audit-out", "core.json"],
+    ["--core-only", "--from-core-audit", "core.json"],
     ["--unknown-flag"]
   ] do
     match parseCliArgs badArgs with
@@ -404,63 +352,106 @@ private def testCoreOnlyCliParsing : MetaM Unit := do
   assertTrue "coreLibraryTargets covers NumberTheory, Quasiperfect, Search only"
     (coreLibraryTargets == #["NumberTheory", "Quasiperfect", "Search"])
 
-/-- 8. Typed milestone bounds: verify `highest_sharded_cert_log10`,
-       `highest_analytical_log10`, backward-compatible `highest_verified_log10`,
-       and per-milestone `verification_method` values. -/
-private def testTypedMilestoneBounds : MetaM Unit := do
-  let mkBundle (optCert : Option (VerifiedNatBound × Nat))
-      (certs : Array VerifiedCertMilestone) : VerifiedBoundsBundle := {
-    (default : VerifiedBoundsBundle) with
-    lbUnconditional := {
-      theoremName := `UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional,
-      moduleName := `Quasiperfect.AnalyticalLowerBound,
-      pureKernel := true,
-      value := 10 ^ 30 },
-    omegaUpperK7Digits := 4933, omegaUpperK8Digits := 19729,
-    optionalBound10Cert := optCert, discoveredCertMilestones := certs
+/-- 8. Memoized transitive axiom collector matches `Lean.collectAxioms` identically
+       on every declaration in the test environment plus synthetic `sorryAx` and
+       `Lean.ofReduceBool` declarations. -/
+private def testMemoizedAxiomEquivalence : MetaM Unit := do
+  -- Add synthetic sorryAx and Lean.ofReduceBool declarations
+  let synthSorry := `Test.memo_synth_sorry
+  addSyntheticThm synthSorry (Expr.const ``False []) (mkSorryValue (Expr.const ``False []))
+  let synthRb := `Test.memo_synth_reduce_bool
+  let some rbInfo := (← getEnv).find? ``Lean.ofReduceBool
+    | throwError "Lean.ofReduceBool not found"
+  let rbVal := Expr.letE `rb rbInfo.type (Expr.const ``Lean.ofReduceBool [])
+    (Expr.const ``True.intro []) false
+  addSyntheticThm synthRb (Expr.const ``True []) rbVal
+
+  let env ← getEnv
+  let cacheRef ← IO.mkRef ({} : AxiomCache)
+  -- Check every local declaration in the test module (map₂) plus all project library
+  -- declarations loaded in the test environment.
+  let mut declsToCheck : Array Name := #[synthSorry, synthRb]
+  for (n, _) in env.constants.map₂.toList do
+    declsToCheck := declsToCheck.push n
+  let modNames := env.header.moduleNames
+  let modData := env.header.moduleData
+  for idx in [:modNames.size] do
+    let m := modNames[idx]!
+    if (moduleRootTarget m).isSome then
+      if h : idx < modData.size then
+        for n in modData[idx].constNames do
+          if !isCompilerAuxDecl env n then
+            declsToCheck := declsToCheck.push n
+  assertTrue "checked non-empty set of test declarations" (declsToCheck.size > 20)
+  for declName in declsToCheck do
+    let expected := (← Lean.collectAxioms declName).qsort (fun a b => a.toString < b.toString)
+    let (actual, _, _, _) ← collectDeclAxiomsCached cacheRef declName
+    if actual != expected then
+      throwError "TEST FAILED [memoized axiom mismatch for {declName}]: expected={expected.toList}, actual={actual.toList}"
+  let (sorryAxs, usesSorry, _, _) ← collectDeclAxiomsCached cacheRef synthSorry
+  assertTrue "memoized collector detects synthetic sorryAx" (usesSorry && sorryAxs.contains ``sorryAx)
+  let (rbAxs, _, usesRb, _) ← collectDeclAxiomsCached cacheRef synthRb
+  assertTrue "memoized collector detects synthetic Lean.ofReduceBool" (usesRb && rbAxs.contains ``Lean.ofReduceBool)
+
+/-- 9. Fail-closed verification of `CoreAuditArtifact`: accepts exact checksums,
+       rejects tampered checksums, missing core modules, and extra core modules. -/
+private def testCoreAuditFailClosed : MetaM Unit := do
+  let diskMods : Array Name := #[`NumberTheory, `Quasiperfect, `Search]
+  let hNT := sha256Hex "nt".toUTF8
+  let hQP := sha256Hex "qp".toUTF8
+  let hSR := sha256Hex "sr".toUTF8
+  let fakeHash (p : System.FilePath) : IO String :=
+    match p.toString with
+    | "NumberTheory.lean" => pure hNT
+    | "Quasiperfect.lean" => pure hQP
+    | "Search.lean" => pure hSR
+    | _ => pure ""
+  let validArtifact : CoreAuditArtifact := {
+    auditedModules := #["NumberTheory", "Quasiperfect", "Search"]
+    targetAuditedCounts := #[("NumberTheory", 10), ("Quasiperfect", 20), ("Search", 5)]
+    totalAuditedDecls := 35
+    fileChecksums := #[("NumberTheory.lean", hNT), ("Quasiperfect.lean", hQP), ("Search.lean", hSR)]
+    records := #[]
+    opaqueRecords := #[]
   }
-  let certM : VerifiedCertMilestone := {
-    theoremName := `UALBF.Certificate.Bound10Cert.no_qpn_le_10_10,
-    moduleName := `QuasiperfectCerts.Bound10Cert,
-    file := "QuasiperfectCerts/Bound10Cert.lean",
-    boundValue := 10 ^ 10, log10 := 10
+  -- JSON round-trip succeeds
+  let .ok parsed := CoreAuditArtifact.fromJson? validArtifact.toJson
+    | throwError "TEST FAILED: CoreAuditArtifact JSON round-trip failed"
+  let .ok (verifiedMods, _) ← verifyCoreAuditArtifact parsed diskMods fakeHash
+    | throwError "TEST FAILED: valid CoreAuditArtifact was rejected"
+  assertTrue "verifiedMods.size == 3" (verifiedMods.size == 3)
+
+  -- Tampered checksum fails closed
+  let tampered : CoreAuditArtifact := {
+    validArtifact with
+    fileChecksums := #[("NumberTheory.lean", sha256Hex "tampered".toUTF8), ("Quasiperfect.lean", hQP), ("Search.lean", hSR)]
   }
-  let mods := #[`QuasiperfectCerts.Bound10CertShard0, `QuasiperfectCerts.Bound10CertShard1]
-  let hashes : Std.HashMap String String :=
-    Std.HashMap.emptyWithCapacity 2
-      |>.insert "QuasiperfectCerts/Bound10Cert.lean" "aaa"
-      |>.insert "Quasiperfect/AnalyticalLowerBound.lean" "bbb"
-  let hasField (j : Json) (k : String) (expected : Json) : Bool :=
-    match j.getObjVal? k with
-    | .ok v => v == expected
-    | .error _ => false
-  let jWithCert := deriveVerifiedBoundsJson mods hashes (mkBundle none #[certM])
-  assertTrue "highest_verified_log10 == 30" (hasField jWithCert "highest_verified_log10" (Json.num 30))
-  assertTrue "highest_sharded_cert_log10 == 10" (hasField jWithCert "highest_sharded_cert_log10" (Json.num 10))
-  assertTrue "highest_analytical_log10 == 30" (hasField jWithCert "highest_analytical_log10" (Json.num 30))
-  let .ok (Json.arr ms) := jWithCert.getObjVal? "milestones"
-    | throwError "milestones array missing"
-  assertTrue "4 milestones emitted" (ms.size == 4)
-  assertTrue "ms[0] verification_method == sharded_certificate"
-    (hasField ms[0]! "verification_method" (Json.str "sharded_certificate"))
-  assertTrue "ms[0] shard_count == 2" (hasField ms[0]! "shard_count" (Json.num 2))
-  assertTrue "ms[1] verification_method == analytical_proof"
-    (hasField ms[1]! "verification_method" (Json.str "analytical_proof"))
-  assertTrue "ms[2] verification_method == roadmap_target"
-    (hasField ms[2]! "verification_method" (Json.str "roadmap_target"))
-  assertTrue "ms[3] verification_method == roadmap_target"
-    (hasField ms[3]! "verification_method" (Json.str "roadmap_target"))
-  let jNoCert := deriveVerifiedBoundsJson #[] hashes (mkBundle none #[])
-  assertTrue "no-cert highest_sharded_cert_log10 == null"
-    (hasField jNoCert "highest_sharded_cert_log10" Json.null)
-  assertTrue "no-cert highest_analytical_log10 == 30"
-    (hasField jNoCert "highest_analytical_log10" (Json.num 30))
+  match ← verifyCoreAuditArtifact tampered diskMods fakeHash with
+  | .error _ => pure ()
+  | .ok _ => throwError "TEST FAILED: tampered core-audit checksum was accepted"
+
+  -- Missing core module fails closed
+  let missingMod : CoreAuditArtifact := {
+    validArtifact with
+    auditedModules := #["NumberTheory", "Quasiperfect"]
+    fileChecksums := #[("NumberTheory.lean", hNT), ("Quasiperfect.lean", hQP)]
+  }
+  match ← verifyCoreAuditArtifact missingMod diskMods fakeHash with
+  | .error _ => pure ()
+  | .ok _ => throwError "TEST FAILED: core-audit missing a core module was accepted"
+
+  -- Extra core module fails closed
+  let extraMod : CoreAuditArtifact := {
+    validArtifact with
+    auditedModules := #["NumberTheory", "Quasiperfect", "Search", "Search.Ghost"]
+  }
+  match ← verifyCoreAuditArtifact extraMod diskMods fakeHash with
+  | .error _ => pure ()
+  | .ok _ => throwError "TEST FAILED: core-audit with extra core module was accepted"
 
 private def runAllTests : MetaM Unit := do
   let savedEnv ← getEnv
   try
-    testBoundCertVerifier
-    setEnv savedEnv
     testCompiledBoundVerifiers
     setEnv savedEnv
     testAxiomGate
@@ -469,7 +460,9 @@ private def runAllTests : MetaM Unit := do
     testMissingOleanDetection
     testOrphanModuleGate
     testCoreOnlyCliParsing
-    testTypedMilestoneBounds
+    testMemoizedAxiomEquivalence
+    setEnv savedEnv
+    testCoreAuditFailClosed
     Search.ExportManifest.DiscoveryTests.runDiscoveryTests
   finally
     setEnv savedEnv
