@@ -3,6 +3,7 @@ import Quasiperfect.Obstruction
 import Quasiperfect.Valuation
 import Quasiperfect.SieveSoundness
 import NumberTheory.Cyclotomic
+import NumberTheory.ReflectivePrimitivesSoundness
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Tactic
@@ -284,6 +285,38 @@ lemma qpn_deficient_contra {N : ℕ} (h_qpn : IsQuasiperfect N)
       _ = 2 * N * (uDen * qDen) := by ring
   have hpos : 0 < uDen * qDen := Nat.mul_pos huDen hqDen
   have : 2 * N + 1 ≤ 2 * N := Nat.le_of_mul_le_mul_right h3 hpos
+  omega
+
+/-- Cattaneo obstruction for `p = 17`: since `σ(17^4) = 88,741` is prime with
+    `88,741 ≡ 5 (mod 8)` and `σ(17^6) = 25,646,167` is prime with `25,646,167 ≡ 7 (mod 8)`,
+    neither `17^4 ‖ N` nor `17^6 ‖ N` can occur; hence `17 ∣ N` with `v_17(N) ≠ 2` forces
+    `v_17(N) ≥ 8`. -/
+@[ualbf_core_theorem]
+theorem val_17_ge_8_of_gt_2 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h17 : 17 ∈ N.primeFactors) (hne2 : N.factorization 17 ≠ 2) :
+    8 ≤ N.factorization 17 := by
+  have hge2 := qpn_factorization_ge_two h_qpn h17
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn 17
+  have hne4 : N.factorization 17 ≠ 4 :=
+    qpn_exp_ne_of_cattaneo h_qpn h17 (by decide)
+      (NumberTheory.ReflectivePrimitives.prime_of_isPrimeBool (q := 88741) rfl)
+      (by decide) (Or.inl (by decide))
+      (by rw [sigma_pp_eq_geom (by decide)]; decide)
+  have hprime6 : Nat.Prime 25646167 := by
+    have hnd : NumberTheory.ReflectivePrimitives.noDivRange 25646167 13 2 = true := rfl
+    rw [Nat.prime_def_lt']
+    refine ⟨by omega, fun m hm2 hmlt hdvd => ?_⟩
+    rcases hdvd with ⟨r, hr⟩
+    by_cases hle : m ≤ r
+    · exact NumberTheory.ReflectivePrimitives.noDivRange_sound hnd hm2 (by nlinarith)
+        (by nlinarith) (Nat.mod_eq_zero_of_dvd ⟨r, hr⟩)
+    · have hr2 : 2 ≤ r := by nlinarith
+      exact NumberTheory.ReflectivePrimitives.noDivRange_sound hnd hr2 (by nlinarith)
+        (by nlinarith) (Nat.mod_eq_zero_of_dvd ⟨m, by linarith⟩)
+  have hne6 : N.factorization 17 ≠ 6 :=
+    qpn_exp_ne_of_cattaneo h_qpn h17 (by decide) hprime6
+      (by decide) (Or.inr (by decide))
+      (by rw [sigma_pp_eq_geom (by decide)]; decide)
   omega
 
 end UALBF.QPN.HagisCohen

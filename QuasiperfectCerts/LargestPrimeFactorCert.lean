@@ -7,6 +7,7 @@ import QuasiperfectCerts.SecondLargest53CertAssembly
 import QuasiperfectCerts.SecondLargest67CertAssembly
 import QuasiperfectCerts.SigmaSmoothness281Cert
 import QuasiperfectCerts.Smoothness101CertAssembly
+import QuasiperfectCerts.Smoothness103CertAssembly
 import QuasiperfectCerts.Smoothness97CertAssembly
 import QuasiperfectCerts.ThirdLargest29Cert
 import QuasiperfectCerts.ThirdLargest31Cert
@@ -371,6 +372,37 @@ theorem exists_prime_dvd_ge_101 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   obtain ⟨p, hp_mem, hp_eq⟩ :=
     exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 101) h101)
   exact ⟨p, Nat.prime_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hp_mem, hp_eq.symm ▸ h101⟩
+
+/-- Unconditional lower bound `103 ≤ P^+(N)` for every quasiperfect number `N`,
+    proved purely by Lean 4 kernel reduction (`rfl`) via the incremental fixed-max-prime
+    verifier with the three-way `p = 17` split (`17^2 || N`, `17^8 | N`, `17 ∤ N`)
+    refuting `P^+(N) = 101` given `P^+(N) ≥ 101` and `P_2^+(N) ≥ 67` over 118
+    prefix-sharded certificates (2,162 leaves, zero custom axioms, zero `sorry`,
+    zero `native_decide`). -/
+@[ualbf_core_theorem]
+theorem largestPrimeFactor_ge_103 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    103 ≤ largestPrimeFactor N :=
+  verifyFixedMaxPrimeSharded_sound 101 103 67
+    Smoothness103Cert.smoothness103Primes 13 7
+    Smoothness103Cert.smoothness103Specs
+    Smoothness103Cert.smoothness103ShardCerts
+    (by decide : 1 ≤ 67)
+    Smoothness103Cert.smoothness103Pool_ok
+    Smoothness103Cert.smoothness103Gap_ok
+    Smoothness103Cert.smoothness103Skel_ok
+    Smoothness103Cert.smoothness103Shards_ok
+    (fun _ hq h3 h5 => UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_not_div_5_omega_ge_8 hq h3 h5)
+    N h_qpn (largestPrimeFactor_ge_101 h_qpn) (secondLargestPrimeFactor_ge_67 h_qpn)
+
+/-- Unconditional existential prime witness for `P^+(N) ≥ 103`:
+    every quasiperfect number `N` has a prime factor `p ∣ N` with `103 ≤ p`. -/
+@[ualbf_core_theorem]
+theorem exists_prime_dvd_ge_103 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ p : ℕ, p.Prime ∧ p ∣ N ∧ 103 ≤ p := by
+  have h103 : 103 ≤ largestPrimeFactor N := largestPrimeFactor_ge_103 h_qpn
+  obtain ⟨p, hp_mem, hp_eq⟩ :=
+    exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 103) h103)
+  exact ⟨p, Nat.prime_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hp_mem, hp_eq.symm ▸ h103⟩
 
 /-- Unconditional existential witness of two distinct prime factors `p < q` dividing `N`
     with `67 ≤ p` and `101 ≤ q`. -/

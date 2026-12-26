@@ -69,12 +69,13 @@ def fixedMaxPrimeInitLDen (has3 : Bool) (pTarget : Nat) : Nat :=
     4. Early lower-bound overflow (`2 * lDen + 1 < lNum`),
     5. Leaf `p2Min` enforcement (at least one chosen prime `< pTarget` satisfies `p ≥ p2Min`),
     dispatching surviving leaves to `checkSubsetStraddle` via `leafKey` lookup in `certs`. -/
-def checkFixedMaxPrimeDFS (pTarget p2Min : Nat) (certs : BTree SubsetStraddleCert) (fuel : Nat) :
+def checkFixedMaxPrimeDFS (pTarget p2Min : Nat) (certs : BTree SubsetStraddleCert) (fuel : Nat)
+    (split17 : Bool := false) :
     List Nat → Nat → Nat → Nat → List Nat →
-    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool →
+    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool →
     Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Bool
   | rest, sufNum, sufDen, remLen, chosen,
-    has3, has5, has7, has11, has19, hasP2, v3Fixed4, v7Fixed2,
+    has3, has5, has7, has11, has19, hasP2, v3Fixed4, v7Fixed2, v17Fixed2,
     count, eNum, eDen, uNum, uDen, lNum, lDen, mask, bit =>
     let no3 := !has3 && match rest with | [] => true | p :: _ => Nat.blt 3 p
     let no5 := !has5 && match rest with | [] => true | p :: _ => Nat.blt 5 p
@@ -104,9 +105,10 @@ def checkFixedMaxPrimeDFS (pTarget p2Min : Nat) (certs : BTree SubsetStraddleCer
               | [] =>
                 -- 5. Enforce P_2^+(N) >= p2Min at leaf
                 cond (!hasP2) true
-                  (match lookupBTree (leafKey mask v3Fixed4 v7Fixed2) certs with
+                  (match lookupBTree (leafKey mask v3Fixed4 v7Fixed2 split17 v17Fixed2) certs with
                    | none => false
-                   | some sc => checkSubsetStraddle has3 v3Fixed4 v7Fixed2 chosen fuel sc)
+                   | some sc =>
+                     checkSubsetStraddle has3 v3Fixed4 v7Fixed2 chosen fuel sc split17 v17Fixed2)
               | p :: ps =>
                 let pm1 := Nat.sub p 1
                 let nextSufNum := Nat.div sufNum p
@@ -121,66 +123,97 @@ def checkFixedMaxPrimeDFS (pTarget p2Min : Nat) (certs : BTree SubsetStraddleCer
                 cond (Nat.beq p 3)
                   (let lN3 := fixedMaxPrimeInitLNum true pTarget
                    let lD3 := fixedMaxPrimeInitLDen true pTarget
-                   checkFixedMaxPrimeDFS pTarget p2Min certs fuel ps nextSufNum nextSufDen nextRemLen
-                     (3 :: chosen) true has5 has7 has11 has19 nextHasP2 true false
+                   checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                     ps nextSufNum nextSufDen nextRemLen
+                     (3 :: chosen) true has5 has7 has11 has19 nextHasP2 true false false
                      nextCount nextENum nextEDen
                      (Nat.mul uNum SIGMA_3_4) (Nat.mul uDen POW_3_4)
                      (Nat.mul lN3 SIGMA_3_4) (Nat.mul lD3 POW_3_4)
                      nextMask nextBit &&
-                   checkFixedMaxPrimeDFS pTarget p2Min certs fuel ps nextSufNum nextSufDen nextRemLen
-                     (3 :: chosen) true has5 has7 has11 has19 nextHasP2 false false
+                   checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                     ps nextSufNum nextSufDen nextRemLen
+                     (3 :: chosen) true has5 has7 has11 has19 nextHasP2 false false false
                      nextCount nextENum nextEDen
                      (Nat.mul uNum 3) (Nat.mul uDen 2)
                      (Nat.mul lN3 SIGMA_3_12) (Nat.mul lD3 POW_3_12)
                      nextMask nextBit &&
-                   checkFixedMaxPrimeDFS pTarget p2Min certs fuel ps nextSufNum nextSufDen nextRemLen
-                     chosen false has5 has7 has11 has19 hasP2 false false
+                   checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                     ps nextSufNum nextSufDen nextRemLen
+                     chosen false has5 has7 has11 has19 hasP2 false false false
                      count eNum eDen uNum uDen lNum lDen mask nextBit)
                   (cond (Nat.beq p 7 && !has3)
-                    (checkFixedMaxPrimeDFS pTarget p2Min certs fuel ps nextSufNum nextSufDen nextRemLen
-                       (7 :: chosen) false has5 true has11 has19 nextHasP2 v3Fixed4 true
+                    (checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                       ps nextSufNum nextSufDen nextRemLen
+                       (7 :: chosen) false has5 true has11 has19 nextHasP2 v3Fixed4 true false
                        nextCount nextENum nextEDen
                        (Nat.mul uNum SIGMA_7_2) (Nat.mul uDen POW_7_2)
                        (Nat.mul lNum SIGMA_7_2) (Nat.mul lDen POW_7_2)
                        nextMask nextBit &&
-                     checkFixedMaxPrimeDFS pTarget p2Min certs fuel ps nextSufNum nextSufDen nextRemLen
-                       (7 :: chosen) false has5 true has11 has19 nextHasP2 v3Fixed4 false
+                     checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                       ps nextSufNum nextSufDen nextRemLen
+                       (7 :: chosen) false has5 true has11 has19 nextHasP2 v3Fixed4 false false
                        nextCount nextENum nextEDen
                        (Nat.mul uNum 7) (Nat.mul uDen 6)
                        (Nat.mul lNum SIGMA_7_4) (Nat.mul lDen POW_7_4)
                        nextMask nextBit &&
-                     checkFixedMaxPrimeDFS pTarget p2Min certs fuel ps nextSufNum nextSufDen nextRemLen
-                       chosen false has5 false has11 has19 hasP2 v3Fixed4 false
+                     checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                       ps nextSufNum nextSufDen nextRemLen
+                       chosen false has5 false has11 has19 hasP2 v3Fixed4 false false
                        count eNum eDen uNum uDen lNum lDen mask nextBit)
-                    (let forbidden := (Nat.beq p 11 && v3Fixed4) || (Nat.beq p 19 && v7Fixed2)
-                     let incOk :=
-                       cond forbidden true
-                         (let e0 := minExpFor has3 p
-                          let powP := Nat.pow p e0
-                          let sigP := Nat.div (Nat.sub (Nat.mul powP p) 1) pm1
-                          checkFixedMaxPrimeDFS pTarget p2Min certs fuel ps nextSufNum nextSufDen nextRemLen
-                            (p :: chosen) has3 (has5 || Nat.beq p 5) (has7 || Nat.beq p 7)
-                            (has11 || Nat.beq p 11) (has19 || Nat.beq p 19) nextHasP2
-                            v3Fixed4 v7Fixed2
-                            nextCount nextENum nextEDen
-                            (Nat.mul uNum p) (Nat.mul uDen pm1)
-                            (Nat.mul lNum sigP) (Nat.mul lDen powP)
-                            nextMask nextBit)
-                     incOk &&
-                     checkFixedMaxPrimeDFS pTarget p2Min certs fuel ps nextSufNum nextSufDen nextRemLen
-                       chosen has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2
-                       count eNum eDen uNum uDen lNum lDen mask nextBit))))))
+                    (cond (Nat.beq p 17 && split17)
+                      (checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                         ps nextSufNum nextSufDen nextRemLen
+                         (17 :: chosen) has3 has5 has7 has11 has19 nextHasP2
+                         v3Fixed4 v7Fixed2 true
+                         nextCount nextENum nextEDen
+                         (Nat.mul uNum SIGMA_17_2) (Nat.mul uDen POW_17_2)
+                         (Nat.mul lNum SIGMA_17_2) (Nat.mul lDen POW_17_2)
+                         nextMask nextBit &&
+                       checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                         ps nextSufNum nextSufDen nextRemLen
+                         (17 :: chosen) has3 has5 has7 has11 has19 nextHasP2
+                         v3Fixed4 v7Fixed2 false
+                         nextCount nextENum nextEDen
+                         (Nat.mul uNum 17) (Nat.mul uDen 16)
+                         (Nat.mul lNum SIGMA_17_8) (Nat.mul lDen POW_17_8)
+                         nextMask nextBit &&
+                       checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                         ps nextSufNum nextSufDen nextRemLen
+                         chosen has3 has5 has7 has11 has19 hasP2
+                         v3Fixed4 v7Fixed2 false
+                         count eNum eDen uNum uDen lNum lDen mask nextBit)
+                      (let forbidden := (Nat.beq p 11 && v3Fixed4) || (Nat.beq p 19 && v7Fixed2)
+                       let incOk :=
+                         cond forbidden true
+                           (let e0 := minExpFor has3 p
+                            let powP := Nat.pow p e0
+                            let sigP := Nat.div (Nat.sub (Nat.mul powP p) 1) pm1
+                            checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                              ps nextSufNum nextSufDen nextRemLen
+                              (p :: chosen) has3 (has5 || Nat.beq p 5) (has7 || Nat.beq p 7)
+                              (has11 || Nat.beq p 11) (has19 || Nat.beq p 19) nextHasP2
+                              v3Fixed4 v7Fixed2 v17Fixed2
+                              nextCount nextENum nextEDen
+                              (Nat.mul uNum p) (Nat.mul uDen pm1)
+                              (Nat.mul lNum sigP) (Nat.mul lDen powP)
+                              nextMask nextBit)
+                       incOk &&
+                       checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                         ps nextSufNum nextSufDen nextRemLen
+                         chosen has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
+                         count eNum eDen uNum uDen lNum lDen mask nextBit)))))))
 
 /-! ### Part 3: Prefix-Sharded Fixed-Max-Prime Skeleton & Shard Verifiers -/
 
 /-- Walks the fixed-max-prime prefix DFS down to `splitDepth`, checking that every unpruned
     branch at depth 0 matches a declared `SmoothnessShardSpec` in `specs`. -/
-def checkFixedMaxPrimeSkeletonAux (pTarget p2Min : Nat) (specs : List SmoothnessShardSpec) :
+def checkFixedMaxPrimeSkeletonAux (pTarget p2Min : Nat) (specs : List SmoothnessShardSpec)
+    (split17 : Bool := false) :
     Nat → List Nat → Nat → Nat → Nat → List Nat →
-    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool →
+    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool →
     Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Bool
   | depth, rest, sufNum, sufDen, remLen, chosen,
-    has3, has5, has7, has11, has19, hasP2, v3Fixed4, v7Fixed2,
+    has3, has5, has7, has11, has19, hasP2, v3Fixed4, v7Fixed2, v17Fixed2,
     count, eNum, eDen, uNum, uDen, lNum, lDen, mask, bit =>
     let no3 := !has3 && match rest with | [] => true | p :: _ => Nat.blt 3 p
     let no5 := !has5 && match rest with | [] => true | p :: _ => Nat.blt 5 p
@@ -207,6 +240,7 @@ def checkFixedMaxPrimeSkeletonAux (pTarget p2Min : Nat) (specs : List Smoothness
                 memShardSpec
                   { restPrimes := rest, chosen := chosen,
                     has3 := has3, has5 := has5, v3Fixed4 := v3Fixed4, v7Fixed2 := v7Fixed2,
+                    v17Fixed2 := v17Fixed2,
                     count := count, eNum := eNum, eDen := eDen, uNum := uNum, uDen := uDen,
                     lNum := lNum, lDen := lDen, mask := mask, bit := bit }
                   specs
@@ -227,78 +261,108 @@ def checkFixedMaxPrimeSkeletonAux (pTarget p2Min : Nat) (specs : List Smoothness
                   cond (Nat.beq p 3)
                     (let lN3 := fixedMaxPrimeInitLNum true pTarget
                      let lD3 := fixedMaxPrimeInitLDen true pTarget
-                     checkFixedMaxPrimeSkeletonAux pTarget p2Min specs d ps nextSufNum nextSufDen nextRemLen
-                       (3 :: chosen) true has5 has7 has11 has19 nextHasP2 true false
+                     checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                       ps nextSufNum nextSufDen nextRemLen
+                       (3 :: chosen) true has5 has7 has11 has19 nextHasP2 true false false
                        nextCount nextENum nextEDen
                        (Nat.mul uNum SIGMA_3_4) (Nat.mul uDen POW_3_4)
                        (Nat.mul lN3 SIGMA_3_4) (Nat.mul lD3 POW_3_4)
                        nextMask nextBit &&
-                     checkFixedMaxPrimeSkeletonAux pTarget p2Min specs d ps nextSufNum nextSufDen nextRemLen
-                       (3 :: chosen) true has5 has7 has11 has19 nextHasP2 false false
+                     checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                       ps nextSufNum nextSufDen nextRemLen
+                       (3 :: chosen) true has5 has7 has11 has19 nextHasP2 false false false
                        nextCount nextENum nextEDen
                        (Nat.mul uNum 3) (Nat.mul uDen 2)
                        (Nat.mul lN3 SIGMA_3_12) (Nat.mul lD3 POW_3_12)
                        nextMask nextBit &&
-                     checkFixedMaxPrimeSkeletonAux pTarget p2Min specs d ps nextSufNum nextSufDen nextRemLen
-                       chosen false has5 has7 has11 has19 hasP2 false false
+                     checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                       ps nextSufNum nextSufDen nextRemLen
+                       chosen false has5 has7 has11 has19 hasP2 false false false
                        count eNum eDen uNum uDen lNum lDen mask nextBit)
                     (cond (Nat.beq p 7 && !has3)
-                      (checkFixedMaxPrimeSkeletonAux pTarget p2Min specs d ps nextSufNum nextSufDen nextRemLen
-                         (7 :: chosen) false has5 true has11 has19 nextHasP2 v3Fixed4 true
+                      (checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                         ps nextSufNum nextSufDen nextRemLen
+                         (7 :: chosen) false has5 true has11 has19 nextHasP2 v3Fixed4 true false
                          nextCount nextENum nextEDen
                          (Nat.mul uNum SIGMA_7_2) (Nat.mul uDen POW_7_2)
                          (Nat.mul lNum SIGMA_7_2) (Nat.mul lDen POW_7_2)
                          nextMask nextBit &&
-                       checkFixedMaxPrimeSkeletonAux pTarget p2Min specs d ps nextSufNum nextSufDen nextRemLen
-                         (7 :: chosen) false has5 true has11 has19 nextHasP2 v3Fixed4 false
+                       checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                         ps nextSufNum nextSufDen nextRemLen
+                         (7 :: chosen) false has5 true has11 has19 nextHasP2 v3Fixed4 false false
                          nextCount nextENum nextEDen
                          (Nat.mul uNum 7) (Nat.mul uDen 6)
                          (Nat.mul lNum SIGMA_7_4) (Nat.mul lDen POW_7_4)
                          nextMask nextBit &&
-                       checkFixedMaxPrimeSkeletonAux pTarget p2Min specs d ps nextSufNum nextSufDen nextRemLen
-                         chosen false has5 false has11 has19 hasP2 v3Fixed4 false
+                       checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                         ps nextSufNum nextSufDen nextRemLen
+                         chosen false has5 false has11 has19 hasP2 v3Fixed4 false false
                          count eNum eDen uNum uDen lNum lDen mask nextBit)
-                      (let forbidden := (Nat.beq p 11 && v3Fixed4) || (Nat.beq p 19 && v7Fixed2)
-                       let incOk :=
-                         cond forbidden true
-                           (let e0 := minExpFor has3 p
-                            let powP := Nat.pow p e0
-                            let sigP := Nat.div (Nat.sub (Nat.mul powP p) 1) pm1
-                            checkFixedMaxPrimeSkeletonAux pTarget p2Min specs d ps nextSufNum nextSufDen nextRemLen
-                              (p :: chosen) has3 (has5 || Nat.beq p 5) (has7 || Nat.beq p 7)
-                              (has11 || Nat.beq p 11) (has19 || Nat.beq p 19) nextHasP2
-                              v3Fixed4 v7Fixed2
-                              nextCount nextENum nextEDen
-                              (Nat.mul uNum p) (Nat.mul uDen pm1)
-                              (Nat.mul lNum sigP) (Nat.mul lDen powP)
-                              nextMask nextBit)
-                       incOk &&
-                       checkFixedMaxPrimeSkeletonAux pTarget p2Min specs d ps nextSufNum nextSufDen nextRemLen
-                         chosen has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2
-                         count eNum eDen uNum uDen lNum lDen mask nextBit))))))
+                      (cond (Nat.beq p 17 && split17)
+                        (checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                           ps nextSufNum nextSufDen nextRemLen
+                           (17 :: chosen) has3 has5 has7 has11 has19 nextHasP2
+                           v3Fixed4 v7Fixed2 true
+                           nextCount nextENum nextEDen
+                           (Nat.mul uNum SIGMA_17_2) (Nat.mul uDen POW_17_2)
+                           (Nat.mul lNum SIGMA_17_2) (Nat.mul lDen POW_17_2)
+                           nextMask nextBit &&
+                         checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                           ps nextSufNum nextSufDen nextRemLen
+                           (17 :: chosen) has3 has5 has7 has11 has19 nextHasP2
+                           v3Fixed4 v7Fixed2 false
+                           nextCount nextENum nextEDen
+                           (Nat.mul uNum 17) (Nat.mul uDen 16)
+                           (Nat.mul lNum SIGMA_17_8) (Nat.mul lDen POW_17_8)
+                           nextMask nextBit &&
+                         checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                           ps nextSufNum nextSufDen nextRemLen
+                           chosen has3 has5 has7 has11 has19 hasP2
+                           v3Fixed4 v7Fixed2 false
+                           count eNum eDen uNum uDen lNum lDen mask nextBit)
+                        (let forbidden := (Nat.beq p 11 && v3Fixed4) || (Nat.beq p 19 && v7Fixed2)
+                         let incOk :=
+                           cond forbidden true
+                             (let e0 := minExpFor has3 p
+                              let powP := Nat.pow p e0
+                              let sigP := Nat.div (Nat.sub (Nat.mul powP p) 1) pm1
+                              checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                                ps nextSufNum nextSufDen nextRemLen
+                                (p :: chosen) has3 (has5 || Nat.beq p 5) (has7 || Nat.beq p 7)
+                                (has11 || Nat.beq p 11) (has19 || Nat.beq p 19) nextHasP2
+                                v3Fixed4 v7Fixed2 v17Fixed2
+                                nextCount nextENum nextEDen
+                                (Nat.mul uNum p) (Nat.mul uDen pm1)
+                                (Nat.mul lNum sigP) (Nat.mul lDen powP)
+                                nextMask nextBit)
+                         incOk &&
+                         checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d
+                           ps nextSufNum nextSufDen nextRemLen
+                           chosen has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
+                           count eNum eDen uNum uDen lNum lDen mask nextBit)))))))
 
 /-- Pure-kernel skeleton verifier for fixed-max-prime refutation of `P^+(N) = pTarget`
     with `P_2^+(N) ≥ p2Min`, starting with `pTarget` forced into `chosen`. -/
 def checkFixedMaxPrimeSkeleton (pTarget p2Min : Nat) (primes : List Nat) (splitDepth : Nat)
-    (specs : List SmoothnessShardSpec) : Bool :=
+    (specs : List SmoothnessShardSpec) (split17 : Bool := false) : Bool :=
   Nat.blt 19 pTarget &&
   isPrimeBool pTarget &&
   Nat.beq (Nat.mod pTarget 2) 1 &&
-  checkFixedMaxPrimeSkeletonAux pTarget p2Min specs splitDepth primes
+  checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 splitDepth primes
     (prodList primes) (prodPredList primes) primes.length
-    [pTarget] false false false false false false false false
+    [pTarget] false false false false false false false false false
     1 pTarget (Nat.sub pTarget 1) pTarget (Nat.sub pTarget 1)
     (fixedMaxPrimeInitLNum false pTarget) (fixedMaxPrimeInitLDen false pTarget) 0 1
 
 /-- Pure-kernel shard verifier invoked by each independent incremental shard module via `rfl`. -/
 def checkFixedMaxPrimeShard (pTarget p2Min fuel : Nat) (st : ShardState)
-    (certs : BTree SubsetStraddleCert) : Bool :=
-  checkFixedMaxPrimeDFS pTarget p2Min certs fuel
+    (certs : BTree SubsetStraddleCert) (split17 : Bool := false) : Bool :=
+  checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
     st.restPrimes (prodList st.restPrimes) (prodPredList st.restPrimes)
     st.restPrimes.length st.chosen st.has3 st.has5
     (memNat 7 st.chosen) (memNat 11 st.chosen) (memNat 19 st.chosen)
     (hasPrimeBelowGe p2Min pTarget st.chosen)
-    st.v3Fixed4 st.v7Fixed2 st.count
+    st.v3Fixed4 st.v7Fixed2 st.v17Fixed2 st.count
     st.eNum st.eDen st.uNum st.uDen st.lNum st.lDen st.mask st.bit
 
 end UALBF.QPN.SmoothnessStraddle

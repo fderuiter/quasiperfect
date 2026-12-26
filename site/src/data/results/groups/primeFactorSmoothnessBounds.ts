@@ -46,7 +46,7 @@ export const primeFactorSmoothnessBoundsGroup: NarrativeGroup = {
       mathTex: String.raw`P^+(N) \ge {{bound:lpf_n}}, \quad P_2(N) \ge {{bound:second_lpf_n}}, \quad P_3(N) \ge {{bound:third_lpf_n}}, \quad P_4(N) \ge {{bound:fourth_lpf_n}}, \quad \prod_{i=1}^{4} P_i(N) \ge {{bound:lpf_quad_product}}`,
       mathLabel: 'Lower bounds on the largest four prime factors of N and their product',
       theorems: [
-        'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_101',
+        'UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_103',
         'UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor_ge_67',
         'UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor_ge_31',
         'UALBF.QPN.LargestPrimeFactor.fourthLargestPrimeFactor_ge_23',

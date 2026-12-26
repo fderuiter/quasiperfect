@@ -239,12 +239,13 @@ theorem verifyFixedMaxPrimeSharded_sound (pTarget pNext p2Min : ℕ)
     (primes : List ℕ) (fuel splitDepth : ℕ)
     (specs : List SmoothnessShardSpec)
     (shardCerts : ℕ → BTree SubsetStraddleCert)
+    {split17 : Bool}
     (hp2Min_pos : 1 ≤ p2Min)
     (hpool : checkOddPrimePool pTarget primes = true)
     (hgap : checkNoPrimesBetween pTarget pNext = true)
-    (hskel : checkFixedMaxPrimeSkeleton pTarget p2Min primes splitDepth specs = true)
+    (hskel : checkFixedMaxPrimeSkeleton pTarget p2Min primes splitDepth specs split17 = true)
     (hshards : ∀ sp ∈ specs,
-      checkFixedMaxPrimeShard pTarget p2Min fuel sp.state (shardCerts sp.shardId) = true)
+      checkFixedMaxPrimeShard pTarget p2Min fuel sp.state (shardCerts sp.shardId) split17 = true)
     (hdiv3no5 : ∀ N : ℕ, IsQuasiperfect N → 3 ∣ N → ¬(5 ∣ N) → 8 ≤ N.primeFactors.card) :
     ∀ N : ℕ, IsQuasiperfect N →
       pTarget ≤ UALBF.QPN.LargestPrimeFactor.largestPrimeFactor N →

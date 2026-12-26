@@ -18,24 +18,25 @@ open UALBF.QPN.ValuationOrderCert
 /-! ### Part 4: DFS, Skeleton, and Root Soundness -/
 
 lemma checkFixedMaxPrimeDFS_sound
-    {N pTarget p2Min fuel : ℕ} {certs : BTree SubsetStraddleCert}
+    {N pTarget p2Min fuel : ℕ} {split17 : Bool} {certs : BTree SubsetStraddleCert}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 : Bool}
+    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen mask bit : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hP1_eq : largestPrimeFactor N = pTarget)
     (hp2Min_pos : 1 ≤ p2Min)
     (hP2 : p2Min ≤ secondLargestPrimeFactor N)
     (hdiv3no5 : 3 ∣ N → ¬(5 ∣ N) → 8 ≤ N.primeFactors.card)
-    (hv : ValidIncDFSState N pTarget p2Min rest sufNum sufDen remLen chosen
-            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2
+    (hv : ValidIncDFSState N pTarget p2Min split17 rest sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
             count eNum eDen uNum uDen lNum lDen)
-    (hcheck : checkFixedMaxPrimeDFS pTarget p2Min certs fuel rest sufNum sufDen remLen chosen
-                has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2
+    (hcheck : checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17
+                rest sufNum sufDen remLen chosen
+                has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
                 count eNum eDen uNum uDen lNum lDen mask bit = true) :
     False := by
   induction rest generalizing sufNum sufDen remLen chosen
-      has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2
+      has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
       count eNum eDen uNum uDen lNum lDen mask bit with
   | nil =>
     unfold checkFixedMaxPrimeDFS at hcheck
@@ -51,19 +52,20 @@ lemma checkFixedMaxPrimeDFS_sound
       rw [htrue] at hp2; cases hp2
     | true =>
       rw [hp2, Bool.not_true, cond_false] at hbody
-      cases hlu : lookupBTree (leafKey mask v3Fixed4 v7Fixed2) certs with
+      cases hlu : lookupBTree (leafKey mask v3Fixed4 v7Fixed2 split17 v17Fixed2) certs with
       | none => rw [hlu] at hbody; cases hbody
       | some sc =>
         rw [hlu] at hbody
         dsimp only [checkSubsetStraddle] at hbody
-        cases hbuild : buildInitEntries has3 v3Fixed4 v7Fixed2 chosen chosen sc.initExps with
+        cases hbuild : buildInitEntries has3 v3Fixed4 v7Fixed2 chosen chosen sc.initExps
+            split17 v17Fixed2 with
         | none => rw [hbuild] at hbody; cases hbody
         | some entries =>
           rw [hbuild] at hbody
           have h3_dvd : has3 = true → 3 ∣ N := fun h =>
             Nat.dvd_of_mem_primeFactors (hv.chosen_pf 3 (hv.has3_iff.mp h))
           obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_qpn h3_dvd hv.chosen_pf
-            hv.chosen_nd hv.chosen_pf hv.v3_spec hv.v7_spec hbuild
+            hv.chosen_nd hv.chosen_pf hv.v3_spec hv.v7_spec hv.v17_spec hbuild
           have hfull : (entries.map (·.p)).toFinset = N.primeFactors := by
             rw [hmap]
             ext q
@@ -73,15 +75,15 @@ lemma checkFixedMaxPrimeDFS_sound
   | cons p ps ih =>
     unfold checkFixedMaxPrimeDFS at hcheck
     have hbody := inc_pruning_peel h_qpn hdiv3no5 hv hcheck
-    exact inc_dfs_branch_step h_qpn hv (checkFixedMaxPrimeDFS pTarget p2Min certs fuel) hbody
+    exact inc_dfs_branch_step h_qpn hv (checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17) hbody
       (fun hv' hrec => ih hv' hrec)
 
-private lemma validIncDFSState_reconstruct {N pTarget p2Min : ℕ}
+private lemma validIncDFSState_reconstruct {N pTarget p2Min : ℕ} {split17 : Bool}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 : Bool}
+    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen : ℕ}
-    (hv : ValidIncDFSState N pTarget p2Min rest sufNum sufDen remLen chosen
-            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2
+    (hv : ValidIncDFSState N pTarget p2Min split17 rest sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
             count eNum eDen uNum uDen lNum lDen) :
     SmoothnessStraddle.memNat 7 chosen = has7 ∧
     SmoothnessStraddle.memNat 11 chosen = has11 ∧
@@ -116,10 +118,10 @@ private lemma validIncDFSState_reconstruct {N pTarget p2Min : ℕ}
         rw [h] at this; cases this
 
 lemma checkFixedMaxPrimeSkeletonAux_sound
-    {N pTarget p2Min fuel depth : ℕ} {specs : List SmoothnessShardSpec}
+    {N pTarget p2Min fuel depth : ℕ} {split17 : Bool} {specs : List SmoothnessShardSpec}
     {shardCerts : ℕ → BTree SubsetStraddleCert}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 : Bool}
+    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen mask bit : ℕ}
     (h_qpn : IsQuasiperfect N)
     (hP1_eq : largestPrimeFactor N = pTarget)
@@ -127,17 +129,18 @@ lemma checkFixedMaxPrimeSkeletonAux_sound
     (hP2 : p2Min ≤ secondLargestPrimeFactor N)
     (hdiv3no5 : 3 ∣ N → ¬(5 ∣ N) → 8 ≤ N.primeFactors.card)
     (hshards : ∀ sp ∈ specs,
-      checkFixedMaxPrimeShard pTarget p2Min fuel sp.state (shardCerts sp.shardId) = true)
+      checkFixedMaxPrimeShard pTarget p2Min fuel sp.state (shardCerts sp.shardId) split17 = true)
     (hmem : ∀ {st}, memShardSpec st specs = true → ∃ sp ∈ specs, st = sp.state)
-    (hv : ValidIncDFSState N pTarget p2Min rest sufNum sufDen remLen chosen
-            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2
+    (hv : ValidIncDFSState N pTarget p2Min split17 rest sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
             count eNum eDen uNum uDen lNum lDen)
-    (hskel : checkFixedMaxPrimeSkeletonAux pTarget p2Min specs depth rest sufNum sufDen remLen chosen
-               has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2
+    (hskel : checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 depth
+               rest sufNum sufDen remLen chosen
+               has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
                count eNum eDen uNum uDen lNum lDen mask bit = true) :
     False := by
   induction depth generalizing rest sufNum sufDen remLen chosen
-      has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2
+      has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
       count eNum eDen uNum uDen lNum lDen mask bit with
   | zero =>
     unfold checkFixedMaxPrimeSkeletonAux at hskel
@@ -156,16 +159,17 @@ lemma checkFixedMaxPrimeSkeletonAux_sound
     cases rest with
     | nil => cases hbody
     | cons p ps =>
-      exact inc_dfs_branch_step h_qpn hv (checkFixedMaxPrimeSkeletonAux pTarget p2Min specs d) hbody
+      exact inc_dfs_branch_step h_qpn hv
+        (checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d) hbody
         (fun hv' hrec => ih hv' hrec)
 
-lemma validIncDFSState_root {N pTarget p2Min : ℕ} {primes : List ℕ}
+lemma validIncDFSState_root {N pTarget p2Min : ℕ} {split17 : Bool} {primes : List ℕ}
     (h_qpn : IsQuasiperfect N)
     (hgt19 : 19 < pTarget)
     (hP1_eq : largestPrimeFactor N = pTarget)
     (hpool : checkOddPrimePool pTarget primes = true) :
-    ValidIncDFSState N pTarget p2Min primes (prodList primes) (prodPredList primes) primes.length
-      [pTarget] false false false false false false false false
+    ValidIncDFSState N pTarget p2Min split17 primes (prodList primes) (prodPredList primes)
+      primes.length [pTarget] false false false false false false false false false
       1 pTarget (Nat.sub pTarget 1) pTarget (Nat.sub pTarget 1)
       (fixedMaxPrimeInitLNum false pTarget) (fixedMaxPrimeInitLDen false pTarget) := by
   obtain ⟨hnd, hpw, hpr, hcov_pool⟩ := checkOddPrimePool_sound hpool
@@ -219,8 +223,10 @@ lemma validIncDFSState_root {N pTarget p2Min : ℕ} {primes : List ℕ}
     hasP2_iff := by simp
     v3_spec := fun h => by have := List.mem_singleton.mp h; omega
     v7_spec := fun h => by have := List.mem_singleton.mp h; omega
+    v17_spec := fun _ h => by have := List.mem_singleton.mp h; omega
     v3f_has3 := by simp
     v7f_has7 := by simp
+    v17f_has17 := by simp
     count_eq := rfl
     eNum_eq := by simp [NumberTheory.ReflectivePrimitives.prodList]
     eDen_eq := by simp [NumberTheory.ReflectivePrimitives.prodPredList]

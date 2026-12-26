@@ -82,9 +82,9 @@ lemma hasPrimeBelowGe_iff (p2Min pTarget : ℕ) :
 
 /-! ### Part 2: Incremental Fixed-Max-Prime DFS State & Pruning Soundness -/
 
-structure ValidIncDFSState (N pTarget p2Min : ℕ)
+structure ValidIncDFSState (N pTarget p2Min : ℕ) (split17 : Bool)
     (rest : List ℕ) (sufNum sufDen remLen : ℕ) (chosen : List ℕ)
-    (has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 : Bool)
+    (has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 : Bool)
     (count eNum eDen uNum uDen lNum lDen : ℕ) : Prop where
   pTarget_gt19 : 19 < pTarget
   pTarget_mem : pTarget ∈ chosen
@@ -107,8 +107,11 @@ structure ValidIncDFSState (N pTarget p2Min : ℕ)
                          (v3Fixed4 = false → 12 ≤ N.factorization 3)
   v7_spec : 7 ∈ chosen → has3 = false → (v7Fixed2 = true → N.factorization 7 = 2) ∧
                                         (v7Fixed2 = false → 4 ≤ N.factorization 7)
+  v17_spec : split17 = true → 17 ∈ chosen → (v17Fixed2 = true → N.factorization 17 = 2) ∧
+                                            (v17Fixed2 = false → 8 ≤ N.factorization 17)
   v3f_has3 : v3Fixed4 = true → 3 ∈ chosen
   v7f_has7 : v7Fixed2 = true → 7 ∈ chosen ∧ has3 = false
+  v17f_has17 : v17Fixed2 = true → split17 = true ∧ 17 ∈ chosen
   count_eq : count = chosen.length
   eNum_eq : eNum = prodList chosen
   eDen_eq : eDen = prodPredList chosen
@@ -132,15 +135,15 @@ private lemma inc_coprime_of_not_mem {N q : ℕ} {rest chosen : List ℕ}
     · exact hnr hr
   exact ((hq.coprime_iff_not_dvd).mpr hndvd).symm
 
-lemma inc_pruning_peel {N pTarget p2Min : ℕ}
+lemma inc_pruning_peel {N pTarget p2Min : ℕ} {split17 : Bool}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 : Bool}
+    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen : ℕ}
     {k : Bool}
     (h_qpn : IsQuasiperfect N)
     (hdiv3no5 : 3 ∣ N → ¬(5 ∣ N) → 8 ≤ N.primeFactors.card)
-    (hv : ValidIncDFSState N pTarget p2Min rest sufNum sufDen remLen chosen
-            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2
+    (hv : ValidIncDFSState N pTarget p2Min split17 rest sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
             count eNum eDen uNum uDen lNum lDen)
     (hcheck :
       let no3 := !has3 && match (generalizing := false) rest with | [] => true | p :: _ => Nat.blt 3 p

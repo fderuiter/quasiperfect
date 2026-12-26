@@ -21,6 +21,7 @@ import QuasiperfectCerts.SigmaSmoothness281Cert
 import QuasiperfectCerts.SigmaSmoothness281CertAssembly
 import QuasiperfectCerts.SmallestPrimeBoundCert
 import QuasiperfectCerts.Smoothness101CertAssembly
+import QuasiperfectCerts.Smoothness103CertAssembly
 import QuasiperfectCerts.Smoothness97CertAssembly
 import QuasiperfectCerts.ThirdLargest29Cert
 import QuasiperfectCerts.ThirdLargest31Cert
