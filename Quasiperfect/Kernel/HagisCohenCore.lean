@@ -60,26 +60,37 @@ abbrev BTree.node {α : Type} (k : Nat) (v : α) (l r : BTree α) : BTree α :=
   NumberTheory.ReflectivePrimitives.BTree.node k v l r
 abbrev lookupBTree := @NumberTheory.ReflectivePrimitives.lookupBTree
 
-/-- Unified `RefutationTree` alias for Hagis-Cohen certificates. -/
-abbrev Cert := UALBF.Kernel.RefutationTree
+/-- Concrete leaf type for Hagis-Cohen refutation trees. -/
+inductive HagisLeaf where
+  | abundant : HagisLeaf
+  | deficient (qs : List Nat) (T : Nat) : HagisLeaf
+  | lastPrimeRange (lo hi : Nat) (wits : List (Nat × P6Witness)) : HagisLeaf
+  | multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : HagisLeaf
+  | eulerCeiling (ceilNum ceilDen : Nat) : HagisLeaf
+  | omegaCeiling : HagisLeaf
+  | cofactorPowDvd (idx : Nat) : HagisLeaf
+  deriving Repr
 
-abbrev Cert.abundant : Cert := .leaf .hagisAbundant
-abbrev Cert.deficient (qs : List Nat) (T : Nat) : Cert := .leaf (.hagisDeficient qs T)
+/-- Unified `RefutationTree` alias for Hagis-Cohen certificates. -/
+abbrev Cert := UALBF.Kernel.RefutationTree HagisLeaf
+
+abbrev Cert.abundant : Cert := .leaf .abundant
+abbrev Cert.deficient (qs : List Nat) (T : Nat) : Cert := .leaf (.deficient qs T)
 abbrev Cert.splitExp (idx eNext : Nat) (wits : List (Nat × ExpWitness)) (cEq cGe : Cert) : Cert :=
   UALBF.Kernel.RefutationTree.splitExp idx eNext wits cEq cGe
 abbrev Cert.branchNext (ps : List (Nat × Nat × List (Nat × ExpWitness) × Cert))
     (T : Nat) (cTail : Cert) : Cert :=
   UALBF.Kernel.RefutationTree.branchNext ps T cTail
 abbrev Cert.lastPrimeRange (lo hi : Nat) (wits : List (Nat × P6Witness)) : Cert :=
-  UALBF.Kernel.RefutationTree.leaf (.hagisLastPrimeRange lo hi wits)
+  UALBF.Kernel.RefutationTree.leaf (.lastPrimeRange lo hi wits)
 abbrev Cert.p5Sweep (ln ld un ud lo hi depth : Nat)
     (exceptions : NumberTheory.ReflectivePrimitives.BTree (Nat × List (Nat × ExpWitness) × Cert)) :
     Cert :=
   UALBF.Kernel.RefutationTree.sweepRange ln ld un ud lo hi depth exceptions
 abbrev Cert.multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : Cert :=
-  UALBF.Kernel.RefutationTree.leaf (.hagisMultilinearResolve lifts)
+  UALBF.Kernel.RefutationTree.leaf (.multilinearResolve lifts)
 abbrev Cert.eulerCeiling (ceilNum ceilDen : Nat) : Cert :=
-  UALBF.Kernel.RefutationTree.leaf (.hagisEulerCeiling ceilNum ceilDen)
+  UALBF.Kernel.RefutationTree.leaf (.eulerCeiling ceilNum ceilDen)
 abbrev Cert.liftExp (idx eNext : Nat) (wits : List (Nat × ExpWitness)) (c : Cert) : Cert :=
   UALBF.Kernel.RefutationTree.liftExp idx eNext wits c
 abbrev Cert.omegaCeiling : Cert := .leaf .omegaCeiling
@@ -237,9 +248,9 @@ def verifyCertWithCeiling (ceilNum ceilDen : Nat) : Nat → Cert → List Entry 
   | 0, _, _, _, _ => false
   | fuel + 1, c, es, lastP, rem =>
     match c with
-    | .leaf .hagisAbundant =>
+    | .leaf .abundant =>
       isAbundantNat (lNumOf es) (lDenOf es) (lDenOf es)
-    | .leaf (.hagisDeficient qs T) =>
+    | .leaf (.deficient qs T) =>
       Nat.beq qs.length rem &&
       Nat.blt lastP T &&
       allInRange lastP T qs &&
@@ -263,7 +274,7 @@ def verifyCertWithCeiling (ceilNum ceilDen : Nat) : Nat → Cert → List Entry 
       checkCompOutside (ps.map (fun t => t.1)) (Nat.sub (Nat.sub T lastP) 1) (Nat.add lastP 1) &&
       verifyBranchList (verifyCertWithCeiling ceilNum ceilDen fuel) ps es lastP T rem &&
       verifyCertWithCeiling ceilNum ceilDen fuel cTail es (Nat.sub T 1) rem
-    | .leaf (.hagisLastPrimeRange lo hi wits) =>
+    | .leaf (.lastPrimeRange lo hi wits) =>
       Nat.ble rem 1 &&
       Nat.ble (uNumOf es) (Nat.mul 2 (uDenOf es)) &&
       Nat.blt lastP lo &&
@@ -302,11 +313,11 @@ def verifyCertWithCeiling (ceilNum ceilDen : Nat) : Nat → Cert → List Entry 
           (cond (Nat.blt 2000000 lD)
             (sweepWheel (verifyCertWithCeiling ceilNum ceilDen fuel) div3 ln ld un ud 2000000 es rem exceptions lo hi depth base0)
             (sweepWheel (verifyCertWithCeiling ceilNum ceilDen fuel) div3 ln ld un ud 1 es rem exceptions lo hi depth base0)))
-    | .leaf (.hagisMultilinearResolve lifts) =>
+    | .leaf (.multilinearResolve lifts) =>
       match applyMultilinearLifts lifts es with
       | none => false
       | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
-    | .leaf (.hagisEulerCeiling cn cd) =>
+    | .leaf (.eulerCeiling cn cd) =>
       Nat.beq cn ceilNum &&
       Nat.beq cd ceilDen &&
       Nat.blt 0 ceilDen &&

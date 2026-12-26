@@ -3,8 +3,8 @@ import Quasiperfect.Kernel.Soundness.TreeShard
 # Certificate Soundness: Unified RefutationTree Structural Induction
 
 Proves `checkRefutationTreeWith_sound_of`, a single structural soundness
-induction over `UALBF.Kernel.RefutationTree` parameterized by any sound
-`LeafPlugin` checker and shard-reference oracle.
+induction over `UALBF.Kernel.RefutationTree α` parameterized by any sound
+leaf checker `checkLeaf : α → BranchCtx → Nat → Bool` and shard-reference oracle.
 -/
 
 namespace UALBF.Certificate.Soundness
@@ -15,12 +15,12 @@ attribute [local simp] nat_add_eq nat_sub_eq nat_mul_eq nat_div_eq nat_mod_eq na
   nat_beq_eq_beq nat_ble_eq_decide nat_blt_eq_decide cond_eq_ite
 
 /-- Unified structural soundness induction for `checkRefutationTreeWith`: given
-    a sound leaf-plugin oracle `hplugin` and a refutation oracle `href` for every
-    `.shardRef` accepted by `onShard`, any accepted `RefutationTree` refutes `N`. -/
-theorem checkRefutationTreeWith_sound_of
-    (checkPlugin : UALBF.Kernel.LeafPlugin → BranchCtx → Nat → Bool)
+    a sound leaf oracle `hplugin` and a refutation oracle `href` for every
+    `.shardRef` accepted by `onShard`, any accepted `RefutationTree α` refutes `N`. -/
+theorem checkRefutationTreeWith_sound_of {α : Type}
+    (checkPlugin : α → BranchCtx → Nat → Bool)
     (onShard : String → BranchCtx → Bool)
-    (tree : UALBF.Kernel.RefutationTree) (ctx : BranchCtx) (bound N : Nat)
+    (tree : UALBF.Kernel.RefutationTree α) (ctx : BranchCtx) (bound N : Nat)
     (hcheck : checkRefutationTreeWith checkPlugin onShard tree ctx bound = true)
     (hplugin : ∀ plugin ctx', checkPlugin plugin ctx' bound = true →
       CtxHolds ctx' N → N ≤ bound → IsQuasiperfect N → False)

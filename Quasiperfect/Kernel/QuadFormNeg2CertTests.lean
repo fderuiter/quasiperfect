@@ -178,10 +178,14 @@ theorem negative_wrong_m0Inv_rejected :
         [5, 14, 43, 52]) = false := by
   decide
 
-/-- Unified `RefutationTree` leaf-plugin test wrapping `certPrefix7` and `certPrefix15`. -/
+/-- Parameterized `RefutationTree` leaf test wrapping `certPrefix7` and `certPrefix15`. -/
 theorem refutationTree_quadFormNeg2_leaf_valid :
-    UALBF.Kernel.checkStandaloneLeafPlugin (.quadFormNeg2 certPrefix7) = true ∧
-    UALBF.Kernel.checkStandaloneLeafPlugin (.quadFormNeg2 certPrefix15) = true := by
+    (match (UALBF.Kernel.RefutationTree.leaf certPrefix7 : QuadFormNeg2Tree) with
+      | .leaf c => checkQuadFormNeg2Cert c
+      | _ => false) = true ∧
+    (match (UALBF.Kernel.RefutationTree.leaf certPrefix15 : QuadFormNeg2Tree) with
+      | .leaf c => checkQuadFormNeg2Cert c
+      | _ => false) = true := by
   decide
 
 /-! ### Part 3: Pure-Kernel `.coprimeObstruction` Positive and Negative Tests -/
@@ -206,10 +210,14 @@ def certCoprime34875 : QuadFormNeg2Cert :=
 theorem certCoprime34875_valid : checkQuadFormNeg2Cert certCoprime34875 = true := by
   decide
 
-/-- Unified `RefutationTree` leaf-plugin test wrapping `.coprimeObstruction`. -/
+/-- Parameterized `RefutationTree` leaf test wrapping `.coprimeObstruction`. -/
 theorem refutationTree_quadFormNeg2_coprime_leaf_valid :
-    UALBF.Kernel.checkStandaloneLeafPlugin (.quadFormNeg2 certCoprime7875) = true ∧
-    UALBF.Kernel.checkStandaloneLeafPlugin (.quadFormNeg2 certCoprime34875) = true := by
+    (match (UALBF.Kernel.RefutationTree.leaf certCoprime7875 : QuadFormNeg2Tree) with
+      | .leaf c => checkQuadFormNeg2Cert c
+      | _ => false) = true ∧
+    (match (UALBF.Kernel.RefutationTree.leaf certCoprime34875 : QuadFormNeg2Tree) with
+      | .leaf c => checkQuadFormNeg2Cert c
+      | _ => false) = true := by
   decide
 
 /-- Negative test: forged `.coprimeObstruction` with `p = 1` (non-prime) is rejected. -/

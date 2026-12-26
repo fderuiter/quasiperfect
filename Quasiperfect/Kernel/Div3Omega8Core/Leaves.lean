@@ -139,25 +139,51 @@ abbrev P7Witness.modM : P7Witness := UALBF.Kernel.LastPrimeWitness.modM
 abbrev P7Witness.disc : Nat → P7Witness := UALBF.Kernel.LastPrimeWitness.disc
 abbrev P7Witness.oddSpecial : P7Witness := UALBF.Kernel.LastPrimeWitness.oddSpecial
 
-abbrev LeafReason := UALBF.Kernel.OmegaLeafReason
-abbrev LeafReason.abundant : LeafReason := UALBF.Kernel.OmegaLeafReason.abundant
+/-- Leaf refutation reasons for fixed-`ω(N)` prime-partition refutation trees
+    (`Div3Omega8`). -/
+inductive OmegaLeafReason where
+  | abundant : OmegaLeafReason
+  | abundancyStarvation (qs : List Nat) (T : Nat) : OmegaLeafReason
+  | tailStarvation : OmegaLeafReason
+  | mod8Exp (idx : Nat) : OmegaLeafReason
+  | mod3Exp (idx : Nat) : OmegaLeafReason
+  | minExpMod (idx : Nat) : OmegaLeafReason
+  | cattaneoPrime (idx q : Nat) : OmegaLeafReason
+  | coprime (idx q : Nat) : OmegaLeafReason
+  | touchardMod24 : OmegaLeafReason
+  | oddSpecialFactors : OmegaLeafReason
+  | eulerCeiling : OmegaLeafReason
+  | omegaCeiling : OmegaLeafReason
+  | cofactorPowDvd (idx : Nat) : OmegaLeafReason
+  deriving Repr, BEq
+
+abbrev LeafReason := OmegaLeafReason
+abbrev LeafReason.abundant : LeafReason := OmegaLeafReason.abundant
 abbrev LeafReason.abundancyStarvation : List Nat → Nat → LeafReason :=
-  UALBF.Kernel.OmegaLeafReason.abundancyStarvation
-abbrev LeafReason.tailStarvation : LeafReason := UALBF.Kernel.OmegaLeafReason.tailStarvation
-abbrev LeafReason.mod8Exp : Nat → LeafReason := UALBF.Kernel.OmegaLeafReason.mod8Exp
-abbrev LeafReason.mod3Exp : Nat → LeafReason := UALBF.Kernel.OmegaLeafReason.mod3Exp
-abbrev LeafReason.minExpMod : Nat → LeafReason := UALBF.Kernel.OmegaLeafReason.minExpMod
+  OmegaLeafReason.abundancyStarvation
+abbrev LeafReason.tailStarvation : LeafReason := OmegaLeafReason.tailStarvation
+abbrev LeafReason.mod8Exp : Nat → LeafReason := OmegaLeafReason.mod8Exp
+abbrev LeafReason.mod3Exp : Nat → LeafReason := OmegaLeafReason.mod3Exp
+abbrev LeafReason.minExpMod : Nat → LeafReason := OmegaLeafReason.minExpMod
 abbrev LeafReason.cattaneoPrime : Nat → Nat → LeafReason :=
-  UALBF.Kernel.OmegaLeafReason.cattaneoPrime
-abbrev LeafReason.coprime : Nat → Nat → LeafReason := UALBF.Kernel.OmegaLeafReason.coprime
-abbrev LeafReason.touchardMod24 : LeafReason := UALBF.Kernel.OmegaLeafReason.touchardMod24
-abbrev LeafReason.oddSpecialFactors : LeafReason := UALBF.Kernel.OmegaLeafReason.oddSpecialFactors
-abbrev LeafReason.eulerCeiling : LeafReason := UALBF.Kernel.OmegaLeafReason.eulerCeiling
-abbrev LeafReason.omegaCeiling : LeafReason := UALBF.Kernel.OmegaLeafReason.omegaCeiling
-abbrev LeafReason.cofactorPowDvd : Nat → LeafReason := UALBF.Kernel.OmegaLeafReason.cofactorPowDvd
+  OmegaLeafReason.cattaneoPrime
+abbrev LeafReason.coprime : Nat → Nat → LeafReason := OmegaLeafReason.coprime
+abbrev LeafReason.touchardMod24 : LeafReason := OmegaLeafReason.touchardMod24
+abbrev LeafReason.oddSpecialFactors : LeafReason := OmegaLeafReason.oddSpecialFactors
+abbrev LeafReason.eulerCeiling : LeafReason := OmegaLeafReason.eulerCeiling
+abbrev LeafReason.omegaCeiling : LeafReason := OmegaLeafReason.omegaCeiling
+abbrev LeafReason.cofactorPowDvd : Nat → LeafReason := OmegaLeafReason.cofactorPowDvd
+
+/-- Concrete leaf type for `3 ∣ N ∧ ω(N) = 7` refutation trees. -/
+inductive Div3Leaf where
+  | div3Leaf (reason : OmegaLeafReason) : Div3Leaf
+  | lastPrimeRange (lo hi : Nat) (wits : List (Nat × P7Witness)) : Div3Leaf
+  | multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : Div3Leaf
+  | assumeNotFermatHighExp : Div3Leaf
+  deriving Repr
 
 /-- Unified `RefutationTree` alias for `3 ∣ N ∧ ω(N) = 7` certificates. -/
-abbrev Div3Cert := UALBF.Kernel.RefutationTree
+abbrev Div3Cert := UALBF.Kernel.RefutationTree Div3Leaf
 
 abbrev Div3Cert.leaf (reason : LeafReason) : Div3Cert :=
   UALBF.Kernel.RefutationTree.leaf (.div3Leaf reason)
@@ -170,16 +196,16 @@ abbrev Div3Cert.branchNext (ps : List (Nat × Nat × List (Nat × ExpWitness) ×
     (T : Nat) (cTail : Div3Cert) : Div3Cert :=
   UALBF.Kernel.RefutationTree.branchNext ps T cTail
 abbrev Div3Cert.lastPrimeRange (lo hi : Nat) (wits : List (Nat × P7Witness)) : Div3Cert :=
-  UALBF.Kernel.RefutationTree.leaf (.div3LastPrimeRange lo hi wits)
+  UALBF.Kernel.RefutationTree.leaf (.lastPrimeRange lo hi wits)
 abbrev Div3Cert.twoPrimeSweep (ln ld un ud lo hi depth : Nat)
     (exceptions : NumberTheory.ReflectivePrimitives.BTree (Nat × List (Nat × ExpWitness) × Div3Cert)) :
     Div3Cert :=
   UALBF.Kernel.RefutationTree.sweepRange ln ld un ud lo hi depth exceptions
 abbrev Div3Cert.multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) :
     Div3Cert :=
-  UALBF.Kernel.RefutationTree.leaf (.div3MultilinearResolve lifts)
+  UALBF.Kernel.RefutationTree.leaf (.multilinearResolve lifts)
 abbrev Div3Cert.assumeNotFermatHighExp : Div3Cert :=
-  UALBF.Kernel.RefutationTree.leaf .div3AssumeNotFermatHighExp
+  UALBF.Kernel.RefutationTree.leaf .assumeNotFermatHighExp
 
 structure ShardSpec where
   shardId : String

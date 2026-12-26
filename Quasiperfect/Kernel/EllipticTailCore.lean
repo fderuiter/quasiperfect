@@ -1,5 +1,6 @@
 import NumberTheory.PrimalityCert
 import NumberTheory.ReflectivePrimitives
+import Quasiperfect.Kernel.RefutationTree.Core
 
 /-!
 # Zero-Mathlib Pure-Kernel Elliptic Infinite-Tail Reflective Checker
@@ -149,5 +150,8 @@ def checkEllipticTailCert : EllipticTailCert → Bool
           false)
         false)
       false
+
+/-- Parameterized `RefutationTree` specialized to `EllipticTailCert` leaves. -/
+abbrev EllipticTailTree := UALBF.Kernel.RefutationTree EllipticTailCert
 
 end UALBF.Certificate.EllipticTailCert

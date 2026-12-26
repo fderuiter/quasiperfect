@@ -125,8 +125,18 @@ def checkExpGap (has3 : Bool) (primesInS : List Nat) (p cur target : Nat)
     (wits : List ExpWitness) : Bool :=
   UALBF.QPN.ReflectiveCertCore.checkExpGap has3 (fun q => memNat q primesInS) p cur target wits
 
+/-- Concrete leaf type for smoothness-straddle and second-largest refutation trees. -/
+inductive SmoothnessLeaf where
+  | straddleStarve : SmoothnessLeaf
+  | straddleOverflow : SmoothnessLeaf
+  | secondLargestStarve : SmoothnessLeaf
+  | secondLargestOverflow : SmoothnessLeaf
+  | omegaCeiling : SmoothnessLeaf
+  | cofactorPowDvd (idx : Nat) : SmoothnessLeaf
+  deriving Repr, BEq
+
 /-- Unified `RefutationTree` alias for smoothness-straddle leaf refutation trees. -/
-abbrev StraddleTree := UALBF.Kernel.RefutationTree
+abbrev StraddleTree := UALBF.Kernel.RefutationTree SmoothnessLeaf
 
 abbrev StraddleTree.starve : StraddleTree := .leaf .straddleStarve
 abbrev StraddleTree.overflow : StraddleTree := .leaf .straddleOverflow

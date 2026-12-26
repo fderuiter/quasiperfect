@@ -1,4 +1,5 @@
 import NumberTheory.ReflectivePrimitives
+import Quasiperfect.Kernel.RefutationTree.Core
 /-!
 # Zero-Mathlib Pure-Kernel Reflective Core for `P^+(σ(N))` Smoothness Exclusion
 
@@ -8,8 +9,8 @@ via `rfl`/`decide` is fast, deterministic, and easy to audit.
 
 Consolidates the pure-kernel reflective helpers (`stripPrime`, `stripList`,
 `allNotDvd`, `checkOddTree`) into one canonical module parameterized by bucket
-list `rs : List Nat` and wired into `RefutationTree` via
-`LeafPlugin.sigmaSmoothnessRange`.
+list `rs : List Nat` and wired into polymorphic `RefutationTree` via
+`SigmaSmoothnessLeaf`.
 
 Verifies exhaustively over per-bucket odd-integer ranges for `B = 281`:
 - `3 ≤ p < 65539` (`2^15 = 32,768` odd integers) for all 12 buckets
@@ -250,5 +251,19 @@ def checkOddTree (rs : List Nat) (lo : Nat) : Nat → Bool
     cond (checkOddTree rs lo d)
       (checkOddTree rs (Nat.add lo (Nat.shiftLeft 1 (Nat.add d 1))) d)
       false
+
+/-- Per-verifier leaf payload for `SigmaSmoothness281` range checks. -/
+structure SigmaSmoothnessLeaf where
+  rs : List Nat
+  lo : Nat
+  depth : Nat
+  deriving Repr, DecidableEq
+
+/-- Parameterized `RefutationTree` specialized to `SigmaSmoothnessLeaf` leaves. -/
+abbrev SigmaSmoothnessTree := UALBF.Kernel.RefutationTree SigmaSmoothnessLeaf
+
+/-- Executable leaf checker for `SigmaSmoothnessLeaf`. -/
+def checkSigmaSmoothnessLeaf (leaf : SigmaSmoothnessLeaf) : Bool :=
+  checkOddTree leaf.rs leaf.lo leaf.depth
 
 end UALBF.QPN.SigmaSmoothness281

@@ -1,5 +1,6 @@
 import NumberTheory.PrimalityCert
 import NumberTheory.ReflectivePrimitives
+import Quasiperfect.Kernel.RefutationTree.Core
 
 /-!
 # Zero-Mathlib Pure-Kernel `QuadFormNeg2Cert` Certificate Core
@@ -179,5 +180,8 @@ def checkQuadFormNeg2Cert : QuadFormNeg2Cert → Bool
           false)
         false)
       false
+
+/-- Parameterized `RefutationTree` specialized to `QuadFormNeg2Cert` leaves. -/
+abbrev QuadFormNeg2Tree := UALBF.Kernel.RefutationTree QuadFormNeg2Cert
 
 end UALBF.Certificate.QuadFormNeg2Cert

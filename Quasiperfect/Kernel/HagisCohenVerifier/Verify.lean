@@ -21,14 +21,14 @@ lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
   | succ fuel ih =>
     intro c es lastP rem hcheck hs
     match c with
-    | .leaf .hagisAbundant =>
+    | .leaf .abundant =>
       unfold verifyCertWithCeiling at hcheck
       obtain ⟨hgt, hgap⟩ := isAbundantNat_sound hcheck
       have hsub := validEntries_subset hs.entries_valid
       have hlo := (validEntries_bounds hs.entries_valid).2.2.2.1
       have hpMin := validEntries_lDen_le_N h_qpn hs.entries_valid
       exact qpn_abundant_contra h_qpn hsub hlo hpMin hgt hgap
-    | .leaf (.hagisDeficient qs T) =>
+    | .leaf (.deficient qs T) =>
       unfold verifyCertWithCeiling at hcheck
       simp only [nat_add_eq, nat_sub_eq, nat_mul_eq] at hcheck
       simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq, Nat.ble_eq] at hcheck
@@ -185,7 +185,7 @@ lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
                    omega,
              hs.rem_bound⟩
           exact ih cTail es (T - 1) rem htail hs'
-    | .leaf (.hagisLastPrimeRange lo hi wits) =>
+    | .leaf (.lastPrimeRange lo hi wits) =>
       unfold verifyCertWithCeiling at hcheck
       simp only [cond_eq_ite, nat_add_eq, nat_sub_eq, nat_mul_eq] at hcheck
       simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq] at hcheck
@@ -359,7 +359,7 @@ lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
             · exact sweepWheel_sound h_qpn ih (hasPrime 3 es) hdiv3 ln ld un ud 1 es lastP rem exceptions
                 hs hlo4 hhi4 hud_pos h1_le_N p5 hp5_mem hp5_not hp5_gt hp5_min hp5_ge7 hcard_rem hgt_rem
                 lo hi (by omega) (by omega) depth base0 hsweep hbase0_mod hbase0_le (by omega)
-    | .leaf (.hagisMultilinearResolve lifts) =>
+    | .leaf (.multilinearResolve lifts) =>
       simp only [verifyCertWithCeiling] at hcheck
       cases hml : applyMultilinearLifts lifts es with
       | none => rw [hml] at hcheck; cases hcheck
@@ -372,7 +372,7 @@ lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
         have hlo := (validEntries_bounds hs'.entries_valid).2.2.2.1
         have hpMin := validEntries_lDen_le_N h_qpn hs'.entries_valid
         exact qpn_abundant_contra h_qpn hsub hlo hpMin hgt hgap
-    | .leaf (.hagisEulerCeiling cn cd) =>
+    | .leaf (.eulerCeiling cn cd) =>
       unfold verifyCertWithCeiling at hcheck
       simp only [nat_mul_eq, Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq, Nat.ble_eq] at hcheck
       obtain ⟨⟨⟨_, _⟩, hden_pos⟩, hbound⟩ := hcheck

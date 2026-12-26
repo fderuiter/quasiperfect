@@ -201,7 +201,7 @@ def checkTreeFuel (allowFermat : Bool) (specsOpt : Option (List ShardSpec)) :
         match findShardSpec specs shardId with
         | some spec => beqState spec.expectedState st
         | none => false
-    | UALBF.Kernel.RefutationTree.leaf .div3AssumeNotFermatHighExp =>
+    | UALBF.Kernel.RefutationTree.leaf .assumeNotFermatHighExp =>
       cond allowFermat (checkFermatHighExpState st) false
     | UALBF.Kernel.RefutationTree.splitExp idx eNext wits cEq cGe =>
       match st.entries[idx]? with
@@ -223,12 +223,12 @@ def checkTreeFuel (allowFermat : Bool) (specsOpt : Option (List ShardSpec)) :
       checkCompOutside (ps.map (fun t => t.1)) (Nat.sub (Nat.sub T st.lastP) 1) (Nat.add st.lastP 1) &&
       checkBranchesFuel (checkTreeFuel allowFermat specsOpt fuel) ps st T &&
       checkTreeFuel allowFermat specsOpt fuel cTail { st with lastP := Nat.sub T 1 }
-    | UALBF.Kernel.RefutationTree.leaf (.div3LastPrimeRange lo hi wits) =>
+    | UALBF.Kernel.RefutationTree.leaf (.lastPrimeRange lo hi wits) =>
       checkLastPrimeRange st lo hi wits
     | UALBF.Kernel.RefutationTree.sweepRange ln ld un ud lo hi depth exceptions =>
       checkTwoPrimeSweepHeader st ln ld un ud lo hi depth exceptions &&
       checkSweepExceptionsFuel (checkTreeFuel allowFermat specsOpt fuel) exceptions st
-    | UALBF.Kernel.RefutationTree.leaf (.div3MultilinearResolve lifts) =>
+    | UALBF.Kernel.RefutationTree.leaf (.multilinearResolve lifts) =>
       match applyMultilinearLifts lifts st.entries with
       | none => false
       | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')

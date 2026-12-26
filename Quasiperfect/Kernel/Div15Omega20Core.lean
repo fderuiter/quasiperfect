@@ -1,6 +1,7 @@
 import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.QuadFormNeg2CertCore
 import Quasiperfect.Kernel.ReflectiveCertCore
+import Quasiperfect.Kernel.RefutationTree.Core
 import Quasiperfect.Kernel.ValuationOrderCore
 /-!
 # Pure-Kernel Mod-24 Reflective Quadratic Checker (`15 ∣ N`, `Ω(N) = 20`)
@@ -303,7 +304,7 @@ inductive Div15Omega20Check where
   | quadFormNeg2 (cert : UALBF.Certificate.QuadFormNeg2Cert.QuadFormNeg2Cert) : Div15Omega20Check
   deriving Repr
 
-/-- Pure-Init dispatcher for `LeafPlugin.div15Omega20`. -/
+/-- Pure-Init dispatcher for `Div15Omega20Check` leaves. -/
 def checkDiv15Omega20 : Div15Omega20Check → Bool
   | .full =>
     checkP2All &&
@@ -325,5 +326,8 @@ def checkDiv15Omega20 : Div15Omega20Check → Bool
   | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
   | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
   | .quadFormNeg2 cert => UALBF.Certificate.QuadFormNeg2Cert.checkQuadFormNeg2Cert cert
+
+/-- Parameterized `RefutationTree` specialized to `Div15Omega20Check` leaves. -/
+abbrev Div15Omega20Tree := UALBF.Kernel.RefutationTree Div15Omega20Check
 
 end UALBF.QPN.Div15Omega20

@@ -88,10 +88,8 @@ def checkTreeDetailedWith
     (tree : CertTree) (ctx : BranchCtx) (bound : Nat) (path : String) :
     Except String Unit :=
   match tree with
-  | UALBF.Kernel.RefutationTree.leaf (.schema reason) =>
+  | UALBF.Kernel.RefutationTree.leaf reason =>
     checkLeafDetailed reason ctx bound path
-  | UALBF.Kernel.RefutationTree.leaf _ =>
-    Except.error s!"{path}: unsupported non-schema LeafPlugin in bounded proof-tree verifier"
   | UALBF.Kernel.RefutationTree.shardRef shardId =>
     onShard shardId ctx path
   | UALBF.Kernel.RefutationTree.splitPrimePower p e notDiv exact higher pCert =>
