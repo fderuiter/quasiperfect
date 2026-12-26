@@ -132,7 +132,8 @@ lean_exe validator where
 def test_ci_lean_job_has_no_redundant_bare_lake_build() -> None:
     """ci.yml should invoke explicit root lake build targets without a trailing bare build."""
     content = CI_WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "lake build NumberTheory Quasiperfect QuasiperfectCerts Search" in content
+    assert "lake build NumberTheory Quasiperfect Search" in content
+    assert "lake build QuasiperfectCerts" in content
     assert "lake build export-manifest" in content
     assert re.search(r"^\s*lake build\s*$", content, re.MULTILINE) is None, (
         "ci.yml should not contain a redundant bare `lake build` line."
