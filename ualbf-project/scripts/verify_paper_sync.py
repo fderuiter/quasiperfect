@@ -439,6 +439,7 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
         "Quasiperfect/Kernel/SecondLargestCore.lean",
         "Quasiperfect/Kernel/SmoothnessStraddleCore.lean",
         "Quasiperfect/Kernel/SoundnessTests.lean",
+        "Quasiperfect/Kernel/ThreePrimeCore.lean",
         "Quasiperfect/Kernel/ValuationOrderCore.lean",
     }
 )
@@ -464,6 +465,7 @@ _AUXILIARY_MANIFEST_PREFIXES: tuple[str, ...] = (
     "Quasiperfect/Kernel/SmoothnessStraddleVerifier/",
     "Quasiperfect/Kernel/Soundness/",
     "Quasiperfect/Kernel/SoundnessTests/",
+    "Quasiperfect/Kernel/ThreePrimeVerifier/",
     "NumberTheory/ProductMinimization/",
 )
 
