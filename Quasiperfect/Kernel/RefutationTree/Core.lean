@@ -75,6 +75,8 @@ inductive RefutationTree (α : Type) where
   | pInterval (pCands : List (PCandidateNode (RefutationTree α))) : RefutationTree α
   /-- Finite two-prime pair interval trap (`SecondLargest.p2Interval`). -/
   | p2Interval (p2Hi : Nat) (p2Cands : List (PCandidateNode (RefutationTree α))) : RefutationTree α
+  /-- Finite three-prime triple interval trap (`SecondLargest.p3Interval`). -/
+  | p3Interval (p3Hi : Nat) (p3Cands : List (PCandidateNode (RefutationTree α))) : RefutationTree α
   deriving Repr
 
 instance {α : Type} : Inhabited (RefutationTree α) :=

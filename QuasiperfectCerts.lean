@@ -21,10 +21,12 @@ import QuasiperfectCerts.EllipticTailCertShard46125A
 import QuasiperfectCerts.EllipticTailCertShard46125B
 import QuasiperfectCerts.FarkasFrontierCert
 import QuasiperfectCerts.FourthLargest23Cert
+import QuasiperfectCerts.FourthLargest29Cert
 import QuasiperfectCerts.LargestPrimeFactorCert
 import QuasiperfectCerts.MultiplicityBoundsCert
 import QuasiperfectCerts.SecondLargest53CertAssembly
 import QuasiperfectCerts.SecondLargest67CertAssembly
+import QuasiperfectCerts.SecondLargest71CertAssembly
 import QuasiperfectCerts.SigmaSmoothness281Cert
 import QuasiperfectCerts.SigmaSmoothness281CertAssembly
 import QuasiperfectCerts.SigmaSmoothness331Cert
@@ -35,3 +37,4 @@ import QuasiperfectCerts.Smoothness103CertAssembly
 import QuasiperfectCerts.Smoothness97CertAssembly
 import QuasiperfectCerts.ThirdLargest29Cert
 import QuasiperfectCerts.ThirdLargest31Cert
+import QuasiperfectCerts.ThirdLargest41Cert

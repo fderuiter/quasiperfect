@@ -456,4 +456,42 @@ theorem verifyTwoPrimeBound_sound (B p2Min starveNum starveDen : ℕ)
       checkTwoPrimeTree_sound h_qpn hP1 hP2 hlt hp2Min hstarve hovf h3 hch hv hfull htree)
     (validMPState_root h_qpn hpool h_no) hdfs
 
+/-- Pure-kernel soundness theorem for unsharded three-prime cofactor verification with
+    `.p3Interval` triple-trapping leaf certificates (`stripped = {P1, P2, P3}` with `P3 < P2 < P1`). -/
+@[ualbf_core_theorem]
+theorem verifyThreePrimeBound_sound (B p3Min starveNum starveDen : ℕ)
+    (useDiv3No5Omega8 : Bool) (primes : List ℕ) (fuel : ℕ)
+    (certs : BTree SecondLargestSubsetCert)
+    (hpool : checkOddPrimePool B primes = true)
+    (hdfs : checkMultiPrimeBound 3 p3Min starveNum starveDen useDiv3No5Omega8
+              primes fuel certs = true)
+    (hdiv3no5 : useDiv3No5Omega8 = true →
+      ∀ N : ℕ, IsQuasiperfect N → 3 ∣ N → ¬(5 ∣ N) → 8 ≤ N.primeFactors.card) :
+    ∀ N P1 P2 P3 : ℕ,
+      IsQuasiperfect N → P1 ∈ N.primeFactors → P2 ∈ N.primeFactors → P3 ∈ N.primeFactors →
+      P2 < P1 → P3 < P2 → p3Min ≤ P3 →
+      starveNum * prodPow N (N.primeFactors \ {P1, P2, P3}) <
+        starveDen * prodSigma N (N.primeFactors \ {P1, P2, P3}) →
+      prodSigma N (N.primeFactors \ {P1, P2, P3}) <
+        2 * prodPow N (N.primeFactors \ {P1, P2, P3}) →
+      ∃ p ∈ N.primeFactors \ {P1, P2, P3}, B ≤ p := by
+  intro N P1 P2 P3 h_qpn hP1 hP2 hP3 hlt21 hlt32 hp3Min hstarve hovf
+  have h12 : P1 ≠ P2 := by omega
+  have h13 : P1 ≠ P3 := by omega
+  have h23 : P2 ≠ P3 := by omega
+  have hsub : ({P1, P2, P3} : Finset ℕ) ⊆ N.primeFactors := by
+    intro q hq; simp only [Finset.mem_insert, Finset.mem_singleton] at hq
+    rcases hq with rfl | rfl | rfl <;> assumption
+  have hcard : ({P1, P2, P3} : Finset ℕ).card = 3 := by
+    rw [Finset.card_insert_of_notMem (by simp [h12, h13]), Finset.card_pair h23]
+  have hge : ∀ q ∈ ({P1, P2, P3} : Finset ℕ), p3Min ≤ q := by
+    intro q hq; simp only [Finset.mem_insert, Finset.mem_singleton] at hq
+    rcases hq with rfl | rfl | rfl <;> omega
+  by_contra h_no; push Not at h_no
+  exact checkMultiPrimeDFS_sound h_qpn hsub hcard hge hstarve hovf
+    (fun h => hdiv3no5 h N h_qpn)
+    (fun _ h3 hch hv hfull htree =>
+      checkThreePrimeTree_sound h_qpn hP1 hP2 hP3 hlt21 hlt32 hp3Min hstarve hovf h3 hch hv hfull htree)
+    (validMPState_root h_qpn hpool h_no) hdfs
+
 end UALBF.QPN.SecondLargest
