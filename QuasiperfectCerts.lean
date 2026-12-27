@@ -2,8 +2,16 @@
 
 import QuasiperfectCerts.AnalyticalLowerBoundCert
 import QuasiperfectCerts.Bound10Cert
+import QuasiperfectCerts.Div15ConfigCCert
+import QuasiperfectCerts.Div15ConfigCCertAssembly
+import QuasiperfectCerts.Div15ConfigDECert
+import QuasiperfectCerts.Div15ConfigDECertAssembly
+import QuasiperfectCerts.Div15ConfigFCert
+import QuasiperfectCerts.Div15ConfigFCertAssembly
 import QuasiperfectCerts.Div15Omega20Cert
 import QuasiperfectCerts.Div15Omega20CertAssembly
+import QuasiperfectCerts.Div15Omega22Cert
+import QuasiperfectCerts.Div15Omega22CertAssembly
 import QuasiperfectCerts.Div3Omega8Cert
 import QuasiperfectCerts.Div3Omega8CertAssembly
 import QuasiperfectCerts.EllipticTailCert
