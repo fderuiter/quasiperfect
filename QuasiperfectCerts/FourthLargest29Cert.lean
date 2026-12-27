@@ -1,4 +1,4 @@
-import Quasiperfect.Kernel.SecondLargestCore
+import Quasiperfect.Kernel.ThreePrimeCore
 import QuasiperfectCerts.FourthLargest29CertShard0
 import QuasiperfectCerts.FourthLargest29CertShard1
 import QuasiperfectCerts.FourthLargest29CertShard2
@@ -45,10 +45,11 @@ private abbrev p2i := SecondLargestTree.p2Interval
 private abbrev sw := @UALBF.Kernel.RefutationTree.sweepRange SmoothnessLeaf
 private abbrev ebn := @BTree.node (Nat × List (Nat × ExpWitness) × SecondLargestTree)
 private abbrev ebe : BTree (Nat × List (Nat × ExpWitness) × SecondLargestTree) := BTree.empty
-private abbrev p3i := SecondLargestTree.p3Interval
+private abbrev p3i := ThreePrimeTree.p3Interval
+private abbrev tssp := ThreePrimeTree.splitExpGap
 private abbrev ssp := SecondLargestTree.split
-private abbrev bn := @BTree.node SecondLargestSubsetCert
-private abbrev be : BTree SecondLargestSubsetCert := BTree.empty
+private abbrev bn := @BTree.node ThreePrimeSubsetCert
+private abbrev be : BTree ThreePrimeSubsetCert := BTree.empty
 
 def fourthLargest29Primes : List Nat :=
   [3, 5, 7, 11, 13, 17, 19, 23]
@@ -152,13 +153,13 @@ private theorem chunk_eq_15 (has3 : Bool) (chosen : List Nat) (entries : List En
 
 private theorem multiPrime_p3i {p1Min sN sD : Nat} {has3 : Bool} {chosen : List Nat}
     {entries : List Entry} {fuel p3Hi : Nat} {cands : List PCandidateCert}
-    (hhd : (Nat.beq 3 3 && Nat.blt 0 p3Hi &&
+    (hhd : (Nat.blt 0 p3Hi &&
       Nat.ble (Nat.mul (uNumOf entries) (Nat.mul (Nat.add p3Hi 1) (Nat.mul (Nat.add p3Hi 3) (Nat.add p3Hi 5))))
         (Nat.mul 2 (Nat.mul (uDenOf entries) (Nat.mul p3Hi (Nat.mul (Nat.add p3Hi 2) (Nat.add p3Hi 4)))))) = true)
     (hint : checkP3Interval has3 chosen entries fuel
       (cond (Nat.beq (Nat.mod p1Min 2) 0) (Nat.add p1Min 1) p1Min) p3Hi cands = true) :
-    checkMultiPrimeTree 3 p1Min sN sD has3 chosen entries (fuel + 1) (p3i p3Hi cands) = true := by
-  unfold checkMultiPrimeTree p3i
+    checkThreePrimeTree p1Min sN sD has3 chosen entries (fuel + 1) (p3i p3Hi cands) = true := by
+  unfold checkThreePrimeTree
   dsimp only
   rw [hhd, hint]; rfl
 
@@ -170,13 +171,13 @@ private theorem p3Interval_nil_of {has3 : Bool} {chosen : List Nat} {entries : L
 -- Leaf 0 (sharded across 10 parallel shards)
 private noncomputable def l0HiPre : List PCandidateCert := [pr 2 [] sov, pr 4 [] sov, pc 3, pr 6 [] sov, pc 7, pc 3, pr 30 [] sov, pc 5, pc 3, pr 12 [] sov, pr 6 [] sov, pc 3, pc 5, pr 4 [] sov, pc 3, pr 2 [] sov, pr 8 [] sov, pc 3, pc 7, pr 4 [] sov, pc 3, pr 4 [] sov, pc 5, pc 3, pr 2 [] sov, pc 7, pc 3, pc 5, pr 8 [] sov, pc 3, pr 30 [] sov, pr 4 [] sov, pc 3, pr 4 [] sov, pr 6 [] sov, pc 3, pr 10 [] sov, pc 5, pc 3, pc 7, pc 11, pc 3, pc 5, pr 4 [] sov, pc 3, pr 16 [] sov, pc 7, pc 3, pr 10 [] sov]
 private noncomputable def l0Hi139Tree : SecondLargestTree := (ssp 5 28 [m8, (cy 17 1871), m8, (cp 13), m8, (cp 11), m8] (ssp 1 12 [(cy 7 29), (cy 3 7), (cp 11)] (ssp 3 40 [m3, m8, m8, m3, (cy 17 103), m8, m8, (cy 23 1381), (pm 701), m8, m8, (cy 31 311), m3, m8, m8, m3] s7Tree s8Tree) (ssp 3 40 [m3, m8, m8, m3, (cy 17 103), m8, m8, (cy 23 1381), (pm 701), m8, m8, (cy 31 311), m3, m8, m8, m3] s9Tree s10Tree)) (ssp 1 12 [(cy 7 29), (cy 3 7), (cp 11)] (ssp 3 40 [m3, m8, m8, m3, (cy 17 103), m8, m8, (cy 23 1381), (pm 701), m8, m8, (cy 31 311), m3, m8, m8, m3] s11Tree s12Tree) (ssp 3 40 [m3, m8, m8, m3, (cy 17 103), m8, m8, (cy 23 1381), (pm 701), m8, m8, (cy 31 311), m3, m8, m8, m3] s13Tree s14Tree)))
-private noncomputable def l0LoTree : SecondLargestTree := p3i 400 (s5Cands ++ s6Cands)
-private noncomputable def l0HiTree : SecondLargestTree := p3i 412 (l0HiPre ++ (pr 4 [] l0Hi139Tree :: s15Cands))
-noncomputable def leaf0 : SecondLargestSubsetCert :=
-  ⟨[(4, []), (2, []), (6, []), (16, []), (12, [])], ssp 1 8 [m8, m8] l0LoTree l0HiTree⟩
+private noncomputable def l0LoTree : ThreePrimeTree := p3i 400 (s5Cands ++ s6Cands)
+private noncomputable def l0HiTree : ThreePrimeTree := p3i 412 (l0HiPre ++ (pr 4 [] l0Hi139Tree :: s15Cands))
+noncomputable def leaf0 : ThreePrimeSubsetCert :=
+  ⟨[(4, []), (2, []), (6, []), (16, []), (12, [])], tssp 1 8 [m8, m8] l0LoTree l0HiTree⟩
 
 private theorem l0Lo_ok :
-    checkMultiPrimeTree 3 41 571200 299833 true [23, 17, 13, 11, 3] [{ p := 23, e := 4, fixed := false }, { p := 17, e := 2, fixed := true }, { p := 13, e := 6, fixed := false }, { p := 11, e := 16, fixed := false }, { p := 3, e := 12, fixed := false }] 15 l0LoTree = true := by
+    checkThreePrimeTree 41 571200 299833 true [23, 17, 13, 11, 3] [{ p := 23, e := 4, fixed := false }, { p := 17, e := 2, fixed := true }, { p := 13, e := 6, fixed := false }, { p := 11, e := 16, fixed := false }, { p := 3, e := 12, fixed := false }] 15 l0LoTree = true := by
   refine multiPrime_p3i rfl ?_
   apply p3Interval_append true [23, 17, 13, 11, 3] [{ p := 23, e := 4, fixed := false }, { p := 17, e := 2, fixed := true }, { p := 13, e := 6, fixed := false }, { p := 11, e := 16, fixed := false }, { p := 3, e := 12, fixed := false }] 14 s5Cands s6Cands 41 400
   · rw [← chunk_eq_5]; exact s5Cands_ok
@@ -189,7 +190,7 @@ private theorem l0Lo_ok :
     · exact p3Interval_nil_of rfl
 
 private theorem l0Hi_ok :
-    checkMultiPrimeTree 3 41 571200 299833 true [23, 17, 13, 11, 3] [{ p := 23, e := 4, fixed := false }, { p := 17, e := 8, fixed := false }, { p := 13, e := 6, fixed := false }, { p := 11, e := 16, fixed := false }, { p := 3, e := 12, fixed := false }] 15 l0HiTree = true := by
+    checkThreePrimeTree 41 571200 299833 true [23, 17, 13, 11, 3] [{ p := 23, e := 4, fixed := false }, { p := 17, e := 8, fixed := false }, { p := 13, e := 6, fixed := false }, { p := 11, e := 16, fixed := false }, { p := 3, e := 12, fixed := false }] 15 l0HiTree = true := by
   refine multiPrime_p3i rfl ?_
   have h139 : checkTwoPrimeTree 141 (Nat.mul 2 (Nat.mul 140 142)) (Nat.mul 141 143) true (139 :: [23, 17, 13, 11, 3])
       ({ p := 139, e := 4, fixed := false } :: [{ p := 23, e := 4, fixed := false }, { p := 17, e := 8, fixed := false }, { p := 13, e := 6, fixed := false }, { p := 11, e := 16, fixed := false }, { p := 3, e := 12, fixed := false }]) 14 l0Hi139Tree = true :=
@@ -207,17 +208,16 @@ private theorem l0Hi_ok :
 
 private theorem multiPrime_ssp {p1Min sN sD : Nat} {has3 : Bool} {chosen : List Nat}
     {entries : List Entry} {fuel idx nextE e0 : Nat} {wits : List ExpWitness}
-    {lo hi : SecondLargestTree}
-    (hlo : checkMultiPrimeTree 3 p1Min sN sD has3 chosen (updateEntry idx e0 true entries) fuel lo = true)
-    (hhi : checkMultiPrimeTree 3 p1Min sN sD has3 chosen (updateEntry idx nextE false entries) fuel hi = true)
+    {lo hi : ThreePrimeTree}
+    (hlo : checkThreePrimeTree p1Min sN sD has3 chosen (updateEntry idx e0 true entries) fuel lo = true)
+    (hhi : checkThreePrimeTree p1Min sN sD has3 chosen (updateEntry idx nextE false entries) fuel hi = true)
     (hpre : (match getEntry? idx entries with
       | none => false
       | some e => cond (Nat.beq e.e e0)
           (cond e.fixed false (Nat.blt e.e nextE && checkExpGap has3 chosen e.p (Nat.add e.e 2) nextE wits))
           false) = true) :
-    checkMultiPrimeTree 3 p1Min sN sD has3 chosen entries (fuel + 1) (.splitExpGap idx nextE wits lo hi) = true := by
-  unfold checkMultiPrimeTree
-  dsimp only
+    checkThreePrimeTree p1Min sN sD has3 chosen entries (fuel + 1) (.splitExpGap idx nextE wits lo hi) = true := by
+  unfold checkThreePrimeTree
   cases hget : getEntry? idx entries with
   | none => rw [hget] at hpre; cases hpre
   | some e =>
@@ -235,9 +235,15 @@ private theorem multiPrime_ssp {p1Min sN sD : Nat} {has3 : Bool} {chosen : List 
         simp only [cond_true, cond_false] at hpre ⊢
         rw [hpre, he, hlo, hhi]; rfl
 
+private abbrev checkLeaf4 (has3 v3Fixed4 v7Fixed2 : Bool) (chosen : List Nat) (fuel : Nat)
+    (sc : ThreePrimeSubsetCert) : Bool :=
+  checkCustomSubset (·.initExps)
+    (fun h3 ch ent f s => checkThreePrimeTree 41 571200 299833 h3 ch ent f s.tree)
+    has3 v3Fixed4 v7Fixed2 chosen fuel sc
+
 private theorem leaf0_ok :
-    checkMultiPrimeSubset 3 41 571200 299833 true false false [23, 17, 13, 11, 3] 16 leaf0 = true := by
-  unfold checkMultiPrimeSubset leaf0
+    checkLeaf4 true false false [23, 17, 13, 11, 3] 16 leaf0 = true := by
+  unfold checkLeaf4 checkCustomSubset leaf0
   have hinit : buildInitEntries true false false [23, 17, 13, 11, 3] [23, 17, 13, 11, 3]
       [(4, []), (2, []), (6, []), (16, []), (12, [])] =
       some [{ p := 23, e := 4, fixed := false }, { p := 17, e := 2, fixed := false }, { p := 13, e := 6, fixed := false }, { p := 11, e := 16, fixed := false }, { p := 3, e := 12, fixed := false }] := rfl
@@ -248,12 +254,12 @@ private theorem leaf0_ok :
 -- Leaf 1 (sharded across 5 parallel shards)
 private noncomputable def l1Pre : List PCandidateCert := [pr 2 [] sov, pr 4 [] sov, pc 3, pr 6 [] sov, pc 7, pc 3, pr 30 [] sov, pc 5, pc 3, pr 12 [] sov, pr 6 [] sov, pc 3, pc 5, pr 4 [] sov, pc 3, pr 2 [] sov]
 private noncomputable def l1_73Tree : SecondLargestTree := (ssp 5 28 [m8, (cy 17 1871), m8, (cp 13), m8, (cp 11), m8] (ssp 1 12 [(cy 7 29), (cp 19), (cp 11)] s0Tree s1Tree) (ssp 1 12 [(cy 7 29), (cp 19), (cp 11)] s2Tree s3Tree))
-noncomputable def leaf1 : SecondLargestSubsetCert :=
+noncomputable def leaf1 : ThreePrimeSubsetCert :=
   ⟨[(4, []), (16, []), (6, []), (16, []), (12, [])], p3i 215 (l1Pre ++ (pr 8 [] l1_73Tree :: s4Cands))⟩
 
 private theorem leaf1_ok :
-    checkMultiPrimeSubset 3 41 571200 299833 true false false [23, 19, 13, 11, 3] 16 leaf1 = true := by
-  unfold checkMultiPrimeSubset leaf1
+    checkLeaf4 true false false [23, 19, 13, 11, 3] 16 leaf1 = true := by
+  unfold checkLeaf4 checkCustomSubset leaf1
   have hinit : buildInitEntries true false false [23, 19, 13, 11, 3] [23, 19, 13, 11, 3]
       [(4, []), (16, []), (6, []), (16, []), (12, [])] =
       some [{ p := 23, e := 4, fixed := false }, { p := 19, e := 16, fixed := false }, { p := 13, e := 6, fixed := false }, { p := 11, e := 16, fixed := false }, { p := 3, e := 12, fixed := false }] := rfl
@@ -275,19 +281,19 @@ private theorem leaf1_ok :
     · exact p3Interval_nil_of rfl
 
 -- Leaf 2 and Leaf 3 (compact, verified directly by rfl)
-noncomputable def leaf2 : SecondLargestSubsetCert :=
+noncomputable def leaf2 : ThreePrimeSubsetCert :=
   ⟨[(4, []), (16, []), (2, []), (16, []), (12, [])], (p3i 88 [pr 2 [] (sw 0 0 0 0 114 233 3 (ebn 179 (4, [], (pi [pr 6 [] ov, pc 11, pc 3, pc 17, pc 5, pc 3, pc 7, pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 11])) (ebn 151 (6, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 5, pc 3]) (pi [pc 3, pc 17, pc 23]))) (ebn 137 (10, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pr 16 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 19, pc 3, pc 7]) (pi [pc 19, pc 3, pr 6 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pr 4 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 3, pr 4 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov))]))) (ebn 131 (16, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 7, pr 4 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 3, pc 13, pc 5, pc 3, pr 2 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] (sp 3 12 [(cy 7 29), (cp 19), (cp 11)] st ov) ov))]) (pi [pc 7, pr 8 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 3, pc 11, pc 5, pc 3, pc 17, pc 7, pc 3, pc 5]))) (ebn 127 (4, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 11, pc 3, pr 6 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 7, pc 3, pr 4 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 29, pc 3, pr 2 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 5, pc 3, pc 11]) (ssp 1 16 [m8, m8, (pm 487), (cp 23), m8, m8] (pi [pr 6 [] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] (sp 3 12 [(cy 7 29), (cp 19), (cp 11)] st ov) ov)]) (pi [pc 5])))) ebe ebe) ebe) (ebn 149 (6, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 3, pc 7, pr 12 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov)]) (pi [pc 19, pc 7, pc 3]))) (ebn 139 (4, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pr 16 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 5, pc 3]) (pi [pr 4 [] ov, pc 3, pc 5, pr 6 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 3]))) ebe ebe) ebe)) (ebn 167 (2, [], (pi [pc 5, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 7, pr 22 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 13, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 17, pc 3, pc 5])) (ebn 163 (12, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 5, pc 3]) (pi [pc 3, pr 12 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov)]))) (ebn 157 (16, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 3, pc 5]) (pi [pr 4 [] ov, pc 3]))) ebe ebe) ebe) (ebn 173 (16, [], (pi [pc 3, pc 11, pc 7, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 19, pc 3, pc 5])) ebe ebe))) (ebn 199 (4, [], (pi [pr 16 [] ov, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3])) (ebn 193 (16, [], (pi [pr 10 [] ov, pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 7, pc 17, pc 3, pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pc 13])) (ebn 191 (12, [], (pi [pc 3, pc 7, pc 17, pc 3, pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pc 13, pc 7, pc 3])) (ebn 181 (16, [], (pi [pr 2 [] ov, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov) ov), pc 3, pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 11, pc 3, pc 17, pc 5, pc 3, pc 7, pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3])) ebe ebe) ebe) (ebn 197 (30, [], (pi [pc 3, pc 5, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 7, pc 17])) ebe ebe)) (ebn 227 (4, [], (pi [pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3])) (ebn 223 (4, [], (pi [pc 5, pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pc 13])) (ebn 211 (36, [], (pi [pr 12 [] (sp 5 10 [m8, m8, (cp 19)] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov) ov), pc 11, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 7, pc 3, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) ebe ebe) ebe) (ebn 229 (6, [], (pi [pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) ebe ebe))))), pr 4 [] (sw 0 0 0 0 101 205 2 (ebn 151 (6, [], (pi [pr 28 [] ov, pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 11, pc 3, pc 17, pc 5, pc 3])) (ebn 127 (4, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 3]) (pi []))) (ebn 109 (6, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pr 4 [] ov, pc 3]) (pi [pc 5, pc 31]))) (ebn 107 (4, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 3, pc 5]) (pi [pc 41, pc 7, pc 3, pc 5]))) (ebn 103 (4, [], (ssp 4 10 [m8, m8, (cp 19)] (ssp 6 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] (pi [pc 13, pc 7, pc 3, pr 2 [] (sp 3 12 [(cy 7 29), (cp 19), (cp 11)] st ov), pc 19]) (pi [pc 7, pr 4 [] (sp 3 12 [(cy 7 29), (cp 19), (cp 11)] st ov), pc 3, pc 71])) sov)) ebe ebe) ebe) (ebn 113 (10, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 3]) (pi [pc 5]))) ebe ebe)) (ebn 139 (4, [], (pi [pr 22 [] ov, pc 3, pc 13, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 17, pc 3, pc 5, pr 30 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 13])) (ebn 137 (10, [], (ssp 4 10 [m8, m8, (cp 19)] (pi []) (pi [pr 40 [] ov]))) (ebn 131 (16, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 3]) (pi [pr 40 [] ov]))) ebe ebe) ebe) (ebn 149 (6, [], (pi [pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 11, pc 3, pc 17, pc 5, pc 3, pc 7, pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) ebe ebe))) (ebn 179 (4, [], (pi [pr 16 [] ov, pc 5, pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3])) (ebn 167 (2, [], (pi [pr 16 [] ov, pc 7, pc 3, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) (ebn 163 (12, [], (pi [pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) (ebn 157 (16, [], (pi [pc 3, pc 7, pc 17, pc 3, pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pc 13, pc 7])) ebe ebe) ebe) (ebn 173 (16, [], (pi [pc 5, pc 13, pc 3, pr 12 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 11, pc 3])) ebe ebe)) (ebn 197 (30, [], (pi [pc 11, pr 36 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pc 7])) (ebn 191 (12, [], (pi [pc 5, pc 7, pc 3, pc 13, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3])) (ebn 181 (16, [], (pi [pr 6 [] ov, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov))])) ebe ebe) ebe) (ebn 199 (4, [], (pi [pc 3, pc 11, pr 36 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5])) ebe ebe))))), pc 3, pr 6 [] (sw 0 0 0 0 84 170 2 (ebn 127 (4, [], (pi [pc 3, pr 12 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 11, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 7, pc 3])) (ebn 103 (4, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pr 6 [] ov]) (pi [pr 30 [] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] (sp 3 12 [(cy 7 29), (cp 19), (cp 11)] st ov) ov)]))) (ebn 97 (8, [], (ssp 4 10 [m8, m8, (cp 19)] (pi []) (pi [pc 3]))) (ebn 89 (2, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 3, pc 5, pr 6 [] (sp 1 8 [m8, m8] st (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov))]) (pi [pc 3, pr 6 [] (sp 1 8 [m8, m8] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov) ov), pc 7, pc 3, pc 17, pc 5, pc 3]))) ebe ebe) (ebn 101 (30, [], (ssp 4 10 [m8, m8, (cp 19)] (pi []) (pi []))) ebe ebe)) (ebn 109 (6, [], (pi [pc 3, pc 7, pr 22 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 13, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 17, pc 3, pc 5, pr 30 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3])) (ebn 107 (4, [], (ssp 4 10 [m8, m8, (cp 19)] (pi []) (pi [pc 3]))) ebe ebe) (ebn 113 (10, [], (pi [pc 7, pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 11, pc 7, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) ebe ebe))) (ebn 151 (6, [], (pi [pc 3, pr 12 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 30 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) (ebn 137 (10, [], (pi [pc 7, pc 3, pc 13, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) (ebn 131 (16, [], (pi [pc 5, pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5])) ebe ebe) (ebn 149 (6, [], (pi [pr 16 [] ov, pc 3, pr 30 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) ebe ebe)) (ebn 167 (2, [], (pi [pc 13, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5])) (ebn 163 (12, [], (pi [pr 16 [] ov, pc 5, pc 3, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) ebe ebe) ebe)))), pc 7, pc 3, pr 30 [] (sw 0 0 0 0 70 140 2 (ebn 97 (8, [], (pi [pc 3, pr 12 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 11, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 7, pc 3])) (ebn 79 (4, [], (ssp 4 10 [m8, m8, (cp 19)] (pi []) (pi []))) (ebn 73 (8, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pr 6 [] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov)]) (pi [pc 29, pc 3, pc 5]))) (ebn 71 (2, [], (ssp 4 10 [m8, m8, (cp 19)] (ssp 0 12 [(cp 11), (cy 7 7), (pm 37), (cp 23)] (pi [pr 2 [] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] (sp 3 12 [(cy 7 29), (cp 19), (cp 11)] st ov) ov), pc 11, pc 3, pr 2 [] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov), pc 5, pc 3, pc 7, pr 4 [] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov), pc 3, pc 5]) (pi [pc 5, pc 3, pr 2 [] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] (sp 3 12 [(cy 7 29), (cp 19), (cp 11)] st ov) ov), pr 4 [] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov), pc 3, pc 5, pc 29, pc 3, pr 6 [] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov), pr 4 [] (sp 7 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st (sp 3 12 [(cy 7 29), (cp 19), (cp 11)] st ov)), pc 3])) sov)) ebe ebe) ebe) (ebn 89 (2, [], (pi [pc 5, pc 3, pc 7, pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 11, pc 7, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) (ebn 83 (4, [], (ssp 4 10 [m8, m8, (cp 19)] (pi []) (pi []))) ebe ebe) ebe)) (ebn 109 (6, [], (pi [pc 3, pr 30 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3])) (ebn 103 (4, [], (pi [pc 7, pc 3, pc 13, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3])) (ebn 101 (30, [], (pi [pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5])) ebe ebe) ebe) (ebn 131 (16, [], (pi [pr 6 [] ov, pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3])) (ebn 127 (4, [], (pi [pc 5, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3])) ebe ebe) ebe)))), pc 5, pc 3, pr 12 [] (sw 0 0 0 0 61 123 2 (ebn 83 (4, [], (pi [pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pc 13, pc 3])) (ebn 73 (8, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 3]) (pi [pc 7]))) (ebn 71 (2, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pc 3]) (pi [pc 3]))) (ebn 67 (4, [], (ssp 4 10 [m8, m8, (cp 19)] (pi [pr 8 [] ov]) (pi []))) ebe ebe) ebe) (ebn 79 (4, [], (pi [pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 7, pc 17, pc 3, pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5])) ebe ebe)) (ebn 103 (4, [], (pi [pc 3, pc 5, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) (ebn 97 (8, [], (pi [pr 2 [] ov, pc 13, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) (ebn 89 (2, [], (pi [pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 7, pc 5, pc 3])) ebe ebe) ebe) (ebn 113 (10, [], (pi [pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])) ebe ebe)))), pr 6 [] (p2i 119 [pc 3, pc 5, pr 4 [] (ssp 4 10 [m8, m8, (cp 19)] (pi []) (pi [])), pc 3, pr 2 [] (pi [pr 4 [] ov, pc 3, pc 7, pr 22 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 13, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 5, pc 3, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 17, pc 3, pc 5, pr 30 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pr 8 [] (pi [pc 17, pc 5, pc 3, pc 7, pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 11, pc 7]), pc 3, pc 7, pr 4 [] (pi [pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pc 13, pc 3, pr 12 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 11]), pc 3, pr 4 [] (pi [pc 11, pr 36 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pc 7]), pc 5, pc 3, pr 2 [] (pi [pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5]), pc 7, pc 3, pc 5, pr 8 [] (pi [pc 3, pc 5, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3, pr 30 [] (pi [pc 5, pc 3]), pr 4 [] (pi [pc 3, pc 11]), pc 3, pr 4 [] (pi [pc 7, pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pr 6 [] (pi [pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 7]), pc 3, pr 10 [] (pi [pc 5, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 5, pc 3, pc 7]), pc 3, pc 5, pr 4 [] (p2i 109 [pc 3, pr 2 [] (pi [pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 8 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 5, pc 13, pc 3]), pr 8 [] (pi [pc 7, pc 3, pc 13, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3, pc 7, pr 4 [] (pi [pc 3, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3]), pc 3, pr 4 [] (pi [pc 3, pc 7, pr 12 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3]), pc 5, pc 3, pr 2 [] (pi [pc 3, pc 11, pc 5]), pc 7, pc 3, pc 5, pr 8 [] (pi [pc 5, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3, pr 30 [] (pi [pc 7, pc 11]), pr 4 [] (pi [pc 3, pc 7]), pc 3, pr 4 [] (pi [pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pr 6 [] (pi [pc 3])]), pc 3, pr 2 [] (p2i 104 [pr 8 [] (pi [pc 3, pc 5, pc 11, pc 3]), pc 3, pc 7, pr 4 [] (pi [pc 5, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3]), pc 3, pr 4 [] (pi [pc 3, pc 11]), pc 5, pc 3, pr 2 [] (pi [pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3]), pc 7, pc 3, pc 5, pr 8 [] (pi [pr 10 [] ov, pc 5]), pc 3, pr 30 [] (pi [pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pr 4 [] (pi [pc 3, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)])]), pr 8 [] (p2i 102 [pc 3, pc 7, pr 4 [] (pi [pc 5, pc 3, pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3, pr 4 [] (pi [pc 7, pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 5, pc 3, pr 2 [] (pi [pc 11, pc 3]), pc 7, pc 3, pc 5, pr 8 [] (pi [pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3, pr 30 [] (pi [pr 4 [] ov, pc 3])]), pc 3, pc 7, pr 4 [] (p2i 97 [pc 3, pr 4 [] (pi [pc 3, pc 7]), pc 5, pc 3, pr 2 [] (pi [pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 7, pc 3, pc 5, pr 8 [] (pi [pc 3])]), pc 3, pr 4 [] (p2i 94 [pc 5, pc 3, pr 2 [] (pi [pr 30 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 7, pc 3]), pc 5, pc 3])⟩
 
 private theorem leaf2_ok :
-    checkMultiPrimeSubset 3 41 571200 299833 true false false [23, 19, 17, 11, 3] 16 leaf2 = true := rfl
+    checkLeaf4 true false false [23, 19, 17, 11, 3] 16 leaf2 = true := rfl
 
-noncomputable def leaf3 : SecondLargestSubsetCert :=
+noncomputable def leaf3 : ThreePrimeSubsetCert :=
   ⟨[(4, []), (16, []), (2, []), (6, []), (12, [])], (p3i 60 [pr 2 [] (p2i 83 [pr 4 [] (ssp 4 10 [m8, m8, (cp 19)] (ssp 1 16 [m8, m8, (pm 487), (cp 23), m8, m8] (pi [pc 5, pc 3]) (pi [pc 3, pr 4 [] (sp 7 24 [m8, (cy 17 1871), m8, (cp 13), m8] st ov)])) (ssp 1 16 [m8, m8, (pm 487), (cp 23), m8, m8] (pi [pc 23, pc 5, pc 3, pc 7, pc 59]) (pi [pc 3, pr 4 [] (sp 7 24 [m8, (cy 17 1871), m8, (cp 13), m8] (sp 3 10 [(cy 7 29), (cp 19)] st ov) ov), pc 7, pc 3, pc 5, pc 19]))), pc 3, pr 6 [] (ssp 4 10 [m8, m8, (cp 19)] (pi [pr 30 [] ov, pc 3]) (pi [pr 10 [] (sp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] (sp 7 24 [m8, (cy 17 1871), m8, (cp 13), m8] (sp 3 10 [(cy 7 29), (cp 19)] st ov) ov) ov), pc 3])), pc 7, pc 3, pr 30 [] (pi [pc 3, pc 7, pc 5, pc 3, pc 11]), pc 5, pc 3, pr 12 [] (pi [pc 5, pc 3, pr 6 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pr 6 [] (pi [pc 7, pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3, pc 5, pr 4 [] (pi [pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3, pr 2 [] (pi [pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pr 8 [] (pi [pc 3]), pc 3, pc 7, pr 4 [] (pi [pr 2 [] ov]), pc 3, pr 4 [] (pi [pc 5])]), pr 4 [] (p2i 79 [pc 3, pr 6 [] (pi [pc 3, pc 5, pr 16 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pr 10 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pr 28 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 3, pc 7, pc 17]), pc 7, pc 3, pr 30 [] (pi [pr 12 [] ov, pc 3, pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov), pc 13]), pc 5, pc 3, pr 12 [] (pi [pc 5, pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pr 6 [] (pi [pc 3, pc 7]), pc 3, pc 5, pr 4 [] (pi [pc 3, pr 30 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3, pr 2 [] (pi [pc 7, pc 3]), pr 8 [] (pi [pr 2 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3, pc 7, pr 4 [] (pi [pc 3])]), pc 3, pr 6 [] (p2i 73 [pc 7, pc 3, pr 30 [] (pi [pc 3, pc 5]), pc 5, pc 3, pr 12 [] (pi [pc 3, pr 30 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pr 6 [] (pi [pc 5]), pc 3, pc 5, pr 4 [] (pi [pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3, pr 2 [] (pi [pc 7]), pr 8 [] (pi [pc 3])]), pc 7, pc 3, pr 30 [] (p2i 67 [pc 5, pc 3, pr 12 [] (pi [pc 3]), pr 6 [] (pi [pc 7]), pc 3, pc 5, pr 4 [] (pi [pc 3])]), pc 5, pc 3, pr 12 [] (p2i 63 [pr 6 [] (pi [pr 4 [] (sp 5 10 [m8, m8, (cp 19)] st ov)]), pc 3])])⟩
 
 private theorem leaf3_ok :
-    checkMultiPrimeSubset 3 41 571200 299833 true false false [23, 19, 17, 13, 3] 16 leaf3 = true := rfl
+    checkLeaf4 true false false [23, 19, 17, 13, 3] 16 leaf3 = true := rfl
 
-noncomputable def fourthLargest29Certs : BTree SecondLargestSubsetCert :=
+noncomputable def fourthLargest29Certs : BTree ThreePrimeSubsetCert :=
   (bn 932 leaf2 (bn 868 leaf1 (bn 740 leaf0 be be) be) (bn 964 leaf3 be be))
 
 theorem fourthLargest29Pool_ok : checkOddPrimePool 29 fourthLargest29Primes = true := rfl
@@ -364,13 +370,15 @@ private theorem skel_imp_dfs :
       (count eNum eDen uNum uDen lNum lDen mask bit : Nat),
       checkSkelDFS rest sufNum sufDen remLen chosen has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
         count eNum eDen uNum uDen lNum lDen mask bit = true →
-      checkMultiPrimeDFS 3 41 571200 299833 true fourthLargest29Certs 16
+      checkCustomMPDFS (·.initExps)
+        (fun h3 ch ent f s => checkThreePrimeTree 41 571200 299833 h3 ch ent f s.tree)
+        3 41 571200 299833 true fourthLargest29Certs 16
         rest sufNum sufDen remLen chosen has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2
         count eNum eDen uNum uDen lNum lDen mask bit = true
   | rest, sufNum, sufDen, remLen, chosen, has3, has5, has7, has11, has19, v3Fixed4, v7Fixed2,
     count, eNum, eDen, uNum, uDen, lNum, lDen, mask, bit, h => by
     unfold checkSkelDFS at h
-    unfold checkMultiPrimeDFS
+    unfold checkCustomMPDFS
     have hor : ∀ a b : Bool, (a || b) = true → a = true ∨ b = true := by
       intro a b hab; cases a <;> cases b <;> simp_all
     have hand : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by
@@ -480,7 +488,7 @@ private theorem skel_ok : checkSkelDFS fourthLargest29Primes (prodList fourthLar
     false false false false false false false 0 1 1 1 1 1 1 0 1 = true := rfl
 
 theorem fourthLargest29DFS_ok :
-    checkMultiPrimeBound 3 41 571200 299833 true fourthLargest29Primes 16 fourthLargest29Certs = true :=
+    checkThreePrimeBound 41 571200 299833 true fourthLargest29Primes 16 fourthLargest29Certs = true :=
   skel_imp_dfs _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ skel_ok
 
 end UALBF.QPN.SecondLargest.FourthLargest29Cert

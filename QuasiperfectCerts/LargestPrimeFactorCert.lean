@@ -1,6 +1,7 @@
 import Quasiperfect.LargestPrimeFactor
 import Quasiperfect.Kernel.SecondLargestVerifier
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier
+import Quasiperfect.Kernel.ThreePrimeVerifier
 import QuasiperfectCerts.Div3Omega8Cert
 import QuasiperfectCerts.FourthLargest23Cert
 import QuasiperfectCerts.FourthLargest29Cert
@@ -614,7 +615,7 @@ theorem thirdLargestPrimeFactor_ge_41 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   obtain ⟨hstarve, hovf⟩ := UALBF.QPN.SecondLargest.abundancy_trap_cofactor_two_primes
     h_qpn hP1_mem hP2_mem (by omega) (by decide) (by decide) (hP1_eq.symm ▸ h103) (hP2_eq.symm ▸ h71)
     (by decide : 0 < 7313) (by decide : 14280 * (103 * 71) ≤ 2 * ((103 - 1) * (71 - 1)) * 7313)
-  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyTwoPrimeBound_sound 41 71 14280 7313
+  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyTwoPrimeSweepBound_sound 41 71 14280 7313
     true UALBF.QPN.SecondLargest.ThirdLargest41Cert.thirdLargest41Primes 14
     UALBF.QPN.SecondLargest.ThirdLargest41Cert.thirdLargest41Certs
     UALBF.QPN.SecondLargest.ThirdLargest41Cert.thirdLargest41Pool_ok

@@ -1,4 +1,4 @@
-import Quasiperfect.Kernel.SecondLargestCore
+import Quasiperfect.Kernel.ThreePrimeCore
 /-! Pure-kernel shard 1 for FourthLargest29Cert (32768 wheel pts). -/
 
 namespace UALBF.QPN.SecondLargest.FourthLargest29Cert
@@ -26,7 +26,6 @@ private abbrev p2i := SecondLargestTree.p2Interval
 private abbrev sw := @UALBF.Kernel.RefutationTree.sweepRange SmoothnessLeaf
 private abbrev ebn := @BTree.node (Nat × List (Nat × ExpWitness) × SecondLargestTree)
 private abbrev ebe : BTree (Nat × List (Nat × ExpWitness) × SecondLargestTree) := BTree.empty
-private abbrev p3i := SecondLargestTree.p3Interval
 private abbrev ssp := SecondLargestTree.split
 
 private theorem local_twoPrime_ssp {p2Min sN sD : Nat} {has3 : Bool} {chosen : List Nat}

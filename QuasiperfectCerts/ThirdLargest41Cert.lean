@@ -1,4 +1,4 @@
-import Quasiperfect.Kernel.SecondLargestCore
+import Quasiperfect.Kernel.ThreePrimeCore
 /-! Pure-kernel 28-leaf `.p2Interval` certificate establishing `P_3^+(N) ≥ 41`
     for every quasiperfect number `N` (using `P_1 ≥ 103`, `P_2 ≥ 71`,
     starvation floor `14280 / 7313`).
@@ -126,7 +126,7 @@ noncomputable def thirdLargest41Certs : BTree SecondLargestSubsetCert :=
 theorem thirdLargest41Pool_ok : checkOddPrimePool 41 thirdLargest41Primes = true := rfl
 
 theorem thirdLargest41DFS_ok :
-    checkMultiPrimeBound 2 71 14280 7313 true thirdLargest41Primes 14 thirdLargest41Certs = true :=
+    checkTwoPrimeSweepBound 71 14280 7313 true thirdLargest41Primes 14 thirdLargest41Certs = true :=
   rfl
 
 end UALBF.QPN.SecondLargest.ThirdLargest41Cert
