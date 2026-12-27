@@ -92,21 +92,21 @@ reflecting the logical dependency structure of the proofs:
   \item \textbf{QPN layer:}
     Domain-specific theorems that depend on the QPN equation
     $\sigma(N) = 2N+1$, including parity and basic properties
-    (\texttt{QPN/\allowbreak{}BasicProperties.\allowbreak{}lean}),
+    (\texttt{QPN/\allowbreak{}Basic\allowbreak{}Properties.\allowbreak{}lean}),
     fixed-point arithmetic (\texttt{QPN/\allowbreak{}Fixed64.\allowbreak{}lean}), the universal
     $p_i$-adic cofactor identity and unconditional Sylvester--cofactor upper
     bounds $N < F(\omega(N))$
-    (\texttt{QPN/\allowbreak{}CofactorIdentity.\allowbreak{}lean} and
-    \texttt{QPN/\allowbreak{}UpperBoundByOmega.\allowbreak{}lean}), explicitly conditional
-    ABC-to-QPN bridge theorems (\texttt{QPN/\allowbreak{}ABCBridge.\allowbreak{}lean}, parameterized
-    by \texttt{ABCConjectureStatement} and never treated as unconditional
+    (\texttt{QPN/\allowbreak{}Cofactor\allowbreak{}Identity.\allowbreak{}lean} and
+    \texttt{QPN/\allowbreak{}Upper\allowbreak{}Bound\allowbreak{}By\allowbreak{}Omega.\allowbreak{}lean}), explicitly conditional
+    ABC-to-QPN bridge theorems (\texttt{QPN/\allowbreak{}ABC\allowbreak{}Bridge.\allowbreak{}lean}, parameterized
+    by \texttt{ABC\allowbreak{}Conjecture\allowbreak{}Statement} and never treated as unconditional
     proofs), exact prime-power valuations
     (\texttt{QPN/\allowbreak{}Valuation.\allowbreak{}lean} and
-    \texttt{Quasiperfect/\allowbreak{}PeriodicValuation.\allowbreak{}lean}), global $q$-adic valuation
+    \texttt{Quasiperfect/\allowbreak{}Periodic\allowbreak{}Valuation.\allowbreak{}lean}), global $q$-adic valuation
     conservation and the $3 \nmid N$ modulo-$9$ dichotomy
     (\texttt{QPN/\allowbreak{}Valuation\allowbreak{}Conservation.\allowbreak{}lean}),
     layered valuation--obstruction
-    congruences (\texttt{QPN/\allowbreak{}ValuationObstruction.\allowbreak{}lean}, proving
+    congruences (\texttt{QPN/\allowbreak{}Valuation\allowbreak{}Obstruction.\allowbreak{}lean}, proving
     \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}1296\_\allowbreak{}of\_\allowbreak{}3\_\allowbreak{}dvd}
     and \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}81\_\allowbreak{}survival}),
     the exact rational Lagrangian multiplicity framework and
@@ -129,52 +129,52 @@ reflecting the logical dependency structure of the proofs:
     $\Omega(N) \ge 36$ and $\tau(N) \ge 126{,}413$),
     the modulo-8 obstruction
     (\texttt{QPN/\allowbreak{}Obstruction.\allowbreak{}lean}), Touchard modulo-24 and lifted CRT congruences
-    (\texttt{QPN/\allowbreak{}TouchardQPN.\allowbreak{}lean} and
-    \texttt{Quasiperfect/\allowbreak{}TouchardBridge.\allowbreak{}lean}), smoothness and
+    (\texttt{QPN/\allowbreak{}Touchard\allowbreak{}QPN.\allowbreak{}lean} and
+    \texttt{Quasiperfect/\allowbreak{}Touchard\allowbreak{}Bridge.\allowbreak{}lean}), smoothness and
     prime-factor bounds
-    (\texttt{QPN/\allowbreak{}SmoothnessBound.\allowbreak{}lean},
+    (\texttt{QPN/\allowbreak{}Smoothness\allowbreak{}Bound.\allowbreak{}lean},
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Sigma\allowbreak{}Smoothness\allowbreak{}Core.\allowbreak{}lean},
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Sigma\allowbreak{}Smoothness\allowbreak{}Verifier.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Smoothness\allowbreak{}Straddle\allowbreak{}Verifier.\allowbreak{}lean},
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Smoothness\allowbreak{}Incremental\allowbreak{}Core.\allowbreak{}lean},
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Smoothness\allowbreak{}Straddle\allowbreak{}Verifier/\allowbreak{}Incremental.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Second\allowbreak{}Largest\allowbreak{}Verifier.\allowbreak{}lean},
-    \texttt{QPN/\allowbreak{}Smallest\allowbreak{}PrimeBound.\allowbreak{}lean}, and
-    \texttt{QPN/\allowbreak{}LargestPrimeFactor.\allowbreak{}lean}),
+    \texttt{QPN/\allowbreak{}Smallest\allowbreak{}Prime\allowbreak{}Bound.\allowbreak{}lean}, and
+    \texttt{QPN/\allowbreak{}Largest\allowbreak{}Prime\allowbreak{}Factor.\allowbreak{}lean}),
     Diophantine non-power, $\mathbb{Z}[\sqrt{-2}]$ norm-split multiplicative
     lower-bound bridge, unconditional one- and two-prime infinite-tail elliptic
     closure, Ljunggren and split-real BHV bridges, and analytical lower bounds
-    (\texttt{QPN/\allowbreak{}SigmaDiophantine.\allowbreak{}lean},
-    \texttt{QPN/\allowbreak{}QuadFormNeg2Bridge.\allowbreak{}lean},
-    \texttt{Quasiperfect/\allowbreak{}EllipticClosure.\allowbreak{}lean},
-    \texttt{QPN/\allowbreak{}LjunggrenBridge.\allowbreak{}lean},
-    \texttt{QPN/\allowbreak{}BHVBridge.\allowbreak{}lean},
-    \texttt{QPN/\allowbreak{}AnalyticalLowerBound.\allowbreak{}lean}, and
-    \texttt{QPN/\allowbreak{}BaselineLowerBound.\allowbreak{}lean}),
+    (\texttt{QPN/\allowbreak{}Sigma\allowbreak{}Diophantine.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Quad\allowbreak{}Form\allowbreak{}Neg2\allowbreak{}Bridge.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Elliptic\allowbreak{}Closure.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Ljunggren\allowbreak{}Bridge.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}BHV\allowbreak{}Bridge.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Analytical\allowbreak{}Lower\allowbreak{}Bound.\allowbreak{}lean}, and
+    \texttt{QPN/\allowbreak{}Baseline\allowbreak{}Lower\allowbreak{}Bound.\allowbreak{}lean}),
     abundancy and Euler-ceiling
-    bounds (\texttt{QPN/\allowbreak{}AbundancyBound.\allowbreak{}lean}), the Prasad--Sunitha bound
-    (\texttt{QPN/\allowbreak{}PrasadSunitha.\allowbreak{}lean}) and higher coprime-partition
+    bounds (\texttt{QPN/\allowbreak{}Abundancy\allowbreak{}Bound.\allowbreak{}lean}), the Prasad--Sunitha bound
+    (\texttt{QPN/\allowbreak{}Prasad\allowbreak{}Sunitha.\allowbreak{}lean}) and higher coprime-partition
     Euler-product and odd-square floors
-    (\texttt{QPN/\allowbreak{}CoprimePartitionOmega.\allowbreak{}lean}), pure-kernel factor-count
+    (\texttt{QPN/\allowbreak{}Coprime\allowbreak{}Partition\allowbreak{}Omega.\allowbreak{}lean}), pure-kernel factor-count
     and valuation-order certificates
-    (\texttt{QPN/\allowbreak{}HagisCohenCert.\allowbreak{}lean},
-    \texttt{QPN/\allowbreak{}Coprime3Omega8Cert.\allowbreak{}lean},
-    \texttt{QPN/\allowbreak{}Coprime3Omega9Cert.\allowbreak{}lean},
+    (\texttt{QPN/\allowbreak{}Hagis\allowbreak{}Cohen\allowbreak{}Cert.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Coprime3\allowbreak{}Omega8\allowbreak{}Cert.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Coprime3\allowbreak{}Omega9\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Coprime3\allowbreak{}Omega10\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Coprime15\allowbreak{}Omega16\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Coprime21\allowbreak{}Omega12\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Coprime1155\allowbreak{}Omega42\allowbreak{}Cert.\allowbreak{}lean}, and
-    \texttt{QPN/\allowbreak{}ValuationOrderCert.\allowbreak{}lean}, verified without
+    \texttt{QPN/\allowbreak{}Valuation\allowbreak{}Order\allowbreak{}Cert.\allowbreak{}lean}, verified without
     \texttt{sorry}, custom axioms, or \texttt{native\_\allowbreak{}decide}), and the
     pure-kernel sharded 7-prime reflective verifier
-    (\texttt{QPN/\allowbreak{}Div3Omega8Core.\allowbreak{}lean},
-    \texttt{QPN/\allowbreak{}Div3Omega8Verifier.\allowbreak{}lean}, and
-    \texttt{QPN/\allowbreak{}Div3Omega8Cert.\allowbreak{}lean}), as well as the
+    (\texttt{QPN/\allowbreak{}Div3\allowbreak{}Omega8\allowbreak{}Core.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Div3\allowbreak{}Omega8\allowbreak{}Verifier.\allowbreak{}lean}, and
+    \texttt{QPN/\allowbreak{}Div3\allowbreak{}Omega8\allowbreak{}Cert.\allowbreak{}lean}), as well as the
     search-space soundness and bipartition proofs
     (\texttt{Quasiperfect/\allowbreak{}Bipartition.\allowbreak{}lean},
-    \texttt{Quasiperfect/\allowbreak{}SieveSoundness.\allowbreak{}lean},
-    \texttt{Quasiperfect/\allowbreak{}CyclotomicGraph.\allowbreak{}lean},
-    \texttt{Quasiperfect/\allowbreak{}ComponentBounds.\allowbreak{}lean}, and
+    \texttt{Quasiperfect/\allowbreak{}Sieve\allowbreak{}Soundness.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Cyclotomic\allowbreak{}Graph.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Component\allowbreak{}Bounds.\allowbreak{}lean}, and
     the pure-kernel spoof factorization litmus barrier in
     \texttt{Quasiperfect/\allowbreak{}Spoofs.\allowbreak{}lean}).
 
