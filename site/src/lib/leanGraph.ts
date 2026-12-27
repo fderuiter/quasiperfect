@@ -172,6 +172,7 @@ function leanModuleToRelFile(modName: string): string {
 }
 
 const CERT_SHARD_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Shard\d+\.lean$/;
+const CERT_ASSEMBLY_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Assembly\.lean$/;
 
 function collectSubmoduleFiles(
   leanProofsDir: string,
@@ -200,15 +201,23 @@ function discoverGroupedShardFiles(leanProofsDir: string): Map<string, string> {
     for (const entry of fs.readdirSync(certsDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith('.lean')) continue;
       const relFile = `QuasiperfectCerts/${entry.name}`;
+      const assemblyMatch = relFile.match(CERT_ASSEMBLY_RE);
+      if (assemblyMatch) {
+        const certFile = `${assemblyMatch[1]}.lean`;
+        if (fs.existsSync(path.join(leanProofsDir, certFile))) {
+          grouped.set(relFile, certFile);
+        }
+        continue;
+      }
       const match = relFile.match(CERT_SHARD_RE);
       if (!match) continue;
       const stem = match[1];
-      const assemblyFile = `${stem}Assembly.lean`;
       const certFile = `${stem}.lean`;
-      if (fs.existsSync(path.join(leanProofsDir, assemblyFile))) {
-        grouped.set(relFile, assemblyFile);
-      } else if (fs.existsSync(path.join(leanProofsDir, certFile))) {
+      const assemblyFile = `${stem}Assembly.lean`;
+      if (fs.existsSync(path.join(leanProofsDir, certFile))) {
         grouped.set(relFile, certFile);
+      } else if (fs.existsSync(path.join(leanProofsDir, assemblyFile))) {
+        grouped.set(relFile, assemblyFile);
       }
     }
   }
