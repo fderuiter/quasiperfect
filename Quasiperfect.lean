@@ -116,7 +116,9 @@ import Quasiperfect.Kernel.SigmaSmoothnessCore
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier.FactorBounds
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier.RangeCert
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier.RangeCert331
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier.StripAndCheck
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier.StripAndCheck331
 import Quasiperfect.Kernel.SmoothnessIncrementalCore
 import Quasiperfect.Kernel.SmoothnessStraddleCore
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier
@@ -164,6 +166,9 @@ import Quasiperfect.SieveSoundness
 import Quasiperfect.SigmaDiophantine
 import Quasiperfect.SmallestPrimeBound
 import Quasiperfect.SmoothnessBHVLjunggren
+import Quasiperfect.SmoothnessBHVLjunggren331
+import Quasiperfect.SmoothnessBHVLjunggren331Buckets
+import Quasiperfect.SmoothnessBHVLjunggren331Reduction
 import Quasiperfect.SmoothnessBHVLjunggrenBuckets
 import Quasiperfect.SmoothnessBound
 import Quasiperfect.Spoofs

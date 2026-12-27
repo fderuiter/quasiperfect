@@ -52,7 +52,7 @@ private lemma allNotDvd_sound {ds : List ℕ} {v : ℕ} (h : allNotDvd ds v = tr
         exact hne (Nat.mod_eq_zero_of_dvd hdvd)
       · exact ih h x hmem
 
-private lemma strip_fallback_sound {s : ℕ} {ds : List ℕ} (hs_ne0 : s ≠ 0)
+lemma strip_fallback_sound {s : ℕ} {ds : List ℕ} (hs_ne0 : s ≠ 0)
     (h : (Nat.blt 1 (stripList ds s) && allNotDvd ds (stripList ds s)) = true) :
     ¬ (∀ q ∈ s.primeFactors, q ∈ ds) := by
   intro h_smooth
@@ -67,7 +67,7 @@ private lemma strip_fallback_sound {s : ℕ} {ds : List ℕ} (hs_ne0 : s ≠ 0)
     Nat.mem_primeFactors.mpr ⟨hmin_prime, hmin_dvd_s, hs_ne0⟩
   exact allNotDvd_sound hnotdvd v.minFac (h_smooth v.minFac hmin_mem) hmin_dvd_v
 
-private lemma prodFactorBoundMod_eq_list_prod (p r : ℕ) (ds : List ℕ) :
+lemma prodFactorBoundMod_eq_list_prod (p r : ℕ) (ds : List ℕ) :
     prodFactorBoundMod p r ds = (ds.map (factorBoundMod p r)).prod := by
   induction ds with
   | nil => rfl

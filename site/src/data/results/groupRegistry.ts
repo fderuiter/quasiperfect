@@ -71,7 +71,11 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
   'Quasiperfect/LargestPrimeFactor.lean':
     'Shared largest-prime-factor definitions represented via companion QuasiperfectCerts theorems (largestPrimeFactor_ge_103, secondLargestPrimeFactor_ge_67, thirdLargestPrimeFactor_ge_31, fourthLargestPrimeFactor_ge_23).',
   'Quasiperfect/SmoothnessBound.lean':
-    'Shared sigma(N) smoothness definitions represented via companion QuasiperfectCerts theorem qpn_sigma_largest_prime_factor_ge_281.',
+    'Shared sigma(N) smoothness definitions represented via companion QuasiperfectCerts theorem qpn_sigma_largest_prime_factor_ge_331.',
+  'Quasiperfect/SmoothnessBHVLjunggren331Buckets.lean':
+    'Internal B = 331 Ljunggren non-square Rankin bucket bounds feeding SmoothnessBHVLjunggren331.',
+  'Quasiperfect/SmoothnessBHVLjunggren331Reduction.lean':
+    'Internal B = 331 prime-minFac reduction helper feeding SmoothnessBHVLjunggren331.',
   'Quasiperfect/LagrangianMultiplicity.lean':
     'Internal exact-rational Lagrangian multiplicity framework feeding MultiplicityBounds.',
   'Quasiperfect/MultiplicityBoundsLifted.lean':
