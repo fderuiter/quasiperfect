@@ -68,17 +68,17 @@ export const primeFactorSmoothnessBoundsGroup: NarrativeGroup = {
       whatItSays:
         'The divisor sum sigma(N) = 2N + 1 cannot be smooth: it must have a prime factor q >= {{bound:lpf_sigma}}.',
       proofIntuition:
-        'Any prime q dividing sigma(N) satisfies q = 1 or 3 (mod 8) and divides sigma(p^(2e)) for some prime power p^(2e) || N. Combining BHV primitive-divisor exponent bounds with Ljunggren non-squareness subtracts the all-even square subseries from every Rankin tail bucket, lowering the 3 | N abundancy ceiling to 191/100 and eliminating all candidate factorizations whose sigma(N) is smooth below {{bound:lpf_sigma}}.',
+        'Any prime q dividing sigma(N) satisfies q = 1 or 3 (mod 8) and divides sigma(p^(2e)) for some prime power p^(2e) || N. Combining BHV primitive-divisor exponent bounds with Ljunggren non-squareness subtracts the all-even square subseries from every Rankin tail bucket, holding the 3 | N abundancy ceiling below 1999/1000 (accounting for the (17, 3) exception factor 17/16) and eliminating all candidate factorizations whose sigma(N) is smooth below {{bound:lpf_sigma}}.',
       whyItMatters:
         'Ruling out smooth values of 2N + 1 constrains the prime support of sigma(N) in tandem with the prime support of N, tightening cyclotomic and Zsigmondy-style obstructions.',
       mathTex: String.raw`P^+(\sigma(N)) = P^+(2N + 1) \ge {{bound:lpf_sigma}}`,
       mathLabel: 'Lower bound on the largest prime factor of sigma(N) = 2N + 1',
       theorems: [
-        'UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_281',
-        'UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_281',
+        'UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_331',
+        'UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_331',
         'UALBF.QPN.SmoothnessBHVLjunggren.prime_exponent_bhv_reduction',
         'UALBF.QPN.SmoothnessBHVLjunggren.rankin_bucket_sum_le_non_square',
-        'UALBF.QPN.SmoothnessBHVLjunggren.qpn_sigma_not_280_smooth_bhv_ljunggren',
+        'UALBF.QPN.SmoothnessBHVLjunggren.qpn_sigma_not_330_smooth_bhv_ljunggren',
       ],
       boundRefs: [{ key: 'lpf_sigma', label: 'Largest prime factor P^+(sigma(N))' }],
       kind: 'unconditional',

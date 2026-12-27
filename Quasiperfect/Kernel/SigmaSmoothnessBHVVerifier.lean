@@ -8,6 +8,7 @@ import Quasiperfect.BasicProperties
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier
 import Quasiperfect.Kernel.SigmaSmoothnessBHVCore
 import Quasiperfect.SmoothnessBHVLjunggren
+import Quasiperfect.SmoothnessBHVLjunggren331
 
 /-!
 # Soundness Verifier for BHV-Filtered Pure-Kernel `P^+(σ(N)) ≥ 281` Smoothness
@@ -134,6 +135,71 @@ theorem qpn_sigma_not_280_smooth_of_bhv_cert
     (sigma_smoothness_281_bhv_small_primes_of_cert
       h_bhv h_t1_small h_t1_hi0 h_t1_rest1 h_t1_rest2 h_t1_rest3 h_t1_rest4
       h_t2a h_t2b h_t3a h_t3b)
+    h_qpn
+
+/-! ### Pure-Kernel `rfl` Verification of `B = 331` Surviving Exponents & Entry Points -/
+
+/-- Pure-kernel `rfl` check: exactly 13 exponents with `v ≡ 2 (mod 4)` survive at `B = 331`. -/
+@[ualbf_core_theorem]
+theorem bhv331_mod4_eq2_count_rfl :
+    (bhvMod4Eq2Exponents 331).length = 13 := rfl
+
+/-- Pure-kernel `rfl` check: every surviving `v ≡ 2 (mod 4)` exponent at `B = 331` satisfies `v ≤ 50`. -/
+@[ualbf_core_theorem]
+theorem bhv331_mod4_eq2_max_rfl :
+    (bhvMod4Eq2Exponents 331).all (fun v => Nat.ble v 50) = true := rfl
+
+/-- Pure-kernel `rfl` check: exactly 53 total even exponents survive at `B = 331`. -/
+@[ualbf_core_theorem]
+theorem bhv331_even_count_rfl :
+    (bhvEvenExponents 331).length = 53 := rfl
+
+/-- Pure-kernel `rfl` check: every surviving even exponent at `B = 331` satisfies `v ≤ 160`. -/
+@[ualbf_core_theorem]
+theorem bhv331_even_max_rfl :
+    (bhvEvenExponents 331).all (fun v => Nat.ble v 160) = true := rfl
+
+/-- Combined pure-kernel `rfl` summary check for `B = 331`. -/
+@[ualbf_core_theorem]
+theorem bhv331_filter_summary_rfl :
+    bhv331FilterSummary = true := rfl
+
+/-- Pure-kernel `rfl` entry point compatible with `QuasiperfectCerts/SigmaSmoothness331Cert.lean`:
+    combines the 5 wheel-30 sharded range certificates with `bhv331FilterSummary = true`
+    to produce the exhaustive small-prime classification below `P_cut_331 r`. -/
+@[ualbf_core_theorem]
+theorem sigma_smoothness_331_bhv_small_primes_of_cert
+    (_h_bhv : bhv331FilterSummary = true)
+    (h_t1_small : checkPrimeList331 R331 smallOddPrimes210 = true)
+    (h_t1_wheel : checkWheelSpan331 R331 7 7 18 = true)
+    (h_t2_wheel : checkWheelSpan331 R331_t2 2184 8 26 = true)
+    (h_t3_wheel : checkWheelSpan331 R331_t3 8738 10 26 = true)
+    (h_t4_wheel : checkWheelSpan331 R331_t4 34952 11 52 = true)
+    (h_t5_wheel : checkWheelSpan331 R331_t5 139810 12 35 = true)
+    {p r : ℕ} (hp : p.Prime) (hp_ge : 3 ≤ p) (hp_lt : p < P_cut_331 r)
+    (hr : r ∈ R331)
+    (h_smooth : ∀ q ∈ (sigma (p ^ (r - 1))).primeFactors, q ∈ DForR331 r) :
+    (p = 7 ∧ r = 3) ∨ (p = 17 ∧ r = 3) ∨ (p = 3 ∧ r = 5) :=
+  sigma_smoothness_331_small_primes_of_cert
+    h_t1_small h_t1_wheel h_t2_wheel h_t3_wheel h_t4_wheel h_t5_wheel
+    hp hp_ge hp_lt hr h_smooth
+
+/-- End-to-end BHV + Ljunggren 330-smoothness exclusion from the pure-kernel
+    sharded certificate (`3 ∣ N` abundancy `≤ 1999 / 1000`, `3 ∤ N` abundancy `≤ 164 / 100`). -/
+@[ualbf_core_theorem]
+theorem qpn_sigma_not_330_smooth_of_bhv_cert
+    (h_bhv : bhv331FilterSummary = true)
+    (h_t1_small : checkPrimeList331 R331 smallOddPrimes210 = true)
+    (h_t1_wheel : checkWheelSpan331 R331 7 7 18 = true)
+    (h_t2_wheel : checkWheelSpan331 R331_t2 2184 8 26 = true)
+    (h_t3_wheel : checkWheelSpan331 R331_t3 8738 10 26 = true)
+    (h_t4_wheel : checkWheelSpan331 R331_t4 34952 11 52 = true)
+    (h_t5_wheel : checkWheelSpan331 R331_t5 139810 12 35 = true)
+    {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ¬ (∀ q ∈ (sigma N).primeFactors, q < 331) :=
+  qpn_sigma_not_330_smooth_bhv_ljunggren
+    (sigma_smoothness_331_bhv_small_primes_of_cert
+      h_bhv h_t1_small h_t1_wheel h_t2_wheel h_t3_wheel h_t4_wheel h_t5_wheel)
     h_qpn
 
 end UALBF.QPN.SigmaSmoothnessBHVVerifier

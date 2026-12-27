@@ -266,4 +266,178 @@ abbrev SigmaSmoothnessTree := UALBF.Kernel.RefutationTree SigmaSmoothnessLeaf
 def checkSigmaSmoothnessLeaf (leaf : SigmaSmoothnessLeaf) : Bool :=
   checkOddTree leaf.rs leaf.lo leaf.depth
 
+/-! ### `B = 331` Reflective Core (`|Q_<331| = 30`, 13 buckets, `8,126,464` checks) -/
+
+/-- Odd primes in `[7, 199]` used for the single-GCD compositeness filter `M_comp_199`. -/
+def smallPrimes199 : List Nat :=
+  [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97,
+   101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181,
+   191, 193, 197, 199]
+
+/-- Product of all odd primes in `[7, 199]` (`smallPrimes199.prod`). -/
+def M_comp_199 : Nat :=
+  259997401389448718441639970210993795889599892996785031503101082495617051205490027
+
+/-- Product of the 14 primes in `DForR331 3`. -/
+def M_r3_331 : Nat := 7031388080386403515872061131
+
+/-- Product of the 7 primes in `DForR331 5`. -/
+def M_r5_331 : Nat := 211898253301361
+
+/-- All 45 odd primes `< 210` checked directly before wheel-30 block `b = 7` (`30 * 7 = 210`). -/
+def smallOddPrimes210 : List Nat :=
+  [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97,
+   101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181,
+   191, 193, 197, 199]
+
+/-- Repeatedly divides out `gcd(v, M)` until `gcd(v, M) = 1`, returning `true` iff `v > 1`
+    (proving `v` has a prime factor not dividing `M`). Uses kernel-builtin `Nat.gcd`. -/
+def stripGcd (M : Nat) : Nat → Nat → Bool
+  | 0, _ => false
+  | fuel + 1, v =>
+    let g := Nat.gcd v M
+    cond (Nat.beq g 1) (Nat.blt 1 v) (stripGcd M fuel (Nat.div v g))
+
+/-- The 13 odd primes `r` dividing `q - 1` for some `q ∈ Q_{<331}`
+    (`q < 331` prime with `q ≡ 1 or 3 (mod 8)`; `|Q_{<331}| = 30`). -/
+def R331 : List Nat := [3, 5, 7, 11, 13, 17, 23, 29, 41, 47, 53, 89, 113]
+
+/-- The 9 buckets checked up to `P_cut = 262147`. -/
+def R331_t2 : List Nat := [3, 5, 7, 11, 13, 17, 29, 89, 113]
+
+/-- The 4 buckets checked up to `P_cut = 1048579`. -/
+def R331_t3 : List Nat := [3, 5, 7, 29]
+
+/-- The 2 dense buckets checked up to `P_cut = 4194307`. -/
+def R331_t4 : List Nat := [3, 5]
+
+/-- The single densest bucket checked up to `P_cut = 8388611`. -/
+def R331_t5 : List Nat := [5]
+
+/-- Per-bucket cutoff `P_cut(r)` for `B = 331` (total `8,126,464` `(odd_int, r)` checks). -/
+def P_cut_331 (r : Nat) : Nat :=
+  match r with
+  | 3 => 4194307
+  | 5 => 8388611
+  | 7 => 1048579
+  | 29 => 1048579
+  | 11 => 262147
+  | 13 => 262147
+  | 17 => 262147
+  | 89 => 262147
+  | 113 => 262147
+  | 23 => 65539
+  | 41 => 65539
+  | 47 => 65539
+  | 53 => 65539
+  | _ => 0
+
+/-- The allowed prime factors `D_r = {q ∈ Q_{<331} | q = r ∨ q ≡ 1 (mod r)}`
+    of `σ(p^(r - 1))` under the assumption that `σ(N)` is 330-smooth. -/
+def DForR331 (r : Nat) : List Nat :=
+  match r with
+  | 3 => [3, 19, 43, 67, 73, 97, 139, 163, 193, 211, 241, 283, 307, 313]
+  | 5 => [11, 41, 131, 211, 241, 251, 281]
+  | 7 => [43, 113, 211, 281]
+  | 11 => [11, 67, 89]
+  | 13 => [131, 313]
+  | 17 => [17, 137, 307]
+  | 23 => [139]
+  | 29 => [59, 233]
+  | 41 => [41, 83]
+  | 47 => [283]
+  | 53 => [107]
+  | 89 => [89, 179]
+  | 113 => [113, 227]
+  | _ => []
+
+/-- Pure-kernel GCD non-smoothness checker for `r = 3` at `B = 331` (14 primes, `s = 1 + p + p^2`). -/
+def checkR3_331 (p : Nat) : Bool :=
+  let s := Nat.add 1 (Nat.add p (Nat.mul p p))
+  stripGcd M_r3_331 50 s
+
+/-- Pure-kernel GCD non-smoothness checker for `r = 5` at `B = 331`
+    (7 primes, `s = 1 + p + p^2 + p^3 + p^4`). -/
+def checkR5_331 (p : Nat) : Bool :=
+  let p2 := Nat.mul p p
+  let p4 := Nat.mul p2 p2
+  let s := Nat.add 1 (Nat.add p (Nat.add p2 (Nat.add (Nat.mul p2 p) p4)))
+  stripGcd M_r5_331 50 s
+
+/-- Verifies that `σ(p^(r - 1))` is NOT `DForR331 r`-smooth (for prime `p ≥ 3`, `r ∈ R331`). -/
+def checkNotSmooth331 (p r : Nat) : Bool :=
+  match r with
+  | 3 => checkR3_331 p
+  | 5 => checkR5_331 p
+  | _ =>
+    let ds := DForR331 r
+    let b := prodFactorBoundMod p r ds
+    cond (Nat.blt 0 b && Nat.ble b (Nat.mul p p)) true
+      (let v := stripList ds (sigmaPP p (Nat.sub r 1))
+       Nat.blt 1 v && allNotDvd ds v)
+
+/-- Checks all `r ∈ rs` for an odd prime `p` at `B = 331`, allowing only
+    `(p = 7, r = 3)`, `(p = 17, r = 3)`, and `(p = 3, r = 5)`. -/
+def checkPrimeRs331 (p : Nat) : List Nat → Bool
+  | [] => true
+  | r :: rs =>
+    let isException :=
+      (Nat.beq p 7 && Nat.beq r 3) ||
+      (Nat.beq p 17 && Nat.beq r 3) ||
+      (Nat.beq p 3 && Nat.beq r 5)
+    let ok := cond isException true (checkNotSmooth331 p r)
+    cond ok (checkPrimeRs331 p rs) false
+
+/-- Checks all small odd primes in `ps` against bucket list `rs` at `B = 331`. -/
+def checkPrimeList331 (rs : List Nat) : List Nat → Bool
+  | [] => true
+  | p :: ps => cond (checkPrimeRs331 p rs) (checkPrimeList331 rs ps) false
+
+/-- Checks a single wheel-30 candidate `p ≥ 210` against bucket list `rs` at `B = 331`,
+    skipping numbers with a prime factor in `[7, 199]` via one `Nat.gcd` call. -/
+def checkWheelCand331 (rs : List Nat) (p : Nat) : Bool :=
+  cond (Nat.blt 1 (Nat.gcd p M_comp_199)) true (checkPrimeRs331 p rs)
+
+/-- Checks the 8 wheel-30 residues `{1, 7, 11, 13, 17, 19, 23, 29}` in block `30 * b`. -/
+def checkBlock30_331 (rs : List Nat) (b : Nat) : Bool :=
+  let base := Nat.mul 30 b
+  cond (checkWheelCand331 rs (Nat.add base 1))
+  (cond (checkWheelCand331 rs (Nat.add base 7))
+  (cond (checkWheelCand331 rs (Nat.add base 11))
+  (cond (checkWheelCand331 rs (Nat.add base 13))
+  (cond (checkWheelCand331 rs (Nat.add base 17))
+  (cond (checkWheelCand331 rs (Nat.add base 19))
+  (cond (checkWheelCand331 rs (Nat.add base 23))
+        (checkWheelCand331 rs (Nat.add base 29)) false) false) false) false) false) false) false
+
+/-- Binary-tree wheel-30 range checker over `2^d` consecutive blocks `lo, lo + 1, ..., lo + 2^d - 1`. -/
+def checkWheelTree331 (rs : List Nat) (lo : Nat) : Nat → Bool
+  | 0 => checkBlock30_331 rs lo
+  | d + 1 =>
+    cond (checkWheelTree331 rs lo d)
+      (checkWheelTree331 rs (Nat.add lo (Nat.shiftLeft 1 d)) d)
+      false
+
+/-- Linear span of `n` consecutive wheel-30 binary trees of depth `d` starting at block `lo`. -/
+def checkWheelSpan331 (rs : List Nat) (lo d : Nat) : Nat → Bool
+  | 0 => true
+  | n + 1 =>
+    cond (checkWheelTree331 rs lo d)
+      (checkWheelSpan331 rs (Nat.add lo (Nat.shiftLeft 1 d)) d n)
+      false
+
+/-- Per-verifier leaf payload for `SigmaSmoothness331` wheel-30 range checks. -/
+structure SigmaSmoothness331Leaf where
+  rs : List Nat
+  lo : Nat
+  depth : Nat
+  deriving Repr, DecidableEq
+
+/-- Parameterized `RefutationTree` specialized to `SigmaSmoothness331Leaf` leaves. -/
+abbrev SigmaSmoothness331Tree := UALBF.Kernel.RefutationTree SigmaSmoothness331Leaf
+
+/-- Executable leaf checker for `SigmaSmoothness331Leaf`. -/
+def checkSigmaSmoothness331Leaf (leaf : SigmaSmoothness331Leaf) : Bool :=
+  checkWheelTree331 leaf.rs leaf.lo leaf.depth
+
 end UALBF.QPN.SigmaSmoothness281

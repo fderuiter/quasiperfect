@@ -65,4 +65,26 @@ def bhv281FilterSummary : Bool :=
   Nat.beq evens.length 45 &&
   evens.all (fun v => Nat.ble v 136)
 
+/-- Pure-kernel candidate check for `(p, v, r)` under BHV exponent filtering at `B = 331`:
+    if `v` is excluded by `bhvExpAllowed B v`, returns `true` immediately;
+    otherwise delegates to `checkNotSmooth331 p r` (allowing only `(7, 3)`, `(17, 3)`, and `(3, 5)`). -/
+def checkBHVPrimeExp331 (B p v r : Nat) : Bool :=
+  cond (bhvExpAllowed B v)
+    (let isException :=
+      (Nat.beq p 7 && Nat.beq r 3) ||
+      (Nat.beq p 17 && Nat.beq r 3) ||
+      (Nat.beq p 3 && Nat.beq r 5)
+     cond isException true (checkNotSmooth331 p r))
+    true
+
+/-- Pure-kernel summary check at `B = 331`: confirms that exactly 13 `v ≡ 2 (mod 4)`
+    exponents (`v ≤ 50`) and 53 total even exponents (`v ≤ 160`) survive BHV filtering. -/
+def bhv331FilterSummary : Bool :=
+  let evens := bhvEvenExponents 331
+  let mod4eq2 := bhvMod4Eq2Exponents 331
+  Nat.beq mod4eq2.length 13 &&
+  mod4eq2.all (fun v => Nat.ble v 50) &&
+  Nat.beq evens.length 53 &&
+  evens.all (fun v => Nat.ble v 160)
+
 end UALBF.QPN.SigmaSmoothnessBHV
