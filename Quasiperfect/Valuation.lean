@@ -780,4 +780,55 @@ theorem val_5_ne_6_imp_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N
   simp only [Finset.mem_insert, Finset.mem_singleton] at h120
   omega
 
+/-- Pure-kernel Cattaneo witness excluding `v_3(N) = 16`:
+    `1871` is prime with `1871 ≡ 7 (mod 8)` and `orderOf (3 : ZMod 1871) ∣ 17`, so `1871 ∣ σ(3^16)`. -/
+@[ualbf_core_theorem]
+theorem val_3_ne_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3 : 3 ∈ N.primeFactors) :
+    N.factorization 3 ≠ 16 := by
+  intro h16
+  have hnot_ord := qpn_not_orderOf_dvd_val_succ h_qpn h_3
+    (q := 1871) (by norm_num) (by decide) (by decide) (by decide)
+  have hord17 : orderOf (3 : ZMod 1871) ∣ 17 := by
+    rw [orderOf_dvd_iff_pow_eq_one]
+    decide
+  rw [h16] at hnot_ord
+  exact hnot_ord hord17
+
+/-- Pure-kernel Cattaneo witness excluding `v_3(N) = 24`:
+    `8951` is prime with `8951 ≡ 7 (mod 8)` and `orderOf (3 : ZMod 8951) ∣ 25`, so `8951 ∣ σ(3^24)`. -/
+@[ualbf_core_theorem]
+theorem val_3_ne_24 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3 : 3 ∈ N.primeFactors) :
+    N.factorization 3 ≠ 24 := by
+  intro h24
+  have hnot_ord := qpn_not_orderOf_dvd_val_succ h_qpn h_3
+    (q := 8951) (by norm_num) (by decide) (by decide) (by decide)
+  have hord25 : orderOf (3 : ZMod 8951) ∣ 25 := by
+    rw [orderOf_dvd_iff_pow_eq_one]
+    decide
+  rw [h24] at hnot_ord
+  exact hnot_ord hord25
+
+/-- If `3 ∣ N` and `v_3(N) ∉ {4, 12}`, then `v_3(N) ≥ 28` (giving `τ(N) ≥ 49,329`),
+    combining `val_3_ge_4`, `val_3_mod_12`, `val_3_ne_16`, and `val_3_ne_24`. -/
+@[ualbf_core_theorem]
+theorem val_3_ne_4_ne_12_imp_ge_28 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3 : 3 ∈ N.primeFactors)
+    (hne4 : N.factorization 3 ≠ 4) (hne12 : N.factorization 3 ≠ 12) :
+    28 ≤ N.factorization 3 := by
+  have h4 := val_3_ge_4 h_qpn h_3
+  have h12 := val_3_mod_12 h_qpn h_3
+  have hne16 := val_3_ne_16 h_qpn h_3
+  have hne24 := val_3_ne_24 h_qpn h_3
+  omega
+
+/-- If `5 ∣ N` and `v_5(N) ∉ {6, 16}`, then `v_5(N) ≥ 22` (giving `τ(N) ≥ 27,945`),
+    directly from `val_5_ge_6` and `val_5_mod_120`. -/
+@[ualbf_core_theorem]
+theorem val_5_ne_6_ne_16_imp_ge_22 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N.primeFactors)
+    (hne6 : N.factorization 5 ≠ 6) (hne16 : N.factorization 5 ≠ 16) :
+    22 ≤ N.factorization 5 := by
+  have h6 := val_5_ge_6 h_qpn h_5
+  have h120 := val_5_mod_120 h_qpn h_5
+  simp only [Finset.mem_insert, Finset.mem_singleton] at h120
+  omega
+
 end UALBF.QPN.Valuation

@@ -172,6 +172,8 @@ function leanModuleToRelFile(modName: string): string {
 }
 
 const CERT_SHARD_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Shard\d+\.lean$/;
+const CERT_ASSEMBLY_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Assembly\.lean$/;
+const KERNEL_CORE_RE = /^(Quasiperfect\/Kernel\/[A-Za-z0-9_]+)Core\.lean$/;
 
 function collectSubmoduleFiles(
   leanProofsDir: string,
@@ -200,15 +202,40 @@ function discoverGroupedShardFiles(leanProofsDir: string): Map<string, string> {
     for (const entry of fs.readdirSync(certsDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith('.lean')) continue;
       const relFile = `QuasiperfectCerts/${entry.name}`;
+      const assemblyMatch = relFile.match(CERT_ASSEMBLY_RE);
+      if (assemblyMatch) {
+        const certFile = `${assemblyMatch[1]}.lean`;
+        if (fs.existsSync(path.join(leanProofsDir, certFile))) {
+          grouped.set(relFile, certFile);
+        }
+        continue;
+      }
       const match = relFile.match(CERT_SHARD_RE);
       if (!match) continue;
       const stem = match[1];
-      const assemblyFile = `${stem}Assembly.lean`;
       const certFile = `${stem}.lean`;
-      if (fs.existsSync(path.join(leanProofsDir, assemblyFile))) {
-        grouped.set(relFile, assemblyFile);
-      } else if (fs.existsSync(path.join(leanProofsDir, certFile))) {
+      const assemblyFile = `${stem}Assembly.lean`;
+      if (fs.existsSync(path.join(leanProofsDir, certFile))) {
         grouped.set(relFile, certFile);
+      } else if (fs.existsSync(path.join(leanProofsDir, assemblyFile))) {
+        grouped.set(relFile, assemblyFile);
+      }
+    }
+  }
+
+  // Group pure-Init Kernel *Core.lean modules under their corresponding *Verifier.lean
+  // facade whenever the verifier exists and the Core file is not pinned as a standalone node.
+  const kernelDir = path.join(leanProofsDir, 'Quasiperfect/Kernel');
+  if (fs.existsSync(kernelDir)) {
+    for (const entry of fs.readdirSync(kernelDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.lean')) continue;
+      const relFile = `Quasiperfect/Kernel/${entry.name}`;
+      if (MODULE_OVERRIDES[relFile]?.includeWithoutTheorems) continue;
+      const coreMatch = relFile.match(KERNEL_CORE_RE);
+      if (!coreMatch) continue;
+      const verifierFile = `${coreMatch[1]}Verifier.lean`;
+      if (fs.existsSync(path.join(leanProofsDir, verifierFile))) {
+        grouped.set(relFile, verifierFile);
       }
     }
   }
@@ -223,7 +250,14 @@ function discoverGroupedShardFiles(leanProofsDir: string): Map<string, string> {
       if (!entry.isDirectory()) continue;
       const parentFacade = `${baseDir}/${entry.name}.lean`;
       if (fs.existsSync(path.join(leanProofsDir, parentFacade))) {
-        collectSubmoduleFiles(leanProofsDir, `${baseDir}/${entry.name}`, parentFacade, grouped);
+        const canonicalParent = grouped.get(parentFacade) ?? parentFacade;
+        collectSubmoduleFiles(leanProofsDir, `${baseDir}/${entry.name}`, canonicalParent, grouped);
+      } else if (baseDir === 'Quasiperfect/Kernel' && entry.name.endsWith('Verifier')) {
+        const coreFacade = `${baseDir}/${entry.name.slice(0, -'Verifier'.length)}Core.lean`;
+        if (fs.existsSync(path.join(leanProofsDir, coreFacade))) {
+          const canonicalParent = grouped.get(coreFacade) ?? coreFacade;
+          collectSubmoduleFiles(leanProofsDir, `${baseDir}/${entry.name}`, canonicalParent, grouped);
+        }
       }
     }
   }
