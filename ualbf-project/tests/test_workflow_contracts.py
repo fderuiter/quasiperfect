@@ -2411,6 +2411,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     py_idx = content.index("\n  python:\n")
     fe_lint_idx = content.index("\n  frontend-lint:\n")
     lean_core_idx = content.index("\n  lean-core:\n")
+    lean_certs_shards_idx = content.index("\n  lean-certs-shards:\n")
     lean_certs_idx = content.index("\n  lean-certs:\n")
     fe_static_idx = content.index("\n  frontend-static:\n")
     fe_full_idx = content.index("\n  frontend-full:\n")
@@ -2425,6 +2426,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
         < py_idx
         < fe_lint_idx
         < lean_core_idx
+        < lean_certs_shards_idx
         < lean_certs_idx
         < fe_static_idx
         < fe_full_idx
@@ -2539,7 +2541,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "npm run typecheck" in fe_lint_block
 
     # lean-core builds core libraries + standalone executables, runs smoke-tests, ExportManifest tests, and --core-only MetaM gate
-    lean_core_block = content[lean_core_idx:lean_certs_idx]
+    lean_core_block = content[lean_core_idx:lean_certs_shards_idx]
     assert "needs: [detect-changes]" in lean_core_block
     assert "needs.detect-changes.outputs.lean_core == 'true'" in lean_core_block
     assert "check_lean_fmt.sh" not in lean_core_block
@@ -2556,9 +2558,19 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert lean_core_block.index(tests_cmd) < lean_core_block.index(core_only_cmd)
     assert "name: lean-core-audit" in lean_core_block
 
+    # lean-certs-shards pre-builds disjoint QuasiperfectCerts lanes in parallel
+    lean_certs_shards_block = content[lean_certs_shards_idx:lean_certs_idx]
+    assert "needs: [detect-changes, lean-core]" in lean_certs_shards_block
+    assert (
+        "needs.detect-changes.outputs.lean_certs == 'true'" in lean_certs_shards_block
+    )
+    assert "fail-fast: false" in lean_certs_shards_block
+    assert "uses: ./.github/actions/setup-lean" in lean_certs_shards_block
+    assert "name: lean-certs-lane-${{ matrix.lane }}" in lean_certs_shards_block
+
     # lean-certs verifies QuasiperfectCerts, consumes lean-core-audit when lean-core ran, and uploads lean-manifest
     lean_certs_block = content[lean_certs_idx:fe_static_idx]
-    assert "needs: [detect-changes, lean-core]" in lean_certs_block
+    assert "needs: [detect-changes, lean-core, lean-certs-shards]" in lean_certs_block
     assert "needs.detect-changes.outputs.lean_certs == 'true'" in lean_certs_block
     assert "check_lean_fmt.sh" not in lean_certs_block
     assert "check-code-quality.sh" not in lean_certs_block
@@ -4969,6 +4981,7 @@ def test_ci_workflow_dag_transitive_skip_simulation() -> None:
         run_gate_scripts=True,
     )
     for guarded_job in (
+        "lean-certs-shards",
         "lean-certs",
         "frontend-static",
         "frontend-full",
