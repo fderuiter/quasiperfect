@@ -251,7 +251,9 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
     let m := Nat.sub components.length ctx.exactVals.length
     let ceilOk :=
       cond (Nat.blt 0 m)
-        (Nat.ble (UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore m ctx.prefixProd) ctx.forcedDiv)
+        (Nat.ble
+          (UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore m ctx.prefixProd ctx.sigmaPrefix)
+          ctx.forcedDiv)
         (Nat.ble (UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore components.length) ctx.forcedDiv)
     Nat.blt (Nat.div bound ctx.forcedDiv) (Nat.mul pl1 pl1) &&
     ceilOk &&

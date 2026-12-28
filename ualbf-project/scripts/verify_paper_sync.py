@@ -469,6 +469,7 @@ _AUXILIARY_MANIFEST_PREFIXES: tuple[str, ...] = (
     "Quasiperfect/Kernel/SoundnessTests/",
     "Quasiperfect/Kernel/ThreePrimeVerifier/",
     "Quasiperfect/PeriodicValuation/",
+    "Quasiperfect/UpperBoundByOmega/",
     "NumberTheory/ProductMinimization/",
 )
 

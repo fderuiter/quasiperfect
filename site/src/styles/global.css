@@ -567,6 +567,54 @@ code {
   opacity: 1;
 }
 
+.pg-nodes rect {
+  fill: #ffffff;
+  stroke: #64748b;
+  stroke-width: 1.75;
+}
+
+.pg-nodes text {
+  fill: #0f172a;
+}
+
+.pg-nodes .pg-conj rect {
+  fill: #f3e8ff;
+  stroke: #7e22ce;
+  stroke-dasharray: 4 3;
+}
+
+.pg-nodes .pg-conj text {
+  fill: #581c87;
+}
+
+.pg-nodes .pg-up rect {
+  fill: #dbeafe;
+  stroke: #1d4ed8;
+}
+
+.pg-nodes .pg-up text {
+  fill: #1e3a8a;
+}
+
+.pg-nodes .pg-down rect {
+  fill: #dcfce7;
+  stroke: #15803d;
+}
+
+.pg-nodes .pg-down text {
+  fill: #14532d;
+}
+
+.pg-nodes .svg-node-active rect {
+  fill: #0f172a;
+  stroke: #1d4ed8;
+  stroke-width: 3;
+}
+
+.pg-nodes .svg-node-active text {
+  fill: #ffffff;
+}
+
 .pg-lbl {
   font-size: 10.5px;
   font-weight: 700;

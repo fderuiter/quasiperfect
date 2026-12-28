@@ -365,5 +365,34 @@ theorem negative_partialPrefix_cofactorPowDvd_large_bound_rejected :
     checkLeaf (.cofactorPowDvd 3 6) (BranchCtx.root.withExact 3 6) 1000000000000 = false := by
   decide
 
+/-- Positive kernel check: halved `m = 1` gap-preserving `omegaCeiling` closes `3^4 ‖ N, 13^2 ∣ N`
+    (`forcedDiv = 13689 ≥ omegaUpperBoundAuxCore 1 81 121 = 13365`, strictly below legacy `4 * 81^2 = 26244`). -/
+theorem positive_halved_m1_omegaCeiling_passes :
+    checkLeaf (.omegaCeiling 3 [3, 13])
+      { exactVals := [(3, 2)], prefixProd := 81, sigmaPrefix := 121,
+        higherDivs := [(13, 2)], minPrime := 5 } 20000 = true := by
+  decide
+
+/-- Negative kernel check: halved `m = 1` gap-preserving `omegaCeiling` rejects `3^4 ‖ N, 11^2 ∣ N`
+    (`forcedDiv = 9801 < omegaUpperBoundAuxCore 1 81 121 = 13365`). -/
+theorem negative_halved_m1_omegaCeiling_rejected :
+    checkLeaf (.omegaCeiling 3 [3, 11])
+      { exactVals := [(3, 2)], prefixProd := 81, sigmaPrefix := 121,
+        higherDivs := [(11, 2)], minPrime := 5 } 20000 = false := by
+  decide
+
+/-- Positive kernel check: gap-preserving `m = 2` bound for `A = 3^4 * 5^6 = 1265625`
+    (`σ(A) = 2363251`, `g = 167999`, `C = 1`) is `< 10^61` (44 orders of magnitude below
+    the legacy `g = 1, C = 2` bound `> 10^104`), and `omegaUpperBoundCore` is uniformly
+    `2^(4^k)` for `k = 9, 10`. -/
+theorem positive_gapPreserving_m2_and_allK_core :
+    UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore 2 1265625 2363251 < 10 ^ 61 := by
+  decide
+
+theorem positive_omegaUpperBoundCore_allK_nine_ten :
+    UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore 9 = 2 ^ (4 ^ 9) ∧
+    UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore 10 = 2 ^ (4 ^ 10) :=
+  ⟨UALBF.QPN.UpperBoundByOmega.omegaUpperBound_eq (by decide),
+   UALBF.QPN.UpperBoundByOmega.omegaUpperBound_eq (by decide)⟩
 
 end UALBF.Certificate.SoundnessTests

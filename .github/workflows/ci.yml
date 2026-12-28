@@ -490,13 +490,100 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Stage 2: Certificate Verification, Manifest Export, Site Build, Audits & Paper
+  # Stage 2: Parallel Certificate Shard Pre-Build, Verification, Manifest Export, Site Build, Audits & Paper
+  lean-certs-shards:
+    name: Build Lean 4 Certificate Shards (${{ matrix.lane }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    needs: [detect-changes, lean-core]
+    if: always() && !cancelled() && needs.detect-changes.result == 'success' && (needs.lean-core.result == 'success' || needs.lean-core.result == 'skipped') && (needs.detect-changes.outputs.lean_certs == 'true' || (needs.detect-changes.outputs.lean_certs == '' && needs.detect-changes.outputs.core == 'true') || needs.detect-changes.outputs.paper == 'true' || needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: div3-omega8-a
+            targets: ""
+          - lane: div3-omega8-b
+            targets: ""
+          - lane: div15-and-core
+            targets: "QuasiperfectCerts.Bound10Cert QuasiperfectCerts.Div15ConfigCCert QuasiperfectCerts.Div15ConfigDECert QuasiperfectCerts.Div15ConfigFCert QuasiperfectCerts.Div15Omega20Cert QuasiperfectCerts.Div15Omega22Cert QuasiperfectCerts.EllipticTailCert QuasiperfectCerts.FarkasFrontierCert"
+          - lane: smoothness-and-order
+            targets: "QuasiperfectCerts.Smoothness97CertAssembly QuasiperfectCerts.Smoothness101CertAssembly QuasiperfectCerts.Smoothness103CertAssembly QuasiperfectCerts.SecondLargest53CertAssembly QuasiperfectCerts.SecondLargest67CertAssembly QuasiperfectCerts.SecondLargest71CertAssembly QuasiperfectCerts.FourthLargest29Cert"
+          - lane: sigma-smoothness
+            targets: "QuasiperfectCerts.SigmaSmoothness281Cert QuasiperfectCerts.SigmaSmoothness331Cert"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Lean 4
+        uses: ./.github/actions/setup-lean
+        with:
+          lake-package-directory: .
+          build: "false"
+          use-mathlib-cache: "true"
+
+      - name: Restore Lean 4 Core Build Artifacts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: lean-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean', 'Search.lean', 'Search/**/*.lean') }}
+          restore-keys: |
+            lean-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
+
+      - name: Restore Lean 4 Certificate Build Artifacts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .lake/build/lib/lean/QuasiperfectCerts*
+            .lake/build/ir/QuasiperfectCerts*
+          key: lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean') }}-${{ hashFiles('QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean') }}
+          restore-keys: |
+            lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean') }}-
+            lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
+
+      - name: Build Lean 4 Certificate Lane & Package Delta (Warnings as Errors)
+        env:
+          LANE: ${{ matrix.lane }}
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          set -euo pipefail
+          MARKER="$(mktemp)"
+          LIST_FILE="$(mktemp)"
+          trap 'rm -f "${MARKER}" "${LIST_FILE}"' EXIT
+          sleep 1
+          if [ "${LANE}" = "div3-omega8-a" ]; then
+            lake build QuasiperfectCerts.Div3Omega8CertShard{0..39}
+          elif [ "${LANE}" = "div3-omega8-b" ]; then
+            lake build QuasiperfectCerts.Div3Omega8CertShard{40..78}
+          else
+            read -r -a target_arr <<< "${TARGETS}"
+            lake build "${target_arr[@]}"
+          fi
+          shopt -s nullglob
+          for p in .lake/build/lib/lean/QuasiperfectCerts* .lake/build/ir/QuasiperfectCerts*; do
+            if [ -e "${p}" ]; then
+              find "${p}" -type f -newer "${MARKER}" >> "${LIST_FILE}"
+            fi
+          done
+          mkdir -p "${RUNNER_TEMP}/cert-lanes"
+          tar -czf "${RUNNER_TEMP}/cert-lanes/cert-lane-${LANE}.tar.gz" -T "${LIST_FILE}"
+
+      - name: Upload Certificate Lane Artifact
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lean-certs-lane-${{ matrix.lane }}
+          path: ${{ runner.temp }}/cert-lanes/cert-lane-${{ matrix.lane }}.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
   lean-certs:
     name: Verify Lean 4 Certificates & Export Manifest
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    needs: [detect-changes, lean-core]
-    if: always() && !cancelled() && needs.detect-changes.result == 'success' && (needs.lean-core.result == 'success' || needs.lean-core.result == 'skipped') && (needs.detect-changes.outputs.lean_certs == 'true' || (needs.detect-changes.outputs.lean_certs == '' && needs.detect-changes.outputs.core == 'true') || needs.detect-changes.outputs.paper == 'true' || needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true')
+    timeout-minutes: 240
+    needs: [detect-changes, lean-core, lean-certs-shards]
+    if: always() && !cancelled() && needs.detect-changes.result == 'success' && (needs.lean-core.result == 'success' || needs.lean-core.result == 'skipped') && needs.lean-certs-shards.result == 'success' && (needs.detect-changes.outputs.lean_certs == 'true' || (needs.detect-changes.outputs.lean_certs == '' && needs.detect-changes.outputs.core == 'true') || needs.detect-changes.outputs.paper == 'true' || needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -527,6 +614,26 @@ jobs:
           restore-keys: |
             lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-${{ hashFiles('NumberTheory.lean', 'NumberTheory/**/*.lean', 'Quasiperfect.lean', 'Quasiperfect/**/*.lean') }}-
             lean-certs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}-
+
+      - name: Download Certificate Lane Artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lean-certs-lane-*
+          path: ${{ runner.temp }}/cert-lanes
+          merge-multiple: true
+
+      - name: Overlay Certificate Lane Build Artifacts
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tarballs=("${RUNNER_TEMP}"/cert-lanes/cert-lane-*.tar.gz)
+          if [ "${#tarballs[@]}" -eq 0 ]; then
+            echo "Expected certificate lane tarballs in ${RUNNER_TEMP}/cert-lanes" >&2
+            exit 1
+          fi
+          for tb in "${tarballs[@]}"; do
+            tar -xzf "${tb}"
+          done
 
       - name: Build Lean 4 Certificates (Warnings as Errors)
         run: |
