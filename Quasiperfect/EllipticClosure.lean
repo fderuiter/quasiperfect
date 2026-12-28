@@ -5,6 +5,7 @@ import NumberTheory.QuadFormNeg2
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
 import Quasiperfect.CofactorIdentity
+import Quasiperfect.PeriodicValuation
 import Quasiperfect.QuadFormNeg2Bridge
 
 /-!
@@ -485,7 +486,8 @@ theorem qpn_two_prime_tail_fixed_first_prime_finite (m₀ p a : ℕ) (hp : p.Pri
     the positive Euler excess `Δ = σ(m₀²) p q - 2 m₀² (p - 1)(q - 1) ≥ 1` forces
     at least one of the two prime powers to be effectively bounded in terms of
     `σ(m₀²)`, `p`, and `q`: `p^(2a) < 3 * σ(m₀²) * q ∨ q^(2b) < 3 * σ(m₀²) * p`. -/
-private lemma two_prime_tail_min_pow_bound {m₀ p q a b : ℕ}
+@[ualbf_core_theorem]
+theorem two_prime_tail_min_pow_bound {m₀ p q a b : ℕ}
     (hp : p.Prime) (hq : q.Prime) (hpq : p ≠ q)
     (hcop_p : Nat.Coprime m₀ p) (hcop_q : Nat.Coprime m₀ q)
     (h_qpn : IsQuasiperfect (m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b))) :
@@ -730,5 +732,167 @@ theorem qpn_two_prime_tail_subcritical_or_supercritical (m₀ p : ℕ) (hp : p.P
   by_cases hsub : sigma (m₀ ^ 2) * p < 2 * m₀ ^ 2 * (p - 1)
   · exact Or.inl (qpn_two_prime_tail_subcritical_joint_finite m₀ p hp hcop_p hsub)
   · exact Or.inr (Nat.le_of_not_lt hsub)
+
+/-! ### Part 4: Super-Critical Valuation-Floor Overflow & Finite Pair Closure -/
+
+/-- Prime-power abundancy monotonicity: for any prime `p` and exponents `e ≤ k`,
+    `σ(p^e) / p^e ≤ σ(p^k) / p^k`, cleared of denominators as
+    `σ(p^e) * p^k ≤ σ(p^k) * p^e`. -/
+lemma sigma_prime_pow_mul_le_of_le {p e k : ℕ} (hp : p.Prime) (hek : e ≤ k) :
+    sigma (p ^ e) * p ^ k ≤ sigma (p ^ k) * p ^ e := by
+  have hp1 : 0 < p - 1 := by have := hp.two_le; omega
+  have he := pred_mul_sigma_prime_pow_add_one hp e
+  have hk := pred_mul_sigma_prime_pow_add_one hp k
+  have hpow : p ^ e ≤ p ^ k := Nat.pow_le_pow_right hp.pos hek
+  have hmul : (p - 1) * (sigma (p ^ e) * p ^ k) ≤ (p - 1) * (sigma (p ^ k) * p ^ e) := by
+    have h1 : (p - 1) * (sigma (p ^ e) * p ^ k) = ((p - 1) * sigma (p ^ e)) * p ^ k := by ring
+    have h2 : (p - 1) * (sigma (p ^ k) * p ^ e) = ((p - 1) * sigma (p ^ k)) * p ^ e := by ring
+    rw [h1, h2]
+    have he' : (p - 1) * sigma (p ^ e) = p ^ (e + 1) - 1 := by omega
+    have hk' : (p - 1) * sigma (p ^ k) = p ^ (k + 1) - 1 := by omega
+    rw [he', hk']
+    have hpe1 : 1 ≤ p ^ (e + 1) := Nat.one_le_pow _ _ hp.pos
+    have hpk1 : 1 ≤ p ^ (k + 1) := Nat.one_le_pow _ _ hp.pos
+    zify [hpe1, hpk1]
+    have hz : ((p : ℤ) ^ e) ≤ ((p : ℤ) ^ k) := by exact_mod_cast hpow
+    rw [pow_succ, pow_succ]
+    nlinarith
+  exact Nat.le_of_mul_le_mul_left hmul hp1
+
+/-- **Super-Critical Valuation-Floor Overflow Refutation**:
+    for any two-prime tail `N = m₀² * p^(2a) * q^(2b)` (`p ≠ q` prime, `a, b ≥ 1`,
+    `gcd(m₀, p) = gcd(m₀, q) = 1`), if a proven valuation floor `e ≤ v_p(N)` forces
+    `2 * (m₀² * p^e) ≤ σ(m₀² * p^e)`, then `N` cannot be quasiperfect. -/
+@[ualbf_core_theorem]
+theorem qpn_two_prime_tail_supercritical_floor_overflow {m₀ p q a b e : ℕ}
+    (hp : p.Prime) (hq : q.Prime) (hpq : p ≠ q) (hb : 1 ≤ b)
+    (hcop_p : Nat.Coprime m₀ p) (hcop_q : Nat.Coprime m₀ q)
+    (h_qpn : IsQuasiperfect (m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b)))
+    (he : e ≤ (m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b)).factorization p)
+    (hov : 2 * (m₀ ^ 2 * p ^ e) ≤ sigma (m₀ ^ 2 * p ^ e)) :
+    False := by
+  have hm0_pos : 0 < m₀ := by
+    by_contra h0
+    have hm0 : m₀ = 0 := by omega
+    have := h_qpn.1
+    simp [hm0] at this
+  have hcop_pq : Nat.Coprime p q := (Nat.coprime_primes hp hq).mpr hpq
+  have hcop_rp : Nat.Coprime (m₀ ^ 2 * q ^ (2 * b)) p :=
+    (hcop_p.pow_left 2).mul_left (hcop_pq.symm.pow_left (2 * b))
+  have hN_rp : m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b) = (m₀ ^ 2 * q ^ (2 * b)) * p ^ (2 * a) := by
+    ring
+  have hfac_p : (m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b)).factorization p = 2 * a := by
+    rw [hN_rp]
+    exact prime_pow_factorization_eq hp
+      (Nat.mul_pos (Nat.pow_pos hm0_pos) (Nat.pow_pos hq.pos)) hcop_rp
+  have he_le : e ≤ 2 * a := by omega
+  have hcop_mp_e : Nat.Coprime (m₀ ^ 2) (p ^ e) := (hcop_p.pow_left 2).pow_right e
+  have hcop_mp_2a : Nat.Coprime (m₀ ^ 2) (p ^ (2 * a)) := (hcop_p.pow_left 2).pow_right (2 * a)
+  have hsig_e : sigma (m₀ ^ 2 * p ^ e) = sigma (m₀ ^ 2) * sigma (p ^ e) := by
+    unfold sigma; exact Nat.Coprime.sum_divisors_mul hcop_mp_e
+  have hsig_2a : sigma (m₀ ^ 2 * p ^ (2 * a)) = sigma (m₀ ^ 2) * sigma (p ^ (2 * a)) := by
+    unfold sigma; exact Nat.Coprime.sum_divisors_mul hcop_mp_2a
+  have hmono := sigma_prime_pow_mul_le_of_le hp he_le
+  have hpe_pos : 0 < p ^ e := Nat.pow_pos hp.pos
+  have h2a_ge : 2 * (m₀ ^ 2 * p ^ (2 * a)) ≤ sigma (m₀ ^ 2 * p ^ (2 * a)) := by
+    rw [hsig_e] at hov
+    rw [hsig_2a]
+    apply Nat.le_of_mul_le_mul_right _ hpe_pos
+    calc 2 * (m₀ ^ 2 * p ^ (2 * a)) * p ^ e
+        = 2 * (m₀ ^ 2 * p ^ e) * p ^ (2 * a) := by ring
+      _ ≤ sigma (m₀ ^ 2) * sigma (p ^ e) * p ^ (2 * a) := Nat.mul_le_mul_right _ hov
+      _ = sigma (m₀ ^ 2) * (sigma (p ^ e) * p ^ (2 * a)) := by ring
+      _ ≤ sigma (m₀ ^ 2) * (sigma (p ^ (2 * a)) * p ^ e) := Nat.mul_le_mul_left _ hmono
+      _ = sigma (m₀ ^ 2) * sigma (p ^ (2 * a)) * p ^ e := by ring
+  have hcop_unit : Nat.Coprime (m₀ ^ 2 * p ^ (2 * a)) (q ^ (2 * b)) :=
+    ((hcop_q.pow_left 2).mul_left (hcop_pq.pow_left (2 * a))).pow_right (2 * b)
+  have hqb_gt1 : 1 < q ^ (2 * b) := by
+    calc 1 < q := hq.one_lt
+      _ = q ^ 1 := (pow_one q).symm
+      _ ≤ q ^ (2 * b) := Nat.pow_le_pow_right hq.pos (by omega)
+  have hlt := qpn_proper_unitary_sigma_lt_two_mul h_qpn
+    (Nat.mul_pos (Nat.pow_pos hm0_pos) (Nat.pow_pos hp.pos)) hqb_gt1 rfl hcop_unit
+  omega
+
+/-- **Relational `33 ∣ N` Super-Critical Refutation**:
+    whenever `3 ∣ m₀`, `¬ (3^6 ∣ m₀)` (so `v_3(m₀²) < 12`), and `gcd(m₀, 11) = gcd(m₀, q) = 1`,
+    no two-prime tail `N = m₀² * 11^(2a) * q^(2b)` (`a ≥ 1`, `q ≠ 11`) can be quasiperfect,
+    directly via `UALBF.QPN.PeriodicValuation.val_3_ge_12_of_div_33`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_prime_tail_supercritical_div33 {m₀ q a b : ℕ}
+    (hq : q.Prime) (ha : 1 ≤ a)
+    (h3 : 3 ∣ m₀) (h3_lt : ¬ (3 ^ 6 ∣ m₀))
+    (hcop_q : Nat.Coprime m₀ q) :
+    ¬ IsQuasiperfect (m₀ ^ 2 * 11 ^ (2 * a) * q ^ (2 * b)) := by
+  intro h_qpn
+  have h3_dvd_N : 3 ∣ m₀ ^ 2 * 11 ^ (2 * a) * q ^ (2 * b) :=
+    dvd_mul_of_dvd_left (dvd_mul_of_dvd_left (dvd_pow h3 (by decide)) _) _
+  have h11_dvd_N : 11 ∣ m₀ ^ 2 * 11 ^ (2 * a) * q ^ (2 * b) :=
+    dvd_mul_of_dvd_left (dvd_mul_of_dvd_right (dvd_pow_self 11 (by omega)) _) _
+  have h33 : 33 ∣ m₀ ^ 2 * 11 ^ (2 * a) * q ^ (2 * b) :=
+    (by decide : Nat.Coprime 3 11).mul_dvd_of_dvd_of_dvd h3_dvd_N h11_dvd_N
+  have hv3 := UALBF.QPN.PeriodicValuation.val_3_ge_12_of_div_33 h_qpn h33
+  have hm0_ne : m₀ ≠ 0 := by
+    intro h0; have := h_qpn.1; simp [h0] at this
+  have h11_ne : (11 : ℕ) ^ (2 * a) ≠ 0 := Nat.ne_of_gt (Nat.pow_pos (by decide))
+  have hq_ne : q ^ (2 * b) ≠ 0 := Nat.ne_of_gt (Nat.pow_pos hq.pos)
+  have hq_ne3 : q ≠ 3 := by
+    intro hq3; subst hq3
+    have := Nat.dvd_gcd h3 dvd_rfl
+    rw [hcop_q.gcd_eq_one] at this
+    omega
+  have hnot3_11 : ¬ (3 ∣ 11 ^ (2 * a)) := fun hd => by
+    have := Nat.prime_three.dvd_of_dvd_pow hd; omega
+  have hnot3_q : ¬ (3 ∣ q ^ (2 * b)) := fun hd => by
+    have h3q := Nat.prime_three.dvd_of_dvd_pow hd
+    exact hq_ne3 (((Nat.prime_dvd_prime_iff_eq Nat.prime_three hq).mp h3q).symm)
+  rw [Nat.factorization_mul (mul_ne_zero (pow_ne_zero 2 hm0_ne) h11_ne) hq_ne,
+    Finsupp.add_apply, Nat.factorization_mul (pow_ne_zero 2 hm0_ne) h11_ne,
+    Finsupp.add_apply, Nat.factorization_pow, Finsupp.smul_apply, smul_eq_mul,
+    Nat.factorization_eq_zero_of_not_dvd hnot3_11,
+    Nat.factorization_eq_zero_of_not_dvd hnot3_q] at hv3
+  have hm0_v3 : 6 ≤ m₀.factorization 3 := by omega
+  exact h3_lt ((Nat.prime_three.pow_dvd_iff_le_factorization hm0_ne).mpr hm0_v3)
+
+/-- **Layer 2 Finite-Check Closure for a Fixed Two-Prime Pair `(p, q)`**:
+    using `two_prime_tail_min_pow_bound`, refuting `m₀² * p^(2a) * q^(2b)` for all `a, b ≥ 1`
+    reduces unconditionally to checking only the finitely many `a ≥ 1` with
+    `p^(2a) < 3 * σ(m₀²) * q` and `b ≥ 1` with `q^(2b) < 3 * σ(m₀²) * p`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_prime_tail_pair_closure_of_finite_check {m₀ p q : ℕ}
+    (hp : p.Prime) (hq : q.Prime) (hpq : p ≠ q)
+    (hcop_p : Nat.Coprime m₀ p) (hcop_q : Nat.Coprime m₀ q)
+    (hA : ∀ a : ℕ, 1 ≤ a → p ^ (2 * a) < 3 * sigma (m₀ ^ 2) * q →
+      ∀ b : ℕ, 1 ≤ b → ¬ IsQuasiperfect ((m₀ * p ^ a) ^ 2 * q ^ (2 * b)))
+    (hB : ∀ b : ℕ, 1 ≤ b → q ^ (2 * b) < 3 * sigma (m₀ ^ 2) * p →
+      ∀ a : ℕ, 1 ≤ a → ¬ IsQuasiperfect ((m₀ * q ^ b) ^ 2 * p ^ (2 * a))) :
+    ∀ a b : ℕ, 1 ≤ a → 1 ≤ b → ¬ IsQuasiperfect (m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b)) := by
+  intro a b ha hb h_qpn
+  rcases two_prime_tail_min_pow_bound hp hq hpq hcop_p hcop_q h_qpn with hpa_lt | hqb_lt
+  · have heq : (m₀ * p ^ a) ^ 2 * q ^ (2 * b) = m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b) := by
+      rw [mul_pow, ← pow_mul, mul_comm a 2]
+    exact hA a ha hpa_lt b hb (heq.symm ▸ h_qpn)
+  · have heq : (m₀ * q ^ b) ^ 2 * p ^ (2 * a) = m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b) := by
+      rw [mul_pow, ← pow_mul, mul_comm b 2]; ring
+    exact hB b hb hqb_lt a ha (heq.symm ▸ h_qpn)
+
+/-- **Layer 2 Ordered Sub-Critical Two-Prime Closure**:
+    for a sub-critical `(m₀, p)` with Euler cutoff `qMin`, refuting every ordered pair
+    `(p, q)` with `p < q < qMin` closes the entire ordered two-prime tail `p < q`
+    for all `a, b ≥ 1`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_prime_tail_subcritical_ordered_closure {m₀ p qMin : ℕ}
+    (hp : p.Prime) (hcop_p : Nat.Coprime m₀ p)
+    (hsub : sigma (m₀ ^ 2) * p < 2 * m₀ ^ 2 * (p - 1))
+    (hqMin : 2 * m₀ ^ 2 * (p - 1) ≤ (2 * m₀ ^ 2 * (p - 1) - sigma (m₀ ^ 2) * p) * qMin)
+    (hfin : ∀ q : ℕ, q.Prime → p < q → q < qMin → Nat.Coprime m₀ q →
+      ∀ a b : ℕ, 1 ≤ a → 1 ≤ b → ¬ IsQuasiperfect (m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b))) :
+    ∀ a q b : ℕ, 1 ≤ a → q.Prime → p < q → 1 ≤ b → Nat.Coprime m₀ q →
+      ¬ IsQuasiperfect (m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b)) := by
+  intro a q b ha hq hpq hb hcop_q h_qpn
+  by_cases hlt : q < qMin
+  · exact hfin q hq hpq hlt hcop_q a b ha hb h_qpn
+  · exact qpn_two_prime_tail_subcritical_closure_ge hp hcop_p hsub hqMin
+      a q b ha hq (Nat.ne_of_gt hpq) (Nat.le_of_not_lt hlt) hb hcop_q h_qpn
 
 end UALBF.QPN.EllipticClosure

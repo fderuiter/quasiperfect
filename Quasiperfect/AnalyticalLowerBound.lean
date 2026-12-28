@@ -9154,4 +9154,94 @@ theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
     linarith
   exact_mod_cast h_q_le_N
 
+/-! ### Exact-Prefix One- and Two-Prime Tail Closure `ω(N)` Lower Bound -/
+
+/-- If `N` is a quasiperfect number with exact prefix `m₀ ^ 2 ‖ N` (`0 < m₀`,
+    `σ(m₀ ^ 2) ≠ 2 * m₀ ^ 2 + 1`), and both one-prime and two-prime infinite tails
+    above `m₀` are refuted, then the cofactor `N / m₀ ^ 2` has at least 3 distinct
+    prime factors, forcing `ω(N) ≥ ω(m₀) + 3`. -/
+@[ualbf_core_theorem]
+theorem qpn_omega_ge_of_exact_prefix_one_two_prime_closed {m₀ N : ℕ}
+    (h_qpn : IsQuasiperfect N) (hm₀ : 0 < m₀)
+    (h_dvd : m₀ ^ 2 ∣ N) (h_cop : Nat.Coprime m₀ (N / m₀ ^ 2))
+    (h_not_self : sigma (m₀ ^ 2) ≠ 2 * m₀ ^ 2 + 1)
+    (h_one : ∀ p a : ℕ, p.Prime → 1 ≤ a → Nat.Coprime m₀ p →
+      ¬ IsQuasiperfect (m₀ ^ 2 * p ^ (2 * a)))
+    (h_two : ∀ p q a b : ℕ, p.Prime → q.Prime → p < q → 1 ≤ a → 1 ≤ b →
+      Nat.Coprime m₀ p → Nat.Coprime m₀ q →
+      ¬ IsQuasiperfect (m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b))) :
+    3 ≤ (N / m₀ ^ 2).primeFactors.card ∧ m₀.primeFactors.card + 3 ≤ N.primeFactors.card := by
+  set K := N / m₀ ^ 2 with hK_def
+  have hN_eq : N = m₀ ^ 2 * K := (Nat.mul_div_cancel' h_dvd).symm
+  have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
+  have hm₀_sq_ne : m₀ ^ 2 ≠ 0 := pow_ne_zero 2 (Nat.ne_of_gt hm₀)
+  have hK_ne : K ≠ 0 := by
+    intro h0; rw [h0, mul_zero] at hN_eq; exact hN_ne hN_eq
+  have hK_prime_info : ∀ p ∈ K.primeFactors,
+      p.Prime ∧ Nat.Coprime m₀ p ∧ ∃ a : ℕ, 1 ≤ a ∧ K.factorization p = 2 * a := by
+    intro p hp
+    have hp_prime : p.Prime := (Nat.mem_primeFactors.mp hp).1
+    have hp_dvd_K : p ∣ K := (Nat.mem_primeFactors.mp hp).2.1
+    have hp_dvd_N : p ∣ N := dvd_trans hp_dvd_K (by rw [hN_eq]; exact dvd_mul_left K (m₀ ^ 2))
+    have hp_N : p ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨hp_prime, hp_dvd_N, hN_ne⟩
+    have hcop_p : Nat.Coprime m₀ p := h_cop.coprime_dvd_right hp_dvd_K
+    have hp_ndvd_m₀ : ¬ p ∣ m₀ := fun hd => by
+      have h1 : p ∣ Nat.gcd m₀ p := Nat.dvd_gcd hd dvd_rfl
+      rw [hcop_p.gcd_eq_one] at h1
+      exact hp_prime.not_dvd_one h1
+    have hfac_m₀ : (m₀ ^ 2).factorization p = 0 := by
+      rw [Nat.factorization_pow]; simp [Nat.factorization_eq_zero_of_not_dvd hp_ndvd_m₀]
+    have hfac_eq : K.factorization p = N.factorization p := by
+      have hmul : N.factorization p = (m₀ ^ 2).factorization p + K.factorization p := by
+        rw [hN_eq, Nat.factorization_mul hm₀_sq_ne hK_ne]; rfl
+      omega
+    obtain ⟨a, ha⟩ := qpn_factorization_even h_qpn p
+    have hge2 := qpn_factorization_ge_two h_qpn hp_N
+    exact ⟨hp_prime, hcop_p, a, by omega, by omega⟩
+  have hK_card_ge3 : 3 ≤ K.primeFactors.card := by
+    by_contra hlt
+    have hlt' : K.primeFactors.card < 3 := Nat.lt_of_not_le hlt
+    have hK_prod : ∏ p ∈ K.primeFactors, p ^ K.factorization p = K :=
+      Nat.prod_factorization_pow_eq_self hK_ne
+    interval_cases hcard : K.primeFactors.card
+    · have h_empty : K.primeFactors = ∅ := Finset.card_eq_zero.mp hcard
+      rw [h_empty, Finset.prod_empty] at hK_prod
+      have hN_m0 : N = m₀ ^ 2 := by rw [hN_eq, ← hK_prod, mul_one]
+      have hsig := h_qpn.2
+      rw [hN_m0] at hsig
+      exact h_not_self hsig
+    · obtain ⟨p, hp_set⟩ := Finset.card_eq_one.mp hcard
+      have hp_mem : p ∈ K.primeFactors := by rw [hp_set]; simp
+      obtain ⟨hp_prime, hcop_p, a, ha1, hfac_p⟩ := hK_prime_info p hp_mem
+      rw [hp_set, Finset.prod_singleton, hfac_p] at hK_prod
+      have hN_form : N = m₀ ^ 2 * p ^ (2 * a) := by rw [hN_eq, ← hK_prod]
+      exact h_one p a hp_prime ha1 hcop_p (hN_form ▸ h_qpn)
+    · obtain ⟨p, q, hne, hpq_set⟩ := Finset.card_eq_two.mp hcard
+      have hp_mem : p ∈ K.primeFactors := by rw [hpq_set]; simp
+      have hq_mem : q ∈ K.primeFactors := by rw [hpq_set]; simp
+      obtain ⟨hp_prime, hcop_p, a, ha1, hfac_p⟩ := hK_prime_info p hp_mem
+      obtain ⟨hq_prime, hcop_q, b, hb1, hfac_q⟩ := hK_prime_info q hq_mem
+      rw [hpq_set, Finset.prod_pair hne, hfac_p, hfac_q] at hK_prod
+      rcases lt_or_gt_of_ne hne with hlt_pq | hgt_pq
+      · have hN_form : N = m₀ ^ 2 * p ^ (2 * a) * q ^ (2 * b) := by
+          rw [hN_eq, ← hK_prod, mul_assoc]
+        exact h_two p q a b hp_prime hq_prime hlt_pq ha1 hb1 hcop_p hcop_q (hN_form ▸ h_qpn)
+      · have hN_form : N = m₀ ^ 2 * q ^ (2 * b) * p ^ (2 * a) := by
+          rw [hN_eq, ← hK_prod, mul_comm (p ^ (2 * a)), mul_assoc]
+        exact h_two q p b a hq_prime hp_prime hgt_pq hb1 ha1 hcop_q hcop_p (hN_form ▸ h_qpn)
+  refine ⟨hK_card_ge3, ?_⟩
+  have hpf_eq : N.primeFactors = m₀.primeFactors ∪ K.primeFactors := by
+    rw [hN_eq, Nat.primeFactors_mul hm₀_sq_ne hK_ne, Nat.primeFactors_pow m₀ (by decide)]
+  have hdisj : Disjoint m₀.primeFactors K.primeFactors := by
+    rw [Finset.disjoint_left]
+    intro p hp1 hp2
+    have hprime := (Nat.mem_primeFactors.mp hp1).1
+    have hd1 := (Nat.mem_primeFactors.mp hp1).2.1
+    have hd2 := (Nat.mem_primeFactors.mp hp2).2.1
+    have hgcd : p ∣ Nat.gcd m₀ K := Nat.dvd_gcd hd1 hd2
+    rw [h_cop.gcd_eq_one] at hgcd
+    exact hprime.not_dvd_one hgcd
+  rw [hpf_eq, Finset.card_union_of_disjoint hdisj]
+  omega
+
 end UALBF.QPN.AnalyticalLowerBound

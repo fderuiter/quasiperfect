@@ -25,4 +25,12 @@ theorem ellipticTail_1125_full_ok :
     checkEllipticTailCert certOnePrimeFull1125 = true := by
   decide
 
+/-- Full two-prime infinite-tail certificate for `m₀ = 1125` (`p ∈ [3, 35)`, `qDepth = 6`). -/
+def certTwoPrimeFull1125 : EllipticTailCert :=
+  .twoPrimeFull 1125 2363251 factorCert1125 4 6
+
+theorem ellipticTail_1125_twoPrime_ok :
+    checkEllipticTailCert certTwoPrimeFull1125 = true := by
+  decide
+
 end UALBF.Certificate.EllipticTailCert

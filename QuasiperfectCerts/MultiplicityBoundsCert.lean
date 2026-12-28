@@ -228,12 +228,70 @@ theorem qpn_tau_ge_3645 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     3645 ≤ N.divisors.card :=
   le_trans (by omega) (qpn_tau_ge_8505 h_qpn)
 
-/-- Any quasiperfect number with `15 ∣ N` and exact `3^4 * 5^6 ‖ N` cannot have only a
-    single additional prime factor (`ω(N) ≥ 3` beyond `{3, 5}` is forced directly by
-    `LeafPlugin.ellipticTail` via `qpn_one_prime_tail_closed_1125`). -/
-theorem qpn_div15_not_one_prime_tail_1125 :
-    ∀ p a : ℕ, p.Prime → 1 ≤ a → Nat.Coprime 1125 p →
-      ¬ IsQuasiperfect (1125 ^ 2 * p ^ (2 * a)) :=
-  UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_1125
+/-- Any quasiperfect number with `15 ∣ N` and exact `3^4 * 5^6 ‖ N` (`m₀ = 1125`)
+    has neither a one-prime nor a two-prime cofactor tail (`ω(N / 1125^2) ≥ 3`),
+    combining `qpn_one_prime_tail_closed_1125` and `qpn_two_prime_tail_closed_1125`
+    with `qpn_tau_ge_19845_div_15`. -/
+@[ualbf_core_theorem]
+theorem qpn_div15_exact_1125_not_le_two_prime_tail {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_dvd : 1125 ^ 2 ∣ N) (h_cop : Nat.Coprime 1125 (N / 1125 ^ 2)) :
+    3 ≤ (N / 1125 ^ 2).primeFactors.card := by
+  set K := N / 1125 ^ 2
+  have hN_eq : N = 1125 ^ 2 * K := (Nat.mul_div_cancel' h_dvd).symm
+  have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
+  have hK_ne : K ≠ 0 := fun h0 => hN_ne (by rw [hN_eq, h0, mul_zero])
+  have hK_info : ∀ p ∈ K.primeFactors,
+      p.Prime ∧ Nat.Coprime 1125 p ∧ ∃ a : ℕ, 1 ≤ a ∧ K.factorization p = 2 * a := by
+    intro p hp
+    have hp_prime := (Nat.mem_primeFactors.mp hp).1
+    have hp_dvd_K := (Nat.mem_primeFactors.mp hp).2.1
+    have hp_dvd_N : p ∣ N := dvd_trans hp_dvd_K (by rw [hN_eq]; exact dvd_mul_left K (1125 ^ 2))
+    have hp_N : p ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨hp_prime, hp_dvd_N, hN_ne⟩
+    have hcop_p : Nat.Coprime 1125 p := h_cop.coprime_dvd_right hp_dvd_K
+    have hp_ndvd : ¬ p ∣ 1125 := fun hd => by
+      have h1 : p ∣ Nat.gcd 1125 p := Nat.dvd_gcd hd dvd_rfl
+      rw [hcop_p.gcd_eq_one] at h1; exact hp_prime.not_dvd_one h1
+    have hfac_m0 : (1125 ^ 2).factorization p = 0 := by
+      rw [Nat.factorization_pow]; simp [Nat.factorization_eq_zero_of_not_dvd hp_ndvd]
+    have hfac_eq : K.factorization p = N.factorization p := by
+      have hmul : N.factorization p = (1125 ^ 2).factorization p + K.factorization p := by
+        rw [hN_eq, Nat.factorization_mul (by decide) hK_ne]; rfl
+      omega
+    obtain ⟨a, ha⟩ := UALBF.QPN.BasicProperties.qpn_factorization_even h_qpn p
+    have hge2 := UALBF.QPN.BasicProperties.qpn_factorization_ge_two h_qpn hp_N
+    exact ⟨hp_prime, hcop_p, a, by omega, by omega⟩
+  by_contra hlt
+  have hlt' : K.primeFactors.card < 3 := Nat.lt_of_not_le hlt
+  have hK_prod : ∏ p ∈ K.primeFactors, p ^ K.factorization p = K :=
+    Nat.prod_factorization_pow_eq_self hK_ne
+  interval_cases hcard : K.primeFactors.card
+  · have h_empty : K.primeFactors = ∅ := Finset.card_eq_zero.mp hcard
+    rw [h_empty, Finset.prod_empty] at hK_prod
+    have hN_1125 : N = 1125 ^ 2 := by rw [hN_eq, ← hK_prod, mul_one]
+    have hsig := h_qpn.2
+    rw [hN_1125] at hsig
+    have h1125 : (1125 ^ 2 : ℕ) = 3 ^ 4 * 5 ^ 6 := by decide
+    have hval : sigma (1125 ^ 2) = 121 * 19531 := by
+      have hsig_eq : sigma (1125 ^ 2) = ArithmeticFunction.sigma 1 (1125 ^ 2) := by
+        simp [sigma, ArithmeticFunction.sigma_apply]
+      rw [hsig_eq, h1125,
+        ArithmeticFunction.isMultiplicative_sigma.map_mul_of_coprime
+          (by decide : Nat.Coprime (3 ^ 4) (5 ^ 6)),
+        ArithmeticFunction.sigma_one_apply_prime_pow (by decide : Nat.Prime 3),
+        ArithmeticFunction.sigma_one_apply_prime_pow (by decide : Nat.Prime 5)]
+      decide
+    omega
+  · obtain ⟨p, hp_set⟩ := Finset.card_eq_one.mp hcard
+    obtain ⟨hp_prime, hcop_p, a, ha1, hfac_p⟩ := hK_info p (by rw [hp_set]; simp)
+    rw [hp_set, Finset.prod_singleton, hfac_p] at hK_prod
+    exact UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_1125 p a hp_prime ha1 hcop_p
+      ((by rw [hN_eq, ← hK_prod] : N = 1125 ^ 2 * p ^ (2 * a)) ▸ h_qpn)
+  · obtain ⟨p, q, hne, hpq_set⟩ := Finset.card_eq_two.mp hcard
+    obtain ⟨hp_prime, hcop_p, a, ha1, hfac_p⟩ := hK_info p (by rw [hpq_set]; simp)
+    obtain ⟨hq_prime, hcop_q, b, hb1, hfac_q⟩ := hK_info q (by rw [hpq_set]; simp)
+    rw [hpq_set, Finset.prod_pair hne, hfac_p, hfac_q] at hK_prod
+    exact UALBF.QPN.EllipticTailCert.qpn_two_prime_tail_closed_1125 p a q b
+      hp_prime hq_prime hne ha1 hb1 hcop_p hcop_q
+      ((by rw [hN_eq, ← hK_prod, mul_assoc] : N = 1125 ^ 2 * p ^ (2 * a) * q ^ (2 * b)) ▸ h_qpn)
 
 end UALBF.QPN.MultiplicityBounds
