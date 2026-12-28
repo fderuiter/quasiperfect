@@ -1328,6 +1328,69 @@ eliminates all low-factor odd-square spoofs unconditionally:
       closing all outer regions together with the seven surviving triples
       $(3,5,5)$, $(3,5,7)$, $(3,5,9)$, $(3,5,11)$, $(3,5,13)$, $(3,7,7)$, and
       $(3,5,15)$ (via a six-case exponent partition) directly in the Lean~4 kernel.
+    \item Extending to arbitrary signs and ordering in
+      \texttt{Quasiperfect/\allowbreak{}Spoofs/\allowbreak{}OddBounds.lean},
+      no 3-factor all-odd-base quasiperfect spoof exists for any signed odd
+      integers $b_1, b_2, b_3 \in \mathbb{Z}$ with $|b_i| \ge 3$
+      (\texttt{spoof\_\allowbreak{}no\_\allowbreak{}three\_\allowbreak{}factor\_\allowbreak{}odd}),
+      closing all negative-base sign patterns and the bounded $(3, 3, -m)$
+      window in pure Lean~4.
+    \item For 4-factor positive odd-base spoofs $3 \le b_1 \le b_2 \le b_3 \le b_4$,
+      \texttt{Quasiperfect/\allowbreak{}Spoofs/\allowbreak{}OddBounds.lean}
+      proves unconditional outer-region exclusions for $7 \le b_1$,
+      $(b_1 = 5,\, 7 \le b_2)$, $(b_1 = b_2 = 5,\, 9 \le b_3)$,
+      $(b_1 = b_2 = 5,\, b_3 = 7,\, 13 \le b_4)$, and
+      $(b_1 = b_2 = b_3 = 5,\, 43 \le b_4)$
+      (\texttt{spoof\_\allowbreak{}no\_\allowbreak{}four\_\allowbreak{}factor\_\allowbreak{}pos\_\allowbreak{}odd\_\allowbreak{}outer}),
+      paired with a pure-kernel reflective checker
+      (\texttt{checkFourFactorOddBox},
+      \texttt{checkFourFactorOddBox\_\allowbreak{}sound}) certifying that no
+      ordered quadruple in $\{3,5,7,9,11,13,15\}$ with even exponents in
+      $\{2,4,6\}$ forms a spoof
+      (\texttt{spoof\_\allowbreak{}no\_\allowbreak{}four\_\allowbreak{}factor\_\allowbreak{}pos\_\allowbreak{}odd\_\allowbreak{}box\_\allowbreak{}certified}).
+  \end{enumerate}
+\end{theorem}
+
+\noindent
+To audit which QPN reductions survive on spoofs versus which genuinely depend on
+unique prime factorisation, \texttt{Quasiperfect/\allowbreak{}SpoofBridge.lean}
+defines the canonical prime-power embedding
+\texttt{canonicalFactorization} (mapping $N > 0$ to its sorted prime-power
+factorisation with value and divisor-sum preservation
+\texttt{spoofVal\_\allowbreak{}canonicalFactorization} and
+\texttt{spoofSigma\_\allowbreak{}canonicalFactorization}), proving
+$\texttt{IsQuasiperfect}(N) \implies \texttt{IsQuasiperfectSpoof}(\texttt{canonicalFactorization}(N))$
+(\texttt{isQuasiperfect\_\allowbreak{}to\_\allowbreak{}spoof}).
+
+\begin{theorem}[Primality-Sensitivity Survival and Failure Barriers]\label{thm:spoof-bridge-barriers}
+  In \texttt{Quasiperfect/\allowbreak{}SpoofBridge.lean}, QPN reductions separate
+  cleanly across the spoof boundary:
+  \begin{enumerate}
+    \item \textbf{Survival on spoofs:} Every all-odd-base quasiperfect spoof
+      satisfies the Touchard congruences
+      $\texttt{spoofSigma}(F) \bmod 48 \in \{3, 19\}$
+      (\texttt{spoof\_\allowbreak{}odd\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}48})
+      and $\bmod 24 \in \{3, 19\}$
+      (\texttt{spoof\_\allowbreak{}odd\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}24});
+      every list-split spoof $F = (b, e) :: \mathrm{rest}$ obeys the exact
+      cofactor identity
+      (\texttt{spoof\_\allowbreak{}cofactor\_\allowbreak{}identity\_\allowbreak{}cons})
+      and divisibility $b^e \mid (\texttt{spoofSigma}(\mathrm{rest}) + b - 1)$
+      (\texttt{spoof\_\allowbreak{}cofactor\_\allowbreak{}pow\_\allowbreak{}dvd\_\allowbreak{}cons});
+      and every odd-base spoof bipartition $F = F_0 \mathbin{+\!+} F_1$ admits
+      a global $\mathbb{Z}[\sqrt{-2}]$ norm-split factorisation of
+      $\texttt{spoofSigma}(F_0)$
+      (\texttt{spoof\_\allowbreak{}odd\_\allowbreak{}bipartition\_\allowbreak{}zsqrtd\_\allowbreak{}norm\_\allowbreak{}split}).
+    \item \textbf{Failure barriers on general spoofs:} The repeated-base even
+      spoof $[(2,1),(2,1)]$ explicitly violates Touchard mod-16, mod-48, and
+      mod-24 congruences
+      (\texttt{spoof\_\allowbreak{}touchard\_\allowbreak{}mod\_\allowbreak{}16\_\allowbreak{}and\_\allowbreak{}48\_\allowbreak{}barrier}),
+      prime-valuation cofactor divisibility
+      (\texttt{spoof\_\allowbreak{}cofactor\_\allowbreak{}prime\_\allowbreak{}valuation\_\allowbreak{}barrier},
+      contrasting with \texttt{qpn\_\allowbreak{}cofactor\_\allowbreak{}pow\_\allowbreak{}dvd}),
+      and the coprimality/oddness and genuine-$\sigma$ prefix divisibility
+      hypotheses of \texttt{QuadFormNeg2Bridge}
+      (\texttt{spoof\_\allowbreak{}quadform\_\allowbreak{}coprimality\_\allowbreak{}barrier}).
   \end{enumerate}
 \end{theorem}
 
