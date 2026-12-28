@@ -204,12 +204,12 @@ test('proofs page paginates SSR theorems, hydrates once from JSON, and resolves 
   expect(manifestRequests.length).toBe(1);
 
   // Deep-link #thm-... beyond row 25 resolves after JSON hydration, switches page, and highlights the row
-  const manifestData = await page.evaluate(async () => {
+  const deepTheoremName = await page.evaluate(async () => {
     const res = await fetch('/quasiperfect/data/verified-manifests.json');
-    return res.json();
+    const data = await res.json();
+    return data.theorems[60].name;
   });
-  const deepTheorem = manifestData.theorems[60];
-  const deepSlug = `thm-${deepTheorem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  const deepSlug = `thm-${deepTheoremName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 
   await page.goto(`/quasiperfect/proofs/?status=conjectural#${deepSlug}`, { waitUntil: 'networkidle' });
   const targetRow = page.locator(`#${deepSlug}`);
