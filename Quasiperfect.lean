@@ -169,6 +169,10 @@ import Quasiperfect.Kernel.Soundness.TreeShard
 import Quasiperfect.Kernel.SoundnessTests
 import Quasiperfect.Kernel.SoundnessTests.Core
 import Quasiperfect.Kernel.SoundnessTests.Plugins
+import Quasiperfect.Kernel.ThreePrimeCore
+import Quasiperfect.Kernel.ThreePrimeVerifier
+import Quasiperfect.Kernel.ThreePrimeVerifier.DFS
+import Quasiperfect.Kernel.ThreePrimeVerifier.TwoPrimeSweep
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.Kernel.WitnessCore
 import Quasiperfect.Kernel.WitnessSoundness

@@ -1,0 +1,227 @@
+import Quasiperfect.Kernel.SecondLargestCore
+/-! Auto-generated pure-kernel second-largest prime factor shard `30` (`B = 71`, 172 leaves).
+    Zero Mathlib imports; verified strictly by Lean 4 kernel `rfl` (zero `sorry`, zero `native_decide`). -/
+
+namespace UALBF.QPN.SecondLargest.SecondLargest71Cert
+
+open UALBF.QPN.SmoothnessStraddle
+open UALBF.QPN.SecondLargest
+
+set_option maxRecDepth 4096
+set_option maxHeartbeats 8000000
+
+private abbrev m8 := ExpWitness.mod8
+private abbrev m3 := ExpWitness.mod3
+private abbrev cp := ExpWitness.coprime
+private abbrev pm := ExpWitness.primeMod8
+private abbrev cy := UALBF.QPN.ReflectiveCertCore.ExpWitness.cyclotomic
+private abbrev st := StraddleTree.starve
+private abbrev ov := StraddleTree.overflow
+private abbrev sp := StraddleTree.split
+private abbrev pc := PCandidateCert.composite
+private abbrev pr := PCandidateCert.primeRefute
+private abbrev sst := SecondLargestTree.starve
+private abbrev sov := SecondLargestTree.overflow
+private abbrev pi := SecondLargestTree.pInterval
+private abbrev ssp := SecondLargestTree.split
+private abbrev bn := @BTree.node SecondLargestSubsetCert
+private abbrev be : BTree SecondLargestSubsetCert := BTree.empty
+
+def shard30State : ShardState :=
+  { restPrimes := [23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67],
+    chosen := [19, 11, 3],
+    has3 := true,
+    has5 := false,
+    v3Fixed4 := false,
+    v7Fixed2 := false,
+    count := 3,
+    eNum := 627,
+    eDen := 360,
+    uNum := 627,
+    uDen := 360,
+    lNum := 12267622463132586359196773149134168617862377,
+    lDen := 7043615401551807642677982022118632125501681,
+    mask := 73,
+    bit := 128 }
+
+private noncomputable def s30l0 : SecondLargestSubsetCert := ⟨[(2, []), (4, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] ov, pc 5, pc 3, pc 19, pc 11])⟩
+private noncomputable def s30l1 : SecondLargestSubsetCert := ⟨[(2, []), (30, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l2 : SecondLargestSubsetCert := ⟨[(2, []), (30, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l3 : SecondLargestSubsetCert := ⟨[(4, []), (4, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 8 [] ov])⟩
+private noncomputable def s30l4 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l5 : SecondLargestSubsetCert := ⟨[(6, []), (4, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l6 : SecondLargestSubsetCert := ⟨[(6, []), (4, []), (2, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 17, pc 3, pc 5, pc 13, pc 3, pc 7, pr 4 [] (sp 3 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pc 3, pr 4 [] (sp 3 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pr 6 [] (sp 3 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pc 3, pr 2 [] (sp 3 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pc 5, pc 3, pr 2 [] (sp 3 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov)])⟩
+private noncomputable def s30l7 : SecondLargestSubsetCert := ⟨[(6, []), (4, []), (2, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l8 : SecondLargestSubsetCert := ⟨[(6, []), (4, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 7])⟩
+private noncomputable def s30l9 : SecondLargestSubsetCert := ⟨[(30, []), (4, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l10 : SecondLargestSubsetCert := ⟨[(30, []), (4, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 4 [] ov, pc 3, pr 4 [] (sp 8 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov)])⟩
+private noncomputable def s30l11 : SecondLargestSubsetCert := ⟨[(30, []), (4, []), (2, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] (sp 3 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov)])⟩
+private noncomputable def s30l12 : SecondLargestSubsetCert := ⟨[(30, []), (4, []), (2, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l13 : SecondLargestSubsetCert := ⟨[(30, []), (6, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l14 : SecondLargestSubsetCert := ⟨[(30, []), (6, []), (2, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 16 [] ov])⟩
+private noncomputable def s30l15 : SecondLargestSubsetCert := ⟨[(30, []), (6, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3, pr 6 [] (sp 3 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pr 4 [] (sp 3 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 3, pr 4 [] (sp 3 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pr 6 [] (sp 3 16 [m8, m8, (pm 487), (cp 23), m8, m8] st (sp 8 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st (sp 5 12 [(cy 7 29), (cp 19), (cp 11)] st ov)))])⟩
+private noncomputable def s30l16 : SecondLargestSubsetCert := ⟨[(30, []), (6, []), (4, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l17 : SecondLargestSubsetCert := ⟨[(30, []), (6, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l18 : SecondLargestSubsetCert := ⟨[(30, []), (6, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 30 [] (sp 4 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov)])⟩
+private noncomputable def s30l19 : SecondLargestSubsetCert := ⟨[(12, []), (4, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 10 [] ov])⟩
+private noncomputable def s30l20 : SecondLargestSubsetCert := ⟨[(12, []), (2, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 17, pc 3, pc 11, pc 5, pc 3])⟩
+private noncomputable def s30l21 : SecondLargestSubsetCert := ⟨[(12, []), (4, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l22 : SecondLargestSubsetCert := ⟨[(12, []), (4, []), (2, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l23 : SecondLargestSubsetCert := ⟨[(12, []), (4, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 11, pc 13, pc 3, pc 5, pr 6 [] (sp 3 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 3])⟩
+private noncomputable def s30l24 : SecondLargestSubsetCert := ⟨[(12, []), (6, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l25 : SecondLargestSubsetCert := ⟨[(12, []), (6, []), (2, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l26 : SecondLargestSubsetCert := ⟨[(12, []), (6, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l27 : SecondLargestSubsetCert := ⟨[(12, []), (6, []), (4, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 11])⟩
+private noncomputable def s30l28 : SecondLargestSubsetCert := ⟨[(12, []), (6, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l29 : SecondLargestSubsetCert := ⟨[(12, []), (6, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l30 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 5])⟩
+private noncomputable def s30l31 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (2, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (ssp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] (pi [pc 3, pc 5, pc 23, pc 3, pc 13, pc 7, pc 3]) (pi [pr 6 [] ov, pc 5, pc 3, pc 29, pc 13, pc 3, pc 5, pc 41, pc 3]))⟩
+private noncomputable def s30l32 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (2, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l33 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l34 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (4, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 4 [] ov])⟩
+private noncomputable def s30l35 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l36 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l37 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (6, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 29])⟩
+private noncomputable def s30l38 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (6, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] ov])⟩
+private noncomputable def s30l39 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (6, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l40 : SecondLargestSubsetCert := ⟨[(12, []), (30, []), (6, []), (4, []), (2, []), (30, []), (16, []), (16, []), (12, [])], (pi [pr 4 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov)])⟩
+private noncomputable def s30l41 : SecondLargestSubsetCert := ⟨[(6, []), (4, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l42 : SecondLargestSubsetCert := ⟨[(6, []), (2, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 19, pc 7, pc 3])⟩
+private noncomputable def s30l43 : SecondLargestSubsetCert := ⟨[(6, []), (4, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 8 [] ov])⟩
+private noncomputable def s30l44 : SecondLargestSubsetCert := ⟨[(6, []), (4, []), (2, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l45 : SecondLargestSubsetCert := ⟨[(6, []), (4, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 11, pc 3, pr 4 [] (sp 3 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov)])⟩
+private noncomputable def s30l46 : SecondLargestSubsetCert := ⟨[(6, []), (6, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l47 : SecondLargestSubsetCert := ⟨[(6, []), (6, []), (2, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l48 : SecondLargestSubsetCert := ⟨[(6, []), (6, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l49 : SecondLargestSubsetCert := ⟨[(6, []), (6, []), (4, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 10 [] ov])⟩
+private noncomputable def s30l50 : SecondLargestSubsetCert := ⟨[(6, []), (6, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 5])⟩
+private noncomputable def s30l51 : SecondLargestSubsetCert := ⟨[(6, []), (6, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 16 [] ov])⟩
+private noncomputable def s30l52 : SecondLargestSubsetCert := ⟨[(6, []), (30, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l53 : SecondLargestSubsetCert := ⟨[(6, []), (30, []), (2, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] ov, pc 3, pc 17, pc 11, pc 3, pc 29, pr 8 [] (sp 3 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 3, pc 7, pc 5, pc 3, pr 4 [] (sp 3 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov), pc 13])⟩
+private noncomputable def s30l54 : SecondLargestSubsetCert := ⟨[(6, []), (30, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 7])⟩
+private noncomputable def s30l55 : SecondLargestSubsetCert := ⟨[(6, []), (30, []), (4, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 7])⟩
+private noncomputable def s30l56 : SecondLargestSubsetCert := ⟨[(6, []), (30, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l57 : SecondLargestSubsetCert := ⟨[(6, []), (30, []), (6, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l58 : SecondLargestSubsetCert := ⟨[(6, []), (30, []), (6, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 12 [] ov])⟩
+private noncomputable def s30l59 : SecondLargestSubsetCert := ⟨[(6, []), (30, []), (6, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 4 [] ov])⟩
+private noncomputable def s30l60 : SecondLargestSubsetCert := ⟨[(6, []), (30, []), (6, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (ssp 4 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] (pi [pr 2 [] (sp 9 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] (sp 6 6 [] st ov) ov), pr 4 [] (sp 9 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov), pc 3, pc 7, pc 67, pc 3, pr 6 [] (sp 9 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov)]) (pi [pc 3, pr 2 [] (sp 9 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov), pc 5, pc 3, pr 2 [] (sp 9 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov), pr 8 [] (sp 9 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov), pc 3, pc 5, pc 11]))⟩
+private noncomputable def s30l61 : SecondLargestSubsetCert := ⟨[(6, []), (30, []), (6, []), (4, []), (2, []), (30, []), (16, []), (16, []), (12, [])], (pi [pr 4 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov)])⟩
+private noncomputable def s30l62 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (ssp 7 36 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8, (cp 59), m8, (cp 23), m8] (ssp 4 12 [(cy 7 29), (cp 19), (cp 11)] (pi [pc 5, pc 11, pc 3, pr 2 [] (sp 4 6 [] st ov), pc 7, pc 3, pc 149, pc 107, pc 3, pc 17, pc 5]) (pi [pc 7, pc 3, pr 4 [] (sp 4 6 [] st ov), pr 6 [] (sp 4 6 [] st ov), pc 3, pc 19, pr 4 [] (sp 4 6 [] st ov), pc 3, pc 37, pc 5, pc 3])) (ssp 4 12 [(cy 7 29), (cp 19), (cp 11)] (pi [pc 3, pc 89, pc 5, pc 3, pr 4 [] (sp 4 6 [] st ov), pc 7, pc 3, pc 5, pc 17, pc 3, pr 2 [] (sp 4 6 [] st ov)]) (pi [pc 5, pc 3, pr 6 [] (sp 4 6 [] st ov), pc 53, pc 3, pc 5, pc 19, pc 3, pc 11, pr 4 [] (sp 4 6 [] st ov), pc 3, pr 2 [] (sp 4 6 [] st ov)])))⟩
+private noncomputable def s30l63 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l64 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (2, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (ssp 2 16 [m8, m8, (pm 487), (cp 23), m8, m8] (pi [pc 13, pc 41, pc 3]) (pi [pr 4 [] (sp 8 36 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8, (cp 59), m8, (cp 23), m8] (sp 5 12 [(cp 29), (cp 19), (cp 11)] st ov) ov), pc 5]))⟩
+private noncomputable def s30l65 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (2, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l66 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l67 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (4, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l68 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (4, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l69 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l70 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (6, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 5])⟩
+private noncomputable def s30l71 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (6, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 13])⟩
+private noncomputable def s30l72 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (6, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3, pr 6 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pr 4 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st (sp 9 36 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8, (cp 59), m8, (cy 3 13), m8] st ov))])⟩
+private noncomputable def s30l73 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (6, []), (4, []), (2, []), (30, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l74 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l75 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 7])⟩
+private noncomputable def s30l76 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3, pr 4 [] (sp 4 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pc 7, pc 3, pc 13, pc 5, pc 3, pr 2 [] (sp 4 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pr 8 [] (sp 4 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pc 3, pc 5, pr 4 [] (sp 4 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pc 3, pc 11])⟩
+private noncomputable def s30l77 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 4 [] (sp 9 36 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8, (cp 59), m8, (cy 3 13), m8] st ov)])⟩
+private noncomputable def s30l78 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (4, []), (2, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3, pr 16 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov)])⟩
+private noncomputable def s30l79 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l80 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (6, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 13])⟩
+private noncomputable def s30l81 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (6, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l82 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (6, []), (2, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] ov])⟩
+private noncomputable def s30l83 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (6, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st (sp 9 36 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8, (cp 59), m8, (cy 3 13), m8] st ov))])⟩
+private noncomputable def s30l84 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (6, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l85 : SecondLargestSubsetCert := ⟨[(6, []), (12, []), (30, []), (6, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l86 : SecondLargestSubsetCert := ⟨[(4, []), (2, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l87 : SecondLargestSubsetCert := ⟨[(4, []), (4, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l88 : SecondLargestSubsetCert := ⟨[(4, []), (4, []), (2, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 4 [] ov])⟩
+private noncomputable def s30l89 : SecondLargestSubsetCert := ⟨[(4, []), (4, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 16 [] (sp 3 16 [m8, m8, (pm 487), (cp 23), m8, m8] st ov)])⟩
+private noncomputable def s30l90 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l91 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (2, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] ov])⟩
+private noncomputable def s30l92 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 12 [] ov])⟩
+private noncomputable def s30l93 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (4, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l94 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 16 [] ov])⟩
+private noncomputable def s30l95 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l96 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l97 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (2, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3, pc 19])⟩
+private noncomputable def s30l98 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l99 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (4, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l100 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (4, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l101 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 10 [] ov])⟩
+private noncomputable def s30l102 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (6, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l103 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (6, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l104 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (6, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 11, pc 3, pr 4 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov)])⟩
+private noncomputable def s30l105 : SecondLargestSubsetCert := ⟨[(4, []), (30, []), (6, []), (4, []), (2, []), (30, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l106 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 16 [] (sp 8 36 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8, (cp 59), m8, (cp 23), m8] (sp 5 12 [(cy 7 29), (cp 19), (cp 11)] st ov) ov)])⟩
+private noncomputable def s30l107 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (2, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3, pc 5])⟩
+private noncomputable def s30l108 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (2, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 5])⟩
+private noncomputable def s30l109 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l110 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (4, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 17])⟩
+private noncomputable def s30l111 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (4, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 5])⟩
+private noncomputable def s30l112 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (6, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l113 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (6, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l114 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (6, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 5])⟩
+private noncomputable def s30l115 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (6, []), (4, []), (2, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pc 3, pc 11, pr 4 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov)])⟩
+private noncomputable def s30l116 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (6, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l117 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (6, []), (4, []), (2, []), (30, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l118 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l119 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 4 [] ov, pc 5])⟩
+private noncomputable def s30l120 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (4, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l121 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l122 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (4, []), (2, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l123 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 12 [] ov])⟩
+private noncomputable def s30l124 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (6, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l125 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (6, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l126 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (6, []), (2, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l127 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (6, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l128 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (6, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 11])⟩
+private noncomputable def s30l129 : SecondLargestSubsetCert := ⟨[(4, []), (12, []), (30, []), (6, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l130 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l131 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (2, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 30 [] ov, pc 3])⟩
+private noncomputable def s30l132 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (2, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l133 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (4, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l134 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (4, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l135 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (6, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l136 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (6, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 5])⟩
+private noncomputable def s30l137 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (6, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (ssp 3 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] (pi [pc 3, pr 6 [] (sp 9 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov), pc 13]) (pi [pc 3, pc 5, pr 8 [] (sp 9 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov)]))⟩
+private noncomputable def s30l138 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (6, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 16 [] ov])⟩
+private noncomputable def s30l139 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (6, []), (4, []), (2, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3, pr 10 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov)])⟩
+private noncomputable def s30l140 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (6, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l141 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (6, []), (4, []), (2, []), (30, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l142 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (22, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l143 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (2, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (ssp 3 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] (pi [pc 3, pc 19]) (pi [pr 6 [] (sp 9 28 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8] st ov), pc 5]))⟩
+private noncomputable def s30l144 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 5])⟩
+private noncomputable def s30l145 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (4, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] ov])⟩
+private noncomputable def s30l146 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l147 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (4, []), (2, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] (sp 5 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov)])⟩
+private noncomputable def s30l148 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 6 [] ov])⟩
+private noncomputable def s30l149 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (6, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [pr 4 [] ov])⟩
+private noncomputable def s30l150 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (6, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 2 [] ov])⟩
+private noncomputable def s30l151 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (6, []), (2, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l152 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (6, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 5])⟩
+private noncomputable def s30l153 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (30, []), (6, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l154 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (2, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l155 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (2, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 11])⟩
+private noncomputable def s30l156 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (4, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l157 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (4, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [pc 13])⟩
+private noncomputable def s30l158 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (4, []), (2, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l159 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (4, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l160 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (6, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 47, pc 3, pc 5, pr 4 [] (sp 9 36 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8, (cp 59), m8, (cy 3 13), m8] st ov), pc 3, pr 2 [] (sp 9 36 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8, (cp 59), m8, (cy 3 13), m8] st (sp 5 6 [] st ov))])⟩
+private noncomputable def s30l161 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (6, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l162 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (6, []), (30, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l163 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (6, []), (2, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l164 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (6, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (ssp 8 36 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8, (cp 59), m8, (cp 23), m8] (pi [pc 41, pc 47, pc 3]) (pi [pc 23, pc 3, pc 29, pr 6 [] (sp 6 12 [(cy 7 29), (cp 19), (cp 11)] st (sp 5 12 [m8, m3, m8] st ov))]))⟩
+private noncomputable def s30l165 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (6, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l166 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (30, []), (4, []), (22, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l167 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (30, []), (30, []), (22, []), (16, []), (16, []), (12, [])], (pi [pc 3])⟩
+private noncomputable def s30l168 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (30, []), (2, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 28 [] (sp 5 16 [m8, m8, (pm 487), (cp 23), m8, m8] (sp 9 36 [m8, (cy 17 1871), m8, (cy 3 13), m8, (cp 11), m8, (cp 59), m8, (cp 23), m8] st ov) ov), pc 5, pc 3, pc 13])⟩
+private noncomputable def s30l169 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (30, []), (4, []), (4, []), (16, []), (16, []), (12, [])], (pi [pr 2 [] ov])⟩
+private noncomputable def s30l170 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (30, []), (6, []), (4, []), (16, []), (16, []), (12, [])], (pi [])⟩
+private noncomputable def s30l171 : SecondLargestSubsetCert := ⟨[(4, []), (6, []), (12, []), (30, []), (6, []), (4, []), (2, []), (16, []), (16, []), (12, [])], (pi [pc 5, pc 3, pc 17, pc 7, pc 3, pc 5, pc 31, pc 3, pr 2 [] (sp 7 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pr 8 [] (sp 7 16 [m8, m8, (pm 487), (cy 11 23), m8, m8] st ov), pc 3])⟩
+
+noncomputable def shard30Certs : BTree SecondLargestSubsetCert :=
+  (bn 539940 s30l86 (bn 285988 s30l43 (bn 154916 s30l21 (bn 89380 s30l10 (bn 36644 s30l5 (bn 15140 s30l2 (bn 14116 s30l1 (bn 12068 s30l0 be be) be) (bn 22308 s30l4 (bn 20260 s30l3 be be) be)) (bn 63780 s30l8 (bn 62756 s30l7 (bn 60708 s30l6 be be) be) (bn 69412 s30l9 be be))) (bn 118052 s30l16 (bn 105764 s30l13 (bn 95524 s30l12 (bn 93476 s30l11 be be) be) (bn 111396 s30l15 (bn 109860 s30l14 be be) be)) (bn 134948 s30l19 (bn 123684 s30l18 (bn 119588 s30l17 be be) be) (bn 146724 s30l20 be be)))) (bn 208164 s30l32 (bn 183588 s30l27 (bn 171300 s30l24 (bn 160548 s30l23 (bn 159012 s30l22 be be) be) (bn 176932 s30l26 (bn 175396 s30l25 be be) be)) (bn 204068 s30l30 (bn 189220 s30l29 (bn 185124 s30l28 be be) be) (bn 207652 s30l31 be be))) (bn 232228 s30l38 (bn 217892 s30l35 (bn 215844 s30l34 (bn 209700 s30l33 be be) be) (bn 231204 s30l37 (bn 221988 s30l36 be be) be)) (bn 266020 s30l41 (bn 258340 s30l40 (bn 234276 s30l39 be be) be) (bn 277796 s30l42 be be))))) (bn 404260 s30l65 (bn 340772 s30l54 (bn 314660 s30l49 (bn 302372 s30l46 (bn 291620 s30l45 (bn 290084 s30l44 be be) be) (bn 308004 s30l48 (bn 306468 s30l47 be be) be)) (bn 335140 s30l52 (bn 320292 s30l51 (bn 316196 s30l50 be be) be) (bn 338724 s30l53 be be))) (bn 387364 s30l60 (bn 362276 s30l57 (bn 348964 s30l56 (bn 346916 s30l55 be be) be) (bn 365348 s30l59 (bn 363300 s30l58 be be) be)) (bn 400676 s30l63 (bn 400164 s30l62 (bn 389412 s30l61 be be) be) (bn 403236 s30l64 be be)))) (bn 473380 s30l76 (bn 428836 s30l71 (bn 412452 s30l68 (bn 411428 s30l67 (bn 406308 s30l66 be be) be) (bn 427812 s30l70 (bn 414500 s30l69 be be) be)) (bn 460580 s30l74 (bn 454948 s30l73 (bn 452900 s30l72 be be) be) (bn 461604 s30l75 be be))) (bn 497956 s30l81 (bn 485668 s30l79 (bn 484644 s30l78 (bn 481572 s30l77 be be) be) (bn 496932 s30l80 be be)) (bn 509220 s30l84 (bn 502052 s30l83 (bn 501028 s30l82 be be) be) (bn 510244 s30l85 be be)))))) (bn 772388 s30l129 (bn 666404 s30l108 (bn 600868 s30l97 (bn 570148 s30l92 (bn 553764 s30l89 (bn 552228 s30l88 (bn 548132 s30l87 be be) be) (bn 568612 s30l91 (bn 564516 s30l90 be be) be)) (bn 582436 s30l95 (bn 578340 s30l94 (bn 576292 s30l93 be be) be) (bn 597284 s30l96 be be))) (bn 625444 s30l103 (bn 609060 s30l100 (bn 608036 s30l99 (bn 602916 s30l98 be be) be) (bn 624420 s30l102 (bn 611108 s30l101 be be) be)) (bn 662308 s30l106 (bn 651556 s30l105 (bn 649508 s30l104 be be) be) (bn 665380 s30l107 be be)))) (bn 735524 s30l119 (bn 710948 s30l114 (bn 674596 s30l111 (bn 673572 s30l110 (bn 668452 s30l109 be be) be) (bn 690980 s30l113 (bn 689956 s30l112 be be) be)) (bn 717092 s30l117 (bn 715044 s30l116 (bn 714020 s30l115 be be) be) (bn 722724 s30l118 be be))) (bn 759076 s30l124 (bn 746788 s30l122 (bn 743716 s30l121 (bn 742692 s30l120 be be) be) (bn 747812 s30l123 be be)) (bn 764196 s30l127 (bn 763172 s30l126 (bn 760100 s30l125 be be) be) (bn 771364 s30l128 be be))))) (bn 894244 s30l151 (bn 846116 s30l140 (bn 821028 s30l135 (bn 797476 s30l132 (bn 796452 s30l131 (bn 793380 s30l130 be be) be) (bn 805668 s30l134 (bn 804644 s30l133 be be) be)) (bn 842020 s30l138 (bn 833828 s30l137 (bn 822052 s30l136 be be) be) (bn 845092 s30l139 be be))) (bn 874788 s30l146 (bn 865572 s30l143 (bn 853796 s30l142 (bn 848164 s30l141 be be) be) (bn 873764 s30l145 (bn 866596 s30l144 be be) be)) (bn 890148 s30l149 (bn 878884 s30l148 (bn 877860 s30l147 be be) be) (bn 891172 s30l150 be be)))) (bn 956708 s30l162 (bn 940324 s30l157 (bn 931108 s30l154 (bn 902436 s30l153 (bn 895268 s30l152 be be) be) (bn 939300 s30l156 (bn 932132 s30l155 be be) be)) (bn 953636 s30l160 (bn 944420 s30l159 (bn 943396 s30l158 be be) be) (bn 955684 s30l161 be be))) (bn 988452 s30l167 (bn 967972 s30l165 (bn 967460 s30l164 (bn 959780 s30l163 be be) be) (bn 986404 s30l166 be be)) (bn 1016612 s30l170 (bn 1000228 s30l169 (bn 992036 s30l168 be be) be) (bn 1040676 s30l171 be be)))))))
+
+theorem shard30_ok :
+    checkSecondLargestShard 103 204 103 13 shard30State shard30Certs = true :=
+  rfl
+
+end UALBF.QPN.SecondLargest.SecondLargest71Cert

@@ -141,6 +141,7 @@ reflecting the logical dependency structure of the proofs:
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Smoothness\allowbreak{}Incremental\allowbreak{}Core.\allowbreak{}lean},
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Smoothness\allowbreak{}Straddle\allowbreak{}Verifier/\allowbreak{}Incremental.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Second\allowbreak{}Largest\allowbreak{}Verifier.\allowbreak{}lean},
+    \texttt{QPN/\allowbreak{}Three\allowbreak{}Prime\allowbreak{}Verifier.\allowbreak{}lean},
     \texttt{QPN/\allowbreak{}Smallest\allowbreak{}Prime\allowbreak{}Bound.\allowbreak{}lean}, and
     \texttt{QPN/\allowbreak{}Largest\allowbreak{}Prime\allowbreak{}Factor.\allowbreak{}lean}),
     Diophantine non-power, $\mathbb{Z}[\sqrt{-2}]$ norm-split multiplicative
@@ -180,10 +181,13 @@ reflecting the logical dependency structure of the proofs:
     the pure-kernel spoof factorization litmus barrier in
     \texttt{Quasiperfect/\allowbreak{}Spoofs.\allowbreak{}lean}).\par}
 
-  \item \textbf{Certificate and Search layers:}
+  \item {\emergencystretch=3em\textbf{Certificate and Search layers:}
     Certificate-instantiated bound modules under \texttt{Quasiperfect\allowbreak{}Certs/}---including
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Sigma\allowbreak{}Smoothness281\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Largest\allowbreak{}Prime\allowbreak{}Factor\allowbreak{}Cert.\allowbreak{}lean},
+    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Second\allowbreak{}Largest\allowbreak{}71\allowbreak{}Cert\allowbreak{}Assembly.\allowbreak{}lean},
+    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Third\allowbreak{}Largest\allowbreak{}41\allowbreak{}Cert.\allowbreak{}lean},
+    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Fourth\allowbreak{}Largest\allowbreak{}29\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Multiplicity\allowbreak{}Bounds\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Analytical\allowbreak{}Lower\allowbreak{}Bound\allowbreak{}Cert.\allowbreak{}lean}, and
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Farkas\allowbreak{}Frontier\allowbreak{}Cert.\allowbreak{}lean}---together with the compositional
@@ -200,21 +204,21 @@ reflecting the logical dependency structure of the proofs:
     pure-kernel verified RUP/LRAT refutation bridge
     (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge.\allowbreak{}lean}),
     pure-kernel $\mathbb{Z}[\sqrt{-2}]$ norm-split bottleneck certificates
-    (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}QuadFormNeg2BottleneckCerts.\allowbreak{}lean}),
+    (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Quad\allowbreak{}Form\allowbreak{}Neg2\allowbreak{}Bottleneck\allowbreak{}Certs.\allowbreak{}lean}),
     the pure-kernel reflective elliptic infinite-tail checker and verifier
-    (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}EllipticTailCore.\allowbreak{}lean} and
-    \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}EllipticTailVerifier.\allowbreak{}lean}), and
+    (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Elliptic\allowbreak{}Tail\allowbreak{}Core.\allowbreak{}lean} and
+    \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Elliptic\allowbreak{}Tail\allowbreak{}Verifier.\allowbreak{}lean}), and
     the non-TCB search executables, exact-rational LP and SAT/LRAT solvers,
     shard-partitioning drivers, and deterministic zero-Mathlib emitter in \texttt{Search/}
-    (\texttt{Search/\allowbreak{}ZSqrt2Hunter.\allowbreak{}lean},
-    \texttt{Search/\allowbreak{}SimplexSolver.\allowbreak{}lean},
-    \texttt{Search/\allowbreak{}LratSolver.\allowbreak{}lean},
-    \texttt{Search/\allowbreak{}CertSearch.\allowbreak{}lean},
-    \texttt{Search/\allowbreak{}SmoothnessSearch.\allowbreak{}lean},
-    \texttt{Search/\allowbreak{}LeanEmitterCore.\allowbreak{}lean},
-    \texttt{Search/\allowbreak{}LeanEmitter.\allowbreak{}lean},
-    \texttt{Search/\allowbreak{}CertEmitterCli.\allowbreak{}lean}, and
-    \texttt{Search/\allowbreak{}CertEmitter.\allowbreak{}lean}).
+    (\texttt{Search/\allowbreak{}ZSqrt2\allowbreak{}Hunter.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}Simplex\allowbreak{}Solver.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}Lrat\allowbreak{}Solver.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}Cert\allowbreak{}Search.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}Smoothness\allowbreak{}Search.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}Lean\allowbreak{}Emitter\allowbreak{}Core.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}Lean\allowbreak{}Emitter.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}Cert\allowbreak{}Emitter\allowbreak{}Cli.\allowbreak{}lean}, and
+    \texttt{Search/\allowbreak{}Cert\allowbreak{}Emitter.\allowbreak{}lean}).\par}
 \end{enumerate}
 Finally, \texttt{Search/\allowbreak{}Export\allowbreak{}Manifest.lean} traverses the
 compiled \texttt{Lean.\allowbreak{}Environment} via \texttt{Lean.\allowbreak{}collectAxioms} to emit

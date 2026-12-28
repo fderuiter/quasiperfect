@@ -1,16 +1,20 @@
 import Quasiperfect.LargestPrimeFactor
 import Quasiperfect.Kernel.SecondLargestVerifier
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier
+import Quasiperfect.Kernel.ThreePrimeVerifier
 import QuasiperfectCerts.Div3Omega8Cert
 import QuasiperfectCerts.FourthLargest23Cert
+import QuasiperfectCerts.FourthLargest29Cert
 import QuasiperfectCerts.SecondLargest53CertAssembly
 import QuasiperfectCerts.SecondLargest67CertAssembly
+import QuasiperfectCerts.SecondLargest71CertAssembly
 import QuasiperfectCerts.SigmaSmoothness281Cert
 import QuasiperfectCerts.Smoothness101CertAssembly
 import QuasiperfectCerts.Smoothness103CertAssembly
 import QuasiperfectCerts.Smoothness97CertAssembly
 import QuasiperfectCerts.ThirdLargest29Cert
 import QuasiperfectCerts.ThirdLargest31Cert
+import QuasiperfectCerts.ThirdLargest41Cert
 /-!
 # Certified Largest, Second-Largest, and Third-Largest Prime Factor Lower Bounds
 
@@ -538,5 +542,199 @@ theorem thirdLargestPrimeFactor_ge_31 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     simp only [Finset.mem_sdiff, Finset.mem_insert, Finset.mem_singleton, not_or] at hp_mem
     exact Finset.mem_erase.mpr ⟨hP2_eq ▸ hp_mem.2.2, Finset.mem_erase.mpr ⟨hP1_eq ▸ hp_mem.2.1, hp_mem.1⟩⟩
   exact le_trans hp_ge (thirdLargestPrimeFactor_ge_of_mem hp_erase)
+
+/-- Unconditional lower bound `71 ≤ P_2^+(N)` for every quasiperfect number `N`,
+    proved purely by Lean 4 kernel reduction (`rfl`) over 67 prefix-sharded
+    certificates with exact `(204/103, 2)` abundancy trapping (`P_1 ≥ 103`),
+    `ω(N) ≥ 8` pruning on `3 ∣ N ∧ ¬(5 ∣ N)`, all five proven Euler ceilings,
+    and finite `P`-interval closure (zero custom axioms, zero `sorry`,
+    zero `native_decide`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem secondLargestPrimeFactor_ge_71 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    71 ≤ secondLargestPrimeFactor N := by
+  have h103 : 103 ≤ largestPrimeFactor N := largestPrimeFactor_ge_103 h_qpn
+  obtain ⟨P, hP_mem, hP_eq⟩ :=
+    exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 103) h103)
+  have hP_ge : 103 ≤ P := hP_eq.symm ▸ h103
+  obtain ⟨p, hp_mem, hp_ge⟩ :=
+    UALBF.QPN.SecondLargest.verifySecondLargestBoundSharded_sound 71 103 204 103
+      UALBF.QPN.SecondLargest.SecondLargest71Cert.secondLargest71Primes 13 7
+      UALBF.QPN.SecondLargest.SecondLargest71Cert.secondLargest71Specs
+      UALBF.QPN.SecondLargest.SecondLargest71Cert.secondLargest71ShardCerts
+      (by decide) (by decide) (by decide)
+      UALBF.QPN.SecondLargest.SecondLargest71Cert.secondLargest71Pool_ok
+      UALBF.QPN.SecondLargest.SecondLargest71Cert.secondLargest71Skel_ok
+      UALBF.QPN.SecondLargest.SecondLargest71Cert.secondLargest71Shards_ok
+      (fun _ hq h3 h5 =>
+        UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_not_div_5_omega_ge_8 hq h3 h5)
+      N P h_qpn hP_mem hP_ge
+  rw [hP_eq] at hp_mem
+  exact le_trans hp_ge (secondLargestPrimeFactor_ge_of_mem hp_mem)
+
+/-- Unconditional existential witness of two distinct prime factors `p < q` dividing `N`
+    with `71 ≤ p` and `103 ≤ q`. -/
+@[ualbf_core_theorem]
+theorem exists_two_primes_dvd_ge_71_103 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ p q : ℕ, p.Prime ∧ q.Prime ∧ p < q ∧ p ∣ N ∧ q ∣ N ∧ 71 ≤ p ∧ 103 ≤ q := by
+  have h103 : 103 ≤ largestPrimeFactor N := largestPrimeFactor_ge_103 h_qpn
+  have h71 : 71 ≤ secondLargestPrimeFactor N := secondLargestPrimeFactor_ge_71 h_qpn
+  obtain ⟨q, hq_mem, hq_eq⟩ :=
+    exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 103) h103)
+  obtain ⟨p, hp_erase, hp_eq⟩ :=
+    exists_mem_primeFactors_eq_secondLargestPrimeFactor (le_trans (by decide : 1 ≤ 71) h71)
+  have hp_mem : p ∈ N.primeFactors := Finset.mem_of_mem_erase hp_erase
+  have hlt : p < q := by
+    rw [hp_eq, hq_eq]
+    exact secondLargestPrimeFactor_lt_largestPrimeFactor (le_trans (by decide : 1 ≤ 71) h71)
+  exact ⟨p, q, Nat.prime_of_mem_primeFactors hp_mem, Nat.prime_of_mem_primeFactors hq_mem,
+    hlt, Nat.dvd_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hq_mem,
+    hp_eq.symm ▸ h71, hq_eq.symm ▸ h103⟩
+
+/-- Unconditional product lower bound `7313 ≤ P^+(N) * P_2^+(N)` for every quasiperfect
+    number `N` (`103 * 71 = 7313`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem largestPrimeFactor_mul_secondLargestPrimeFactor_ge_7313 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) :
+    7313 ≤ largestPrimeFactor N * secondLargestPrimeFactor N :=
+  le_trans (by decide : 7313 ≤ 103 * 71)
+    (Nat.mul_le_mul (largestPrimeFactor_ge_103 h_qpn) (secondLargestPrimeFactor_ge_71 h_qpn))
+
+/-- Unconditional lower bound `41 ≤ P_3^+(N)` via the 28-leaf `.p2Interval` pair-trapping
+    certificate (`rfl`) with exact `(14280/7313, 2)` abundancy trapping (`P_1 ≥ 103`, `P_2 ≥ 71`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem thirdLargestPrimeFactor_ge_41 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    41 ≤ thirdLargestPrimeFactor N := by
+  have h103 : 103 ≤ largestPrimeFactor N := largestPrimeFactor_ge_103 h_qpn
+  have h71 : 71 ≤ secondLargestPrimeFactor N := secondLargestPrimeFactor_ge_71 h_qpn
+  obtain ⟨P1, hP1_mem, hP1_eq⟩ := exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide) h103)
+  obtain ⟨P2, hP2_erase, hP2_eq⟩ := exists_mem_primeFactors_eq_secondLargestPrimeFactor (le_trans (by decide) h71)
+  have hP2_mem : P2 ∈ N.primeFactors := Finset.mem_of_mem_erase hP2_erase
+  have hP2_lt_P1 : P2 < P1 := by
+    rw [hP2_eq, hP1_eq]
+    exact secondLargestPrimeFactor_lt_largestPrimeFactor (le_trans (by decide : 1 ≤ 71) h71)
+  obtain ⟨hstarve, hovf⟩ := UALBF.QPN.SecondLargest.abundancy_trap_cofactor_two_primes
+    h_qpn hP1_mem hP2_mem (by omega) (by decide) (by decide) (hP1_eq.symm ▸ h103) (hP2_eq.symm ▸ h71)
+    (by decide : 0 < 7313) (by decide : 14280 * (103 * 71) ≤ 2 * ((103 - 1) * (71 - 1)) * 7313)
+  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyTwoPrimeSweepBound_sound 41 71 14280 7313
+    true UALBF.QPN.SecondLargest.ThirdLargest41Cert.thirdLargest41Primes 14
+    UALBF.QPN.SecondLargest.ThirdLargest41Cert.thirdLargest41Certs
+    UALBF.QPN.SecondLargest.ThirdLargest41Cert.thirdLargest41Pool_ok
+    UALBF.QPN.SecondLargest.ThirdLargest41Cert.thirdLargest41DFS_ok
+    (fun _ N' hq h3 h5 => UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_not_div_5_omega_ge_8 hq h3 h5)
+    N P1 P2 h_qpn hP1_mem hP2_mem hP2_lt_P1 (hP2_eq.symm ▸ h71) hstarve hovf
+  have hp_erase : p ∈ (N.primeFactors.erase (largestPrimeFactor N)).erase (secondLargestPrimeFactor N) := by
+    simp only [Finset.mem_sdiff, Finset.mem_insert, Finset.mem_singleton, not_or] at hp_mem
+    exact Finset.mem_erase.mpr ⟨hP2_eq ▸ hp_mem.2.2, Finset.mem_erase.mpr ⟨hP1_eq ▸ hp_mem.2.1, hp_mem.1⟩⟩
+  exact le_trans hp_ge (thirdLargestPrimeFactor_ge_of_mem hp_erase)
+
+/-- Unconditional existential witness of three distinct prime factors `p < q < r` dividing `N`
+    with `41 ≤ p`, `71 ≤ q`, and `103 ≤ r`. -/
+@[ualbf_core_theorem]
+theorem exists_three_primes_dvd_ge_41_71_103 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ p q r : ℕ, p.Prime ∧ q.Prime ∧ r.Prime ∧ p < q ∧ q < r ∧
+      p ∣ N ∧ q ∣ N ∧ r ∣ N ∧ 41 ≤ p ∧ 71 ≤ q ∧ 103 ≤ r := by
+  have h103 : 103 ≤ largestPrimeFactor N := largestPrimeFactor_ge_103 h_qpn
+  have h71 : 71 ≤ secondLargestPrimeFactor N := secondLargestPrimeFactor_ge_71 h_qpn
+  have h41 : 41 ≤ thirdLargestPrimeFactor N := thirdLargestPrimeFactor_ge_41 h_qpn
+  obtain ⟨r, hr_mem, hr_eq⟩ := exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide) h103)
+  obtain ⟨q, hq_erase, hq_eq⟩ := exists_mem_primeFactors_eq_secondLargestPrimeFactor (le_trans (by decide) h71)
+  obtain ⟨p, hp_erase2, hp_eq⟩ := exists_mem_primeFactors_eq_thirdLargestPrimeFactor (le_trans (by decide) h41)
+  have hq_mem : q ∈ N.primeFactors := Finset.mem_of_mem_erase hq_erase
+  have hp_mem : p ∈ N.primeFactors := Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp_erase2)
+  exact ⟨p, q, r, Nat.prime_of_mem_primeFactors hp_mem, Nat.prime_of_mem_primeFactors hq_mem,
+    Nat.prime_of_mem_primeFactors hr_mem,
+    hp_eq.symm ▸ hq_eq.symm ▸ thirdLargestPrimeFactor_lt_secondLargestPrimeFactor (le_trans (by decide) h41),
+    hq_eq.symm ▸ hr_eq.symm ▸ secondLargestPrimeFactor_lt_largestPrimeFactor (le_trans (by decide) h71),
+    Nat.dvd_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hq_mem,
+    Nat.dvd_of_mem_primeFactors hr_mem, hp_eq.symm ▸ h41, hq_eq.symm ▸ h71, hr_eq.symm ▸ h103⟩
+
+/-- Unconditional three-prime product bound `299833 ≤ P^+(N) * P_2^+(N) * P_3^+(N)`
+    (`103 * 71 * 41 = 299833`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem largestPrimeFactor_mul_second_mul_third_ge_299833 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) :
+    299833 ≤ largestPrimeFactor N * secondLargestPrimeFactor N * thirdLargestPrimeFactor N :=
+  le_trans (by decide : 299833 ≤ 7313 * 41)
+    (Nat.mul_le_mul (largestPrimeFactor_mul_secondLargestPrimeFactor_ge_7313 h_qpn)
+      (thirdLargestPrimeFactor_ge_41 h_qpn))
+
+/-- Unconditional lower bound `29 ≤ P_4^+(N)` for every quasiperfect number `N`,
+    proved purely by Lean 4 kernel reduction via the 4-leaf `.p3Interval`
+    triple-trapping certificate (`verifyThreePrimeBound_sound`) with exact
+    `(571200/299833, 2)` abundancy trapping (`P_1 ≥ 103`, `P_2 ≥ 71`, `P_3 ≥ 41`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem fourthLargestPrimeFactor_ge_29 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    29 ≤ fourthLargestPrimeFactor N := by
+  have h103 : 103 ≤ largestPrimeFactor N := largestPrimeFactor_ge_103 h_qpn
+  have h71 : 71 ≤ secondLargestPrimeFactor N := secondLargestPrimeFactor_ge_71 h_qpn
+  have h41 : 41 ≤ thirdLargestPrimeFactor N := thirdLargestPrimeFactor_ge_41 h_qpn
+  obtain ⟨P1, hP1_mem, hP1_eq⟩ := exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide) h103)
+  obtain ⟨P2, hP2_erase, hP2_eq⟩ := exists_mem_primeFactors_eq_secondLargestPrimeFactor (le_trans (by decide) h71)
+  obtain ⟨P3, hP3_erase2, hP3_eq⟩ := exists_mem_primeFactors_eq_thirdLargestPrimeFactor (le_trans (by decide) h41)
+  have hP2_mem : P2 ∈ N.primeFactors := Finset.mem_of_mem_erase hP2_erase
+  have hP3_mem : P3 ∈ N.primeFactors := Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hP3_erase2)
+  have hP2_lt_P1 : P2 < P1 := by
+    rw [hP2_eq, hP1_eq]
+    exact secondLargestPrimeFactor_lt_largestPrimeFactor (le_trans (by decide : 1 ≤ 71) h71)
+  have hP3_lt_P2 : P3 < P2 := by
+    rw [hP3_eq, hP2_eq]
+    exact thirdLargestPrimeFactor_lt_secondLargestPrimeFactor (le_trans (by decide : 1 ≤ 41) h41)
+  obtain ⟨hstarve, hovf⟩ := UALBF.QPN.SecondLargest.abundancy_trap_cofactor_three_primes
+    h_qpn hP1_mem hP2_mem hP3_mem (by omega) (by omega) (by omega) (by decide) (by decide) (by decide)
+    (hP1_eq.symm ▸ h103) (hP2_eq.symm ▸ h71) (hP3_eq.symm ▸ h41)
+    (by decide : 0 < 299833)
+    (by decide : 571200 * (103 * (71 * 41)) ≤ 2 * ((103 - 1) * ((71 - 1) * (41 - 1))) * 299833)
+  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyThreePrimeBound_sound 29 41 571200 299833
+    true UALBF.QPN.SecondLargest.FourthLargest29Cert.fourthLargest29Primes 16
+    UALBF.QPN.SecondLargest.FourthLargest29Cert.fourthLargest29Certs
+    UALBF.QPN.SecondLargest.FourthLargest29Cert.fourthLargest29Pool_ok
+    UALBF.QPN.SecondLargest.FourthLargest29Cert.fourthLargest29DFS_ok
+    (fun _ N' hq h3 h5 => UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_not_div_5_omega_ge_8 hq h3 h5)
+    N P1 P2 P3 h_qpn hP1_mem hP2_mem hP3_mem hP2_lt_P1 hP3_lt_P2 (hP3_eq.symm ▸ h41) hstarve hovf
+  have hp_erase : p ∈ ((N.primeFactors.erase (largestPrimeFactor N)).erase
+      (secondLargestPrimeFactor N)).erase (thirdLargestPrimeFactor N) := by
+    simp only [Finset.mem_sdiff, Finset.mem_insert, Finset.mem_singleton, not_or] at hp_mem
+    exact Finset.mem_erase.mpr ⟨hP3_eq ▸ hp_mem.2.2.2,
+      Finset.mem_erase.mpr ⟨hP2_eq ▸ hp_mem.2.2.1,
+        Finset.mem_erase.mpr ⟨hP1_eq ▸ hp_mem.2.1, hp_mem.1⟩⟩⟩
+  exact le_trans hp_ge (fourthLargestPrimeFactor_ge_of_mem hp_erase)
+
+/-- Existential witness of four distinct prime factors `29 ≤ p < q < r < s` with
+    `41 ≤ q`, `71 ≤ r`, and `103 ≤ s`. -/
+@[ualbf_core_theorem]
+theorem exists_four_primes_dvd_ge_29_41_71_103 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ p q r s : ℕ, p.Prime ∧ q.Prime ∧ r.Prime ∧ s.Prime ∧ p < q ∧ q < r ∧ r < s ∧
+      p ∣ N ∧ q ∣ N ∧ r ∣ N ∧ s ∣ N ∧ 29 ≤ p ∧ 41 ≤ q ∧ 71 ≤ r ∧ 103 ≤ s := by
+  have h103 : 103 ≤ largestPrimeFactor N := largestPrimeFactor_ge_103 h_qpn
+  have h71 : 71 ≤ secondLargestPrimeFactor N := secondLargestPrimeFactor_ge_71 h_qpn
+  have h41 : 41 ≤ thirdLargestPrimeFactor N := thirdLargestPrimeFactor_ge_41 h_qpn
+  have h29 : 29 ≤ fourthLargestPrimeFactor N := fourthLargestPrimeFactor_ge_29 h_qpn
+  obtain ⟨s, hs_mem, hs_eq⟩ := exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide) h103)
+  obtain ⟨r, hr_erase, hr_eq⟩ := exists_mem_primeFactors_eq_secondLargestPrimeFactor (le_trans (by decide) h71)
+  obtain ⟨q, hq_erase2, hq_eq⟩ := exists_mem_primeFactors_eq_thirdLargestPrimeFactor (le_trans (by decide) h41)
+  obtain ⟨p, hp_erase3, hp_eq⟩ := exists_mem_primeFactors_eq_fourthLargestPrimeFactor (le_trans (by decide) h29)
+  have hr_mem : r ∈ N.primeFactors := Finset.mem_of_mem_erase hr_erase
+  have hq_mem : q ∈ N.primeFactors := Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hq_erase2)
+  have hp_mem : p ∈ N.primeFactors :=
+    Finset.mem_of_mem_erase (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp_erase3))
+  exact ⟨p, q, r, s, Nat.prime_of_mem_primeFactors hp_mem, Nat.prime_of_mem_primeFactors hq_mem,
+    Nat.prime_of_mem_primeFactors hr_mem, Nat.prime_of_mem_primeFactors hs_mem,
+    hp_eq.symm ▸ hq_eq.symm ▸ fourthLargestPrimeFactor_lt_thirdLargestPrimeFactor (le_trans (by decide) h29),
+    hq_eq.symm ▸ hr_eq.symm ▸ thirdLargestPrimeFactor_lt_secondLargestPrimeFactor (le_trans (by decide) h41),
+    hr_eq.symm ▸ hs_eq.symm ▸ secondLargestPrimeFactor_lt_largestPrimeFactor (le_trans (by decide) h71),
+    Nat.dvd_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hq_mem,
+    Nat.dvd_of_mem_primeFactors hr_mem, Nat.dvd_of_mem_primeFactors hs_mem,
+    hp_eq.symm ▸ h29, hq_eq.symm ▸ h41, hr_eq.symm ▸ h71, hs_eq.symm ▸ h103⟩
+
+/-- Unconditional four-prime product bound `8695157 ≤ P^+(N) * P_2^+(N) * P_3^+(N) * P_4^+(N)`
+    (`103 * 71 * 41 * 29 = 8695157`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem largestPrimeFactor_mul_second_mul_third_mul_fourth_ge_8695157 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) :
+    8695157 ≤ largestPrimeFactor N * secondLargestPrimeFactor N * thirdLargestPrimeFactor N *
+      fourthLargestPrimeFactor N :=
+  le_trans (by decide : 8695157 ≤ 299833 * 29)
+    (Nat.mul_le_mul (largestPrimeFactor_mul_second_mul_third_ge_299833 h_qpn)
+      (fourthLargestPrimeFactor_ge_29 h_qpn))
 
 end UALBF.QPN.LargestPrimeFactor
