@@ -10,6 +10,9 @@ interface Props {
 const { tex, display = false, label } = Astro.props;
 const html = katex.renderToString(tex, {
   displayMode: display,
+  // Display blocks wrap the formula in <div role="math" aria-label={label ?? tex}>,
+  // so emitting duplicate MathML inside display blocks is redundant and bloats HTML.
+  output: display ? 'html' : 'htmlAndMathml',
   throwOnError: true,
   strict: 'warn',
 });
