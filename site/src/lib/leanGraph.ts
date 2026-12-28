@@ -241,9 +241,10 @@ function discoverGroupedShardFiles(leanProofsDir: string): Map<string, string> {
   }
 
   // Group decomposed internal helper submodules under their parent facade file
-  // (e.g., Quasiperfect/Kernel/Soundness/**/*.lean -> Quasiperfect/Kernel/Soundness.lean)
+  // (e.g., Quasiperfect/UpperBoundByOmega/**/*.lean -> Quasiperfect/UpperBoundByOmega.lean,
+  // Quasiperfect/Kernel/Soundness/**/*.lean -> Quasiperfect/Kernel/Soundness.lean)
   // whenever the parent facade file exists on disk.
-  for (const baseDir of ['NumberTheory', 'Quasiperfect/Kernel']) {
+  for (const baseDir of ['NumberTheory', 'Quasiperfect', 'Quasiperfect/Kernel']) {
     const absBase = path.join(leanProofsDir, baseDir);
     if (!fs.existsSync(absBase)) continue;
     for (const entry of fs.readdirSync(absBase, { withFileTypes: true })) {
