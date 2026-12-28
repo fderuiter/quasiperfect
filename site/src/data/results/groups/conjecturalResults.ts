@@ -30,6 +30,31 @@ export const conjecturalResultsGroup: NarrativeGroup = {
       kind: 'conjectural',
     },
     {
+      id: 'abc-cattaneo-primorial-frontiers-and-k-thresholds',
+      title: 'Conditional Cattaneo Primorial Smoothness Frontiers & Explicit K-Thresholds',
+      whatItSays:
+        'Composing the Cattaneo mod-8 primorial radical bound with proven analytical lower bounds under the {{bound:conjecture_name}} gives P^+(2N+1) >= 83 unconditionally (epsilon = 1/10, K = 1), P^+(2N+1) >= 113 for gcd(N, 3) = 1 (epsilon = 1/100, K = 1), and P^+(2N+1) >= 313 for gcd(N, 15) = 1 (epsilon = 1/100, K = 1), and rules out 4-full quasiperfect numbers with squarefull sigma(N) for 0 < K <= 261821 (epsilon = 1/10) and 0 < K <= 926 (epsilon = 1/5), as well as (1, 1/3)-powerful quasiperfect numbers for 0 < K <= 340 (epsilon = 1/10).',
+      proofIntuition:
+        'Replacing the loose Chebyshev 4^P bound with the exact Cattaneo mod-8 primorial (over primes q = 1, 3 mod 8) tightens rad(2N+1) by over 3x in log-scale. Pairing the parameterized ABC composition lemmas with the proven analytical lower bounds discharges each frontier and K-threshold via cleared-integer kernel arithmetic.',
+      whyItMatters:
+        'Connects the conditional ABC library directly to live proven analytical floors, replacing qualitative finiteness statements with concrete kernel-verified smoothness frontiers and explicit K-thresholds while keeping every theorem strictly conjectural.',
+      mathTex: String.raw`\text{ABC}\!\left(\tfrac{1}{100}, 1\right) \land \gcd(N, 15) = 1 \implies P^+(2N+1) \ge 313`,
+      mathLabel: 'Conditional Cattaneo primorial smoothness frontier for coprime-15 quasiperfect numbers',
+      theorems: [
+        'UALBF.QPN.ABCBridge.qpn_abc_largestPrimeFactor_sigma_gt_of_lower_bound',
+        'UALBF.QPN.ABCBridge.qpn_abc_largestPrimeFactor_sigma_gt_of_lower_bound_excluding',
+        'UALBF.QPN.ABCBridge.qpn_abc_coprime_15_largestPrimeFactor_sigma_ge_313',
+        'UALBF.QPN.ABCBridge.qpn_abc_unconditional_largestPrimeFactor_sigma_ge_83',
+        'UALBF.QPN.ABCBridge.qpn_abc_unconditional_largestPrimeFactor_sigma_ge_73',
+        'UALBF.QPN.ABCBridge.qpn_abc_coprime_3_largestPrimeFactor_sigma_ge_113',
+        'UALBF.QPN.ABCBridge.qpn_abc_four_full_squarefull_sigma_not_exists_eps_1_10',
+        'UALBF.QPN.ABCBridge.qpn_abc_four_full_squarefull_sigma_not_exists_eps_1_5',
+        'UALBF.QPN.ABCBridge.qpn_abc_powerful_1_1_3_not_exists_eps_1_10',
+      ],
+      boundRefs: [{ key: 'conjecture_name', label: 'Explicit hypothesis family' }],
+      kind: 'conjectural',
+    },
+    {
       id: 'conditional-div3-omega8-verifier',
       title: 'Conditional 7-Prime Refutation Verifier (Under Stem Hypothesis)',
       whatItSays:

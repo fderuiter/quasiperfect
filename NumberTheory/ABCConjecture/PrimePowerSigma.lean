@@ -261,7 +261,28 @@ theorem abc_prime_pow_sigma_squarefull_finiteness
         _ = K ^ (6 * den) := by rw [← pow_mul]; congr 1; ring
     exact_mod_cast le_trans (le_trans he_le_pow2 hpow2_le) (Nat.le_ceil (K ^ (6 * den)))
 
-/-! ### Chebyshev Primorial Upper Bound on `radical n` -/
+/-! ### Filtered & Chebyshev Primorial Upper Bounds on `radical n` -/
+
+/-- Pure Layer 1 filtered-primorial bound: if every prime factor of `n` is at most `B`
+    and satisfies a decidable predicate `P`, then `radical n` is bounded by the product
+    of all primes `p ≤ B` satisfying `P p`. -/
+@[ualbf_core_theorem]
+theorem radical_le_filtered_primorial {n B : ℕ} (P : ℕ → Prop) [DecidablePred P]
+    (hB : ∀ p ∈ n.primeFactors, p ≤ B)
+    (hP : ∀ p ∈ n.primeFactors, P p) :
+    radical n ≤ ((Finset.range (B + 1)).filter (fun p => p.Prime ∧ P p)).prod id := by
+  by_cases hn : n = 0
+  · subst hn
+    simp [radical]
+  · unfold radical
+    rw [if_neg hn]
+    have hsub : n.primeFactors ⊆ (Finset.range (B + 1)).filter (fun p => p.Prime ∧ P p) := by
+      intro p hp
+      rw [Finset.mem_filter, Finset.mem_range]
+      exact ⟨Nat.lt_succ_of_le (hB p hp), Nat.prime_of_mem_primeFactors hp, hP p hp⟩
+    apply Finset.prod_le_prod_of_subset_of_one_le' hsub
+    intro p hp _
+    exact (Finset.mem_filter.mp hp).2.1.one_le
 
 /-- Pure Layer 1 Chebyshev primorial bound: if every prime factor of `n` is at most `B`,
     then `radical n ≤ 4 ^ B`. -/

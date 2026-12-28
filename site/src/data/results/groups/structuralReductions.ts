@@ -33,7 +33,12 @@ export const structuralReductionsGroup: NarrativeGroup = {
         'Any prime power p^(2e) whose divisor sum sigma(p^(2e)) has a prime factor q = 5 or 7 (mod 8) is immediately illegal as a factor of N, pruning vast swaths of candidate factorizations before search begins.',
       mathTex: String.raw`q \mid \sigma(N) \implies q \equiv 1, 3 \pmod{8}, \qquad \sigma(N) \equiv {{bound:touchard_residues}} \pmod{{{bound:touchard_modulus}}}`,
       mathLabel: 'Modulo 8 prime-factor obstruction and Touchard congruence',
-      theorems: ['UALBF.QPN.Obstruction.legendre_cattaneo_obstruction', 'UALBF.QPN.TouchardQPN.qpn_sigma_mod_24'],
+      theorems: [
+        'UALBF.QPN.Obstruction.legendre_cattaneo_obstruction',
+        'UALBF.QPN.TouchardQPN.qpn_sigma_mod_24',
+        'UALBF.QPN.ABCBridge.qpn_radical_sigma_le_cattaneoPrimorial',
+        'UALBF.QPN.ABCBridge.qpn_radical_sigma_le_cattaneoPrimorialExcluding',
+      ],
       boundRefs: [
         { key: 'touchard_modulus', label: 'Touchard modulus' },
         { key: 'touchard_residues', label: 'Allowed residues' },

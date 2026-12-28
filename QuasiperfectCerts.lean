@@ -1,5 +1,6 @@
 -- Root aggregator module for `QuasiperfectCerts`
 
+import QuasiperfectCerts.ABCBridgeCert
 import QuasiperfectCerts.AnalyticalLowerBoundCert
 import QuasiperfectCerts.Bound10Cert
 import QuasiperfectCerts.Div15ConfigCCert

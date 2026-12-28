@@ -98,8 +98,16 @@ reflecting the logical dependency structure of the proofs:
     bounds $N < F(\omega(N))$
     (\texttt{QPN/\allowbreak{}Cofactor\allowbreak{}Identity.\allowbreak{}lean} and
     \texttt{QPN/\allowbreak{}Upper\allowbreak{}Bound\allowbreak{}By\allowbreak{}Omega.\allowbreak{}lean}), explicitly conditional
-    ABC-to-QPN bridge theorems (\texttt{QPN/\allowbreak{}ABC\allowbreak{}Bridge.\allowbreak{}lean}, parameterized
-    by \texttt{ABC\allowbreak{}Conjecture\allowbreak{}Statement} and never treated as unconditional
+    ABC-to-QPN bridge theorems (\texttt{QPN/\allowbreak{}ABC\allowbreak{}Bridge.\allowbreak{}lean}, aggregating
+    \texttt{Quasiperfect/\allowbreak{}ABCBridge/\allowbreak{}Core.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}ABCBridge/\allowbreak{}Cattaneo\allowbreak{}Primorial.\allowbreak{}lean}, and
+    \texttt{Quasiperfect/\allowbreak{}ABCBridge/\allowbreak{}Composition.\allowbreak{}lean},
+    proving the unconditional Cattaneo mod-8 primorial radical bounds
+    \texttt{qpn\_\allowbreak{}radical\_\allowbreak{}sigma\_\allowbreak{}le\_\allowbreak{}cattaneo\allowbreak{}Primorial}
+    and \texttt{qpn\_\allowbreak{}radical\_\allowbreak{}sigma\_\allowbreak{}le\_\allowbreak{}cattaneo\allowbreak{}Primorial\allowbreak{}Excluding},
+    together with conditional smoothness and non-existence compositions parameterized
+    by \texttt{ABC\allowbreak{}Conjecture\allowbreak{}Statement}---including
+    $P^+(2N+1) \ge 313$ for $\gcd(N,15)=1$ at $\varepsilon = 1/100,\, K = 1$---and never treated as unconditional
     proofs), exact prime-power valuations and $d \le 31$ periodic valuation screens
     (\texttt{QPN/\allowbreak{}Valuation.\allowbreak{}lean},
     \texttt{Quasiperfect/\allowbreak{}Periodic\allowbreak{}Valuation.\allowbreak{}lean}, and
@@ -192,7 +200,12 @@ reflecting the logical dependency structure of the proofs:
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Third\allowbreak{}Largest\allowbreak{}41\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Fourth\allowbreak{}Largest\allowbreak{}29\allowbreak{}Cert.\allowbreak{}lean},
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Multiplicity\allowbreak{}Bounds\allowbreak{}Cert.\allowbreak{}lean},
-    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Analytical\allowbreak{}Lower\allowbreak{}Bound\allowbreak{}Cert.\allowbreak{}lean}, and
+    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Analytical\allowbreak{}Lower\allowbreak{}Bound\allowbreak{}Cert.\allowbreak{}lean},
+    \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}ABC\allowbreak{}Bridge\allowbreak{}Cert.\allowbreak{}lean}
+    (explicitly conditional under \texttt{ABC\allowbreak{}Conjecture\allowbreak{}Statement}, proving
+    $P^+(2N+1) \ge 83$ unconditionally at $\varepsilon = 1/10,\, K = 1$,
+    $P^+(2N+1) \ge 113$ for $\gcd(N,3)=1$ at $\varepsilon = 1/100,\, K = 1$, and
+    explicit $K$-threshold non-existence for 4-full squarefull-$\sigma(N)$ and $(1,1/3)$-powerful QPNs), and
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Farkas\allowbreak{}Frontier\allowbreak{}Cert.\allowbreak{}lean}---together with the compositional
     sharded proof-tree certificate checker
     (\texttt{Certificate/\allowbreak{}Soundness.\allowbreak{}lean}), the pure-Init
