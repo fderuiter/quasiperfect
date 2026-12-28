@@ -109,6 +109,8 @@ import Quasiperfect.Kernel.HagisCohenVerifier.Primitives
 import Quasiperfect.Kernel.HagisCohenVerifier.Sweep
 import Quasiperfect.Kernel.HagisCohenVerifier.Verify
 import Quasiperfect.Kernel.LRATBridge
+import Quasiperfect.Kernel.PeriodicScreenCore
+import Quasiperfect.Kernel.PeriodicScreenVerifier
 import Quasiperfect.Kernel.QuadFormNeg2BottleneckCerts
 import Quasiperfect.Kernel.QuadFormNeg2CertCore
 import Quasiperfect.Kernel.QuadFormNeg2CertTests
@@ -169,11 +171,15 @@ import Quasiperfect.Kernel.Soundness.TreeInduction
 import Quasiperfect.Kernel.Soundness.TreeShard
 import Quasiperfect.Kernel.SoundnessTests
 import Quasiperfect.Kernel.SoundnessTests.Core
+import Quasiperfect.Kernel.SoundnessTests.PeriodicScreen
 import Quasiperfect.Kernel.SoundnessTests.Plugins
+import Quasiperfect.Kernel.SoundnessTests.TouchardCRT
 import Quasiperfect.Kernel.ThreePrimeCore
 import Quasiperfect.Kernel.ThreePrimeVerifier
 import Quasiperfect.Kernel.ThreePrimeVerifier.DFS
 import Quasiperfect.Kernel.ThreePrimeVerifier.TwoPrimeSweep
+import Quasiperfect.Kernel.TouchardCRTCore
+import Quasiperfect.Kernel.TouchardCRTVerifier
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.Kernel.WitnessCore
 import Quasiperfect.Kernel.WitnessSoundness
@@ -184,6 +190,10 @@ import Quasiperfect.MultiplicityBounds
 import Quasiperfect.MultiplicityBoundsLifted
 import Quasiperfect.Obstruction
 import Quasiperfect.PeriodicValuation
+import Quasiperfect.PeriodicValuation.Certs
+import Quasiperfect.PeriodicValuation.LargePrimes
+import Quasiperfect.PeriodicValuation.RelationalFloors
+import Quasiperfect.PeriodicValuation.SmallPrimes
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.QuadFormNeg2Bridge
 import Quasiperfect.SieveSoundness

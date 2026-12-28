@@ -1,16 +1,18 @@
-import NumberTheory.QuadraticObstruction
-import Quasiperfect.Valuation
-import Mathlib.Tactic
+import Quasiperfect.PeriodicValuation.Certs
+import Quasiperfect.PeriodicValuation.SmallPrimes
+import Quasiperfect.PeriodicValuation.LargePrimes
+import Quasiperfect.PeriodicValuation.RelationalFloors
 
 /-!
-# Periodic Valuation Congruences up to Odd-Prime Order `d ≤ 13`
+# Periodic Valuation Congruences up to Odd-Prime Order `d ≤ 31`
 
-Extends the periodic valuation congruences in `UALBF.QPN.Valuation` (`val_3_mod_12`
-and `val_5_mod_120`) to all odd-prime orders `d ≤ 13` across primes
-`p ∈ {3, 5, 7, 11, 13, 19}`, proves the relational `33 ∣ N` periodic upgrade
-(`v_3(N) ≥ 12`, mod `4620`, and `3^12 * 11^16 ∣ N`), and establishes exact
-algebraic CRT surviving-class cardinalities confirming the combined
-`407686348800 / 11044066044011` (`≈ 27.090×`) exponent reduction.
+Re-exports the `d ≤ 31` periodic exponent-congruence rules across all 13 odd
+primes `p ≤ 43` (`Quasiperfect.PeriodicValuation.SmallPrimes`,
+`Quasiperfect.PeriodicValuation.LargePrimes`), the relational valuation floor
+theorems (`133 ∣ N`, `5219 ∣ N`, `93 ∣ N`, `10261 ∣ N`, and `33 ∣ N`), and the
+baseline `d ≤ 13` theorems (`val_3_mod_924`, `val_5_mod_17160`, `val_7_mod_14`,
+`val_11_mod_60060`, `val_13_mod_17160`, `val_19_mod_60060`) for full backward
+compatibility.
 -/
 
 namespace UALBF.QPN.PeriodicValuation
@@ -19,58 +21,6 @@ open UALBF
 open NumberTheory.QuadraticObstruction
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Valuation
-
-/-! ### Part 1: Algebraic CRT Surviving-Class Cardinality Helpers -/
-
-/-- Two-factor CRT product cardinality on `Finset.range (a * b)` for coprime `a, b > 0`. -/
-@[ualbf_core_theorem]
-theorem card_crt_prod_survival {a b : ℕ}
-    (ha : 0 < a) (hb : 0 < b) (hcop : Nat.Coprime a b)
-    (P Q : ℕ → Prop) [DecidablePred P] [DecidablePred Q] :
-    ((Finset.range (a * b)).filter (fun r => P (r % a) ∧ Q (r % b))).card =
-      ((Finset.range a).filter P).card * ((Finset.range b).filter Q).card := by
-  have h := card_crt_disjoint_union_survival ha hb hcop P (fun _ => False) Q (fun _ => False)
-    (by intro _ _ h; exact h.2)
-  simpa using h
-
-/-- For `d ≥ 1`, exactly `d - 1` residues `r ∈ Finset.range d` satisfy `(r + 1) % d ≠ 0`. -/
-@[ualbf_core_theorem]
-theorem card_range_filter_succ_mod_ne_zero {d : ℕ} (hd : 1 ≤ d) :
-    ((Finset.range d).filter (fun r => (r + 1) % d ≠ 0)).card = d - 1 := by
-  have hset : (Finset.range d).filter (fun r => (r + 1) % d ≠ 0) = (Finset.range d).erase (d - 1) := by
-    ext r
-    simp only [Finset.mem_filter, Finset.mem_range, Finset.mem_erase]
-    constructor
-    · rintro ⟨hr, hne⟩
-      refine ⟨?_, hr⟩
-      intro heq
-      apply hne
-      rw [heq, Nat.sub_add_cancel hd, Nat.mod_self]
-    · rintro ⟨hne, hr⟩
-      refine ⟨hr, ?_⟩
-      have hlt : r + 1 < d := by omega
-      rw [Nat.mod_eq_of_lt hlt]
-      omega
-  rw [hset, Finset.card_erase_of_mem (Finset.mem_range.mpr (by omega)), Finset.card_range]
-
-private lemma succ_mod_mod_eq {r m d : ℕ} (hd : d ∣ m) :
-    ((r % m) + 1) % d = (r + 1) % d := by
-  rw [Nat.add_mod, Nat.mod_mod_of_dvd r hd, ← Nat.add_mod]
-
-/-- Lifting a CRT survival predicate by one new coprime odd-prime order constraint `(r + 1) % d ≠ 0`. -/
-theorem card_crt_lift_succ_ne_zero {m d : ℕ} (hm : 0 < m) (hd : 1 ≤ d)
-    (hcop : Nat.Coprime m d)
-    (P : ℕ → Prop) [DecidablePred P]
-    (hPmod : ∀ r, P (r % m) ↔ P r) :
-    ((Finset.range (m * d)).filter (fun r => P r ∧ (r + 1) % d ≠ 0)).card =
-      ((Finset.range m).filter P).card * (d - 1) := by
-  have hfilt :
-      (Finset.range (m * d)).filter (fun r => P r ∧ (r + 1) % d ≠ 0) =
-      (Finset.range (m * d)).filter (fun r => P (r % m) ∧ ((r % d) + 1) % d ≠ 0) := by
-    ext r
-    simp only [Finset.mem_filter, Finset.mem_range, hPmod r, succ_mod_mod_eq (dvd_refl d)]
-  rw [hfilt, card_crt_prod_survival hm (by omega) hcop P (fun x => (x + 1) % d ≠ 0),
-    card_range_filter_succ_mod_ne_zero hd]
 
 /-! ### Part 2: Periodic Valuation Congruences for `p ∈ {3, 5, 7, 11, 13, 19}` (`d ≤ 13`) -/
 
