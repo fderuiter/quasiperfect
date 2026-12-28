@@ -459,6 +459,7 @@ _AUXILIARY_MANIFEST_PREFIXES: tuple[str, ...] = (
     "Quasiperfect/Kernel/Div3Omega22Verifier/",
     "Quasiperfect/Kernel/Div3Omega8Core/",
     "Quasiperfect/Kernel/Div3Omega8Verifier/",
+    "Quasiperfect/Kernel/EllipticTailVerifier/",
     "Quasiperfect/Kernel/FarkasLP/",
     "Quasiperfect/Kernel/HagisCohenVerifier/",
     "Quasiperfect/Kernel/ReflectiveCertSoundness/",
