@@ -300,7 +300,7 @@ theorem qpn_sigma_not_18_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
   have h_mod24_11 : sigma N % 24 = 1 ∨ sigma N % 24 = 11 := by
     rw [h_sig_pow]
     exact eleven_pow_mod_24 ((sigma N).factorization 11)
-  have h_touchard : sigma N % 24 = 3 ∨ sigma N % 24 = 19 := qpn_sigma_mod_24 h_qpn
+  have ⟨h_mod16, h_mod81⟩ := qpn_sigma_mod_1296_survival h_qpn
   omega
 
 /-- Unconditional lower bound on the largest prime factor of `σ(N)`:

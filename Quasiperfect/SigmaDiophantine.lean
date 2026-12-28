@@ -436,10 +436,34 @@ theorem qpn_sigma_prime_power_mod_48 {N q k : ℕ} (h_qpn : IsQuasiperfect N)
       have := (Nat.prime_dvd_prime_iff_eq (by decide : Nat.Prime 3) hq).mp h
       omega
     omega
+  have ⟨h16, h81⟩ := qpn_sigma_mod_1296_survival h_qpn
   have hmod48_sigma : q ^ k % 48 = 3 ∨ q ^ k % 48 = 19 := by
     rw [← h_eq]
-    exact qpn_sigma_mod_48 h_qpn
+    omega
   exact ⟨prime_pow_mod_48_cases hq2 hq3 hmod48_sigma, hk_ge7⟩
+
+/-- Lifted Touchard CRT prime-power congruence modulo `1296`:
+    if `σ(N) = q ^ k` with `q` prime for a quasiperfect number `N`, then `3 ∤ q ^ k`
+    eliminates the `3 ∣ σ(N)` branch of `qpn_sigma_mod_1296_survival`, forcing
+    the unique residue `q ^ k % 1296 = 163` alongside `qpn_sigma_prime_power_mod_48`. -/
+@[ualbf_core_theorem]
+theorem qpn_sigma_prime_power_mod_1296 {N q k : ℕ} (h_qpn : IsQuasiperfect N)
+    (hq : q.Prime) (h_eq : sigma N = q ^ k) :
+    q ^ k % 1296 = 163 ∧
+      (((q % 48 = 19 ∧ k % 4 = 1) ∨ (q % 48 = 43 ∧ k % 4 = 3)) ∧ 7 ≤ k) := by
+  have h48 := qpn_sigma_prime_power_mod_48 h_qpn hq h_eq
+  have ⟨h16, h81⟩ := qpn_sigma_mod_1296_survival h_qpn
+  rw [h_eq] at h16 h81
+  have hq3_ndvd : ¬ (3 ∣ q) := by
+    intro h3
+    have hq_eq : q = 3 := ((Nat.prime_dvd_prime_iff_eq Nat.prime_three hq).mp h3).symm
+    rcases h48.1 with ⟨hm, _⟩ | ⟨hm, _⟩ <;> omega
+  have hqk3_ndvd : ¬ (3 ∣ q ^ k) := fun h => hq3_ndvd (Nat.prime_three.dvd_of_dvd_pow h)
+  have h81_1 : q ^ k % 81 = 1 := by
+    rcases h81 with h1 | h0
+    · exact h1
+    · exact absurd (Nat.dvd_of_mod_eq_zero h0) hqk3_ndvd
+  exact ⟨by omega, h48⟩
 
 /-- If `σ(N) = q ^ k` with `q` prime for a quasiperfect number `N`, then for every
     prime factor `p ∈ N.primeFactors` and every prime `r ∣ N.factorization p + 1`,
