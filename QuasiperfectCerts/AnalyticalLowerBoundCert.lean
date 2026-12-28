@@ -1,5 +1,6 @@
 import Quasiperfect.AnalyticalLowerBound
 import QuasiperfectCerts.Div3Omega8Cert
+import QuasiperfectCerts.EllipticTailCert
 import QuasiperfectCerts.LargestPrimeFactorCert
 import QuasiperfectCerts.MultiplicityBoundsCert
 /-!
@@ -108,5 +109,138 @@ theorem qpn_lower_bound_unconditional {N : ℕ} (h_qpn : IsQuasiperfect N) :
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
     have hc3 := qpn_lower_bound_coprime_3 h_qpn h_cop3
     omega
+
+/-! ### Certified Exact-Prefix `ω(N)` Lower Bounds from Full One- & Two-Prime Tail Closures -/
+
+private lemma card_two_primes_le_primeFactors (p q : ℕ) {m : ℕ}
+    (hp : p.Prime) (hq : q.Prime) (hne : p ≠ q)
+    (hpd : p ∣ m) (hqd : q ∣ m) (hm : m ≠ 0) :
+    2 ≤ m.primeFactors.card := by
+  have hsub : ({p, q} : Finset ℕ) ⊆ m.primeFactors := by
+    intro r hr
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hr
+    rcases hr with rfl | rfl
+    · exact Nat.mem_primeFactors.mpr ⟨hp, hpd, hm⟩
+    · exact Nat.mem_primeFactors.mpr ⟨hq, hqd, hm⟩
+  have hcard : ({p, q} : Finset ℕ).card = 2 := Finset.card_pair hne
+  linarith [Finset.card_le_card hsub]
+
+private lemma card_three_primes_le_primeFactors (p q r : ℕ) {m : ℕ}
+    (hp : p.Prime) (hq : q.Prime) (hr : r.Prime)
+    (hpq : p ≠ q) (hpr : p ≠ r) (hqr : q ≠ r)
+    (hpd : p ∣ m) (hqd : q ∣ m) (hrd : r ∣ m) (hm : m ≠ 0) :
+    3 ≤ m.primeFactors.card := by
+  have hsub : ({p, q, r} : Finset ℕ) ⊆ m.primeFactors := by
+    intro x hx
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hx
+    rcases hx with rfl | rfl | rfl
+    · exact Nat.mem_primeFactors.mpr ⟨hp, hpd, hm⟩
+    · exact Nat.mem_primeFactors.mpr ⟨hq, hqd, hm⟩
+    · exact Nat.mem_primeFactors.mpr ⟨hr, hrd, hm⟩
+  have hcard : ({p, q, r} : Finset ℕ).card = 3 := by
+    rw [Finset.card_insert_of_notMem (by simp [hpq, hpr]), Finset.card_pair hqr]
+  linarith [Finset.card_le_card hsub]
+
+/-- Certified exact-prefix `ω(N) ≥ 5` bound for `3^4 * 7^4 ‖ N` (`m₀ = 441`),
+    instantiating `qpn_omega_ge_of_exact_prefix_one_two_prime_closed` with
+    `qpn_one_prime_tail_closed_441` and `qpn_two_prime_tail_closed_441`. -/
+@[ualbf_core_theorem]
+theorem qpn_exact_441_omega_ge_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_dvd : 441 ^ 2 ∣ N) (h_cop : Nat.Coprime 441 (N / 441 ^ 2)) :
+    3 ≤ (N / 441 ^ 2).primeFactors.card ∧ 5 ≤ N.primeFactors.card := by
+  have h := qpn_omega_ge_of_exact_prefix_one_two_prime_closed h_qpn (by decide) h_dvd h_cop
+    (fun hsig => by have hlb := qpn_lower_bound_unconditional ⟨by decide, hsig⟩; omega)
+    UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_441
+    (fun p q a b hp hq hlt =>
+      UALBF.QPN.EllipticTailCert.qpn_two_prime_tail_closed_441 p a q b hp hq (Nat.ne_of_lt hlt))
+  have hm : 2 ≤ (441 : ℕ).primeFactors.card :=
+    card_two_primes_le_primeFactors 3 7 (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide)
+  exact ⟨h.1, by omega⟩
+
+/-- Certified exact-prefix `ω(N) ≥ 6` bound for `3^4 * 7^4 * 17^2 ‖ N` (`m₀ = 7497`),
+    instantiating `qpn_omega_ge_of_exact_prefix_one_two_prime_closed` with
+    `qpn_one_prime_tail_closed_7497` and `qpn_two_prime_tail_closed_7497`. -/
+@[ualbf_core_theorem]
+theorem qpn_exact_7497_omega_ge_6 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_dvd : 7497 ^ 2 ∣ N) (h_cop : Nat.Coprime 7497 (N / 7497 ^ 2)) :
+    3 ≤ (N / 7497 ^ 2).primeFactors.card ∧ 6 ≤ N.primeFactors.card := by
+  have h := qpn_omega_ge_of_exact_prefix_one_two_prime_closed h_qpn (by decide) h_dvd h_cop
+    (fun hsig => by have hlb := qpn_lower_bound_unconditional ⟨by decide, hsig⟩; omega)
+    UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_7497
+    (fun p q a b hp hq hlt =>
+      UALBF.QPN.EllipticTailCert.qpn_two_prime_tail_closed_7497 p a q b hp hq (Nat.ne_of_lt hlt))
+  have hm : 3 ≤ (7497 : ℕ).primeFactors.card :=
+    card_three_primes_le_primeFactors 3 7 17 (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact ⟨h.1, by omega⟩
+
+/-- Certified exact-prefix `ω(N) ≥ 5` bound for `3^4 * 5^6 ‖ N` (`m₀ = 1125`),
+    instantiating `qpn_omega_ge_of_exact_prefix_one_two_prime_closed` with
+    `qpn_one_prime_tail_closed_1125` and `qpn_two_prime_tail_closed_1125`. -/
+@[ualbf_core_theorem]
+theorem qpn_exact_1125_omega_ge_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_dvd : 1125 ^ 2 ∣ N) (h_cop : Nat.Coprime 1125 (N / 1125 ^ 2)) :
+    3 ≤ (N / 1125 ^ 2).primeFactors.card ∧ 5 ≤ N.primeFactors.card := by
+  have h := qpn_omega_ge_of_exact_prefix_one_two_prime_closed h_qpn (by decide) h_dvd h_cop
+    (fun hsig => by have hlb := qpn_lower_bound_unconditional ⟨by decide, hsig⟩; omega)
+    UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_1125
+    (fun p q a b hp hq hlt =>
+      UALBF.QPN.EllipticTailCert.qpn_two_prime_tail_closed_1125 p a q b hp hq (Nat.ne_of_lt hlt))
+  have hm : 2 ≤ (1125 : ℕ).primeFactors.card :=
+    card_two_primes_le_primeFactors 3 5 (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide)
+  exact ⟨h.1, by omega⟩
+
+/-- Certified exact-prefix `ω(N) ≥ 6` bound for `3^4 * 5^6 * 17^2 ‖ N` (`m₀ = 19125`),
+    instantiating `qpn_omega_ge_of_exact_prefix_one_two_prime_closed` with
+    `qpn_one_prime_tail_closed_19125` and `qpn_two_prime_tail_closed_19125`. -/
+@[ualbf_core_theorem]
+theorem qpn_exact_19125_omega_ge_6 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_dvd : 19125 ^ 2 ∣ N) (h_cop : Nat.Coprime 19125 (N / 19125 ^ 2)) :
+    3 ≤ (N / 19125 ^ 2).primeFactors.card ∧ 6 ≤ N.primeFactors.card := by
+  have h := qpn_omega_ge_of_exact_prefix_one_two_prime_closed h_qpn (by decide) h_dvd h_cop
+    (fun hsig => by have hlb := qpn_lower_bound_unconditional ⟨by decide, hsig⟩; omega)
+    UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_19125
+    (fun p q a b hp hq hlt =>
+      UALBF.QPN.EllipticTailCert.qpn_two_prime_tail_closed_19125 p a q b hp hq (Nat.ne_of_lt hlt))
+  have hm : 3 ≤ (19125 : ℕ).primeFactors.card :=
+    card_three_primes_le_primeFactors 3 5 17 (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact ⟨h.1, by omega⟩
+
+/-- Certified exact-prefix `ω(N) ≥ 6` bound for `3^4 * 5^6 * 41^2 ‖ N` (`m₀ = 46125`),
+    instantiating `qpn_omega_ge_of_exact_prefix_one_two_prime_closed` with
+    `qpn_one_prime_tail_closed_46125` and `qpn_two_prime_tail_closed_46125`. -/
+@[ualbf_core_theorem]
+theorem qpn_exact_46125_omega_ge_6 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_dvd : 46125 ^ 2 ∣ N) (h_cop : Nat.Coprime 46125 (N / 46125 ^ 2)) :
+    3 ≤ (N / 46125 ^ 2).primeFactors.card ∧ 6 ≤ N.primeFactors.card := by
+  have h := qpn_omega_ge_of_exact_prefix_one_two_prime_closed h_qpn (by decide) h_dvd h_cop
+    (fun hsig => by have hlb := qpn_lower_bound_unconditional ⟨by decide, hsig⟩; omega)
+    UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_46125
+    (fun p q a b hp hq hlt =>
+      UALBF.QPN.EllipticTailCert.qpn_two_prime_tail_closed_46125 p a q b hp hq (Nat.ne_of_lt hlt))
+  have hm : 3 ≤ (46125 : ℕ).primeFactors.card :=
+    card_three_primes_le_primeFactors 3 5 41 (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact ⟨h.1, by omega⟩
+
+/-- Certified exact-prefix `ω(N) ≥ 5` bound for `3^12 * 5^6 ‖ N` (`m₀ = 91125`),
+    instantiating `qpn_omega_ge_of_exact_prefix_one_two_prime_closed` with
+    `qpn_one_prime_tail_closed_91125` and `qpn_two_prime_tail_closed_91125`. -/
+@[ualbf_core_theorem]
+theorem qpn_exact_91125_omega_ge_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_dvd : 91125 ^ 2 ∣ N) (h_cop : Nat.Coprime 91125 (N / 91125 ^ 2)) :
+    3 ≤ (N / 91125 ^ 2).primeFactors.card ∧ 5 ≤ N.primeFactors.card := by
+  have h := qpn_omega_ge_of_exact_prefix_one_two_prime_closed h_qpn (by decide) h_dvd h_cop
+    (fun hsig => by have hlb := qpn_lower_bound_unconditional ⟨by decide, hsig⟩; omega)
+    UALBF.QPN.EllipticTailCert.qpn_one_prime_tail_closed_91125
+    (fun p q a b hp hq hlt =>
+      UALBF.QPN.EllipticTailCert.qpn_two_prime_tail_closed_91125 p a q b hp hq (Nat.ne_of_lt hlt))
+  have hm : 2 ≤ (91125 : ℕ).primeFactors.card :=
+    card_two_primes_le_primeFactors 3 5 (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide)
+  exact ⟨h.1, by omega⟩
 
 end UALBF.QPN.AnalyticalLowerBound

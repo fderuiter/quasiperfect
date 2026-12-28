@@ -97,6 +97,9 @@ import Quasiperfect.Kernel.Div3Omega8Verifier.Sweep
 import Quasiperfect.Kernel.Div3Omega8Verifier.Tree
 import Quasiperfect.Kernel.EllipticTailCore
 import Quasiperfect.Kernel.EllipticTailVerifier
+import Quasiperfect.Kernel.EllipticTailVerifier.BranchBridge
+import Quasiperfect.Kernel.EllipticTailVerifier.TwoPrime
+import Quasiperfect.Kernel.EllipticTailVerifier.TwoPrimeHelpers
 import Quasiperfect.Kernel.FarkasLP
 import Quasiperfect.Kernel.FarkasLP.Core
 import Quasiperfect.Kernel.FarkasLP.LogBounds
