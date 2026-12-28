@@ -41,6 +41,7 @@ html {
   background: var(--bg);
   line-height: 1.65;
   -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 6rem;
 }
 
 body {
@@ -867,7 +868,8 @@ code {
 }
 
 #theorem-search,
-tr[id^="thm-"] {
+tr[id^="thm-"],
+.pagination-bar {
   scroll-margin-top: 6.5rem;
 }
 
@@ -1266,6 +1268,9 @@ tr[id^="thm-"] {
 }
 
 @media (max-width: 640px) {
+  .site-header {
+    position: static;
+  }
   .hero {
     padding: 1.35rem;
   }
