@@ -70,4 +70,36 @@ theorem partialCofactorPowDvd_branch_refuted {N : ℕ} (h_qpn : IsQuasiperfect N
     (hs : ValidState N partialCofactorPowDvdState) : False :=
   checkLeaf_sound h_qpn h3 hs partialCofactorPowDvd_cert_ok
 
+/-- Gap-preserving `m = 2` frontier branch state (`3^4 * 5^6 ‖ N, 7^72 ∣ N, rem = 1`) closed
+    by `LeafReason.omegaCeiling` via `g = 2*A - σ(A) = 167999, C = 1`. -/
+def gapPreservingM2OmegaCeilingState : PartitionState :=
+  { entries :=
+      [{ p := 7, e := 72, fixed := false }, { p := 5, e := 6, fixed := true },
+       { p := 3, e := 4, fixed := true }]
+    lastP := 7
+    rem := 1 }
+
+theorem gapPreservingM2OmegaCeiling_cert_ok :
+    checkLeaf .omegaCeiling gapPreservingM2OmegaCeilingState = true := by
+  decide
+
+theorem gapPreservingM2OmegaCeiling_branch_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+    (hs : ValidState N gapPreservingM2OmegaCeilingState) : False :=
+  checkLeaf_sound h_qpn h3 hs gapPreservingM2OmegaCeiling_cert_ok
+
+/-- Gap-preserving partial-prefix branch state (`rem = 1`, `5^22 ‖ N`, `3^4 ‖ N`) closed by
+    `LeafReason.cofactorPowDvd`, strictly tighter than the legacy `5^28` threshold. -/
+def gapPreservingCofactorPowDvdState : PartitionState :=
+  { entries := [{ p := 5, e := 22, fixed := true }, { p := 3, e := 4, fixed := true }]
+    lastP := 5
+    rem := 1 }
+
+theorem gapPreservingCofactorPowDvd_cert_ok :
+    checkLeaf (.cofactorPowDvd 0) gapPreservingCofactorPowDvdState = true := by
+  decide
+
+theorem gapPreservingCofactorPowDvd_branch_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+    (hs : ValidState N gapPreservingCofactorPowDvdState) : False :=
+  checkLeaf_sound h_qpn h3 hs gapPreservingCofactorPowDvd_cert_ok
+
 end UALBF.QPN.Div3Omega8.Div3Omega8Cert

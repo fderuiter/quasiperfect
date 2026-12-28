@@ -12,16 +12,16 @@ export const effectiveOmegaUpperBoundsGroup: NarrativeGroup = {
       id: 'effective-upper-bound-by-omega',
       title: 'Nielsen-Sharp Strict Upper Bound N < omegaUpperBound(k) & Finiteness',
       whatItSays:
-        'For any quasiperfect number N with omega(N) = k (or omega(N) <= k), N satisfies the strict inequality N < omegaUpperBound(k), where omegaUpperBound(k) = 2^(4^k) for 1 <= k <= 8 ({{bound:omega_upper_k7_digits}} decimal digits at k = 7 and {{bound:omega_upper_k8_digits}} decimal digits at k = 8) and omegaUpperBound(k) = (4k)^(2^(2k-1)) for k >= 9. Consequently, {N : IsQuasiperfect N and omega(N) <= k} is finite for every k.',
+        'For any quasiperfect number N with omega(N) = k (or omega(N) <= k), N satisfies the strict inequality N < omegaUpperBound(k), where omegaUpperBound(k) = 2^(4^k) uniformly for all k >= 1 ({{bound:omega_upper_k7_digits}} decimal digits at k = 7 and {{bound:omega_upper_k8_digits}} decimal digits at k = 8). Consequently, {N : IsQuasiperfect N and omega(N) <= k} is finite for every k.',
       proofIntuition:
-        'Pairing the universal p_i-adic cofactor identity with a gap-preserving Nielsen-Sylvester (U, V, W) induction on Euler-product abundancy representations bounds each successive prime factor by a squaring recurrence, yielding the exact closed-form 2^(4^k) ceiling for k <= 8 and (4k)^(2^(2k-1)) for k >= 9.',
+        'Pairing the universal p_i-adic cofactor identity with a uniform all-k Nielsen-Sylvester (U, V, W) induction and gap-preserving prefix recursion on Euler-product abundancy representations bounds each successive prime factor by a squaring recurrence, yielding the exact closed-form 2^(4^k) ceiling for every k >= 1.',
       whyItMatters:
         'Replaces asymptotic existence with a sharp, computable strict ceiling verified inside Lean 4, proving that each fixed-omega slice (such as omega(N) = {{bound:omega_hagis1982}}) is decidable by a finite certificate.',
-      mathTex: String.raw`\omega(N) \le k \implies N < \operatorname{omegaUpperBound}(k) = \begin{cases} 2^{4^k} & (1 \le k \le 8), \\ (4k)^{2^{2k-1}} & (k \ge 9) \end{cases}`,
-      mathLabel: 'Nielsen-sharp strict upper bound on quasiperfect numbers with bounded omega(N)',
+      mathTex: String.raw`\omega(N) \le k \implies N < \operatorname{omegaUpperBound}(k) = 2^{4^k} \quad (\forall\, k \ge 1)`,
+      mathLabel: 'Uniform all-k Nielsen-sharp strict upper bound on quasiperfect numbers with bounded omega(N)',
       theorems: [
+        'UALBF.QPN.UpperBoundByOmega.omegaUpperBound_eq',
         'UALBF.QPN.UpperBoundByOmega.omegaUpperBound_eq_small',
-        'UALBF.QPN.UpperBoundByOmega.omegaUpperBound_eq_large',
         'UALBF.QPN.UpperBoundByOmega.qpn_upper_bound_by_omega',
         'UALBF.QPN.UpperBoundByOmega.qpn_upper_bound_of_omega_le',
         'UALBF.QPN.UpperBoundByOmega.qpn_finite_of_omega_le',

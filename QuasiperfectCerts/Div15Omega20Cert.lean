@@ -66,6 +66,38 @@ theorem qpn_div15_omega20_partial_cofactorPowDvd_refuted {N : ℕ} (h_qpn : IsQu
     False :=
   checkDiv15Omega20_cofactorPowDvd_sound h_qpn hv hrem div15Omega20_cofactorPowDvd_ok
 
+/-- Gap-preserving `m = 2` `omegaCeiling` certificate over the frontier prefix `3^4 * 5^6`:
+    `7^72 ∣ N` closes directly via `g = 2*A - σ(A) = 167999, C = 1` (44 orders of magnitude
+    tighter than legacy `g = 1, C = 2`). -/
+def div15Omega20_gapPreserving_m2_entries : List UALBF.QPN.ReflectiveCertCore.Entry :=
+  [{ p := 7, e := 72, fixed := false }, { p := 5, e := 6, fixed := true },
+   { p := 3, e := 4, fixed := true }]
+
+theorem div15Omega20_gapPreserving_m2_ok :
+    checkDiv15Omega20 (.omegaCeiling div15Omega20_gapPreserving_m2_entries 1) = true := by
+  decide
+
+theorem qpn_div15_omega20_gapPreserving_m2_refuted {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N div15Omega20_gapPreserving_m2_entries)
+    (hrem : (N.primeFactors \ (div15Omega20_gapPreserving_m2_entries.map (·.p)).toFinset).card ≤ 1) :
+    False :=
+  checkDiv15Omega20_omegaCeiling_sound h_qpn hv hrem div15Omega20_gapPreserving_m2_ok
+
+/-- Gap-preserving partial-prefix `cofactorPowDvd` certificate (`rem = 1`, `5^22 ‖ N`, `3^4 ‖ N`),
+    strictly tighter than the legacy `5^28` threshold. -/
+def div15Omega20_gapPreserving_cofactor_entries : List UALBF.QPN.ReflectiveCertCore.Entry :=
+  [{ p := 5, e := 22, fixed := true }, { p := 3, e := 4, fixed := true }]
+
+theorem div15Omega20_gapPreserving_cofactor_ok :
+    checkDiv15Omega20 (.cofactorPowDvd div15Omega20_gapPreserving_cofactor_entries 1 0) = true := by
+  decide
+
+theorem qpn_div15_omega20_gapPreserving_cofactor_refuted {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N div15Omega20_gapPreserving_cofactor_entries)
+    (hrem : (N.primeFactors \ (div15Omega20_gapPreserving_cofactor_entries.map (·.p)).toFinset).card ≤ 1) :
+    False :=
+  checkDiv15Omega20_cofactorPowDvd_sound h_qpn hv hrem div15Omega20_gapPreserving_cofactor_ok
+
 /-- Pure-kernel refutation of `3^4 * 5^6 * 7^2 ‖ N` via `QuadFormNeg2Cert`. -/
 theorem qpn_div15_omega20_quadFormNeg2_7875_refuted {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_dvd : 7875 ^ 2 ∣ N) (h_cop : Nat.Coprime 7875 (N / 7875 ^ 2)) :

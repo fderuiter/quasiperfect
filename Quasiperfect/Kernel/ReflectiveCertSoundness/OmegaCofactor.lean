@@ -165,6 +165,112 @@ lemma fixedProdExcluding_eq_prod {N idx : ℕ} {es : List Entry} {x : Entry}
           fun h => ha_not (Finset.mem_of_mem_erase h)
         rw [hset, Finset.prod_insert ha_not', (hv.2 a (List.mem_cons_self ..)).2.2 hf, ih has hget']
 
+lemma fixedSigmaOf_eq_sigma {N : ℕ} {es : List Entry} (hv : ValidEntries N es) :
+    fixedSigmaOf es = sigma (∏ p ∈ fixedPrimeFinset es, p ^ N.factorization p) := by
+  induction es with
+  | nil => simp [fixedSigmaOf, fixedPrimeFinset]; unfold sigma; decide
+  | cons x xs ih =>
+    have hnodup := List.nodup_cons.mp hv.1
+    have hxs : ValidEntries N xs := ⟨hnodup.2, fun y hy => hv.2 y (List.mem_cons_of_mem _ hy)⟩
+    have hx := hv.2 x (List.mem_cons_self ..)
+    unfold fixedSigmaOf
+    cases hf : x.fixed
+    · simp only [cond_false]
+      have hset : fixedPrimeFinset (x :: xs) = fixedPrimeFinset xs := by
+        simp [fixedPrimeFinset, hf]
+      rw [hset]
+      exact ih hxs
+    · simp only [cond_true, nat_mul_eq]
+      have hset : fixedPrimeFinset (x :: xs) = insert x.p (fixedPrimeFinset xs) := by
+        simp [fixedPrimeFinset, hf, List.toFinset_cons]
+      have hx_not : x.p ∉ fixedPrimeFinset xs := by
+        intro hmem
+        have hsub := fixedPrimeFinset_subset_entries xs hmem
+        rw [List.mem_toFinset] at hsub
+        exact hnodup.1 hsub
+      have hx_prime : x.p.Prime := Nat.prime_of_mem_primeFactors hx.1
+      have hcop : Nat.Coprime (x.p ^ N.factorization x.p)
+          (∏ p ∈ fixedPrimeFinset xs, p ^ N.factorization p) :=
+        Nat.Coprime.pow_left _ (Nat.Coprime.prod_right fun q hq =>
+          Nat.Coprime.pow_right _ ((Nat.coprime_primes hx_prime
+            (Nat.prime_of_mem_primeFactors (fixedPrimeFinset_subset hxs hq))).mpr
+            (fun heq => hx_not (heq ▸ hq))))
+      rw [hset, Finset.prod_insert hx_not]
+      have hmul : sigma (x.p ^ N.factorization x.p * ∏ p ∈ fixedPrimeFinset xs, p ^ N.factorization p) =
+          sigma (x.p ^ N.factorization x.p) * sigma (∏ p ∈ fixedPrimeFinset xs, p ^ N.factorization p) := by
+        unfold sigma; exact Nat.Coprime.sum_divisors_mul hcop
+      rw [hmul, ← hx.2.2 hf, sigmaPP_eq_sigma hx_prime, ih hxs]
+
+lemma fixedSigmaExcluding_eq_sigma {N idx : ℕ} {es : List Entry} {x : Entry}
+    (hv : ValidEntries N es) (hget : getEntry? idx es = some x) :
+    fixedSigmaExcluding idx es =
+      sigma (∏ p ∈ (fixedPrimeFinset es).erase x.p, p ^ N.factorization p) := by
+  induction es generalizing idx with
+  | nil => simp [getEntry?] at hget
+  | cons a as ih =>
+    have hnodup := List.nodup_cons.mp hv.1
+    have has : ValidEntries N as := ⟨hnodup.2, fun y hy => hv.2 y (List.mem_cons_of_mem _ hy)⟩
+    have ha_not : a.p ∉ fixedPrimeFinset as := by
+      intro hmem
+      have hsub := fixedPrimeFinset_subset_entries as hmem
+      rw [List.mem_toFinset] at hsub
+      exact hnodup.1 hsub
+    cases idx with
+    | zero =>
+      simp only [getEntry?, Option.some.injEq] at hget
+      subst hget
+      unfold fixedSigmaExcluding
+      cases hf : a.fixed
+      · have hset : (fixedPrimeFinset (a :: as)).erase a.p = fixedPrimeFinset as := by
+          have h1 : fixedPrimeFinset (a :: as) = fixedPrimeFinset as := by
+            simp [fixedPrimeFinset, hf]
+          rw [h1, Finset.erase_eq_of_notMem ha_not]
+        rw [hset]
+        exact fixedSigmaOf_eq_sigma has
+      · have hset : (fixedPrimeFinset (a :: as)).erase a.p = fixedPrimeFinset as := by
+          have h1 : fixedPrimeFinset (a :: as) = insert a.p (fixedPrimeFinset as) := by
+            simp [fixedPrimeFinset, hf, List.toFinset_cons]
+          rw [h1, Finset.erase_insert ha_not]
+        rw [hset]
+        exact fixedSigmaOf_eq_sigma has
+    | succ i =>
+      have hget' : getEntry? i as = some x := hget
+      have hx_mem : x ∈ as := by
+        rw [getEntry?_eq_getElem?] at hget'
+        exact List.mem_of_getElem? hget'
+      have hax_ne : a.p ≠ x.p := fun h => hnodup.1 (h ▸ List.mem_map.mpr ⟨x, hx_mem, rfl⟩)
+      unfold fixedSigmaExcluding
+      cases hf : a.fixed
+      · simp only [cond_false]
+        have hset : (fixedPrimeFinset (a :: as)).erase x.p = (fixedPrimeFinset as).erase x.p := by
+          simp [fixedPrimeFinset, hf]
+        rw [hset]
+        exact ih has hget'
+      · simp only [cond_true, nat_mul_eq]
+        have hset : (fixedPrimeFinset (a :: as)).erase x.p =
+            insert a.p ((fixedPrimeFinset as).erase x.p) := by
+          have h1 : fixedPrimeFinset (a :: as) = insert a.p (fixedPrimeFinset as) := by
+            simp [fixedPrimeFinset, hf, List.toFinset_cons]
+          rw [h1, Finset.erase_insert_of_ne hax_ne]
+        have ha_not' : a.p ∉ (fixedPrimeFinset as).erase x.p :=
+          fun h => ha_not (Finset.mem_of_mem_erase h)
+        have ha_valid := hv.2 a (List.mem_cons_self ..)
+        have ha_prime : a.p.Prime := Nat.prime_of_mem_primeFactors ha_valid.1
+        have hcop : Nat.Coprime (a.p ^ N.factorization a.p)
+            (∏ p ∈ (fixedPrimeFinset as).erase x.p, p ^ N.factorization p) :=
+          Nat.Coprime.pow_left _ (Nat.Coprime.prod_right fun q hq =>
+            Nat.Coprime.pow_right _ ((Nat.coprime_primes ha_prime
+              (Nat.prime_of_mem_primeFactors
+                (fixedPrimeFinset_subset has (Finset.mem_of_mem_erase hq)))).mpr
+              (fun heq => ha_not' (heq ▸ hq))))
+        rw [hset, Finset.prod_insert ha_not']
+        have hmul : sigma (a.p ^ N.factorization a.p *
+              ∏ p ∈ (fixedPrimeFinset as).erase x.p, p ^ N.factorization p) =
+            sigma (a.p ^ N.factorization a.p) *
+              sigma (∏ p ∈ (fixedPrimeFinset as).erase x.p, p ^ N.factorization p) := by
+          unfold sigma; exact Nat.Coprime.sum_divisors_mul hcop
+        rw [hmul, ← ha_valid.2.2 hf, sigmaPP_eq_sigma ha_prime, ih has hget']
+
 /-! ### Part 2: Soundness of `checkCofactorSqExceeds`, `checkOmegaCeilingEntries`, and `checkCofactorPowDvdEntries` -/
 
 /-- Soundness of the pure-`Nat` quadratic cofactor-power check `checkCofactorSqExceeds`,
@@ -204,9 +310,10 @@ theorem checkOmegaCeilingEntries_sound {N rem : ℕ} {es : List Entry}
   | true =>
     rw [hm, cond_true] at hcheck
     have hm1 : 1 ≤ remainingUnfixedCount es rem := Nat.blt_eq.mp hm
-    have hceil : omegaUpperBoundAuxCore (remainingUnfixedCount es rem) (fixedProdOf es) ≤ lDenOf es :=
+    have hceil : omegaUpperBoundAuxCore (remainingUnfixedCount es rem)
+        (fixedProdOf es) (fixedSigmaOf es) ≤ lDenOf es :=
       Nat.ble_eq.mp hcheck
-    rw [omegaUpperBoundAuxCore_eq, fixedProdOf_eq_prod hv] at hceil
+    rw [omegaUpperBoundAuxCore_eq, fixedProdOf_eq_prod hv, fixedSigmaOf_eq_sigma hv] at hceil
     have hlt := qpn_prefix_upper_bound_le h_qpn hm1 (fixedPrimeFinset_subset hv)
       (card_sdiff_fixedPrimeFinset_le hv hrem)
     omega
@@ -328,8 +435,9 @@ theorem checkCofactorPowDvdEntries_sound {N rem idx : ℕ} {es : List Entry}
           · rw [Finset.erase_eq_of_notMem hm]; omega
         omega
       have hN_lt : N < omegaUpperBoundAuxCore (remainingUnfixedCount es rem + 1)
-          (fixedProdExcluding idx es) := by
-        rw [omegaUpperBoundAuxCore_eq, fixedProdExcluding_eq_prod hv hget]
+          (fixedProdExcluding idx es) (fixedSigmaExcluding idx es) := by
+        rw [omegaUpperBoundAuxCore_eq, fixedProdExcluding_eq_prod hv hget,
+          fixedSigmaExcluding_eq_sigma hv hget]
         exact qpn_prefix_upper_bound_le h_qpn (by omega) hS'_sub hcard_S'
       exact checkCofactorSqExceeds_sound h_qpn hx_prime hexact (Nat.le_of_lt hN_lt)
         (by simpa [nat_add_eq] using hquad)

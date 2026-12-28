@@ -318,4 +318,46 @@ theorem test_partialPrefix_cofactorPowDvd_rejects_unfixed :
         rem := 1 } = false := by
   decide
 
+/-- Positive test: gap-preserving partial-prefix `cofactorPowDvd` closes `5^18 ‖ N, 3^4 ‖ N`
+    with `rem = 1` (`m' = 2`, `A' = 81`, `σ(A') = 121`, `g = 41`, `C = 1`), strictly tighter
+    than the legacy `g = 1, C = 2` bound which required `e ≥ 28`. -/
+theorem test_gapPreserving_partialPrefix_cofactorPowDvd_5_18_accepts :
+    checkLeaf (.cofactorPowDvd 0)
+      { entries := [{ p := 5, e := 18, fixed := true }, { p := 3, e := 4, fixed := true }]
+        lastP := 5
+        rem := 1 } = true := by
+  decide
+
+/-- Negative test: gap-preserving partial-prefix `cofactorPowDvd` rejects `5^16 ‖ N, 3^4 ‖ N`
+    with `rem = 1`. -/
+theorem test_gapPreserving_partialPrefix_cofactorPowDvd_5_16_rejects :
+    checkLeaf (.cofactorPowDvd 0)
+      { entries := [{ p := 5, e := 16, fixed := true }, { p := 3, e := 4, fixed := true }]
+        lastP := 5
+        rem := 1 } = false := by
+  decide
+
+/-- Positive test: gap-preserving `m = 2` `omegaCeiling` closes `3^4 * 5^6 ‖ N, 7^72 ∣ N`
+    with `rem = 1` (`lDen ≈ 1.07 × 10^67 ≥ omegaUpperBoundAuxCore 2 1265625 2363251 ≈ 4.0 × 10^60`,
+    vs legacy `> 7.2 × 10^104`). -/
+theorem test_gapPreserving_m2_omegaCeiling_3_4_5_6_accepts :
+    checkLeaf .omegaCeiling
+      { entries :=
+          [{ p := 7, e := 72, fixed := false }, { p := 5, e := 6, fixed := true },
+           { p := 3, e := 4, fixed := true }]
+        lastP := 7
+        rem := 1 } = true := by
+  decide
+
+/-- Negative test: gap-preserving `m = 2` `omegaCeiling` rejects `3^4 * 5^6 ‖ N, 7^60 ∣ N`
+    with `rem = 1` (`lDen ≈ 6.4 × 10^56 < 4.0 × 10^60`). -/
+theorem test_gapPreserving_m2_omegaCeiling_3_4_5_6_rejects :
+    checkLeaf .omegaCeiling
+      { entries :=
+          [{ p := 7, e := 60, fixed := false }, { p := 5, e := 6, fixed := true },
+           { p := 3, e := 4, fixed := true }]
+        lastP := 7
+        rem := 1 } = false := by
+  decide
+
 end UALBF.QPN.Div3Omega8

@@ -151,9 +151,9 @@ theorem checkLeaf_omegaCeiling_sound {primeLimit : Nat} {components : List Nat}
     have hm1 : 1 ≤ components.length - ctx.exactVals.length := Nat.blt_eq.mp hm
     have hceil_le :
         UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore
-          (components.length - ctx.exactVals.length) ctx.prefixProd ≤ ctx.forcedDiv :=
+          (components.length - ctx.exactVals.length) ctx.prefixProd ctx.sigmaPrefix ≤ ctx.forcedDiv :=
       Nat.ble_eq.mp hceil
-    rw [UALBF.QPN.UpperBoundByOmega.omegaUpperBoundAuxCore_eq] at hceil_le
+    rw [UALBF.QPN.UpperBoundByOmega.omegaUpperBoundAuxCore_eq, hctx.prefix_sigma] at hceil_le
     set S := (ctx.exactVals.map Prod.fst).toFinset
     have hS_sub : S ⊆ N.primeFactors := by
       intro p hp

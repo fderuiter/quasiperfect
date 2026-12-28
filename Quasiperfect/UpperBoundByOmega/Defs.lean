@@ -1,0 +1,323 @@
+import Quasiperfect.Basic
+import Quasiperfect.BasicProperties
+import Quasiperfect.CofactorIdentity
+import Quasiperfect.Kernel.Soundness.Context
+import NumberTheory.EulerProduct
+import Mathlib.Data.Finset.Sort
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.Positivity
+
+/-!
+# Gap-Preserving Prefix Bounds and `m = 1` Base Case
+
+Defines the gap-preserving prefix ceiling `omegaUpperBoundAux m A sigA`, the uniform
+all-`k` Nielsen bound `omegaUpperBound k = 2 ^ (4 ^ k)` (for `k ≥ 1`), monotonicity
+lemmas, and the tightened `m = 1` base case `qpn_prefix_base_case`.
+-/
+
+namespace UALBF.QPN.UpperBoundByOmega
+
+open UALBF NumberTheory.Arithmetic NumberTheory.EulerProduct
+open UALBF.QPN.BasicProperties UALBF.QPN.CofactorIdentity
+open Finset
+
+/-- Single Nielsen–Sylvester gap-preserving squaring step `M ↦ C * M ^ 2`. -/
+def omegaStepBound (C M : ℕ) : ℕ :=
+  C * M ^ 2
+
+/-- Gap-preserving doubly exponential prefix upper bound `F(m, A, σ(A))` on any
+    quasiperfect number `N` with already-fixed unitary prefix product `A`,
+    `sigA = σ(A)`, and `m` remaining distinct prime factors:
+    - `m = 0 ↦ A`
+    - `m = 1 ↦ 2 * A^2 + A * ((2 * A - 1) / g)` where `g = max 1 (2 * A - sigA)`
+    - `m ≥ 2 ↦ ⌈4 * C * A^2 / g⌉ ^ (2 ^ (2 * m - 1))` where `C = 1` when `m ≤ sigA + 1`
+      and `C = m` otherwise. -/
+def omegaUpperBoundAux : ℕ → ℕ → ℕ → ℕ
+  | 0, A, _ => A
+  | 1, A, sigA =>
+    let g := if sigA < 2 * A then 2 * A - sigA else 1
+    2 * A ^ 2 + A * ((2 * A - 1) / g)
+  | m, A, sigA =>
+    let g := if sigA < 2 * A then 2 * A - sigA else 1
+    let C := if m ≤ sigA + 1 then 1 else m
+    ((4 * C * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * m - 1))
+
+/-- Unconditional Nielsen-sharp doubly exponential effective upper bound `F(ω(N))` on any
+    quasiperfect number `N` with `ω(N) = k` distinct prime factors.
+    Definitionally equal to the pure-`Init` kernel bound
+    `UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore k`. -/
+def omegaUpperBound (k : ℕ) : ℕ :=
+  UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore k
+
+lemma omegaStepBound_mono_A {C M₁ M₂ : ℕ} (hM : M₁ ≤ M₂) :
+    omegaStepBound C M₁ ≤ omegaStepBound C M₂ :=
+  Nat.mul_le_mul_left C (Nat.pow_le_pow_left hM 2)
+
+lemma omegaUpperBoundAuxCore_eq (m A sigA : ℕ) :
+    UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore m A sigA =
+      omegaUpperBoundAux m A sigA := by
+  match m with
+  | 0 => rfl
+  | 1 =>
+    unfold UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore omegaUpperBoundAux
+    dsimp only
+    by_cases hlt : sigA < 2 * A
+    · have hblt : Nat.blt sigA (Nat.mul 2 A) = true := Nat.blt_eq.mpr hlt
+      simp only [hblt, hlt, cond_true, ↓reduceIte, pow_two]
+      rfl
+    · have hblt : Nat.blt sigA (Nat.mul 2 A) = false := by
+        cases h : Nat.blt sigA (Nat.mul 2 A)
+        · rfl
+        · exact absurd (Nat.blt_eq.mp h) hlt
+      simp only [hblt, hlt, cond_false, ↓reduceIte, pow_two]
+      rfl
+  | m' + 2 =>
+    unfold UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore omegaUpperBoundAux
+    dsimp only
+    by_cases hlt : sigA < 2 * A <;> by_cases hle : m' + 2 ≤ sigA + 1
+    · have hblt : Nat.blt sigA (Nat.mul 2 A) = true := Nat.blt_eq.mpr hlt
+      have hble : Nat.ble (m' + 2) (Nat.add sigA 1) = true := Nat.ble_eq.mpr hle
+      simp only [hblt, hble, hlt, hle, cond_true, ↓reduceIte, pow_two]
+      rfl
+    · have hblt : Nat.blt sigA (Nat.mul 2 A) = true := Nat.blt_eq.mpr hlt
+      have hble : Nat.ble (m' + 2) (Nat.add sigA 1) = false := by
+        cases h : Nat.ble (m' + 2) (Nat.add sigA 1)
+        · rfl
+        · exact absurd (Nat.ble_eq.mp h) hle
+      simp only [hblt, hble, hlt, hle, cond_true, cond_false, ↓reduceIte, pow_two]
+      rfl
+    · have hblt : Nat.blt sigA (Nat.mul 2 A) = false := by
+        cases h : Nat.blt sigA (Nat.mul 2 A)
+        · rfl
+        · exact absurd (Nat.blt_eq.mp h) hlt
+      have hble : Nat.ble (m' + 2) (Nat.add sigA 1) = true := Nat.ble_eq.mpr hle
+      simp only [hblt, hble, hlt, hle, cond_true, cond_false, ↓reduceIte, pow_two]
+      rfl
+    · have hblt : Nat.blt sigA (Nat.mul 2 A) = false := by
+        cases h : Nat.blt sigA (Nat.mul 2 A)
+        · rfl
+        · exact absurd (Nat.blt_eq.mp h) hlt
+      have hble : Nat.ble (m' + 2) (Nat.add sigA 1) = false := by
+        cases h : Nat.ble (m' + 2) (Nat.add sigA 1)
+        · rfl
+        · exact absurd (Nat.ble_eq.mp h) hle
+      simp only [hblt, hble, hlt, hle, cond_false, ↓reduceIte, pow_two]
+      rfl
+
+lemma omegaUpperBoundAux_mono_m {m₁ m₂ A sigA : ℕ} (hm₁ : 1 ≤ m₁) (hm : m₁ ≤ m₂) (hA : 1 ≤ A) :
+    omegaUpperBoundAux m₁ A sigA ≤ omegaUpperBoundAux m₂ A sigA := by
+  set g := if sigA < 2 * A then 2 * A - sigA else 1
+  have hg_pos : 1 ≤ g := by dsimp only [g]; split_ifs <;> omega
+  have hg_le : g ≤ 2 * A := by dsimp only [g]; split_ifs <;> omega
+  match m₁, m₂ with
+  | 0, _ => omega
+  | 1, 1 => exact le_rfl
+  | 1, m' + 2 =>
+    dsimp only [omegaUpperBoundAux]
+    set C := if m' + 2 ≤ sigA + 1 then 1 else m' + 2
+    have hC1 : 1 ≤ C := by dsimp only [C]; split_ifs <;> omega
+    have hdiv_le : (2 * A - 1) / g ≤ 2 * A := le_trans (Nat.div_le_self _ g) (by omega)
+    have hm1_le : 2 * A ^ 2 + A * ((2 * A - 1) / g) ≤ 4 * A ^ 2 := by
+      have : A * ((2 * A - 1) / g) ≤ A * (2 * A) := Nat.mul_le_mul_left A hdiv_le
+      nlinarith
+    have hbase_ge : 2 * A ≤ (4 * C * A ^ 2 + (g - 1)) / g := by
+      rw [Nat.le_div_iff_mul_le (by omega : 0 < g)]
+      have h1 : 2 * A * g ≤ 4 * A ^ 2 := by nlinarith
+      have h2 : 4 * A ^ 2 ≤ 4 * C * A ^ 2 := by nlinarith
+      omega
+    have hexp_ge : 2 ≤ 2 ^ (2 * (m' + 2) - 1) := by
+      have h1 : 1 ≤ 2 * (m' + 2) - 1 := by omega
+      calc 2 = 2 ^ 1 := (pow_one 2).symm
+        _ ≤ 2 ^ (2 * (m' + 2) - 1) := Nat.pow_le_pow_right (by decide) h1
+    have hbase_pos : 1 ≤ (4 * C * A ^ 2 + (g - 1)) / g := by omega
+    calc 2 * A ^ 2 + A * ((2 * A - 1) / g)
+        ≤ 4 * A ^ 2 := hm1_le
+      _ = (2 * A) ^ 2 := by ring
+      _ ≤ ((4 * C * A ^ 2 + (g - 1)) / g) ^ 2 := Nat.pow_le_pow_left hbase_ge 2
+      _ ≤ ((4 * C * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m' + 2) - 1)) :=
+          Nat.pow_le_pow_right hbase_pos hexp_ge
+  | m₁' + 2, m₂' + 2 =>
+    dsimp only [omegaUpperBoundAux]
+    set C₁ := if m₁' + 2 ≤ sigA + 1 then 1 else m₁' + 2
+    set C₂ := if m₂' + 2 ≤ sigA + 1 then 1 else m₂' + 2
+    have hC12 : C₁ ≤ C₂ := by dsimp only [C₁, C₂]; split_ifs <;> omega
+    have hC1_pos : 1 ≤ C₁ := by dsimp only [C₁]; split_ifs <;> omega
+    have hbase_le : (4 * C₁ * A ^ 2 + (g - 1)) / g ≤ (4 * C₂ * A ^ 2 + (g - 1)) / g := by
+      apply Nat.div_le_div_right
+      have hmul : 4 * C₁ * A ^ 2 ≤ 4 * C₂ * A ^ 2 :=
+        Nat.mul_le_mul_right (A ^ 2) (Nat.mul_le_mul_left 4 hC12)
+      omega
+    have hbase2_pos : 1 ≤ (4 * C₂ * A ^ 2 + (g - 1)) / g := by
+      rw [Nat.le_div_iff_mul_le (by omega : 0 < g)]
+      have hA2 : 1 ≤ A ^ 2 := Nat.one_le_pow 2 A (by omega)
+      have hC2_pos : 1 ≤ C₂ := le_trans hC1_pos hC12
+      have h4 : 4 ≤ 4 * C₂ * A ^ 2 := by nlinarith
+      omega
+    have hexp : 2 ^ (2 * (m₁' + 2) - 1) ≤ 2 ^ (2 * (m₂' + 2) - 1) :=
+      Nat.pow_le_pow_right (by decide) (by omega)
+    calc ((4 * C₁ * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m₁' + 2) - 1))
+        ≤ ((4 * C₂ * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m₁' + 2) - 1)) :=
+          Nat.pow_le_pow_left hbase_le _
+      _ ≤ ((4 * C₂ * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m₂' + 2) - 1)) :=
+          Nat.pow_le_pow_right hbase2_pos hexp
+
+/-- Uniform closed form of `omegaUpperBound`: `omegaUpperBound k = 2 ^ (4 ^ k)` for all `k ≥ 1`. -/
+lemma omegaUpperBound_eq {k : ℕ} (hk1 : 1 ≤ k) :
+    omegaUpperBound k = 2 ^ (4 ^ k) := by
+  unfold omegaUpperBound UALBF.QPN.ReflectiveCertCore.omegaUpperBoundCore
+  cases k with
+  | zero => omega
+  | succ _ => rfl
+
+/-- Backward-compatible alias for `1 ≤ k ≤ 8`. -/
+lemma omegaUpperBound_eq_small {k : ℕ} (hk1 : 1 ≤ k) (_hk8 : k ≤ 8) :
+    omegaUpperBound k = 2 ^ (4 ^ k) :=
+  omegaUpperBound_eq hk1
+
+lemma omegaUpperBound_mono {k₁ k₂ : ℕ} (hk : k₁ ≤ k₂) :
+    omegaUpperBound k₁ ≤ omegaUpperBound k₂ := by
+  by_cases h10 : k₁ = 0
+  · subst h10
+    have h0 : omegaUpperBound 0 = 1 := by decide
+    rw [h0]
+    by_cases h20 : k₂ = 0
+    · subst h20; decide
+    · rw [omegaUpperBound_eq (by omega)]
+      exact Nat.one_le_pow _ _ (by decide)
+  · rw [omegaUpperBound_eq (by omega), omegaUpperBound_eq (by omega)]
+    exact Nat.pow_le_pow_right (by decide) (Nat.pow_le_pow_right (by decide) hk)
+
+/-! ### Unitary Prefix Split & Tightened `m = 1` Base Case via `CofactorIdentity` -/
+
+lemma unitary_split_props {N : ℕ} (h_qpn : IsQuasiperfect N)
+    {S : Finset ℕ} (hS : S ⊆ N.primeFactors) :
+    let T := N.primeFactors \ S
+    let A := ∏ p ∈ S, p ^ N.factorization p
+    let B := ∏ p ∈ T, p ^ N.factorization p
+    N = A * B ∧ Nat.Coprime A B ∧ 0 < A ∧ 0 < B ∧ Odd (sigma A) ∧
+      abundancy_index A = ∏ p ∈ S, abundancy_index (p ^ N.factorization p) ∧
+      abundancy_index B = ∏ p ∈ T, abundancy_index (p ^ N.factorization p) := by
+  intro T A B
+  have hN_prod : N = ∏ p ∈ N.primeFactors, p ^ N.factorization p :=
+    (Nat.prod_factorization_pow_eq_self h_qpn.1.ne').symm
+  have hmul : N = A * B := by
+    rw [hN_prod, ← Finset.union_sdiff_of_subset hS, Finset.prod_union disjoint_sdiff]
+  have hcop : Nat.Coprime A B :=
+    Nat.Coprime.prod_left fun p hp => Nat.Coprime.prod_right fun q hq =>
+      ((Nat.coprime_primes (Nat.prime_of_mem_primeFactors (hS hp))
+        (Nat.prime_of_mem_primeFactors (Finset.sdiff_subset hq))).mpr
+        (fun heq => (Finset.mem_sdiff.mp (heq ▸ hq)).2 hp)).pow _ _
+  have hA_pos : 0 < A := Finset.prod_pos fun p hp =>
+    Nat.pow_pos (Nat.prime_of_mem_primeFactors (hS hp)).pos
+  have hB_pos : 0 < B := Finset.prod_pos fun p hp =>
+    Nat.pow_pos (Nat.prime_of_mem_primeFactors (Finset.sdiff_subset hp)).pos
+  have hA_sq : ∃ m : ℕ, A = m ^ 2 := by
+    refine ⟨∏ p ∈ S, p ^ (N.factorization p / 2), ?_⟩
+    rw [← Finset.prod_pow]
+    refine Finset.prod_congr rfl fun p _ => ?_
+    obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
+    rw [← pow_mul, hk]; congr 1; omega
+  have hodd_sigA : Odd (sigma A) :=
+    (odd_sigma_iff_square_or_double_square A hA_pos).mpr (Or.inl hA_sq)
+  have hab_prod : ∀ U : Finset ℕ, U ⊆ N.primeFactors →
+      abundancy_index (∏ p ∈ U, p ^ N.factorization p) =
+        ∏ p ∈ U, abundancy_index (p ^ N.factorization p) := by
+    intro U hU
+    induction U using Finset.induction_on with
+    | empty => simp only [Finset.prod_empty, abundancy_index, sigma]; norm_num
+    | @insert p U' hpU ih =>
+      rw [Finset.prod_insert hpU, Finset.prod_insert hpU]
+      have hcop_p : Nat.Coprime (p ^ N.factorization p) (∏ q ∈ U', q ^ N.factorization q) :=
+        Nat.Coprime.prod_right fun q hq =>
+          ((Nat.coprime_primes (Nat.prime_of_mem_primeFactors (hU (Finset.mem_insert_self p U')))
+            (Nat.prime_of_mem_primeFactors (hU (Finset.mem_insert_of_mem hq)))).mpr
+            (fun heq => hpU (heq ▸ hq))).pow _ _
+      rw [abundancy_index_mul hcop_p, ih (Finset.Subset.trans (Finset.subset_insert p U') hU)]
+  exact ⟨hmul, hcop, hA_pos, hB_pos, hodd_sigA, hab_prod S hS, hab_prod T Finset.sdiff_subset⟩
+
+lemma qpn_prime_odd_ge3 {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors) :
+    Odd p ∧ 3 ≤ p := by
+  have hp_prime := Nat.prime_of_mem_primeFactors hp
+  obtain ⟨c, hc⟩ := Nat.dvd_of_mem_primeFactors hp
+  have hodd_N := (qpn_is_odd_square h_qpn).1
+  rw [hc, Nat.odd_mul] at hodd_N
+  obtain ⟨k, hk⟩ := hodd_N.1
+  have := hp_prime.two_le
+  exact ⟨⟨k, hk⟩, by omega⟩
+
+/-- Tightened base case `m = 1` of the prefix induction: retains
+    `p ≤ (2 * A - 1) / (2 * A - sigma A)` before applying `qpn_cofactor_pow_sq_bound`,
+    halving the `m = 1` ceiling from `4 * A ^ 2` to
+    `2 * A ^ 2 + A * ((2 * A - 1) / (2 * A - sigma A))`. -/
+lemma qpn_prefix_base_case {N : ℕ} (h_qpn : IsQuasiperfect N)
+    {S : Finset ℕ} (hS : S ⊆ N.primeFactors) (hcard : (N.primeFactors \ S).card = 1) :
+    let A := ∏ p ∈ S, p ^ N.factorization p
+    N < 2 * A ^ 2 + A * ((2 * A - 1) / (2 * A - sigma A)) := by
+  intro A
+  set T := N.primeFactors \ S
+  set B := ∏ p ∈ T, p ^ N.factorization p
+  obtain ⟨hmul, hcop, hA_pos, _, _, _, _⟩ := unitary_split_props h_qpn hS
+  change N = A * B at hmul; change Nat.Coprime A B at hcop; change 0 < A at hA_pos
+  obtain ⟨p, hpT⟩ := Finset.card_eq_one.mp hcard
+  have hp_mem : p ∈ N.primeFactors := Finset.sdiff_subset (hpT ▸ Finset.mem_singleton_self p)
+  have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp_mem
+  have hB_eq : B = p ^ N.factorization p := by dsimp only [B]; rw [hpT, Finset.prod_singleton]
+  obtain ⟨a, ha_eq⟩ := qpn_factorization_even h_qpn p
+  have h2a_ge2 := qpn_factorization_ge_two h_qpn hp_mem
+  have ha_ge1 : 1 ≤ a := by omega
+  have h_exact : ExactValuation p (2 * a) N := by rw [← ha_eq]; exact qpn_exact_val h_qpn hp_mem
+  have hN_eq : N = p ^ (2 * a) * A := by rw [hmul, hB_eq, ha_eq, Nat.mul_comm]
+  have hB_gt1 : 1 < B := by
+    rw [hB_eq]
+    exact lt_of_lt_of_le hp_prime.one_lt
+      (by simpa using Nat.pow_le_pow_right hp_prime.pos (by omega : 1 ≤ _))
+  have hsigA_lt := qpn_proper_unitary_sigma_lt_two_mul h_qpn hA_pos hB_gt1 hmul hcop
+  have hp_le : p ≤ (2 * A - 1) / (2 * A - sigma A) := by
+    have h2_lt : (2 : ℚ) < abundancy_index N := by
+      unfold abundancy_index; rw [h_qpn.2, lt_div_iff₀ (by exact_mod_cast h_qpn.1)]
+      push_cast; linarith
+    have hA_ab_pos : (0 : ℚ) < abundancy_index A :=
+      div_pos (by exact_mod_cast one_le_sigma hA_pos) (by exact_mod_cast hA_pos)
+    have hmul_lt : (2 : ℚ) < abundancy_index A * ((p : ℚ) / ((p : ℚ) - 1)) := by
+      calc (2 : ℚ) < abundancy_index A * abundancy_index B := by
+            rw [← abundancy_index_mul hcop, ← hmul]; exact h2_lt
+        _ < abundancy_index A * ((p : ℚ) / ((p : ℚ) - 1)) :=
+          mul_lt_mul_of_pos_left (hB_eq ▸ abundancy_prime_pow_lt_euler hp_prime _) hA_ab_pos
+    unfold abundancy_index at hmul_lt
+    have hp_q : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_prime.two_le
+    have hA_q : (0 : ℚ) < (A : ℚ) := by exact_mod_cast hA_pos
+    rw [div_mul_div_comm, lt_div_iff₀ (mul_pos hA_q (by linarith))] at hmul_lt
+    have hmul_nat : (2 * A - sigma A) * p < 2 * A := by
+      have hq : (((2 * A - sigma A) * p : ℕ) : ℚ) < ((2 * A : ℕ) : ℚ) := by
+        rw [Nat.cast_mul, Nat.cast_sub (le_of_lt hsigA_lt)]
+        push_cast; linarith
+      exact_mod_cast hq
+    rw [Nat.le_div_iff_mul_le (by omega : 0 < 2 * A - sigma A), Nat.mul_comm]
+    omega
+  have hsq := qpn_cofactor_pow_sq_bound h_qpn hp_prime ha_ge1 h_exact
+  have hpow_ge_p : p ≤ p ^ (2 * a) := by
+    calc p = p ^ 1 := (pow_one p).symm
+      _ ≤ p ^ (2 * a) := Nat.pow_le_pow_right hp_prime.pos (by omega)
+  have hpow_pos : 0 < p ^ (2 * a) := Nat.pow_pos hp_prime.pos
+  have hsub : p ≤ 2 * p ^ (2 * a) := by omega
+  have hsq_z :
+      (2 * (p : ℤ) ^ (2 * a) - (p : ℤ)) ^ 2 <
+        (p : ℤ) ^ 2 + 8 * ((p : ℤ) ^ (2 * a) * (A : ℤ)) := by
+    rw [hN_eq] at hsq
+    have h := Int.ofNat_lt.mpr hsq
+    push_cast [hsub] at h
+    exact h
+  have hpow_lt_lin_z : (p : ℤ) ^ (2 * a) < 2 * (A : ℤ) + (p : ℤ) := by
+    have hpos_z : (0 : ℤ) < (p : ℤ) ^ (2 * a) := by exact_mod_cast hpow_pos
+    nlinarith
+  have hpow_lt : p ^ (2 * a) < 2 * A + (2 * A - 1) / (2 * A - sigma A) := by
+    have hlin : p ^ (2 * a) < 2 * A + p := by exact_mod_cast hpow_lt_lin_z
+    omega
+  calc N = A * p ^ (2 * a) := by rw [hN_eq, Nat.mul_comm]
+    _ < A * (2 * A + (2 * A - 1) / (2 * A - sigma A)) :=
+        Nat.mul_lt_mul_of_pos_left hpow_lt hA_pos
+    _ = 2 * A ^ 2 + A * ((2 * A - 1) / (2 * A - sigma A)) := by ring
+
+end UALBF.QPN.UpperBoundByOmega

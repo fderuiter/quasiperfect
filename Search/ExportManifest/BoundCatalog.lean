@@ -235,7 +235,7 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     `UALBF.QPN.UpperBoundByOmega.qpn_finite_of_omega_le
     `Set.Finite
   let _ ← verifyPureTheorem auditedRecords `UALBF.QPN.UpperBoundByOmega.omegaUpperBound_eq_small
-  let _ ← verifyPureTheorem auditedRecords `UALBF.QPN.UpperBoundByOmega.omegaUpperBound_eq_large
+  let _ ← verifyPureTheorem auditedRecords `UALBF.QPN.UpperBoundByOmega.omegaUpperBound_eq
   let omegaUpperK7Digits ← verifyPow2Pow4DecimalDigits 7
   let omegaUpperK8Digits ← verifyPow2Pow4DecimalDigits 8
 
