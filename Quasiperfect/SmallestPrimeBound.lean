@@ -3,6 +3,7 @@ import Quasiperfect.PrasadSunitha
 import Quasiperfect.Coprime3Omega10Cert
 import Quasiperfect.CoprimePartitionOmega
 import Quasiperfect.Coprime21Omega12Cert
+import Quasiperfect.Coprime105Omega28Cert
 import Quasiperfect.Coprime1155Omega42Cert
 /-!
 # Smallest Prime Factor Bounds and Forced Prime Prefixes for Quasiperfect Numbers
@@ -22,7 +23,8 @@ with zero `sorry`, zero custom axioms, and zero `native_decide`:
    - `qpn_omega_eq_9_minPrime_eq_3`: If `ω(N) = 9`, then `p₁(N) = 3`.
    - `qpn_omega_le_15_minPrime_le_5` (and corollary `qpn_omega_le_14_minPrime_le_5`):
      If `ω(N) ≤ 15`, then `p₁(N) ≤ 5`.
-   - `qpn_omega_le_26_minPrime_le_7`: If `ω(N) ≤ 26`, then `p₁(N) ≤ 7`.
+   - `qpn_omega_le_27_minPrime_le_7` (and corollary `qpn_omega_le_26_minPrime_le_7`):
+     If `ω(N) ≤ 27`, then `p₁(N) ≤ 7`.
    - `qpn_omega_le_41_minPrime_le_11`: If `ω(N) ≤ 41`, then `p₁(N) ≤ 11`.
    - `qpn_omega_le_61_minPrime_le_13`: If `ω(N) ≤ 61`, then `p₁(N) ≤ 13`.
 4. `qpn_omega_eq_8_minPrime_eq_3`, `qpn_omega_eq_8_secondPrime_le_13`, and
@@ -285,11 +287,11 @@ theorem qpn_omega_le_14_minPrime_le_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     minPrime h_qpn ≤ 5 :=
   qpn_omega_le_15_minPrime_le_5 h_qpn (by omega)
 
-/-- If `N` is quasiperfect with `ω(N) ≤ 26`, then `p₁(N) ≤ 7`.
-    Follows by contraposition of `qpn_coprime_105_omega_bound` (`ω(N) ≥ 27`). -/
+/-- If `N` is quasiperfect with `ω(N) ≤ 27`, then `p₁(N) ≤ 7`.
+    Follows by contraposition of `qpn_coprime_105_omega_ge_28` (`ω(N) ≥ 28`). -/
 @[ualbf_core_theorem]
-theorem qpn_omega_le_26_minPrime_le_7 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_omega : N.primeFactors.card ≤ 26) :
+theorem qpn_omega_le_27_minPrime_le_7 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 27) :
     minPrime h_qpn ≤ 7 := by
   by_contra h_gt
   have h_not3 : ¬(3 ∣ N) := fun h => by
@@ -311,8 +313,16 @@ theorem qpn_omega_le_26_minPrime_le_7 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_cop7 : N.Coprime 7 :=
     ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 7)).mpr h_not7).symm
   have h_cop105 : N.gcd 105 = 1 := ((h_cop3.mul_right h_cop5).mul_right h_cop7).gcd_eq_one
-  have h27 := qpn_coprime_105_omega_bound h_qpn h_cop105
+  have h28 := UALBF.QPN.HagisCohen.qpn_coprime_105_omega_ge_28 h_qpn h_cop105
   omega
+
+/-- If `N` is quasiperfect with `ω(N) ≤ 26`, then `p₁(N) ≤ 7`
+    (backward-compatible corollary of `qpn_omega_le_27_minPrime_le_7`). -/
+@[ualbf_core_theorem]
+theorem qpn_omega_le_26_minPrime_le_7 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 26) :
+    minPrime h_qpn ≤ 7 :=
+  qpn_omega_le_27_minPrime_le_7 h_qpn (by omega)
 
 /-- If `N` is quasiperfect with `ω(N) ≤ 41`, then `p₁(N) ≤ 11`.
     Follows by contraposition of `qpn_coprime_1155_omega_ge_42` (`ω(N) ≥ 42`). -/
