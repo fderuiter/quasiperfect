@@ -59,7 +59,7 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
   'Quasiperfect/ComponentBounds.lean':
     'Internal component-count helper bounds feeding PrasadSunitha and AnalyticalLowerBound.',
   'Quasiperfect/HagisCohen.lean':
-    'Shared Hagis-Cohen verifier framework represented via companion certificate modules (Coprime3Omega10Cert, Coprime15Omega16Cert, Coprime21Omega12Cert, Coprime1155Omega42Cert).',
+    'Shared Hagis-Cohen verifier framework represented via companion certificate modules (Coprime3Omega10Cert, Coprime15Omega16Cert, Coprime21Omega12Cert, Coprime105Omega28Cert, Coprime1155Omega42Cert).',
   'Quasiperfect/HagisCohenCert.lean':
     'Legacy 7-factor Hagis-Cohen certificate represented via PrasadSunitha.qpn_hagis1982_omega_bound.',
   'Quasiperfect/Coprime3Omega8Cert.lean':
@@ -85,11 +85,11 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
   'Quasiperfect/SmallestPrimeBound.lean':
     'Internal smallest-prime and forced-prefix helper bounds supporting PrasadSunitha and Div3Omega8.',
   'Quasiperfect/Valuation.lean':
-    'Internal Cattaneo prime-power valuation lower-bound helpers feeding MultiplicityBounds, AnalyticalLowerBound, and Coprime1155Omega42Cert.',
+    'Internal Cattaneo prime-power valuation lower-bound helpers feeding MultiplicityBounds, AnalyticalLowerBound, Coprime105Omega28Cert, and Coprime1155Omega42Cert.',
   'Quasiperfect/ValuationConservation.lean':
     'Internal q-adic valuation conservation helpers supporting modular obstructions and certificate pruning.',
   'Quasiperfect/ValuationObstruction.lean':
     'Internal prime-power modular survival helpers bridging Valuation to TouchardBridge and PeriodicValuation.',
   'Quasiperfect/ValuationOrderCert.lean':
-    'Internal 70-prime certified valuation floor table feeding Coprime1155Omega42Cert and AnalyticalLowerBound.',
+    'Internal 70-prime certified valuation floor table feeding Coprime105Omega28Cert, Coprime1155Omega42Cert, and AnalyticalLowerBound.',
 };

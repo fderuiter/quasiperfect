@@ -11,6 +11,7 @@ import Quasiperfect.Bipartition
 import Quasiperfect.CofactorIdentity
 import Quasiperfect.ComponentBounds
 import Quasiperfect.Constants
+import Quasiperfect.Coprime105Omega28Cert
 import Quasiperfect.Coprime1155Omega42Cert
 import Quasiperfect.Coprime15Omega16Cert
 import Quasiperfect.Coprime21Omega12Cert

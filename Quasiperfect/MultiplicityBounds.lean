@@ -9,6 +9,7 @@ import Quasiperfect.BasicProperties
 import Quasiperfect.Coprime3Omega10Cert
 import Quasiperfect.CoprimePartitionOmega
 import Quasiperfect.Coprime21Omega12Cert
+import Quasiperfect.Coprime105Omega28Cert
 import Quasiperfect.Coprime1155Omega42Cert
 import Quasiperfect.Kernel.QuadFormNeg2BottleneckCerts
 import Quasiperfect.LagrangianMultiplicity
@@ -317,12 +318,19 @@ theorem qpn_two_mul_add_one_bigOmega_ge_12_coprime_21 {N : ℕ} (h_qpn : IsQuasi
   le_trans (UALBF.QPN.HagisCohen.qpn_coprime_21_omega_ge_12 h_qpn h_coprime)
     (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
 
-/-- Coprime-to-105 lower bound: `Ω(2N + 1) ≥ 27` when `gcd(N, 105) = 1`. -/
+/-- Coprime-to-105 lower bound: `Ω(2N + 1) ≥ 28` when `gcd(N, 105) = 1`. -/
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_28_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) : 28 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (UALBF.QPN.HagisCohen.qpn_coprime_105_omega_ge_28 h_qpn h_coprime)
+    (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
+
+/-- Coprime-to-105 lower bound: `Ω(2N + 1) ≥ 27` when `gcd(N, 105) = 1`
+    (backward-compatible corollary of `qpn_two_mul_add_one_bigOmega_ge_28_coprime_105`). -/
 @[ualbf_core_theorem]
 theorem qpn_two_mul_add_one_bigOmega_ge_27_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 105 = 1) : 27 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
-  le_trans (qpn_coprime_105_omega_bound h_qpn h_coprime)
-    (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
+  le_trans (by omega) (qpn_two_mul_add_one_bigOmega_ge_28_coprime_105 h_qpn h_coprime)
 
 /-- Coprime-to-1155 lower bound: `Ω(2N + 1) ≥ 42` when `gcd(N, 1155) = 1`. -/
 @[ualbf_core_theorem]
@@ -1453,13 +1461,13 @@ theorem qpn_tau_ge_531441_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
     531441 ≤ N.divisors.card :=
   le_trans (by omega) (qpn_tau_ge_1240029_coprime_21 h_qpn h_coprime)
 
-/-- Branch `gcd(N, 105) = 1`: `τ(N) ≥ 7625597484987 = 3^27`
-    (since `ω(N) ≥ 27` and `v_p(N) ≥ 2` for every prime factor `p ∣ N`). -/
+/-- Branch `gcd(N, 105) = 1`: `τ(N) ≥ 22876792454961 = 3^28`
+    (since `ω(N) ≥ 28` and `v_p(N) ≥ 2` for every prime factor `p ∣ N`). -/
 @[ualbf_core_theorem, ualbf_manifest_bound]
-theorem qpn_tau_ge_7625597484987_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+theorem qpn_tau_ge_22876792454961_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 105 = 1) :
-    7625597484987 ≤ N.divisors.card := by
-  have h27 := qpn_coprime_105_omega_bound h_qpn h_coprime
+    22876792454961 ≤ N.divisors.card := by
+  have h28 := UALBF.QPN.HagisCohen.qpn_coprime_105_omega_ge_28 h_qpn h_coprime
   rw [card_divisors_eq_prod_primeFactors h_qpn.1.ne']
   have h_rest : 3 ^ N.primeFactors.card ≤ ∏ p ∈ N.primeFactors, (N.factorization p + 1) := by
     calc 3 ^ N.primeFactors.card
@@ -1468,8 +1476,17 @@ theorem qpn_tau_ge_7625597484987_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N
           Finset.prod_le_prod' fun p hp => by
             have := qpn_factorization_ge_two h_qpn hp
             omega
-  have h_pow : 3 ^ 27 ≤ 3 ^ N.primeFactors.card := Nat.pow_le_pow_right (by omega) h27
-  exact le_trans (by decide : 7625597484987 ≤ 3 ^ 27) (le_trans h_pow h_rest)
+  have h_pow : 3 ^ 28 ≤ 3 ^ N.primeFactors.card := Nat.pow_le_pow_right (by omega) h28
+  exact le_trans (by decide : 22876792454961 ≤ 3 ^ 28) (le_trans h_pow h_rest)
+
+/-- Branch `gcd(N, 105) = 1`: `τ(N) ≥ 7625597484987 = 3^27`
+    (backward-compatible corollary of `qpn_tau_ge_22876792454961_coprime_105`). -/
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_7625597484987_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) :
+    7625597484987 ≤ N.divisors.card :=
+  le_trans (by decide : 7625597484987 ≤ 22876792454961)
+    (qpn_tau_ge_22876792454961_coprime_105 h_qpn h_coprime)
 
 /-- Branch `gcd(N, 1155) = 1`: `τ(N) ≥ 109418989131512359209 = 3^42`
     (since `ω(N) ≥ 42` and `v_p(N) ≥ 2` for every prime factor `p ∣ N`). -/
