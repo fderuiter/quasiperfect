@@ -42,6 +42,7 @@ html {
   line-height: 1.65;
   -webkit-text-size-adjust: 100%;
   scroll-padding-top: 6rem;
+  overflow-x: clip;
 }
 
 body {
@@ -49,6 +50,8 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
+  overflow-wrap: break-word;
 }
 
 a {
@@ -542,6 +545,10 @@ code {
   word-break: break-word;
 }
 
+.hash {
+  overflow-wrap: anywhere;
+}
+
 .hash,
 .thm-tbl td:nth-child(4),
 .tcb-tbl td:last-child {
@@ -738,6 +745,8 @@ code {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .control-group label,
@@ -755,6 +764,7 @@ code {
   border-radius: 0.375rem;
   background: var(--surface);
   color: var(--text);
+  max-width: 100%;
 }
 
 .control-input {
@@ -765,7 +775,8 @@ code {
   border-radius: 0.375rem;
   background: var(--surface);
   color: var(--text);
-  min-width: 16rem;
+  min-width: min(16rem, 100%);
+  max-width: 100%;
   width: 100%;
 }
 
@@ -1270,6 +1281,10 @@ tr[id^="thm-"],
 @media (max-width: 640px) {
   .site-header {
     position: static;
+  }
+  .pill {
+    max-width: 100%;
+    white-space: normal;
   }
   .hero {
     padding: 1.35rem;
