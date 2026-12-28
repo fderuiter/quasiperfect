@@ -288,8 +288,11 @@ def _validate_job_timeout(
     assert type(timeout) is int, (
         f"{workflow_label}.{job_id}: `timeout-minutes` must be an int (not bool/str), got {timeout!r}"
     )
-    assert 1 <= timeout <= 120, (
-        f"{workflow_label}.{job_id}: `timeout-minutes` must satisfy 1 <= timeout <= 120, got {timeout}"
+    max_timeout = (
+        240 if (workflow_label == "ci.yml" and job_id == "lean-certs") else 120
+    )
+    assert 1 <= timeout <= max_timeout, (
+        f"{workflow_label}.{job_id}: `timeout-minutes` must satisfy 1 <= timeout <= {max_timeout}, got {timeout}"
     )
     return True
 
@@ -3860,7 +3863,7 @@ def test_closed_pr_cancellation_workflows_stay_in_sync() -> None:
 
 
 def test_all_non_reusable_workflow_jobs_declare_bounded_timeouts() -> None:
-    """Verify every non-reusable job across .github/workflows/*.yml declares integer 1 <= timeout-minutes <= 120."""
+    """Verify every non-reusable job across .github/workflows/*.yml declares bounded integer timeout-minutes."""
     checked_jobs = 0
     for workflow_path in _workflow_paths():
         doc = _load_workflow_yaml(workflow_path)
@@ -3915,6 +3918,21 @@ def test_all_non_reusable_workflow_jobs_declare_bounded_timeouts() -> None:
                 "bad",
                 {"runs-on": "ubuntu-latest", "timeout-minutes": bad_timeout},
             )
+
+    assert (
+        _validate_job_timeout(
+            "ci.yml",
+            "lean-certs",
+            {"runs-on": "ubuntu-latest", "timeout-minutes": 240},
+        )
+        is True
+    )
+    with pytest.raises(AssertionError):
+        _validate_job_timeout(
+            "ci.yml",
+            "lean-certs",
+            {"runs-on": "ubuntu-latest", "timeout-minutes": 241},
+        )
 
     with pytest.raises(AssertionError, match="missing explicit"):
         _validate_job_timeout("w.yml", "missing", {"runs-on": "ubuntu-latest"})

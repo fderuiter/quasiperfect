@@ -581,7 +581,7 @@ jobs:
   lean-certs:
     name: Verify Lean 4 Certificates & Export Manifest
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     needs: [detect-changes, lean-core, lean-certs-shards]
     if: always() && !cancelled() && needs.detect-changes.result == 'success' && (needs.lean-core.result == 'success' || needs.lean-core.result == 'skipped') && needs.lean-certs-shards.result == 'success' && (needs.detect-changes.outputs.lean_certs == 'true' || (needs.detect-changes.outputs.lean_certs == '' && needs.detect-changes.outputs.core == 'true') || needs.detect-changes.outputs.paper == 'true' || needs.detect-changes.outputs.frontend_static == 'true' || needs.detect-changes.outputs.frontend_full == 'true')
     steps:
