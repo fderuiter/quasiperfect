@@ -14,7 +14,8 @@
     "typecheck:scripts": "tsc --project tsconfig.scripts.json --noEmit",
     "check": "node scripts/check-site.mjs",
     "check:static": "node scripts/check-frontend-static.mjs",
-    "check:css": "node scripts/check-frontend-static.mjs --css-only"
+    "check:css": "node scripts/check-frontend-static.mjs --css-only",
+    "test:narrative": "node scripts/test-results-narrative.mjs"
   },
   "dependencies": {
     "@astrojs/preact": "^6.1.6",

@@ -749,11 +749,19 @@ def test_pages_workflow_checksums_and_provenance() -> None:
         in build_block
     )
     assert (
+        'verify_attestation "artifacts/compiled-paper/results-narrative.sha256" "${PAPER_SHA}"'
+        in build_block
+    )
+    assert (
         'verify_attestation "artifacts/static-site/site.sha256" "${SITE_SHA}"'
         in build_block
     )
     assert (
         'verify_attestation "artifacts/static-site/dist/data/verified-manifests.json" "${SITE_SHA}"'
+        in build_block
+    )
+    assert (
+        'verify_attestation "artifacts/static-site/results-narrative.sha256" "${SITE_SHA}"'
         in build_block
     )
     assert build_block.index("gh attestation verify") < build_block.index(
@@ -1879,6 +1887,10 @@ def test_pages_workflow_verify_and_assemble_script(tmp_path: Path) -> None:
         cert_ref: str = "refs/heads/main",
         fail_verify_for: set[str] | None = None,
         corrupt_site_file: bool = False,
+        site_narrative_content: str | None = None,
+        paper_narrative_content: str | None = None,
+        omit_site_narrative: bool = False,
+        omit_paper_narrative: bool = False,
     ) -> tuple[subprocess.CompletedProcess[str], list[str], Path]:
         case_dir = tmp_path / case_name
         case_dir.mkdir(parents=True, exist_ok=True)
@@ -1893,11 +1905,23 @@ def test_pages_workflow_verify_and_assemble_script(tmp_path: Path) -> None:
         (site_dist / "data").mkdir(parents=True, exist_ok=True)
         paper_dir.mkdir(parents=True, exist_ok=True)
 
+        default_narrative_digest = hashlib.sha256(
+            b"\\section{Verified Results Narrative}\n"
+        ).hexdigest()
+        default_narrative_line = f"{default_narrative_digest}  results_narrative.tex\n"
+
         pdf_bytes = b"%PDF-1.4 verified paper\n"
         (paper_dir / "main.pdf").write_bytes(pdf_bytes)
         (paper_dir / "main.pdf.sha256").write_text(
             f"{hashlib.sha256(pdf_bytes).hexdigest()}  main.pdf\n", encoding="utf-8"
         )
+        if not omit_paper_narrative:
+            (paper_dir / "results-narrative.sha256").write_text(
+                default_narrative_line
+                if paper_narrative_content is None
+                else paper_narrative_content,
+                encoding="utf-8",
+            )
 
         index_bytes = b"<html>verified site</html>\n"
         manifest_bytes = b'{"verified": true}\n'
@@ -1910,6 +1934,15 @@ def test_pages_workflow_verify_and_assemble_script(tmp_path: Path) -> None:
         (case_dir / "artifacts" / "static-site" / "site.sha256").write_text(
             "\n".join(site_sha256_lines) + "\n", encoding="utf-8"
         )
+        if not omit_site_narrative:
+            (
+                case_dir / "artifacts" / "static-site" / "results-narrative.sha256"
+            ).write_text(
+                default_narrative_line
+                if site_narrative_content is None
+                else site_narrative_content,
+                encoding="utf-8",
+            )
         if corrupt_site_file:
             (site_dist / "index.html").write_bytes(b"<html>tampered</html>\n")
 
@@ -1994,16 +2027,18 @@ def test_pages_workflow_verify_and_assemble_script(tmp_path: Path) -> None:
 
     valid_map = {
         "artifacts/compiled-paper/main.pdf": paper_sha,
+        "artifacts/compiled-paper/results-narrative.sha256": paper_sha,
         "artifacts/static-site/site.sha256": site_sha,
         "artifacts/static-site/dist/data/verified-manifests.json": site_sha,
+        "artifacts/static-site/results-narrative.sha256": site_sha,
     }
 
-    # 1. Happy path: verifies all 3 subjects, runs sha256sum -c, and assembles _site
+    # 1. Happy path: verifies all 5 subjects, checks narrative digest match, runs sha256sum -c, and assembles _site
     proc, calls, case_dir = run_verify_step(
         case_name="happy_path", cert_sha_by_artifact=valid_map
     )
     assert proc.returncode == 0, proc.stderr
-    assert len(calls) == 3
+    assert len(calls) == 5
     assert (case_dir / "_site" / "main.pdf").exists()
     assert (case_dir / "_site" / "index.html").exists()
     assert (case_dir / "_site" / ".nojekyll").exists()
@@ -2044,6 +2079,55 @@ def test_pages_workflow_verify_and_assemble_script(tmp_path: Path) -> None:
         corrupt_site_file=True,
     )
     assert proc.returncode != 0
+    assert not (case_dir / "_site").exists()
+
+    # 6. Mismatched attested results-narrative.sha256 digests between static-site and compiled-paper: fails closed
+    other_digest = hashlib.sha256(b"\\section{Stale Narrative}\n").hexdigest()
+    proc, _, case_dir = run_verify_step(
+        case_name="narrative_digest_mismatch",
+        cert_sha_by_artifact=valid_map,
+        paper_narrative_content=f"{other_digest}  results_narrative.tex\n",
+    )
+    assert proc.returncode != 0
+    assert "narrative digest mismatch" in proc.stdout.lower()
+    assert not (case_dir / "_site").exists()
+
+    # 7. Missing results-narrative.sha256 in either artifact: fails closed
+    proc, _, case_dir = run_verify_step(
+        case_name="missing_paper_narrative",
+        cert_sha_by_artifact=valid_map,
+        omit_paper_narrative=True,
+    )
+    assert proc.returncode != 0
+    assert "Missing required narrative digest file" in proc.stdout
+    assert not (case_dir / "_site").exists()
+
+    proc, _, case_dir = run_verify_step(
+        case_name="missing_site_narrative",
+        cert_sha_by_artifact=valid_map,
+        omit_site_narrative=True,
+    )
+    assert proc.returncode != 0
+    assert "Missing required narrative digest file" in proc.stdout
+    assert not (case_dir / "_site").exists()
+
+    # 8. Unattested results-narrative.sha256 fails closed
+    proc, _, case_dir = run_verify_step(
+        case_name="unattested_narrative_digest",
+        cert_sha_by_artifact=valid_map,
+        fail_verify_for={"artifacts/compiled-paper/results-narrative.sha256"},
+    )
+    assert proc.returncode != 0
+    assert not (case_dir / "_site").exists()
+
+    # 9. Malformed results-narrative.sha256 content fails closed
+    proc, _, case_dir = run_verify_step(
+        case_name="malformed_narrative_digest",
+        cert_sha_by_artifact=valid_map,
+        site_narrative_content="not-a-valid-sha256  results_narrative.tex\n",
+    )
+    assert proc.returncode != 0
+    assert "Malformed narrative digest entry" in proc.stderr
     assert not (case_dir / "_site").exists()
 
 
@@ -2591,23 +2675,41 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     assert "contents: read" in top_perm_block
     assert "write" not in top_perm_block
 
+    frontend_static_idx = content.index("\n  frontend-static:\n")
+    frontend_full_idx = content.index("\n  frontend-full:\n")
     paper_idx = content.index("\n  paper:\n")
     gate_idx = content.index("\n  ci-gate:\n")
     pub_gate_idx = content.index("\n  publication-gate:\n")
     attest_idx = content.index("\n  attest-paper:\n")
     attest_site_idx = content.index("\n  attest-site:\n")
-    assert paper_idx < gate_idx < pub_gate_idx < attest_idx < attest_site_idx
+    assert (
+        frontend_static_idx
+        < frontend_full_idx
+        < paper_idx
+        < gate_idx
+        < pub_gate_idx
+        < attest_idx
+        < attest_site_idx
+    )
+    frontend_static_block = content[frontend_static_idx:frontend_full_idx]
     paper_block = content[paper_idx:gate_idx]
     attest_block = content[attest_idx:attest_site_idx]
     attest_site_block = content[attest_site_idx:]
 
-    # paper remains read-only and computes + uploads main.pdf and main.pdf.sha256
+    # frontend-static emits deterministic results-narrative.sha256 into static-site
+    assert "node site/scripts/export-results-latex.mjs" in frontend_static_block
+    assert "sha256sum results_narrative.tex" in frontend_static_block
+    assert "results-narrative.sha256" in frontend_static_block
+
+    # paper remains read-only and computes + uploads main.pdf, main.pdf.sha256, and results-narrative.sha256
     assert "permissions:" not in paper_block
     assert "write" not in paper_block
     assert "sha256sum main.pdf > main.pdf.sha256" in paper_block
+    assert "sha256sum results_narrative.tex" in paper_block
     assert "name: compiled-paper" in paper_block
     assert "main.pdf" in paper_block
     assert "main.pdf.sha256" in paper_block
+    assert "results-narrative.sha256" in paper_block
 
     # attest-paper depends on paper and publication-gate (not ci-gate), skips pull requests, and has least-privilege permissions
     workflow_doc = _load_workflow_yaml(workflow_path)
@@ -2636,7 +2738,7 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     assert "contents: write" not in attest_perm_block
     assert "pages: write" not in attest_perm_block
 
-    # attest-paper avoids checkout, downloads compiled-paper, verifies checksum, and attests main.pdf
+    # attest-paper avoids checkout, downloads compiled-paper, verifies checksums, and attests main.pdf + results-narrative.sha256
     assert "actions/checkout" not in attest_block
     assert re.search(r"uses: actions/download-artifact@[0-9a-f]{40}", attest_block)
     assert "name: compiled-paper" in attest_block
@@ -2644,7 +2746,13 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     assert re.search(
         r"uses: actions/attest-build-provenance@[0-9a-f]{40}", attest_block
     )
-    assert "subject-path: main.pdf" in attest_block
+    assert "main.pdf" in attest_block
+    assert "results-narrative.sha256" in attest_block
+    attest_paper_steps = attest_job.get("steps")
+    assert isinstance(attest_paper_steps, list)
+    attest_paper_subjects = attest_paper_steps[-1]["with"]["subject-path"]
+    assert "main.pdf" in attest_paper_subjects
+    assert "results-narrative.sha256" in attest_paper_subjects
 
     # attest-site depends on frontend-static and publication-gate (not ci-gate), skips pull requests,
     # has least-privilege permissions, avoids checkout, verifies site.sha256, and attests static-site
@@ -2682,6 +2790,22 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     )
     assert "dist/data/verified-manifests.json" in attest_site_block
     assert "site.sha256" in attest_site_block
+    assert "results-narrative.sha256" in attest_site_block
+    attest_site_steps = attest_site_job.get("steps")
+    assert isinstance(attest_site_steps, list)
+    attest_site_subjects = attest_site_steps[-1]["with"]["subject-path"]
+    assert "dist/data/verified-manifests.json" in attest_site_subjects
+    assert "site.sha256" in attest_site_subjects
+    assert "results-narrative.sha256" in attest_site_subjects
+
+    # site/package.json exposes local test:narrative entry point matching frontend-lint
+    site_pkg = json.loads(
+        (repo_root / "site" / "package.json").read_text(encoding="utf-8")
+    )
+    assert (
+        site_pkg["scripts"]["test:narrative"]
+        == "node scripts/test-results-narrative.mjs"
+    )
 
 
 def _extract_ci_gate_script(ci_gate_block: str) -> str:
@@ -4750,7 +4874,7 @@ def test_ci_workflow_dag_transitive_skip_simulation() -> None:
 
     # 2. Load real ci.yml and simulate every ROUTING_RULES profile on pull_request and push.
     ci_doc = _load_workflow_yaml(WORKFLOWS_DIR / "ci.yml")
-    assert len(classify_ci_paths.ROUTING_RULES) == 14
+    assert len(classify_ci_paths.ROUTING_RULES) == 15
 
     for rule in classify_ci_paths.ROUTING_RULES:
         detect_outputs = _flags_to_detect_outputs(rule.flags)

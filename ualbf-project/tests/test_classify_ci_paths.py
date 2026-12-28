@@ -22,6 +22,7 @@ UALBF_ROOT = REPO_ROOT / "ualbf-project"
 
 FULL = classify_ci_paths.FULL_FLAGS
 NONE = classify_ci_paths.NONE_FLAGS
+FRONTEND_AND_PAPER = classify_ci_paths.FRONTEND_AND_PAPER_FLAGS
 FRONTEND_ONLY = classify_ci_paths.FRONTEND_ONLY_FLAGS
 FRONTEND_STATIC_ONLY = classify_ci_paths.FRONTEND_STATIC_ONLY_FLAGS
 CORE_PYTHON_PAPER_FRONTEND_STATIC = (
@@ -229,13 +230,56 @@ def test_lean_and_core_config_paths_trigger_expected_ci_flags() -> None:
 def test_frontend_paths_route_to_frontend_only() -> None:
     for path in (
         "site/src/lib/manifests.ts",
+        "site/src/styles/global.css",
         "site/scripts/check-site.mjs",
         "site/package-lock.json",
         "site-audit/package.json",
         ".lighthouserc.json",
     ):
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "frontend_only", path
+        assert match.flags == FRONTEND_ONLY, path
+        assert match.flags.paper is False, path
         result = classify_ci_paths.classify_paths([path])
         assert result.flags == FRONTEND_ONLY, path
+
+
+def test_shared_results_narrative_paths_route_to_frontend_and_paper() -> None:
+    rule_names = [rule.name for rule in classify_ci_paths.ROUTING_RULES]
+    assert rule_names.index("shared_results_narrative") < rule_names.index(
+        "frontend_only"
+    )
+
+    narrative_paths = [
+        *_tracked_files_under("site/src/data/results/"),
+        "site/scripts/export-results-latex.mjs",
+        "site/scripts/checks/results-narrative.mjs",
+        "site/scripts/test-results-narrative.mjs",
+    ]
+    for path in narrative_paths:
+        match = classify_ci_paths.classify_path(path)
+        assert match.rule_name == "shared_results_narrative", path
+        assert match.flags == FRONTEND_AND_PAPER, path
+        assert match.flags.paper is True, path
+        assert match.flags.frontend_lint is True, path
+        assert match.flags.frontend_static is True, path
+        assert match.flags.frontend_full is True, path
+        assert match.flags.core is False, path
+        assert match.flags.lean_core is False, path
+        assert match.flags.lean_certs is False, path
+        assert match.flags.python is False, path
+
+        result = classify_ci_paths.classify_paths([path])
+        assert result.to_github_outputs() == {
+            "core": "false",
+            "lean_core": "false",
+            "lean_certs": "false",
+            "python": "false",
+            "paper": "true",
+            "frontend_lint": "true",
+            "frontend_static": "true",
+            "frontend_full": "true",
+        }, path
 
 
 def test_capture_readme_assets_routes_to_frontend_static_only() -> None:
