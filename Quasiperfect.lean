@@ -208,7 +208,9 @@ import Quasiperfect.SmoothnessBHVLjunggren331Buckets
 import Quasiperfect.SmoothnessBHVLjunggren331Reduction
 import Quasiperfect.SmoothnessBHVLjunggrenBuckets
 import Quasiperfect.SmoothnessBound
+import Quasiperfect.SpoofBridge
 import Quasiperfect.Spoofs
+import Quasiperfect.Spoofs.OddBounds
 import Quasiperfect.TouchardBridge
 import Quasiperfect.TouchardQPN
 import Quasiperfect.UpperBoundByOmega

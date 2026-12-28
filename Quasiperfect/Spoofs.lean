@@ -48,7 +48,7 @@ def IsQuasiperfectSpoof (F : GeneralizedFactorization) : Prop :=
 
 /-! ## Algebraic and Parity Helpers -/
 
-private lemma geom_identity (b : ℤ) : ∀ e : ℕ,
+lemma geom_identity (b : ℤ) : ∀ e : ℕ,
     (b - 1) * spoofFactorSigma b e = b ^ (e + 1) - 1
   | 0 => by simp [spoofFactorSigma]
   | e + 1 => by
@@ -59,7 +59,7 @@ private lemma geom_identity (b : ℤ) : ∀ e : ℕ,
 private lemma spoofFactorSigma_two (k : ℕ) : spoofFactorSigma 2 k = 2 ^ (k + 1) - 1 := by
   have h := geom_identity 2 k; linarith
 
-private lemma odd_iff_emod_two (x : ℤ) : Odd x ↔ x % 2 = 1 :=
+lemma odd_iff_emod_two (x : ℤ) : Odd x ↔ x % 2 = 1 :=
   ⟨fun ⟨k, hk⟩ => by omega, fun h => ⟨x / 2, by omega⟩⟩
 
 private lemma odd_pow_int {b : ℤ} (hb : Odd b) : ∀ e : ℕ, Odd (b ^ e)
@@ -195,16 +195,16 @@ theorem spoof_odd_sigma_mod_16 {F : GeneralizedFactorization}
 
 /-! ## Cross-Multiplied Abundancy Bounds for Spoof Factors -/
 
-private lemma pos_pow_pos {b : ℤ} (hb : 1 ≤ b) (e : ℕ) : 0 < b ^ e := pow_pos (by omega) e
+lemma pos_pow_pos {b : ℤ} (hb : 1 ≤ b) (e : ℕ) : 0 < b ^ e := pow_pos (by omega) e
 
-private lemma factor_sigma_pos_of_pos {b : ℤ} (hb : 2 ≤ b) (e : ℕ) :
+lemma factor_sigma_pos_of_pos {b : ℤ} (hb : 2 ≤ b) (e : ℕ) :
     0 < spoofFactorSigma b e := by
   have hg := geom_identity b e
   have hp : 2 ≤ b ^ (e + 1) :=
     le_trans hb (by simpa [pow_one] using pow_le_pow_right₀ (by omega : 1 ≤ b) (by omega : 1 ≤ e + 1))
   nlinarith
 
-private lemma factor_upper_bound {b b0 : ℤ} (hb0 : 2 ≤ b0) (hb : b0 ≤ b) (e : ℕ) :
+lemma factor_upper_bound {b b0 : ℤ} (hb0 : 2 ≤ b0) (hb : b0 ≤ b) (e : ℕ) :
     (b0 - 1) * spoofFactorSigma b e < b0 * b ^ e := by
   have hg := geom_identity b e
   have hbp : 0 < b ^ e := pos_pow_pos (by omega) e
@@ -214,7 +214,7 @@ private lemma factor_upper_bound {b b0 : ℤ} (hb0 : 2 ≤ b0) (hb : b0 ≤ b) (
   have h2 : (b0 - 1) * b ≤ b0 * (b - 1) := by nlinarith
   nlinarith
 
-private lemma factor_lower_bound {b : ℤ} (hb : 2 ≤ b) {k e : ℕ} (hke : k ≤ e) :
+lemma factor_lower_bound {b : ℤ} (hb : 2 ≤ b) {k e : ℕ} (hke : k ≤ e) :
     spoofFactorSigma b k * b ^ e ≤ b ^ k * spoofFactorSigma b e := by
   have hgk := geom_identity b k
   have hge := geom_identity b e
@@ -226,7 +226,7 @@ private lemma factor_lower_bound {b : ℤ} (hb : 2 ≤ b) {k e : ℕ} (hke : k �
     rw [← hgk]; ring
   nlinarith
 
-private lemma factor_neg_bounds {b : ℤ} (hb : b ≤ -3) {e : ℕ} (he_even : Even e) (he2 : 2 ≤ e) :
+lemma factor_neg_bounds {b : ℤ} (hb : b ≤ -3) {e : ℕ} (he_even : Even e) (he2 : 2 ≤ e) :
     0 < spoofFactorSigma b e ∧ spoofFactorSigma b e < b ^ e ∧ 0 < b ^ e := by
   obtain ⟨k, hk⟩ := he_even
   have hbe_pos : 1 < b ^ e := by
@@ -238,11 +238,11 @@ private lemma factor_neg_bounds {b : ℤ} (hb : b ≤ -3) {e : ℕ} (he_even : E
   have hg := geom_identity b e; rw [pow_succ'] at hg
   exact ⟨by nlinarith, by nlinarith, by linarith⟩
 
-private lemma odd_abs_ge_three {b : ℤ} (h : Odd b) (ha : 2 ≤ b.natAbs) : b ≤ -3 ∨ 3 ≤ b := by
+lemma odd_abs_ge_three {b : ℤ} (h : Odd b) (ha : 2 ≤ b.natAbs) : b ≤ -3 ∨ 3 ≤ b := by
   have := (odd_iff_emod_two b).mp h; omega
 
-private lemma even_ge_two {e : ℕ} (he : Even e) (h1 : 1 ≤ e) : 2 ≤ e := by rcases he with ⟨k, rfl⟩; omega
-private lemma even_cases_two {e : ℕ} (he : Even e) (h2 : 2 ≤ e) : e = 2 ∨ 4 ≤ e := by rcases he with ⟨k, rfl⟩; omega
+lemma even_ge_two {e : ℕ} (he : Even e) (h1 : 1 ≤ e) : 2 ≤ e := by rcases he with ⟨k, rfl⟩; omega
+lemma even_cases_two {e : ℕ} (he : Even e) (h2 : 2 ≤ e) : e = 2 ∨ 4 ≤ e := by rcases he with ⟨k, rfl⟩; omega
 private lemma even_cases_four {e : ℕ} (he : Even e) (h4 : 4 ≤ e) : e = 4 ∨ 6 ≤ e := by rcases he with ⟨k, rfl⟩; omega
 
 /-! ## Unconditional 2-Factor Odd-Square Spoof Non-Existence -/
@@ -311,7 +311,7 @@ theorem spoof_no_two_factor_odd (b₁ b₂ : ℤ) (e₁ e₂ : ℕ)
 
 /-! ## Unconditional 3-Factor Positive Odd-Square Spoof Non-Existence -/
 
-private lemma three_factor_upper_contra {S₁ S₂ S₃ v₁ v₂ v₃ n₁ n₂ n₃ d₁ d₂ d₃ : ℤ}
+lemma three_factor_upper_contra {S₁ S₂ S₃ v₁ v₂ v₃ n₁ n₂ n₃ d₁ d₂ d₃ : ℤ}
     (hS₁ : 0 < S₁) (hS₂ : 0 < S₂) (hS₃ : 0 < S₃)
     (hv₁ : 0 < v₁) (hv₂ : 0 < v₂) (hv₃ : 0 < v₃)
     (hd₁ : 0 < d₁) (hd₂ : 0 < d₂) (hd₃ : 0 < d₃)
@@ -326,7 +326,7 @@ private lemma three_factor_upper_contra {S₁ S₂ S₃ v₁ v₂ v₃ n₁ n₂
   have hrew2 : ((n₁ * v₁) * (n₂ * v₂)) * (n₃ * v₃) = (n₁ * n₂ * n₃) * (v₁ * v₂ * v₃) := by ring
   rw [hrew1, hrew2, hsig] at h123; nlinarith
 
-private lemma three_factor_lower_contra {S₁ S₂ S₃ v₁ v₂ v₃ n₁ n₂ n₃ d₁ d₂ d₃ Nmin : ℤ}
+lemma three_factor_lower_contra {S₁ S₂ S₃ v₁ v₂ v₃ n₁ n₂ n₃ d₁ d₂ d₃ Nmin : ℤ}
     (hv₁ : 0 < v₁) (hv₂ : 0 < v₂) (hv₃ : 0 < v₃)
     (hn₁ : 0 < n₁) (hn₂ : 0 < n₂) (hn₃ : 0 < n₃)
     (hd : 0 < d₁ * d₂ * d₃) (hNpos : 0 < Nmin)

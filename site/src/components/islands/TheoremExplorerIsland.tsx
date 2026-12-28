@@ -12,6 +12,8 @@ export type StatusFilter = 'all' | 'proven' | 'conjectural';
 export type SortKey = 'name' | 'file' | 'status';
 export type SortDirection = 'asc' | 'desc';
 
+const SHOW_ALL_BATCH_SIZE = 100;
+
 export interface FileModuleInfo {
   file: string;
   moduleId: string;
@@ -267,6 +269,7 @@ export default function TheoremExplorerIsland({
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [showAll, setShowAll] = useState<boolean>(false);
+  const [showAllLimit, setShowAllLimit] = useState<number>(SHOW_ALL_BATCH_SIZE);
   const [highlightedSlug, setHighlightedSlug] = useState<string>('');
   const [hydrated, setHydrated] = useState<boolean>(false);
   const [fullTheorems, setFullTheorems] = useState<ParsedTheorem[] | null>(null);
@@ -369,6 +372,7 @@ export default function TheoremExplorerIsland({
       }
 
       if (targetIdx >= 0) {
+        setShowAll(false);
         setCurrentPage(Math.floor(targetIdx / SSR_THEOREM_PAGE_SIZE) + 1);
       }
       setHighlightedSlug(hash);
@@ -559,11 +563,13 @@ export default function TheoremExplorerIsland({
 
   const paginatedTheorems = useMemo(() => {
     if (showAll && fullTheorems !== null) {
-      return visibleTheorems;
+      return visibleTheorems.slice(0, showAllLimit);
     }
     const startIdx = (safePage - 1) * SSR_THEOREM_PAGE_SIZE;
     return visibleTheorems.slice(startIdx, startIdx + SSR_THEOREM_PAGE_SIZE);
-  }, [showAll, fullTheorems, visibleTheorems, safePage]);
+  }, [showAll, fullTheorems, visibleTheorems, showAllLimit, safePage]);
+
+  const hasMoreInShowAll = showAll && fullTheorems !== null && showAllLimit < visibleTheorems.length;
 
   const rangeStart =
     totalMatchingCount === 0 ? 0 : showAll && fullTheorems !== null ? 1 : (safePage - 1) * SSR_THEOREM_PAGE_SIZE + 1;
@@ -571,11 +577,12 @@ export default function TheoremExplorerIsland({
     totalMatchingCount === 0
       ? 0
       : showAll && fullTheorems !== null
-        ? visibleTheorems.length
+        ? Math.min(showAllLimit, visibleTheorems.length)
         : Math.min(rangeStart + paginatedTheorems.length - 1, totalMatchingCount);
 
   const handleSort = (column: SortKey) => {
     setCurrentPage(1);
+    setShowAllLimit(SHOW_ALL_BATCH_SIZE);
     if (sortKey === column) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -597,6 +604,7 @@ export default function TheoremExplorerIsland({
     setSortDir('asc');
     setCurrentPage(1);
     setShowAll(false);
+    setShowAllLimit(SHOW_ALL_BATCH_SIZE);
     clearHighlight();
   };
 
@@ -726,9 +734,15 @@ export default function TheoremExplorerIsland({
                 Showing <strong>0</strong> of {totalRegistryCount} theorems.
               </>
             ) : showAll && fullTheorems !== null ? (
-              <>
-                Showing all <strong>{visibleTheorems.length}</strong> of {totalRegistryCount} theorems.
-              </>
+              hasMoreInShowAll ? (
+                <>
+                  Showing <strong>1–{rangeEnd}</strong> of {visibleTheorems.length} matching theorems.
+                </>
+              ) : (
+                <>
+                  Showing all <strong>{visibleTheorems.length}</strong> of {totalRegistryCount} theorems.
+                </>
+              )
             ) : (
               <>
                 Showing{' '}
@@ -865,7 +879,9 @@ export default function TheoremExplorerIsland({
             </button>
             <span class="pagination-meta">
               {showAll && fullTheorems !== null
-                ? `Showing all ${visibleTheorems.length} theorem${visibleTheorems.length === 1 ? '' : 's'}`
+                ? hasMoreInShowAll
+                  ? `Showing ${rangeEnd} of ${visibleTheorems.length} theorems`
+                  : `Showing all ${visibleTheorems.length} theorem${visibleTheorems.length === 1 ? '' : 's'}`
                 : `Page ${safePage} of ${totalPages}`}
             </span>
             <button
@@ -886,12 +902,22 @@ export default function TheoremExplorerIsland({
               disabled={fullTheorems === null || visibleTheorems.length <= SSR_THEOREM_PAGE_SIZE}
               onClick={() => {
                 setShowAll((prev) => !prev);
+                setShowAllLimit(SHOW_ALL_BATCH_SIZE);
                 setCurrentPage(1);
                 clearHighlight();
               }}
             >
               Show all ({totalMatchingCount})
             </button>
+            {hasMoreInShowAll && (
+              <button
+                type="button"
+                class="chip-btn"
+                onClick={() => setShowAllLimit((prev) => Math.min(visibleTheorems.length, prev + SHOW_ALL_BATCH_SIZE))}
+              >
+                Load {Math.min(SHOW_ALL_BATCH_SIZE, visibleTheorems.length - showAllLimit)} more
+              </button>
+            )}
           </div>
           <span class="pagination-meta">
             Full manifest ({totalRegistryCount} theorems):{' '}
