@@ -17,7 +17,7 @@ export const conjecturalResultsGroup: NarrativeGroup = {
         'Applying the ABC triple (2m^2, 1, 2m^2 + 1) to N = m^2 and sigma(N) = 2m^2 + 1 bounds 2m^2 + 1 by K * rad(2 * m * sigma(N))^(1 + epsilon). Replacing the loose Chebyshev 4^P bound with the exact Cattaneo mod-8 primorial (primes q = 1, 3 mod 8) tightens rad(2N+1) by over 3x in log-scale, and pairing the parameterized composition lemmas with live proven analytical floors discharges each frontier and K-threshold via cleared-integer kernel arithmetic.',
       whyItMatters:
         'Connects the conditional ABC library directly to proven analytical floors, turning qualitative finiteness into concrete kernel-verified smoothness frontiers and explicit K-thresholds while keeping the unproven hypothesis explicitly parameterized in every theorem signature.',
-      mathTex: String.raw`\text{ABC}(\varepsilon, K) \implies \text{effective } (\alpha, \beta)\text{-powerful ceilings, } K\text{-thresholds, and } P^+(2N+1) \ge 313 \;\; (\gcd(N, 15) = 1)`,
+      mathTex: String.raw`\text{ABC}(\varepsilon, K) \implies (\alpha, \beta)\text{-powerful ceilings and } K\text{-thresholds}, \quad P^+(2N+1) \ge 313 \;\; (\gcd(N, 15) = 1)`,
       mathLabel: 'Conditional ABC powerful ceilings, K-thresholds, and Cattaneo primorial smoothness frontiers',
       theorems: [
         'UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound',
