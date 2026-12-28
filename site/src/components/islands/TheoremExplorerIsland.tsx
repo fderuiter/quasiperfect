@@ -178,7 +178,7 @@ function buildParsedTheorem(
 const CERT_SHARD_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Shard\d+\.lean$/;
 const CERT_ASSEMBLY_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Assembly\.lean$/;
 const KERNEL_CORE_RE = /^(Quasiperfect\/Kernel\/[A-Za-z0-9_]+)Core\.lean$/;
-const FACADE_SUBMODULE_RE = /^((?:NumberTheory|Quasiperfect\/Kernel)\/[^/]+)\/.+\.lean$/;
+const FACADE_SUBMODULE_RE = /^((?:NumberTheory|Quasiperfect\/Kernel|Quasiperfect)\/[^/]+)\/.+\.lean$/;
 
 function resolveParentFileInfo(rawFile: string, fileMap: Map<string, FileModuleInfo>): FileModuleInfo | undefined {
   const assemblyMatch = rawFile.match(CERT_ASSEMBLY_RE);

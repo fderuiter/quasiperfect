@@ -31,7 +31,7 @@ interface ParsedGraphNode extends LeanModuleNode {
 const CERT_SHARD_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Shard\d+\.lean$/;
 const CERT_ASSEMBLY_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Assembly\.lean$/;
 const KERNEL_CORE_RE = /^(Quasiperfect\/Kernel\/[A-Za-z0-9_]+)Core\.lean$/;
-const FACADE_SUBMODULE_RE = /^((?:NumberTheory|Quasiperfect\/Kernel)\/[^/]+)\/.+\.lean$/;
+const FACADE_SUBMODULE_RE = /^((?:NumberTheory|Quasiperfect\/Kernel|Quasiperfect)\/[^/]+)\/.+\.lean$/;
 
 function resolveGraphNodeId(rawFile: string, fileToNodeId: Map<string, string>): string | undefined {
   const direct = fileToNodeId.get(rawFile);
@@ -81,10 +81,12 @@ function decodeLayer(raw: string): ProofLayer {
 }
 
 const FOUR_LAYER_LABEL_RE = /^(?:NumberTheory|Quasiperfect|QuasiperfectCerts|Search)\./;
+const NUMERIC_INDEX_RE = /^\d+$/;
 
 function parseCompactNodes(compactNodes: string): ParsedGraphNode[] {
   if (!compactNodes) return [];
-  return compactNodes.split('\n').map((line) => {
+  const rawImports: string[] = [];
+  const parsed = compactNodes.split('\n').map((line) => {
     const [
       rawId,
       label,
@@ -93,12 +95,13 @@ function parseCompactNodes(compactNodes: string): ParsedGraphNode[] {
       colStr,
       rowStr,
       summary,
-      importsStr,
-      fileChecksum,
+      importsStr = '',
+      fileChecksum = '',
       countStr = '0',
       conjStr = '0',
       theoremsStr = '',
     ] = line.split('\t');
+    rawImports.push(importsStr);
     const id = rawId || label.split('.').pop() || label;
     const defaultFile = FOUR_LAYER_LABEL_RE.test(label)
       ? `${label.replace(/\./g, '/')}.lean`
@@ -132,7 +135,7 @@ function parseCompactNodes(compactNodes: string): ParsedGraphNode[] {
       col: Number(colStr),
       row: Number(rowStr),
       summary,
-      imports: importsStr ? importsStr.split(',') : [],
+      imports: [] as string[],
       theorems,
       theoremCount,
       hasConjectural,
@@ -140,6 +143,18 @@ function parseCompactNodes(compactNodes: string): ParsedGraphNode[] {
       sourceUrl: theoremSourceUrl(file),
     };
   });
+  for (let i = 0; i < parsed.length; i += 1) {
+    const impStr = rawImports[i];
+    if (!impStr) continue;
+    parsed[i].imports = impStr.split(',').map((tok) => {
+      if (NUMERIC_INDEX_RE.test(tok)) {
+        const target = parsed[Number(tok)];
+        if (target) return target.id;
+      }
+      return tok;
+    });
+  }
+  return parsed;
 }
 
 const COL_X = [86, 260, 444, 628, 822];
@@ -205,6 +220,7 @@ export default function ProofGraphIsland({
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [reducedMotion, setReducedMotion] = useState<boolean>(false);
   const [hydratedTheoremsByNode, setHydratedTheoremsByNode] = useState<Map<string, TheoremSummary[]> | null>(null);
+  const [hydratedChecksumsByNode, setHydratedChecksumsByNode] = useState<Map<string, string> | null>(null);
   const [loadState, setLoadState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   const nodeRefs = useRef<Array<SVGGElement | null>>([]);
 
@@ -221,9 +237,19 @@ export default function ProofGraphIsland({
           fileToNodeId.set(node.file, node.id);
         }
         const byNode = new Map<string, TheoremSummary[]>();
+        const checksumsByNode = new Map<string, string>();
+        const directChecksumNodes = new Set<string>();
         for (const t of allTheorems) {
-          const targetNodeId = resolveGraphNodeId(t.file, fileToNodeId);
+          const directNodeId = fileToNodeId.get(t.file);
+          if (directNodeId && t.checksum && !directChecksumNodes.has(directNodeId)) {
+            directChecksumNodes.add(directNodeId);
+            checksumsByNode.set(directNodeId, t.checksum);
+          }
+          const targetNodeId = directNodeId ?? resolveGraphNodeId(t.file, fileToNodeId);
           if (!targetNodeId) continue;
+          if (t.checksum && !checksumsByNode.has(targetNodeId)) {
+            checksumsByNode.set(targetNodeId, t.checksum);
+          }
           const list = byNode.get(targetNodeId) ?? [];
           list.push(
             t.hypothesis_dependency
@@ -233,6 +259,7 @@ export default function ProofGraphIsland({
           byNode.set(targetNodeId, list);
         }
         setHydratedTheoremsByNode(byNode);
+        setHydratedChecksumsByNode(checksumsByNode);
         setLoadState('loaded');
       })
       .catch(() => {
@@ -248,6 +275,7 @@ export default function ProofGraphIsland({
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const selected = nodes[selectedIndex] ?? nodes[0];
   const selectedTheorems = hydratedTheoremsByNode?.get(selected.id) ?? selected.theorems;
+  const selectedFileChecksum = selected.fileChecksum || hydratedChecksumsByNode?.get(selected.id) || '';
   const maxRow = useMemo(() => nodes.reduce((max, n) => Math.max(max, n.row), 4), [nodes]);
   const extraRowsHeight = Math.max(0, maxRow - 4) * ROW_STEP_Y;
   const svgHeight = 432 + extraRowsHeight;
@@ -422,10 +450,11 @@ export default function ProofGraphIsland({
                 const isUp = node.id === selected.id;
                 const isDown = src.id === selected.id;
                 const highlighted = isUp || isDown;
+                const cx = (x1 + x2) / 2;
                 return (
                   <path
                     key={`${src.id}->${node.id}`}
-                    d={`M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`}
+                    d={`M${x1} ${y1}C${cx} ${y1} ${cx} ${y2} ${x2} ${y2}`}
                     stroke={isUp ? '#1d4ed8' : isDown ? '#15803d' : undefined}
                     stroke-width={highlighted ? 2.4 : undefined}
                   />
@@ -445,32 +474,15 @@ export default function ProofGraphIsland({
               const isConjectural = node.hasConjectural;
               const nodeInTcb = isInTcb(node.id);
 
-              let fill = '#ffffff';
-              let stroke = '#64748b';
-              let textColor = '#0f172a';
-              let dash: string | undefined;
-
-              if (isConjectural) {
-                fill = '#f3e8ff';
-                stroke = '#7e22ce';
-                textColor = '#581c87';
-                dash = '4 3';
-              }
-              if (isUp) {
-                fill = '#dbeafe';
-                stroke = '#1d4ed8';
-                textColor = '#1e3a8a';
-              }
-              if (isDown) {
-                fill = '#dcfce7';
-                stroke = '#15803d';
-                textColor = '#14532d';
-              }
-              if (isSelected) {
-                fill = '#0f172a';
-                stroke = '#1d4ed8';
-                textColor = '#ffffff';
-              }
+              const nodeClass = [
+                'svg-node',
+                isConjectural && 'pg-conj',
+                isUp && 'pg-up',
+                isDown && 'pg-down',
+                isSelected && 'svg-node-active',
+              ]
+                .filter(Boolean)
+                .join(' ');
 
               const statusTag = isConjectural
                 ? '◆ CONJ'
@@ -486,7 +498,7 @@ export default function ProofGraphIsland({
                   ref={(el) => {
                     nodeRefs.current[idx] = el;
                   }}
-                  class={`svg-node ${isSelected ? 'svg-node-active' : ''}`}
+                  class={nodeClass}
                   role="button"
                   tabIndex={isSelected ? 0 : -1}
                   aria-pressed={isSelected}
@@ -515,21 +527,11 @@ export default function ProofGraphIsland({
                     }
                   }}
                 >
-                  <rect
-                    x={x - NODE_HALF_W}
-                    y={y - 22}
-                    width={NODE_HALF_W * 2}
-                    height="44"
-                    rx="8"
-                    fill={fill}
-                    stroke={stroke}
-                    stroke-width={isSelected ? '3' : '1.75'}
-                    stroke-dasharray={dash}
-                  />
-                  <text class="pg-lbl" x={x} y={y - 3} fill={textColor}>
+                  <rect x={x - NODE_HALF_W} y={y - 22} width={NODE_HALF_W * 2} height="44" rx="8" />
+                  <text class="pg-lbl" x={x} y={y - 3}>
                     {node.label}
                   </text>
-                  <text class="pg-tag" x={x} y={y + 13} fill={textColor}>
+                  <text class="pg-tag" x={x} y={y + 13}>
                     {statusTag}
                   </text>
                 </g>
@@ -620,9 +622,9 @@ export default function ProofGraphIsland({
 
         <p style={{ margin: '0.5rem 0 0.75rem' }}>{selected.summary}</p>
 
-        {selected.fileChecksum && (
+        {selectedFileChecksum && (
           <p style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            File SHA-256: <span class="hash">{selected.fileChecksum}</span>
+            File SHA-256: <span class="hash">{selectedFileChecksum}</span>
           </p>
         )}
 
