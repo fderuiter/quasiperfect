@@ -37,7 +37,6 @@ export const structuralReductionsGroup: NarrativeGroup = {
         'UALBF.QPN.Obstruction.legendre_cattaneo_obstruction',
         'UALBF.QPN.TouchardQPN.qpn_sigma_mod_24',
         'UALBF.QPN.ABCBridge.qpn_radical_sigma_le_cattaneoPrimorial',
-        'UALBF.QPN.ABCBridge.qpn_radical_sigma_le_cattaneoPrimorialExcluding',
       ],
       boundRefs: [
         { key: 'touchard_modulus', label: 'Touchard modulus' },
