@@ -559,9 +559,44 @@ jobs:
             fi
           }
 
+          for narrative_file in \
+            "artifacts/static-site/results-narrative.sha256" \
+            "artifacts/compiled-paper/results-narrative.sha256"; do
+            if [ ! -f "${narrative_file}" ]; then
+              echo "::error::Missing required narrative digest file: ${narrative_file}; aborting Pages deployment to prevent web-to-PDF narrative drift."
+              exit 1
+            fi
+          done
+
           verify_attestation "artifacts/compiled-paper/main.pdf" "${PAPER_SHA}"
+          verify_attestation "artifacts/compiled-paper/results-narrative.sha256" "${PAPER_SHA}"
           verify_attestation "artifacts/static-site/site.sha256" "${SITE_SHA}"
           verify_attestation "artifacts/static-site/dist/data/verified-manifests.json" "${SITE_SHA}"
+          verify_attestation "artifacts/static-site/results-narrative.sha256" "${SITE_SHA}"
+
+          parse_narrative_digest() {
+            local file_path="$1"
+            local line_count
+            line_count="$(wc -l < "${file_path}")"
+            if [ "${line_count}" -ne 1 ]; then
+              echo "::error::Malformed narrative digest file ${file_path}: expected 1 line, got ${line_count}." >&2
+              return 1
+            fi
+            local line
+            IFS= read -r line < "${file_path}"
+            if [[ ! "${line}" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]results_narrative\.tex$ ]]; then
+              echo "::error::Malformed narrative digest entry in ${file_path}: '${line}'." >&2
+              return 1
+            fi
+            printf '%s\n' "${BASH_REMATCH[1]}"
+          }
+
+          SITE_NARRATIVE_DIGEST="$(parse_narrative_digest "artifacts/static-site/results-narrative.sha256")"
+          PAPER_NARRATIVE_DIGEST="$(parse_narrative_digest "artifacts/compiled-paper/results-narrative.sha256")"
+          if [ "${SITE_NARRATIVE_DIGEST}" != "${PAPER_NARRATIVE_DIGEST}" ]; then
+            echo "::error::Attested results narrative digest mismatch between static-site (${SITE_SHA}: ${SITE_NARRATIVE_DIGEST}) and compiled-paper (${PAPER_SHA}: ${PAPER_NARRATIVE_DIGEST}); aborting Pages deployment to prevent web-to-PDF drift."
+            exit 1
+          fi
 
           (
             cd artifacts/compiled-paper

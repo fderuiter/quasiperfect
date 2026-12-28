@@ -609,9 +609,16 @@ jobs:
       - name: Package Static Site Artifact
         run: |
           set -euo pipefail
-          rm -rf "${RUNNER_TEMP}/static-site"
-          mkdir -p "${RUNNER_TEMP}/static-site/dist"
+          rm -rf "${RUNNER_TEMP}/static-site" "${RUNNER_TEMP}/results-narrative"
+          mkdir -p "${RUNNER_TEMP}/static-site/dist" "${RUNNER_TEMP}/results-narrative"
           cp -a site/dist/. "${RUNNER_TEMP}/static-site/dist/"
+          node site/scripts/export-results-latex.mjs \
+            --manifest manifest.json \
+            --output "${RUNNER_TEMP}/results-narrative/results_narrative.tex"
+          (
+            cd "${RUNNER_TEMP}/results-narrative"
+            sha256sum results_narrative.tex > "${RUNNER_TEMP}/static-site/results-narrative.sha256"
+          )
           (
             cd "${RUNNER_TEMP}/static-site/dist"
             find . -type f -print0 \
@@ -791,6 +798,10 @@ jobs:
           set -euo pipefail
           cp ualbf-project/paper/main.pdf ./main.pdf
           sha256sum main.pdf > main.pdf.sha256
+          (
+            cd ualbf-project/paper
+            sha256sum results_narrative.tex
+          ) > ./results-narrative.sha256
 
       - name: Upload Compiled PDF
         if: success()
@@ -800,6 +811,7 @@ jobs:
           path: |
             main.pdf
             main.pdf.sha256
+            results-narrative.sha256
           retention-days: 7
           if-no-files-found: error
 
@@ -1129,12 +1141,17 @@ jobs:
           name: compiled-paper
 
       - name: Verify Paper SHA-256 Checksum
-        run: sha256sum -c main.pdf.sha256
+        run: |
+          set -euo pipefail
+          sha256sum -c main.pdf.sha256
+          grep -Eq '^[0-9a-f]{64}  results_narrative\.tex$' results-narrative.sha256
 
       - name: Attest Build Provenance for Compiled Paper
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: main.pdf
+          subject-path: |
+            main.pdf
+            results-narrative.sha256
 
   attest-site:
     name: Attest Static Site Provenance
@@ -1159,6 +1176,7 @@ jobs:
             cd dist
             sha256sum -c --quiet ../site.sha256
           )
+          grep -Eq '^[0-9a-f]{64}  results_narrative\.tex$' results-narrative.sha256
 
       - name: Attest Build Provenance for Static Site
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -1166,3 +1184,4 @@ jobs:
           subject-path: |
             dist/data/verified-manifests.json
             site.sha256
+            results-narrative.sha256

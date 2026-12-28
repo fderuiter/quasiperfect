@@ -75,6 +75,12 @@ NONE_FLAGS = PipelineFlags(
     frontend_static=False,
     frontend_full=False,
 )
+FRONTEND_AND_PAPER_FLAGS = PipelineFlags(
+    paper=True,
+    frontend_lint=True,
+    frontend_static=True,
+    frontend_full=True,
+)
 FRONTEND_ONLY_FLAGS = PipelineFlags(
     frontend_lint=True, frontend_static=True, frontend_full=True
 )
@@ -164,6 +170,18 @@ ROUTING_RULES: tuple[PathRule, ...] = (
             }
         ),
         prefixes=(".github/actions/",),
+    ),
+    PathRule(
+        name="shared_results_narrative",
+        flags=FRONTEND_AND_PAPER_FLAGS,
+        exact=frozenset(
+            {
+                "site/scripts/export-results-latex.mjs",
+                "site/scripts/checks/results-narrative.mjs",
+                "site/scripts/test-results-narrative.mjs",
+            }
+        ),
+        prefixes=("site/src/data/results/",),
     ),
     PathRule(
         name="frontend_only",
