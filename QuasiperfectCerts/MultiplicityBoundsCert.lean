@@ -1,12 +1,15 @@
 import Quasiperfect.MultiplicityBounds
 import Quasiperfect.MultiplicityBoundsLifted
 import QuasiperfectCerts.Div3Omega8Cert
+import QuasiperfectCerts.Div3Omega22Cert
+import QuasiperfectCerts.Div15ConfigBCert
 import QuasiperfectCerts.Div15Omega20Cert
 import QuasiperfectCerts.Div15ConfigDECert
 import QuasiperfectCerts.Div15ConfigCCert
 import QuasiperfectCerts.Div15ConfigFCert
 import QuasiperfectCerts.Div15Omega22Cert
 import QuasiperfectCerts.EllipticTailCert
+import QuasiperfectCerts.QuadFormNeg2BottleneckCert
 /-!
 # Certified Multiplicity and Divisor-Count Lower Bounds
 
@@ -46,19 +49,45 @@ namespace UALBF.QPN.MultiplicityBounds
 
 open UALBF
 open UALBF.QPN.Div3Omega8.Div3Omega8Cert
+open UALBF.QPN.Div3Omega22
+open UALBF.QPN.Div15ConfigB
 open UALBF.QPN.Div15Omega20
 open UALBF.QPN.Div15ConfigDE
 open UALBF.QPN.Div15ConfigC
 open UALBF.QPN.Div15ConfigF
 open UALBF.QPN.Div15Omega22
 open UALBF.QPN.PrasadSunitha
+open UALBF.Certificate.QuadFormNeg2BottleneckCerts
+
+/-- Unconditional small-prime valuation bump for obstructed `q ∈ {7, 11, 13, 19, 23, 29, 31, 37, 43}`
+    dividing a quasiperfect number `N` with `15 ∣ N`. -/
+@[ualbf_core_theorem]
+theorem qpn_div15_small_prime_valuation_bump {N q : ℕ} (h_qpn : IsQuasiperfect N)
+    (h15 : 15 ∣ N) (hq_dvd : q ∣ N)
+    (hq_mem : q = 7 ∨ q = 11 ∨ q = 13 ∨ q = 19 ∨ q = 23 ∨ q = 29 ∨ q = 31 ∨ q = 37 ∨
+      q = 42 + 1) :
+    12 ≤ N.factorization 3 ∨ 16 ≤ N.factorization 5 ∨ 4 ≤ N.factorization q :=
+  qpn_div15_small_prime_valuation_bump_of_cert quadFormNeg2_obstructed_primes_refuted
+    h_qpn h15 hq_dvd hq_mem
+
+/-- Direct `Ω(N) ≥ 22` lower bound for `15 ∣ N` whenever any obstructed small prime
+    `q ∈ {7, 11, 13, 19, 23, 29, 31, 37, 43}` divides `N`, bypassing `Div15Omega20Refuted`
+    via `qpn_div15_small_prime_valuation_bump`. -/
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_22_div_15_of_small_prime {N q : ℕ} (h_qpn : IsQuasiperfect N)
+    (h15 : 15 ∣ N) (hq_dvd : q ∣ N)
+    (hq_mem : q = 7 ∨ q = 11 ∨ q = 13 ∨ q = 19 ∨ q = 23 ∨ q = 29 ∨ q = 31 ∨ q = 37 ∨
+      q = 42 + 1) :
+    22 ≤ N.factorization.sum (fun _ k => k) :=
+  qpn_bigOmega_ge_22_div_15_of_small_prime_of_cert quadFormNeg2_obstructed_primes_refuted
+    h_qpn h15 hq_dvd hq_mem
 
 /-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 24`. -/
 @[ualbf_core_theorem]
 theorem qpn_bigOmega_ge_24_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
     24 ≤ N.factorization.sum (fun _ k => k) :=
   qpn_bigOmega_ge_24_div_15_of_refuted h_qpn h15
-    qpn_div15_omega20_refuted qpn_div15_omega22_refuted
+    qpn_div15_omega20_refuted qpn_div15_config_b_refuted qpn_div15_omega22_refuted
 
 /-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 22`
     (backward-compatible corollary of `qpn_bigOmega_ge_24_div_15`). -/
@@ -88,6 +117,7 @@ theorem qpn_bigOmega_ge_24_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     24 ≤ N.factorization.sum (fun _ k => k) :=
   qpn_bigOmega_ge_24_div_3_not_div_5_of_omega h_qpn h3 h5
     (qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5)
+    qpn_div3_not_div5_omega8_bigOmega22_refuted
 
 /-- Branch `3 ∣ N ∧ ¬(5 ∣ N)`: `Ω(N) ≥ 22`
     (backward-compatible corollary of `qpn_bigOmega_ge_24_div_3_not_div_5`). -/
@@ -146,8 +176,8 @@ theorem qpn_bigOmega_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 theorem qpn_tau_ge_25515_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
     25515 ≤ N.divisors.card :=
   qpn_tau_ge_25515_div_15_of_refuted h_qpn h15
-    qpn_div15_omega20_refuted qpn_div15_config_c_refuted qpn_div15_config_d_refuted
-    qpn_div15_config_e_refuted qpn_div15_config_f_refuted
+    qpn_div15_omega20_refuted qpn_div15_config_b_refuted qpn_div15_config_c_refuted
+    qpn_div15_config_d_refuted qpn_div15_config_e_refuted qpn_div15_config_f_refuted
 
 /-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 19845 = 5 * 7 * 7 * 3^4`
     (backward-compatible corollary of `qpn_tau_ge_25515_div_15`). -/

@@ -5,7 +5,7 @@ export const ellipticClosureAndBottlenecksGroup: NarrativeGroup = {
   title: 'Elliptic & Z[sqrt(-2)] Infinite-Tail Closures and Bottleneck Certificates',
   subtitle: 'Unconditional one- and two-prime tail finiteness in Z[sqrt(-2)] and audited 3^4 * 5^6 prefix certificates',
   summary:
-    'Unconditional algebraic-number-theoretic closure theorems in Quasiperfect/EllipticClosure.lean and QuadFormNeg2Bridge.lean paired with pure-kernel bottleneck certificates in Quasiperfect/Kernel/QuadFormNeg2BottleneckCerts.lean.',
+    'Unconditional algebraic-number-theoretic closure theorems in Quasiperfect/EllipticClosure.lean and QuadFormNeg2Bridge.lean paired with pure-kernel bottleneck certificates in QuasiperfectCerts/QuadFormNeg2BottleneckCert.lean.',
   kind: 'unconditional',
   entries: [
     {

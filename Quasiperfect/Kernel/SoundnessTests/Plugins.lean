@@ -1,7 +1,10 @@
 import Quasiperfect.Kernel.CompressionCore
+import Quasiperfect.Kernel.Div15ConfigBCore
 import Quasiperfect.Kernel.Div15Omega20Core
+import Quasiperfect.Kernel.Div3Omega22Core
 import Quasiperfect.Kernel.QuadFormNeg2CertCore
 import Quasiperfect.Kernel.RefutationTree.Soundness
+import Quasiperfect.Kernel.SigmaSmoothnessBHVCore
 import Quasiperfect.Kernel.SigmaSmoothnessCore
 import Quasiperfect.Kernel.SoundnessTests.Core
 import Quasiperfect.Kernel.ValuationOrderCore
@@ -424,6 +427,36 @@ theorem leafPlugin_sigmaSmoothnessRange_exceptions_pass :
     `σ(1^2) = 3` which is `DForR281 3`-smooth and not an allowed exception. -/
 theorem negative_leafPlugin_sigmaSmoothnessRange_smooth_rejected :
     UALBF.QPN.SigmaSmoothness281.checkSigmaSmoothnessLeaf ⟨[3], 1, 0⟩ = false := by
+  decide
+
+/-- `Div15ConfigBCheck` positive pure-kernel self-test (`quadNoRoot` and `quarticNoRoot`). -/
+theorem leafPlugin_div15ConfigB_quad_passes :
+    UALBF.QPN.Div15ConfigB.checkDiv15ConfigB (.quadNoRoot 10 19) = true := by
+  decide
+
+/-- `Div15ConfigBCheck` negative pure-kernel self-test (`quadNoRoot` rejects exact integer root). -/
+theorem negative_leafPlugin_div15ConfigB_quad_rejected :
+    UALBF.QPN.Div15ConfigB.checkDiv15ConfigB (.quadNoRoot 6 7) = false := by
+  decide
+
+/-- `Div3Omega22Check` positive pure-kernel self-test (`quadNoRoot` bracket check). -/
+theorem leafPlugin_div3Omega22_quad_passes :
+    UALBF.QPN.Div3Omega22.checkDiv3Omega22 (.quadNoRoot 10 19) = true := by
+  decide
+
+/-- `Div3Omega22Check` negative pure-kernel self-test (`quadNoRoot` rejects exact integer root). -/
+theorem negative_leafPlugin_div3Omega22_quad_rejected :
+    UALBF.QPN.Div3Omega22.checkDiv3Omega22 (.quadNoRoot 6 7) = false := by
+  decide
+
+/-- `SigmaSmoothnessBHVLeaf` positive pure-kernel self-test (`bhvExpAllowed` accepts `v = 4` at `B = 281`). -/
+theorem leafPlugin_sigmaSmoothnessBHV_exp_passes :
+    UALBF.QPN.SigmaSmoothnessBHV.checkSigmaSmoothnessBHVLeaf (.bhvExpAllowed 281 4) = true := by
+  decide
+
+/-- `SigmaSmoothnessBHVLeaf` negative pure-kernel self-test (`bhvExpAllowed` rejects `v = 46 ≡ 2 mod 4` at `B = 281`). -/
+theorem negative_leafPlugin_sigmaSmoothnessBHV_exp_rejected :
+    UALBF.QPN.SigmaSmoothnessBHV.checkSigmaSmoothnessBHVLeaf (.bhvExpAllowed 281 46) = false := by
   decide
 
 end UALBF.Certificate.SoundnessTests

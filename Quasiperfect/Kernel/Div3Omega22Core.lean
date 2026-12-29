@@ -1,5 +1,6 @@
 import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.Div15Omega20Core
+import Quasiperfect.Kernel.RefutationTree.Core
 /-!
 # Pure-Kernel Mod-24 Reflective Quadratic Checker (`3 ∣ N`, `5 ∤ N`, `Ω(N) = 22`)
 
@@ -125,5 +126,51 @@ def checkPairFull (entry : Nat × Nat × Nat) : Bool :=
 def checkPairsList : List (Nat × Nat × Nat) → Bool
   | [] => true
   | e :: rest => cond (checkPairFull e) (checkPairsList rest) false
+
+/-- Check that `p1` appears as the first component of some entry in `specs`. -/
+def memP2SpecList (p1 : Nat) : List (Nat × Nat × List Nat) → Bool
+  | [] => false
+  | (a, _, _) :: rest => cond (Nat.beq a p1) true (memP2SpecList p1 rest)
+
+/-- Check that every candidate in `xs` has an entry in `p2Specs`. -/
+def checkP1CoverList : List Nat → Bool
+  | [] => true
+  | x :: rest => cond (memP2SpecList x p2Specs) (checkP1CoverList rest) false
+
+/-- Check that every `p1 ∈ p1Candidates` is covered by `p2Specs`. -/
+def checkP1Cover : Bool :=
+  checkP1CoverList p1Candidates
+
+/-- Leaf check type for `3 ∣ N, 5 ∤ N, ω(N) = 8, Ω(N) = 22`, instantiating
+    polymorphic `RefutationTree`. -/
+inductive Div3Omega22Check where
+  | full : Div3Omega22Check
+  | p1All : Div3Omega22Check
+  | p1Cover : Div3Omega22Check
+  | p2Specs : Div3Omega22Check
+  | p2Cover : Div3Omega22Check
+  | pairs : Div3Omega22Check
+  | p1UpperBound (hi : Nat) : Div3Omega22Check
+  | quadNoRoot (N6 S6 : Nat) : Div3Omega22Check
+  deriving Repr, BEq
+
+/-- Polymorphic `RefutationTree` instantiation for `Div3Omega22`. -/
+abbrev Div3Omega22Tree := UALBF.Kernel.RefutationTree Div3Omega22Check
+
+/-- Top-level pure-Init reflective checker for `Div3Omega22`. -/
+def checkDiv3Omega22 : Div3Omega22Check → Bool
+  | .full =>
+    checkP1All &&
+    checkP1Cover &&
+    checkP2SpecsAll p2Specs &&
+    checkP2SpecsCover p2Specs &&
+    checkPairsList allPairs
+  | .p1All => checkP1All
+  | .p1Cover => checkP1Cover
+  | .p2Specs => checkP2SpecsAll p2Specs
+  | .p2Cover => checkP2SpecsCover p2Specs
+  | .pairs => checkPairsList allPairs
+  | .p1UpperBound hi => checkP1UpperBound hi
+  | .quadNoRoot N6 S6 => checkQuadNoRoot N6 S6
 
 end UALBF.QPN.Div3Omega22

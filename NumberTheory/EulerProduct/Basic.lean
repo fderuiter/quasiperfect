@@ -252,4 +252,49 @@ lemma telescoping_euler_prod (a n : ℕ) (ha : 2 ≤ a) :
     rw [hcast]
     field_simp [h1, h2]
 
+/-- Top-elements Euler-product comparison: if `S` has at most as many elements as `T`,
+    all elements of `T` lie in `[2, M]`, and every element of `S` is `≥ 2` with all
+    elements `≤ M` contained in `T`, then `∏_{p ∈ S} p/(p-1) ≤ ∏_{q ∈ T} q/(q-1)`. -/
+lemma euler_prod_le_of_top {S T : Finset ℕ} {M : ℕ}
+    (hcard : S.card ≤ T.card) (hM2 : 2 ≤ M) (hT : ∀ q ∈ T, 2 ≤ q ∧ q ≤ M)
+    (hS : ∀ p ∈ S, 2 ≤ p ∧ (p ≤ M → p ∈ T)) :
+    ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) ≤ ∏ p ∈ T, ((p : ℚ) / ((p : ℚ) - 1)) := by
+  set I := S ∩ T; set S_out := S \ I; set T_rem := T \ I
+  have hI_S : I ⊆ S := Finset.inter_subset_left
+  have hI_T : I ⊆ T := Finset.inter_subset_right
+  have h_card : S_out.card ≤ T_rem.card := by
+    have h1 : S_out.card + I.card = S.card := Finset.card_sdiff_add_card_eq_card hI_S
+    have h2 : T_rem.card + I.card = T.card := Finset.card_sdiff_add_card_eq_card hI_T; omega
+  have hM2q : (2 : ℚ) ≤ (M : ℚ) := by exact_mod_cast hM2
+  have h_piv : (1 : ℚ) ≤ (M : ℚ) / ((M : ℚ) - 1) := by rw [le_div_iff₀ (by linarith)]; linarith
+  have h_S_out : ∏ p ∈ S_out, ((p : ℚ) / ((p : ℚ) - 1)) ≤ ((M : ℚ) / ((M : ℚ) - 1)) ^ S_out.card := by
+    calc ∏ p ∈ S_out, ((p : ℚ) / ((p : ℚ) - 1))
+        ≤ ∏ _p ∈ S_out, ((M : ℚ) / ((M : ℚ) - 1)) := by
+          apply Finset.prod_le_prod
+          · intro p hp
+            have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hS p (Finset.mem_sdiff.mp hp).1).1
+            exact div_nonneg (by linarith) (by linarith)
+          · intro p hp
+            have hpS := (Finset.mem_sdiff.mp hp).1
+            have hpT : p ∉ T := fun hT => (Finset.mem_sdiff.mp hp).2 (Finset.mem_inter.mpr ⟨hpS, hT⟩)
+            have hMp : M ≤ p := by by_contra hlt; exact hpT ((hS p hpS).2 (by omega))
+            exact euler_factor_le_of_le hM2 hMp
+      _ = ((M : ℚ) / ((M : ℚ) - 1)) ^ S_out.card := by rw [Finset.prod_const]
+  have h_T_rem : ((M : ℚ) / ((M : ℚ) - 1)) ^ T_rem.card ≤ ∏ q ∈ T_rem, ((q : ℚ) / ((q : ℚ) - 1)) := by
+    calc ((M : ℚ) / ((M : ℚ) - 1)) ^ T_rem.card
+        = ∏ _q ∈ T_rem, ((M : ℚ) / ((M : ℚ) - 1)) := by rw [Finset.prod_const]
+      _ ≤ ∏ q ∈ T_rem, ((q : ℚ) / ((q : ℚ) - 1)) := by
+          apply Finset.prod_le_prod
+          · intro _ _; linarith
+          · intro q hq
+            obtain ⟨hq2, hqM⟩ := hT q (Finset.mem_sdiff.mp hq).1
+            exact euler_factor_le_of_le hq2 hqM
+  have h_I_nn : (0 : ℚ) ≤ ∏ p ∈ I, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    apply Finset.prod_nonneg; intro p hp
+    have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hS p (hI_S hp)).1
+    exact div_nonneg (by linarith) (by linarith)
+  rw [← Finset.prod_sdiff hI_S, ← Finset.prod_sdiff hI_T]
+  exact mul_le_mul_of_nonneg_right
+    (le_trans (le_trans h_S_out (pow_le_pow_right₀ h_piv h_card)) h_T_rem) h_I_nn
+
 end NumberTheory.EulerProduct

@@ -1365,20 +1365,6 @@ private lemma valuation_bump_of_not_exact_1125_mul {N q : ℕ} (h_qpn : IsQuasip
     exactVal_of_fac_eq hN (by decide) hv5,
     exactVal_of_fac_eq hN hq_pr hvq⟩
 
-/-- Tighter abundancy upper bound when `ExactValuation 3 4 N ∧ ExactValuation 5 6 N`,
-    backed by `qpn_lower_bound_prefix_1125` (`1.472 × 10^17 ≤ N`). -/
-private lemma abundancy_le_of_exact_1125 {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h3e : ExactValuation 3 4 N) (h5e : ExactValuation 5 6 N) :
-    abundancy_index N ≤ (2 : ℚ) + 1 / (147191446766390625 : ℚ) := by
-  have h1125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_of_exactVal h3e h5e
-  have hN_ge : (147191446766390625 : ℚ) ≤ (N : ℚ) := by
-    exact_mod_cast UALBF.Certificate.QuadFormNeg2BottleneckCerts.qpn_lower_bound_prefix_1125
-      h_qpn h1125.1 h1125.2
-  have h_inv_le : (1 : ℚ) / (N : ℚ) ≤ 1 / (147191446766390625 : ℚ) :=
-    one_div_le_one_div_of_le (by norm_num) hN_ge
-  rw [qpn_abundancy_target h_qpn]
-  linarith
-
 /-! ### Branch 1: `3 ∣ N` (`N ≥ 1120715823281223115632126515625 ≈ 1.1207 × 10^30`) -/
 
 /-- Baseline six smallest-weighted prime factors other than 3 when `3 ∣ N` under the modular
@@ -6443,48 +6429,13 @@ theorem qpn_lower_bound_div_3_5_not_17_23 {N : ℕ} (h_qpn : IsQuasiperfect N)
     rw [mul_assoc, Finset.mul_prod_erase S1 (minPrimePower true) h5_S1,
       Finset.mul_prod_erase N.primeFactors (minPrimePower true) h3_mem]
   by_cases h31 : 31 ∣ N
-  · have h31_mem : 31 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h31, hN_ne⟩
-    have h_not_exact_31 :
-        ¬ (ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 31 2 N) := by
-      rintro ⟨h3e, h5e, h31e⟩
-      have h34875 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
-        (by decide : Nat.Prime 31) (by decide) h3e h5e h31e
-      exact UALBF.Certificate.QuadFormNeg2BottleneckCerts.no_qpn_exact_prefix_34875
-        h_qpn (by simpa only [show 1125 * 31 = 34875 by decide] using h34875.1)
-        (by simpa only [show 1125 * 31 = 34875 by decide] using h34875.2)
-    have _h_bump_31 :=
-      valuation_bump_of_not_exact_1125_mul h_qpn h3_mem h5_mem h31_mem h_not_exact_31
-    by_cases h41 : 41 ∣ N
+  · by_cases h41 : 41 ∣ N
     · exact subcase_1aiii_31_41 h_qpn h3 h31 h41 h3_mem h5_mem h_omega hS_prime19
     · exact subcase_1aiii_31_no41 h_qpn h3 h31 h41 h3_mem h5_mem h_omega hS_prime19
   · by_cases hv5_6 : N.factorization 5 = 6
     · by_cases h43 : p43 ∣ N
-      · have h43_mem : p43 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h43, hN_ne⟩
-        have h_not_exact_43 :
-            ¬ (ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation p43 2 N) := by
-          rintro ⟨h3e, h5e, h43e⟩
-          have _hab1125 := abundancy_le_of_exact_1125 h_qpn h3e h5e
-          have h48375 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
-            (by decide : Nat.Prime p43) (by decide) h3e h5e h43e
-          exact UALBF.Certificate.QuadFormNeg2BottleneckCerts.no_qpn_exact_prefix_48375
-            h_qpn (by simpa only [show 1125 * p43 = 48375 by decide] using h48375.1)
-            (by simpa only [show 1125 * p43 = 48375 by decide] using h48375.2)
-        have _h_bump_43 :=
-          valuation_bump_of_not_exact_1125_mul h_qpn h3_mem h5_mem h43_mem h_not_exact_43
-        by_cases h41 : 41 ∣ N
-        · by_cases h_exact_41 :
-              ExactValuation 3 4 N ∧ ExactValuation 5 6 N ∧ ExactValuation 41 2 N
-          · rcases h_exact_41 with ⟨h3e, h5e, h41e⟩
-            have h46125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.exact_prefix_1125_mul_of_exactVal
-              (by decide : Nat.Prime 41) (by decide) h3e h5e h41e
-            have _hlb46125 := UALBF.Certificate.QuadFormNeg2BottleneckCerts.qpn_lower_bound_prefix_46125
-              h_qpn (by simpa only [show 1125 * 41 = 46125 by decide] using h46125.1)
-              (by simpa only [show 1125 * 41 = 46125 by decide] using h46125.2)
-            exact subcase_1aiii_43_41 h_qpn h3 h31 h43 h41 h3_mem h5_mem hv5_6 h_tau h_omega hS_prime19
-          · have h41_mem : 41 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h41, hN_ne⟩
-            have _h_bump_41 :=
-              valuation_bump_of_not_exact_1125_mul h_qpn h3_mem h5_mem h41_mem h_exact_41
-            exact subcase_1aiii_43_41 h_qpn h3 h31 h43 h41 h3_mem h5_mem hv5_6 h_tau h_omega hS_prime19
+      · by_cases h41 : 41 ∣ N
+        · exact subcase_1aiii_43_41 h_qpn h3 h31 h43 h41 h3_mem h5_mem hv5_6 h_tau h_omega hS_prime19
         · exact subcase_1aiii_43_no41 h_qpn h3 h31 h43 h41 h3_mem h5_mem h_omega hS_prime19
       · by_cases hom8 : 8 ≤ N.primeFactors.card
         · have hprime : ∀ p ∈ S, p.Prime ∧ 19 ≤ p ∧ p ∉ ([23, 31, p43] : List ℕ) := by

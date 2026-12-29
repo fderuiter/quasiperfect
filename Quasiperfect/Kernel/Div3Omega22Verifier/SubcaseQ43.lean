@@ -5,9 +5,10 @@ import Quasiperfect.Kernel.Div15ConfigBVerifier.Sweeps
 /-!
 # Pure-Kernel Refutation of `3 ∣ N, 5 ∤ N, ω(N) = 8, q_2 = 43`
 
-Refutes the sole remaining arithmetic configuration in the `3 ∣ N, 5 ∤ N, ω(N) = 8, Ω(N) = 22`
-branch (`N = 3^4 * 7^4 * 43^4 * 17^2 * p_1^2 * p_2^2 * p_3^2 * p_4^2`) via pure Lean 4
-kernel `decide` verification of `Div3Omega22Core`.
+Parameterized soundness bridge for the sole remaining arithmetic configuration in the
+`3 ∣ N, 5 ∤ N, ω(N) = 8, Ω(N) = 22` branch
+(`N = 3^4 * 7^4 * 43^4 * 17^2 * p_1^2 * p_2^2 * p_3^2 * p_4^2`), accepting
+`checkDiv3Omega22 .full = true` evaluated in Layer 3 (`QuasiperfectCerts/Div3Omega22CertAssembly.lean`).
 
 Zero `sorry`, zero custom axioms, zero `native_decide`.
 -/
@@ -20,9 +21,56 @@ open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
 open UALBF.QPN.Div15Omega20
 open UALBF.QPN.Div15ConfigB
 
-private theorem p1_all_valid : checkP1All = true := by decide
-private theorem p2_specs_valid : checkP2SpecsAll p2Specs = true := by decide
-private theorem pairs_valid : checkPairsList allPairs = true := by decide
+private lemma memP2SpecList_sound {p1 : ℕ} :
+    ∀ xs : List (ℕ × ℕ × List ℕ), memP2SpecList p1 xs = true →
+      ∃ hi allowed, (p1, hi, allowed) ∈ xs
+  | [], h => by simp [memP2SpecList] at h
+  | (a, hi, al) :: tl, h => by
+    unfold memP2SpecList at h
+    simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite, Nat.beq_eq] at h
+    split at h
+    · rename_i heq; subst heq; exact ⟨hi, al, by simp⟩
+    · obtain ⟨hi', al', hm⟩ := memP2SpecList_sound tl h
+      exact ⟨hi', al', by simp [hm]⟩
+
+private lemma checkP1CoverList_sound :
+    ∀ xs : List ℕ, checkP1CoverList xs = true →
+      ∀ x ∈ xs, ∃ hi allowed, (x, hi, allowed) ∈ p2Specs
+  | [], _, _, hm => by simp at hm
+  | hd :: tl, h, x, hm => by
+    unfold checkP1CoverList at h; rw [NumberTheory.ReflectivePrimitives.cond_eq_ite] at h
+    split at h
+    · rename_i hhd
+      rcases List.mem_cons.mp hm with rfl | htl
+      · exact memP2SpecList_sound p2Specs hhd
+      · exact checkP1CoverList_sound tl h x htl
+    · simp at h
+
+private lemma checkP2CoverageList_sound {p1 : ℕ} :
+    ∀ ys : List ℕ, checkP2CoverageList p1 ys = true →
+      ∀ y ∈ ys, ∃ p3_hi, (p1, y, p3_hi) ∈ allPairs
+  | [], _, _, hm => by simp at hm
+  | hd :: tl, h, y, hm => by
+    unfold checkP2CoverageList at h; rw [NumberTheory.ReflectivePrimitives.cond_eq_ite] at h
+    split at h
+    · rename_i hhd
+      rcases List.mem_cons.mp hm with rfl | htl
+      · exact (memTripleList_iff allPairs).mp hhd
+      · exact checkP2CoverageList_sound tl h y htl
+    · simp at h
+
+private lemma checkP2SpecsCover_sound :
+    ∀ xs : List (ℕ × ℕ × List ℕ), checkP2SpecsCover xs = true →
+      ∀ e ∈ xs, ∀ y ∈ e.2.2, ∃ p3_hi, (e.1, y, p3_hi) ∈ allPairs
+  | [], _, _, hm => by simp at hm
+  | (p1, hi, p2s) :: tl, h, e, hm => by
+    unfold checkP2SpecsCover at h; rw [NumberTheory.ReflectivePrimitives.cond_eq_ite] at h
+    split at h
+    · rename_i hhd
+      rcases List.mem_cons.mp hm with rfl | htl
+      · exact checkP2CoverageList_sound p2s hhd
+      · exact checkP2SpecsCover_sound tl h e htl
+    · simp at h
 
 private lemma checkP1Range_sound {allowed : List ℕ} {hi : ℕ} :
     ∀ steps m0, checkP1Range allowed hi steps m0 = true →
@@ -108,8 +156,9 @@ private lemma checkPairsList_sound :
       · exact checkPairsList_sound tl h e htl
     · simp at h
 
-/-- Pure-kernel refutation of `N = 3^4 * 7^4 * 43^4 * 17^2 * p_1^2 * p_2^2 * p_3^2 * p_4^2`. -/
-theorem div3_omega8_q43_refuted {p1 p2 p3 p4 : ℕ}
+/-- Pure-kernel refutation of `N = 3^4 * 7^4 * 43^4 * 17^2 * p_1^2 * p_2^2 * p_3^2 * p_4^2`,
+    parameterized by `h_cert : checkDiv3Omega22 .full = true`. -/
+theorem div3_omega8_q43_refuted (h_cert : checkDiv3Omega22 .full = true) {p1 p2 p3 p4 : ℕ}
     (hp1_p : p1.Prime) (hp2_p : p2.Prime)
     (hmod1 : p1 % 24 = 17 ∨ p1 % 24 = 23) (hmod2 : p2 % 24 = 17 ∨ p2 % 24 = 23)
     (hmod3 : p3 % 24 = 17 ∨ p3 % 24 = 23)
@@ -118,9 +167,11 @@ theorem div3_omega8_q43_refuted {p1 p2 p3 p4 : ℕ}
     (hmain :
       S0 * (p1 * p1 + p1 + 1) * (p2 * p2 + p2 + 1) * (p3 * p3 + p3 + 1) * (p4 * p4 + p4 + 1) =
         2 * (N0 * (p1 * p1) * (p2 * p2) * (p3 * p3) * (p4 * p4)) + 1) : False := by
-  have hN0_pos : 0 < N0 := by decide
-  have hS0_ge2 : 2 ≤ S0 := by decide
-  have hp1_chk := p1_all_valid
+  unfold checkDiv3Omega22 at h_cert
+  simp only [Bool.and_eq_true] at h_cert
+  obtain ⟨⟨⟨⟨hp1_chk, hp1_cov⟩, hp2_specs⟩, hp2_cov⟩, hpairs⟩ := h_cert
+  have hN0_pos : 0 < N0 := by unfold N0; omega
+  have hS0_ge2 : 2 ≤ S0 := by unfold S0; omega
   unfold checkP1All at hp1_chk; simp only [Bool.and_eq_true] at hp1_chk
   have hp1_le : p1 ≤ 74 := checkP1UpperBound_sound h12 h23 h34 hmain hp1_chk.1
   have hstep1 := checkP1Range_sound 4 0 hp1_chk.2 (p1 / 24) (by omega) (by omega)
@@ -137,12 +188,8 @@ theorem div3_omega8_q43_refuted {p1 p2 p3 p4 : ℕ}
       (Nat.mul_pos (by omega) (by omega)) (Nat.mul_pos (by omega) (by omega)) hov1 hmain
   · simp only [hov1, ↓reduceIte] at hcand1
     have hp1_mem : p1 ∈ p1Candidates := (memNatList_iff p1Candidates).mp hcand1
-    have hspec : ∃ hi allowed, (p1, hi, allowed) ∈ p2Specs := by
-      have hsub : ∀ x ∈ p1Candidates, x ∈ p2Specs.map Prod.fst := by decide
-      rcases List.mem_map.mp (hsub p1 hp1_mem) with ⟨⟨a, hi, al⟩, hm, rfl⟩
-      exact ⟨hi, al, hm⟩
-    obtain ⟨p2_hi, allowed, hspec_mem⟩ := hspec
-    have hspec_ok := checkP2SpecsAll_sound p2Specs p2_specs_valid (p1, p2_hi, allowed) hspec_mem
+    obtain ⟨p2_hi, allowed, hspec_mem⟩ := checkP1CoverList_sound p1Candidates hp1_cov p1 hp1_mem
+    have hspec_ok := checkP2SpecsAll_sound p2Specs hp2_specs (p1, p2_hi, allowed) hspec_mem
     unfold checkP2SpecEntry at hspec_ok
     simp only [nat_mul_eq, nat_add_eq, nat_div_eq, nat_sub_eq, Bool.and_eq_true] at hspec_ok
     set N1 := N0 * (p1 * p1); set S1 := S0 * (p1 * p1 + p1 + 1)
@@ -163,11 +210,9 @@ theorem div3_omega8_q43_refuted {p1 p2 p3 p4 : ℕ}
         (by omega) (by omega) (Nat.mul_pos (by omega) (by omega)) hov2 hmain
     · simp only [hov2, ↓reduceIte] at hcand2
       have hp2_mem : p2 ∈ allowed := (memNatList_iff allowed).mp hcand2
-      have hpair_ex : ∃ p3_hi, (p1, p2, p3_hi) ∈ allPairs := by
-        have hcov : ∀ e ∈ p2Specs, ∀ y ∈ e.2.2, memTripleList e.1 y allPairs = true := by decide
-        exact (memTripleList_iff allPairs).mp (hcov (p1, p2_hi, allowed) hspec_mem p2 hp2_mem)
-      obtain ⟨p3_hi, hpair_mem⟩ := hpair_ex
-      have hfull := checkPairsList_sound allPairs pairs_valid (p1, p2, p3_hi) hpair_mem
+      obtain ⟨p3_hi, hpair_mem⟩ :=
+        checkP2SpecsCover_sound p2Specs hp2_cov (p1, p2_hi, allowed) hspec_mem p2 hp2_mem
+      have hfull := checkPairsList_sound allPairs hpairs (p1, p2, p3_hi) hpair_mem
       unfold checkPairFull at hfull
       simp only [nat_mul_eq, nat_add_eq, nat_div_eq, Bool.and_eq_true, Nat.blt_eq] at hfull
       obtain ⟨⟨hspan, hub⟩, htree⟩ := hfull

@@ -82,25 +82,60 @@ while IFS= read -r file; do
                 ;;
         esac
 
-        # Block unisolated Layer 2 certificate sweeps outside SoundnessTests/
-        if [[ "$rel_path" != Quasiperfect/Kernel/SoundnessTests/* ]]; then
-            case "$rel_path" in
-                # Tracked legacy PR #1021 exceptions on main (do not add new entries):
-                Quasiperfect/Kernel/Div15ConfigBVerifier/SubcaseNo17.lean|\
-                Quasiperfect/Kernel/Div15ConfigBVerifier/SubcaseWith17Pos01.lean|\
-                Quasiperfect/Kernel/Div15ConfigBVerifier/SubcaseWith17Pos23.lean|\
-                Quasiperfect/Kernel/Div3Omega22Verifier/SubcaseQ43.lean)
-                    ;;
-                *)
-                    SWEEP_PATTERN='(^(private[[:space:]]+)?(theorem|lemma)[[:space:]].*check[A-Za-z0-9_'\'']*.*=[[:space:]]*true[[:space:]]*:=[[:space:]]*by[[:space:]]+decide|^[[:space:]]*check[A-Za-z0-9_'\'']+.*=[[:space:]]*true[[:space:]]*:=[[:space:]]*by[[:space:]]+decide)'
-                    if grep -n -E "$SWEEP_PATTERN" "$file" > /dev/null 2>&1; then
-                        echo "[QUALITY ERROR] Unisolated Layer 2 certificate sweep detected in $file:"
-                        grep -n -E "$SWEEP_PATTERN" "$file" | sed 's/^/  /'
-                        echo "  Move heavy 'by decide' certificate sweeps to zero-Mathlib Layer 3 shards under QuasiperfectCerts/."
-                        VIOLATIONS=$((VIOLATIONS + 1))
-                    fi
-                    ;;
-            esac
+        # Block unisolated Layer 2 certificate sweeps outside SoundnessTests/ and *Tests.lean
+        if [[ "$rel_path" != Quasiperfect/Kernel/SoundnessTests/* && "$rel_path" != Quasiperfect/Kernel/*Tests.lean ]]; then
+            sweep_hits="$(python3 - "$file" <<'PYEOF'
+import re, sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+# Strip Lean block comments /- ... -/ and line comments -- ... while preserving newlines
+text = re.sub(r'/-[\s\S]*?-/', lambda m: '\n' * m.group(0).count('\n'), text)
+text = re.sub(r'--[^\n]*', '', text)
+
+# Split into top-level declaration blocks starting at column 0
+decl_starts = [m.start() for m in re.finditer(
+    r'^(?:(?:@\[[^\]]*\]\s*\n)*(?:private\s+|protected\s+)?(?:theorem|lemma|def|abbrev|inductive|structure|instance|class|axiom|opaque|end|namespace|section)\b)',
+    text, re.MULTILINE)]
+decl_starts.append(len(text))
+
+for idx in range(len(decl_starts) - 1):
+    block = text[decl_starts[idx]:decl_starts[idx + 1]]
+    m = re.match(
+        r'^(?:@\[[^\]]*\]\s*\n)*(?:private\s+|protected\s+)?(?:theorem|lemma)\s+([A-Za-z0-9_\']+)\b',
+        block)
+    if not m:
+        continue
+    name = m.group(1)
+    if (name.startswith("test_")
+            or name.startswith("coupledDemo")
+            or name.startswith("ratDemo")
+            or name in {
+                "coprime15Omega9Cert_valid",
+                "coprime21Omega9Cert_valid",
+                "div3Omega8Cert_valid",
+                "small_admissible_no17_tree",
+            }):
+        continue
+    pos = block.find(":=")
+    if pos == -1:
+        continue
+    sig = block[:pos]
+    body = block[pos + 2:].strip()
+    if not re.fullmatch(r'(?:by\s+decide|rfl)', body):
+        continue
+    # Flag boolean `= true` sweeps, `check*` calls, and `bhv*` filter summary evaluations
+    if re.search(r'=\s*true\b', sig) or re.search(r'\b(?:check|bhv)[A-Za-z0-9_\']*\b', sig):
+        line_no = text[:decl_starts[idx]].count('\n') + 1
+        print(f"{line_no}: {name}")
+PYEOF
+            )"
+            if [ -n "$sweep_hits" ]; then
+                echo "[QUALITY ERROR] Unisolated Layer 2 certificate sweep detected in $file:"
+                printf '%s\n' "$sweep_hits" | sed 's/^/  /'
+                echo "  Move heavy 'by decide' / 'rfl' certificate sweeps to zero-Mathlib Layer 3 shards under QuasiperfectCerts/."
+                VIOLATIONS=$((VIOLATIONS + 1))
+            fi
         fi
     fi
 done <<< "$LEAN_FILES"
@@ -113,16 +148,6 @@ if [ -f "$REFUTATION_SOUNDNESS" ]; then
             continue
         fi
         vbase="$(basename "$vfile")"
-        case "$vbase" in
-            # Tracked legacy exceptions on main (do not add new entries):
-            # - SigmaSmoothnessBHVVerifier.lean (PR #1030), Div15ConfigBVerifier.lean &
-            #   Div3Omega22Verifier.lean (PR #1021) predate this gate.
-            Div15ConfigBVerifier.lean|\
-            Div3Omega22Verifier.lean|\
-            SigmaSmoothnessBHVVerifier.lean)
-                continue
-                ;;
-        esac
         vstem="${vbase%.lean}"
         vprefix="${vstem%Verifier}"
         registered=0

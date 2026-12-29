@@ -3,6 +3,7 @@ import Quasiperfect.Kernel.SigmaSmoothnessBHVVerifier
 import Quasiperfect.SmoothnessBHVLjunggren331
 import Quasiperfect.SmoothnessBound
 import QuasiperfectCerts.SigmaSmoothness331CertAssembly
+import QuasiperfectCerts.SigmaSmoothnessBHVCert
 /-!
 # Certified `P^+(σ(N)) ≥ 331` Smoothness Exclusion Theorems
 

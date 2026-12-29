@@ -3,6 +3,8 @@
 import QuasiperfectCerts.ABCBridgeCert
 import QuasiperfectCerts.AnalyticalLowerBoundCert
 import QuasiperfectCerts.Bound10Cert
+import QuasiperfectCerts.Div15ConfigBCert
+import QuasiperfectCerts.Div15ConfigBCertAssembly
 import QuasiperfectCerts.Div15ConfigCCert
 import QuasiperfectCerts.Div15ConfigCCertAssembly
 import QuasiperfectCerts.Div15ConfigDECert
@@ -13,6 +15,8 @@ import QuasiperfectCerts.Div15Omega20Cert
 import QuasiperfectCerts.Div15Omega20CertAssembly
 import QuasiperfectCerts.Div15Omega22Cert
 import QuasiperfectCerts.Div15Omega22CertAssembly
+import QuasiperfectCerts.Div3Omega22Cert
+import QuasiperfectCerts.Div3Omega22CertAssembly
 import QuasiperfectCerts.Div3Omega8Cert
 import QuasiperfectCerts.Div3Omega8CertAssembly
 import QuasiperfectCerts.EllipticTailCert
@@ -37,6 +41,8 @@ import QuasiperfectCerts.FourthLargest23Cert
 import QuasiperfectCerts.FourthLargest29Cert
 import QuasiperfectCerts.LargestPrimeFactorCert
 import QuasiperfectCerts.MultiplicityBoundsCert
+import QuasiperfectCerts.QuadFormNeg2BottleneckCert
+import QuasiperfectCerts.QuadFormNeg2BottleneckCertAssembly
 import QuasiperfectCerts.SecondLargest53CertAssembly
 import QuasiperfectCerts.SecondLargest67CertAssembly
 import QuasiperfectCerts.SecondLargest71CertAssembly
@@ -44,6 +50,7 @@ import QuasiperfectCerts.SigmaSmoothness281Cert
 import QuasiperfectCerts.SigmaSmoothness281CertAssembly
 import QuasiperfectCerts.SigmaSmoothness331Cert
 import QuasiperfectCerts.SigmaSmoothness331CertAssembly
+import QuasiperfectCerts.SigmaSmoothnessBHVCert
 import QuasiperfectCerts.SmallestPrimeBoundCert
 import QuasiperfectCerts.Smoothness101CertAssembly
 import QuasiperfectCerts.Smoothness103CertAssembly

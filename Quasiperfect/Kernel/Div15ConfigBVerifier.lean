@@ -8,15 +8,15 @@ import Quasiperfect.Kernel.Div15ConfigBVerifier.SubcaseWith17Pos23
 /-!
 # Master Pure-Kernel Refutation of `15 ∣ N` Config B (`τ(N) = 14,175`)
 
-Proves `@[ualbf_core_theorem] theorem qpn_div15_config_b_refuted`:
-no quasiperfect number `N` with `15 ∣ N` and `ω(N) = 7` can have prime factorization
-`N = 3^4 * 5^6 * q^4 * p_1^2 * p_2^2 * p_3^2 * p_4^2`.
+Wired into polymorphic `RefutationTree` via `Div15ConfigBCheck` / `Div15ConfigBTree`
+(`Quasiperfect/Kernel/Div15ConfigBCore.lean`). All 73 `by decide` certificate sweeps
+are isolated in zero-Mathlib Layer 3 shards (`QuasiperfectCerts/Div15ConfigBCertShard*.lean`).
 
-Combining `v_3 = 4`, `v_5 = 6`, `v_q = 4`, `v_{p_i} = 2`, Cattaneo (`q % 8 ∈ {3, 7}`),
-and the mod-3 congruence `σ(N) ≡ 1 (mod 3)` forces `q % 24 ∈ {11, 23}`.
-Splitting on `17 ∤ N` vs `17 ∣ N` (with `v_17 ≠ 4` by Cattaneo, so `17 = p_1`)
-and on the 4 order positions of `q` among `{p_2, p_3, p_4}` reduces every case to
-pure Lean 4 kernel `decide` certificates.
+Proves `theorem qpn_div15_config_b_refuted_of_cert`:
+parameterized by `checkDiv15ConfigB .full = true` (instantiated unconditionally in
+`QuasiperfectCerts/Div15ConfigBCert.lean`), no quasiperfect number `N` with `15 ∣ N`
+and `ω(N) = 7` can have prime factorization
+`N = 3^4 * 5^6 * q^4 * p_1^2 * p_2^2 * p_3^2 * p_4^2`.
 
 Zero `sorry`, zero custom axioms, zero `native_decide`.
 -/
@@ -43,9 +43,10 @@ private lemma swap_pos3 {N S a b c d na nb nc nd : ℕ}
     S * b * c * d * a = 2 * (N * nb * nc * nd * na) + 1 := by
   rw [show S * b * c * d * a = S * a * b * c * d by ring, h]; ring
 
-/-- Master refutation of `15 ∣ N` Config B (`3^4 * 5^6 * q^4 * p_1^2 * p_2^2 * p_3^2 * p_4^2`). -/
-@[ualbf_core_theorem]
-theorem qpn_div15_config_b_refuted {N q : ℕ}
+/-- Master refutation of `15 ∣ N` Config B (`3^4 * 5^6 * q^4 * p_1^2 * p_2^2 * p_3^2 * p_4^2`),
+    parameterized by `h_cert : checkDiv15ConfigB .full = true` (instantiated unconditionally in
+    `QuasiperfectCerts/Div15ConfigBCert.lean`). -/
+theorem qpn_div15_config_b_refuted_of_cert (h_cert : checkDiv15ConfigB .full = true) {N q : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hcard : N.primeFactors.card = 7)
     (hv3 : N.factorization 3 = 4) (hv5 : N.factorization 5 = 6)
@@ -53,6 +54,9 @@ theorem qpn_div15_config_b_refuted {N q : ℕ}
     (hvq : N.factorization q = 4)
     (hv_rest : ∀ p ∈ ((N.primeFactors.erase 3).erase 5).erase q, N.factorization p = 2) :
     False := by
+  unfold checkDiv15ConfigB at h_cert
+  simp only [Bool.and_eq_true] at h_cert
+  obtain ⟨⟨⟨⟨h_no17, h_pos0⟩, h_pos1⟩, h_pos2⟩, h_pos3⟩ := h_cert
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
   have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, h_qpn.1.ne'⟩
   have h5_e3 : 5 ∈ N.primeFactors.erase 3 := Finset.mem_erase.mpr ⟨by decide, h5_mem⟩
@@ -183,20 +187,36 @@ theorem qpn_div15_config_b_refuted {N q : ℕ}
         rw [hS3_eq, hN3_eq]
         have := h_qpn.2; rw [hsig_eq, hN_eq] at this; linarith
       by_cases h0 : q < a2
-      · exact config_b_with17_pos0_refuted hq_p ha2_p hq_mod24 hq_mod5 hq_ne167 hq_tab
+      · exact config_b_with17_pos0_refuted h_pos0 hq_p ha2_p hq_mod24 hq_mod5 hq_ne167 hq_tab
           hmod2 hmod3 htab2 hq_gt6 h0 h23 h34 hbase
       by_cases h1 : q < a3
-      · exact config_b_with17_pos1_refuted ha2_p hq_p hmod2 htab2 hq_mod24 hq_mod5 hq_ne167 hq_tab
+      · exact config_b_with17_pos1_refuted h_pos1 ha2_p hq_p hmod2 htab2 hq_mod24 hq_mod5 hq_ne167 hq_tab
           hmod3 h12 (lt_of_le_of_ne (not_lt.mp h0) hq_ne2.symm) h1 h34 (swap_pos1 hbase)
       by_cases h2 : q < a4
-      · exact config_b_with17_pos2_refuted ha2_p ha3_p hmod2 hmod3 htab2 htab3 hq_mod24
+      · exact config_b_with17_pos2_refuted h_pos2 ha2_p ha3_p hmod2 hmod3 htab2 htab3 hq_mod24
           h12 h23 (lt_of_le_of_ne (not_lt.mp h1) hq_ne3'.symm) h2 (swap_pos2 hbase)
-      · exact config_b_with17_pos3_refuted ha2_p ha3_p hmod2 hmod3 hmod4 htab2 htab3
+      · exact config_b_with17_pos3_refuted h_pos3 ha2_p ha3_p hmod2 hmod3 hmod4 htab2 htab3
           h12 h23 h34 (lt_of_le_of_ne (not_lt.mp h2) hq_ne4.symm) (swap_pos3 hbase)
-    · exact config_b_no17_refuted h_qpn h3 h5 hset (by omega) ⟨hq_ne1, hq_ne2, hq_ne3', hq_ne4⟩
+    · exact config_b_no17_refuted h_no17 h_qpn h3 h5 hset (by omega) ⟨hq_ne1, hq_ne2, hq_ne3', hq_ne4⟩
         (by omega) h12 h23 h34 hv3 hv5 hvq
         (hv_rest a1 ha1_R) (hv_rest a2 ha2_R) (hv_rest a3 ha3_R) (hv_rest a4 ha4_R)
         hq_mod24 hN_eq hsig_eq
   | [] | [_] | [_, _] | [_, _, _] | _ :: _ :: _ :: _ :: _ :: _ => simp at hL_len
+
+/-! ### Polymorphic `RefutationTree` Leaf Soundness Bridges -/
+
+/-- Soundness bridge for the `.quadNoRoot` leaf of `Div15ConfigBCheck`. -/
+theorem checkDiv15ConfigB_quadNoRoot_sound {N6 S6 p5 : ℕ}
+    (hN6 : 1 ≤ N6) (hS6 : 2 ≤ S6) (hp5 : 2 ≤ p5)
+    (heq : S6 * (p5 * p5 + p5 + 1) = 2 * (N6 * (p5 * p5)) + 1)
+    (hchk : checkDiv15ConfigB (.quadNoRoot N6 S6) = true) : False :=
+  checkQuadNoRoot_sound hN6 hS6 hp5 heq hchk
+
+/-- Soundness bridge for the `.quarticNoRoot` leaf of `Div15ConfigBCheck`. -/
+theorem checkDiv15ConfigB_quarticNoRoot_sound {N6 S6 q : ℕ}
+    (hN6 : 1 ≤ N6) (hS6 : 2 ≤ S6) (hq : 2 ≤ q)
+    (heq : S6 * (q ^ 4 + q ^ 3 + q ^ 2 + q + 1) = 2 * (N6 * q ^ 4) + 1)
+    (hchk : checkDiv15ConfigB (.quarticNoRoot N6 S6) = true) : False :=
+  checkQuarticNoRoot_sound hN6 hS6 hq heq hchk
 
 end UALBF.QPN.Div15ConfigB

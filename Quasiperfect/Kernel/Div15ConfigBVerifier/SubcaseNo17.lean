@@ -111,11 +111,7 @@ private lemma no17_q_ge_81_bound_lt_two :
       ∏ p ∈ gt17Sq4Set, ((p : ℚ) / ((p : ℚ) - 1)) < 2 := by
   unfold gt17Sq4Set; norm_num
 
-/-! ### Part 2: Pure-Kernel `decide` Certifications for `q = 23` -/
-
-private theorem no17_p1_all_valid : checkNo17P1All = true := by decide
-private theorem no17_p2_specs_valid : checkNo17P2SpecsAll no17P2Specs = true := by decide
-private theorem no17_pairs_valid : checkNo17PairsList no17Pairs = true := by decide
+/-! ### Part 2: List-Checker Soundness for `q = 23` -/
 
 private lemma checkNo17P2SpecsAll_sound :
     ∀ xs : List (ℕ × ℕ × List ℕ), checkNo17P2SpecsAll xs = true →
@@ -183,7 +179,7 @@ private lemma checkN23P1UB_sound {p1 p2 p3 p4 hi : ℕ}
 
 /-! ### Part 3: Main Subcase `17 ∤ N` Refutation -/
 
-theorem config_b_no17_refuted {N q p1 p2 p3 p4 : ℕ}
+theorem config_b_no17_refuted (h_cert : checkNo17Full = true) {N q p1 p2 p3 p4 : ℕ}
     (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hset : N.primeFactors = {3, 5, q, p1, p2, p3, p4})
@@ -314,7 +310,9 @@ theorem config_b_no17_refuted {N q p1 p2 p3 p4 : ℕ}
     have hN' : N23 = 3 ^ 4 * 5 ^ 6 * 23 ^ 4 := by decide
     rw [hS, hN']
     have := h_qpn.2; rw [hsig_eq, hN_eq] at this; linarith
-  have hp1_chk := no17_p1_all_valid
+  unfold checkNo17Full at h_cert
+  simp only [Bool.and_eq_true] at h_cert
+  obtain ⟨⟨⟨⟨hp1_chk, hp1_cov⟩, hp2_specs⟩, hp2_cov⟩, hpairs⟩ := h_cert
   unfold checkNo17P1All at hp1_chk; simp only [Bool.and_eq_true] at hp1_chk
   have hp1_le : p1 ≤ 165 := checkN23P1UB_sound h12 h23 h34 hmain hp1_chk.1
   have hstep1 := checkP3Range_sound 7 0 hp1_chk.2 (p1 / 24) (by omega) (by omega)
@@ -323,8 +321,8 @@ theorem config_b_no17_refuted {N q p1 p2 p3 p4 : ℕ}
   simp only [NumberTheory.ReflectivePrimitives.cond_eq_ite, nat_mul_eq, nat_add_eq, Nat.ble_eq] at hcand1
   have hnc1 : isComposite p1 = false := by cases hc : isComposite p1 <;> [rfl; exact absurd hp1_p (not_prime_of_isComposite hc)]
   simp only [hnc1, htab1, Bool.false_eq_true, ↓reduceIte] at hcand1
-  have hN23_pos : 0 < N23 := by decide
-  have hS23_ge2 : 2 ≤ S23 := by decide
+  have hN23_pos : 0 < N23 := by unfold N23; omega
+  have hS23_ge2 : 2 ≤ S23 := by unfold S23; omega
   by_cases hov1 : 2 * (N23 * (p1 * p1)) ≤ S23 * (p1 * p1 + p1 + 1)
   · exact overflow_3_contra (Nat.mul_pos hN23_pos (Nat.mul_pos (by omega) (by omega)))
       (by omega) (by omega) (by omega)
@@ -332,11 +330,11 @@ theorem config_b_no17_refuted {N q p1 p2 p3 p4 : ℕ}
   · simp only [hov1, ↓reduceIte] at hcand1
     have hp1_mem : p1 ∈ no17P1Candidates := (memNatList_iff no17P1Candidates).mp hcand1
     have hspec : ∃ hi allowed, (p1, hi, allowed) ∈ no17P2Specs := by
-      have hsub : ∀ x ∈ no17P1Candidates, x ∈ no17P2Specs.map Prod.fst := by decide
-      rcases List.mem_map.mp (hsub p1 hp1_mem) with ⟨⟨a, hi, al⟩, hm, rfl⟩
-      exact ⟨hi, al, hm⟩
+      unfold checkSpecCovers at hp1_cov
+      obtain ⟨⟨a, hi, al⟩, hm, heq⟩ := List.any_eq_true.mp (List.all_eq_true.mp hp1_cov p1 hp1_mem)
+      rw [Nat.beq_eq] at heq; subst heq; exact ⟨hi, al, hm⟩
     obtain ⟨p2_hi, allowed, hspec_mem⟩ := hspec
-    have hspec_ok := checkNo17P2SpecsAll_sound no17P2Specs no17_p2_specs_valid (p1, p2_hi, allowed) hspec_mem
+    have hspec_ok := checkNo17P2SpecsAll_sound no17P2Specs hp2_specs (p1, p2_hi, allowed) hspec_mem
     unfold checkNo17P2SpecEntry at hspec_ok
     simp only [nat_mul_eq, nat_add_eq, nat_div_eq, nat_sub_eq, Bool.and_eq_true] at hspec_ok
     set N4 := N23 * (p1 * p1); set S4 := S23 * (p1 * p1 + p1 + 1)
@@ -355,10 +353,11 @@ theorem config_b_no17_refuted {N q p1 p2 p3 p4 : ℕ}
     · simp only [hov2, ↓reduceIte] at hcand2
       have hp2_mem : p2 ∈ allowed := (memNatList_iff allowed).mp hcand2
       have hpair_ex : ∃ p3_hi, (p1, p2, p3_hi) ∈ no17Pairs := by
-        have hcov : ∀ e ∈ no17P2Specs, ∀ y ∈ e.2.2, memTripleList e.1 y no17Pairs = true := by decide
-        exact (memTripleList_iff no17Pairs).mp (hcov (p1, p2_hi, allowed) hspec_mem p2 hp2_mem)
+        unfold checkSpecsCoverTriples at hp2_cov
+        exact (memTripleList_iff no17Pairs).mp
+          (List.all_eq_true.mp (List.all_eq_true.mp hp2_cov (p1, p2_hi, allowed) hspec_mem) p2 hp2_mem)
       obtain ⟨p3_hi, hpair_mem⟩ := hpair_ex
-      have hfull := checkNo17PairsList_sound no17Pairs no17_pairs_valid (p1, p2, p3_hi) hpair_mem
+      have hfull := checkNo17PairsList_sound no17Pairs hpairs (p1, p2, p3_hi) hpair_mem
       unfold checkNo17PairFull at hfull
       simp only [nat_mul_eq, nat_add_eq, nat_div_eq, Bool.and_eq_true, Nat.blt_eq] at hfull
       obtain ⟨⟨hspan, hub⟩, htree⟩ := hfull
