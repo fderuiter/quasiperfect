@@ -10,21 +10,22 @@ export const conjecturalResultsGroup: NarrativeGroup = {
   entries: [
     {
       id: 'abc-radical-and-powerful-finiteness',
-      title: 'Conditional ABC Radical Bounds & Powerful-QPN Finiteness',
+      title: 'Conditional ABC Radical Bounds, Cattaneo Primorial Frontiers & Explicit K-Thresholds',
       whatItSays:
-        'Assuming the {{bound:conjecture_name}} with parameters (epsilon, K), any quasiperfect number N satisfies a radical lower bound on sigma(N), any (alpha, beta)-powerful quasiperfect number with (1 + epsilon)(alpha + 2*beta) < 2 satisfies an effective upper bound and finiteness, and there are only finitely many 4-full quasiperfect numbers with squarefull sigma(N).',
+        'Assuming the {{bound:conjecture_name}} with parameters (epsilon, K), any quasiperfect number N satisfies a radical lower bound on sigma(N), any (alpha, beta)-powerful quasiperfect number with (1 + epsilon)(alpha + 2*beta) < 2 satisfies an effective ceiling and finiteness, and there are only finitely many 4-full quasiperfect numbers with squarefull sigma(N). Composing the Cattaneo mod-8 primorial bound with proven analytical lower bounds gives P^+(2N+1) >= 83 unconditionally (epsilon = 1/10, K = 1), P^+(2N+1) >= 113 for gcd(N, 3) = 1 (epsilon = 1/100, K = 1), and P^+(2N+1) >= 313 for gcd(N, 15) = 1 (epsilon = 1/100, K = 1), and rules out 4-full QPNs with squarefull sigma(N) for 0 < K <= 261821 (epsilon = 1/10) and 0 < K <= 926 (epsilon = 1/5), as well as (1, 1/3)-powerful QPNs for 0 < K <= 340 (epsilon = 1/10).',
       proofIntuition:
-        'Applying the ABC triple (2m^2, 1, 2m^2 + 1) to N = m^2 and sigma(N) = 2m^2 + 1 bounds 2m^2 + 1 by K * rad(2 * m * sigma(N))^(1 + epsilon). Clearing rational denominators and extracting exact integer roots via natRootFloor produces an effective conditional ceiling.',
+        'Applying the ABC triple (2m^2, 1, 2m^2 + 1) to N = m^2 and sigma(N) = 2m^2 + 1 bounds 2m^2 + 1 by K * rad(2 * m * sigma(N))^(1 + epsilon). Replacing the loose Chebyshev 4^P bound with the exact Cattaneo mod-8 primorial (primes q = 1, 3 mod 8) tightens rad(2N+1) by over 3x in log-scale, and pairing the parameterized composition lemmas with live proven analytical floors discharges each frontier and K-threshold via cleared-integer kernel arithmetic.',
       whyItMatters:
-        'Demonstrates how a standard open conjecture in Diophantine geometry interacts with the quasiperfect equation while keeping the unproven hypothesis explicitly parameterized in the theorem signature.',
-      mathTex: String.raw`\text{ABC}(\varepsilon, K) \implies \text{only finitely many } (\alpha, \beta)\text{-powerful QPNs with } (1+\varepsilon)(\alpha + 2\beta) < 2`,
-      mathLabel: 'Conditional finiteness of alpha-beta-powerful quasiperfect numbers under ABC',
+        'Connects the conditional ABC library directly to proven analytical floors, turning qualitative finiteness into concrete kernel-verified smoothness frontiers and explicit K-thresholds while keeping the unproven hypothesis explicitly parameterized in every theorem signature.',
+      mathTex: String.raw`\text{ABC}(\varepsilon, K) \implies (\alpha, \beta)\text{-powerful ceilings and } K\text{-thresholds}, \quad P^+(2N+1) \ge 313 \;\; (\gcd(N, 15) = 1)`,
+      mathLabel: 'Conditional ABC powerful ceilings, K-thresholds, and Cattaneo primorial smoothness frontiers',
       theorems: [
         'UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound',
-        'UALBF.QPN.ABCBridge.qpn_abc_powerful_bound',
-        'UALBF.QPN.ABCBridge.qpn_abc_powerful_effective_ceiling',
         'UALBF.QPN.ABCBridge.qpn_abc_powerful_finiteness',
         'UALBF.QPN.ABCBridge.qpn_abc_four_full_squarefull_sigma_finiteness',
+        'UALBF.QPN.ABCBridge.qpn_abc_largestPrimeFactor_sigma_gt_of_lower_bound',
+        'UALBF.QPN.ABCBridge.qpn_abc_coprime_15_largestPrimeFactor_sigma_ge_313',
+        'UALBF.QPN.ABCBridge.qpn_abc_four_full_squarefull_sigma_not_exists_eps_1_10',
       ],
       boundRefs: [{ key: 'conjecture_name', label: 'Explicit hypothesis family' }],
       kind: 'conjectural',

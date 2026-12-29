@@ -1,6 +1,9 @@
 -- Root aggregator module for `Quasiperfect`
 
 import Quasiperfect.ABCBridge
+import Quasiperfect.ABCBridge.CattaneoPrimorial
+import Quasiperfect.ABCBridge.Composition
+import Quasiperfect.ABCBridge.Core
 import Quasiperfect.AbundancyBound
 import Quasiperfect.AnalyticalLowerBound
 import Quasiperfect.BHVBridge
