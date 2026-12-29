@@ -149,15 +149,31 @@ theorem radical_pow_le_of_factorization_ge {n k : ℕ} (hn : 0 < n)
   have hp_ge : 1 ≤ p := (Nat.prime_of_mem_primeFactors hp).one_le
   exact Nat.pow_le_pow_right hp_ge (hval p hp)
 
+/-- A positive natural number is `k`-full if every prime divisor occurs with exponent
+    at least `k`. -/
+def IsKFull (k n : ℕ) : Prop :=
+  0 < n ∧ ∀ q ∈ n.primeFactors, k ≤ n.factorization q
+
 /-- A positive natural number is squarefull (2-full / powerful) if every prime divisor
     occurs with exponent at least 2. -/
 def IsSquarefull (n : ℕ) : Prop :=
   0 < n ∧ ∀ q ∈ n.primeFactors, 2 ≤ n.factorization q
 
+/-- Compatibility equivalence: `IsSquarefull n` coincides with `IsKFull 2 n`. -/
+@[ualbf_core_theorem]
+theorem isSquarefull_iff_isKFull_two (n : ℕ) : IsSquarefull n ↔ IsKFull 2 n :=
+  Iff.rfl
+
+/-- Every `k`-full number `n` satisfies `(radical n) ^ k ≤ n`. -/
+@[ualbf_core_theorem]
+theorem radical_pow_le_of_isKFull {k n : ℕ} (h : IsKFull k n) :
+    radical n ^ k ≤ n :=
+  radical_pow_le_of_factorization_ge h.1 h.2
+
 /-- Every squarefull number `n` satisfies `(radical n) ^ 2 ≤ n`. -/
 lemma radical_sq_le_of_isSquarefull {n : ℕ} (h : IsSquarefull n) :
     radical n ^ 2 ≤ n :=
-  radical_pow_le_of_factorization_ge h.1 h.2
+  radical_pow_le_of_isKFull ((isSquarefull_iff_isKFull_two n).mp h)
 
 
 end NumberTheory.ABCConjecture

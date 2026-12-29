@@ -50,7 +50,7 @@ export const RESULT_GROUP_REGISTRY: readonly ResultGroupRegistration[] = [
  */
 export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>> = {
   'Quasiperfect/ABCBridge.lean':
-    'Thin root aggregator re-exporting Quasiperfect/ABCBridge/{Core,CattaneoPrimorial,Composition}.lean.',
+    'Thin root aggregator re-exporting Quasiperfect/ABCBridge/{Core,CattaneoPrimorial,Composition,KFullAndCore}.lean.',
   'Quasiperfect/Basic.lean': 'Core IsQuasiperfect and sigma definitions (no standalone headline theorems).',
   'Quasiperfect/Constants.lean': 'Manifest parameter constants exported to manifest.json (no standalone theorems).',
   'Quasiperfect/Fixed64.lean': 'Internal 64-bit fixed-point arithmetic helper used by reflective verifiers.',

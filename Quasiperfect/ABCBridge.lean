@@ -1,3 +1,4 @@
 import Quasiperfect.ABCBridge.Core
 import Quasiperfect.ABCBridge.CattaneoPrimorial
 import Quasiperfect.ABCBridge.Composition
+import Quasiperfect.ABCBridge.KFullAndCore

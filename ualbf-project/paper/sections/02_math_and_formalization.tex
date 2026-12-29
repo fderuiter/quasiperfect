@@ -85,7 +85,8 @@ reflecting the logical dependency structure of the proofs:
     (\texttt{Pure/\allowbreak{}ABCConjecture.\allowbreak{}lean}, aggregating
     \texttt{Pure/\allowbreak{}ABCConjecture/\allowbreak{}Radical.\allowbreak{}lean},
     \texttt{Pure/\allowbreak{}ABCConjecture/\allowbreak{}Root\allowbreak{}Floor.\allowbreak{}lean},
-    and \texttt{Pure/\allowbreak{}ABCConjecture/\allowbreak{}Prime\allowbreak{}Power\allowbreak{}Sigma.\allowbreak{}lean},
+    \texttt{Pure/\allowbreak{}ABCConjecture/\allowbreak{}Prime\allowbreak{}Power\allowbreak{}Sigma.\allowbreak{}lean},
+    and \texttt{Pure/\allowbreak{}ABCConjecture/\allowbreak{}Local\allowbreak{}Box\allowbreak{}Classification.\allowbreak{}lean},
     parameterized by \texttt{ABCConjectureStatement})---that are independent
     of the QPN problem and suitable for contribution to Mathlib.
 
@@ -100,14 +101,17 @@ reflecting the logical dependency structure of the proofs:
     \texttt{QPN/\allowbreak{}Upper\allowbreak{}Bound\allowbreak{}By\allowbreak{}Omega.\allowbreak{}lean}), explicitly conditional
     ABC-to-QPN bridge theorems (\texttt{QPN/\allowbreak{}ABC\allowbreak{}Bridge.\allowbreak{}lean}, aggregating
     \texttt{Quasiperfect/\allowbreak{}ABCBridge/\allowbreak{}Core.\allowbreak{}lean},
-    \texttt{Quasiperfect/\allowbreak{}ABCBridge/\allowbreak{}Cattaneo\allowbreak{}Primorial.\allowbreak{}lean}, and
-    \texttt{Quasiperfect/\allowbreak{}ABCBridge/\allowbreak{}Composition.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}ABCBridge/\allowbreak{}Cattaneo\allowbreak{}Primorial.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}ABCBridge/\allowbreak{}Composition.\allowbreak{}lean}, and
+    \texttt{Quasiperfect/\allowbreak{}ABCBridge/\allowbreak{}KFull\allowbreak{}And\allowbreak{}Core.\allowbreak{}lean},
     proving the unconditional Cattaneo mod-8 primorial radical bounds
     \texttt{qpn\_\allowbreak{}radical\_\allowbreak{}sigma\_\allowbreak{}le\_\allowbreak{}cattaneo\allowbreak{}Primorial}
     and \texttt{qpn\_\allowbreak{}radical\_\allowbreak{}sigma\_\allowbreak{}le\_\allowbreak{}cattaneo\allowbreak{}Primorial\allowbreak{}Excluding},
-    together with conditional smoothness and non-existence compositions parameterized
+    together with sharp $\varepsilon < 1/4$ local prime-power boxes, general $k$-full $\sigma(N)$
+    finiteness, 4-full squarefree-core bounds, and conditional smoothness and non-existence compositions parameterized
     by \texttt{ABC\allowbreak{}Conjecture\allowbreak{}Statement}---including
-    $P^+(2N+1) \ge 313$ for $\gcd(N,15)=1$ at $\varepsilon = 1/100,\, K = 1$---and never treated as unconditional
+    $P^+(2N+1) \ge 313$ for $\gcd(N,15)=1$ at $\varepsilon = 1/100,\, K = 1$ and
+    3-full $\sigma(N)$ non-existence for $K \le 5{,}944{,}787{,}848$ at $\varepsilon = 1/10$---and never treated as unconditional
     proofs), exact prime-power valuations and $d \le 31$ periodic valuation screens
     (\texttt{QPN/\allowbreak{}Valuation.\allowbreak{}lean},
     \texttt{Quasiperfect/\allowbreak{}Periodic\allowbreak{}Valuation.\allowbreak{}lean}, and
@@ -204,8 +208,11 @@ reflecting the logical dependency structure of the proofs:
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}ABC\allowbreak{}Bridge\allowbreak{}Cert.\allowbreak{}lean}
     (explicitly conditional under \texttt{ABC\allowbreak{}Conjecture\allowbreak{}Statement}, proving
     $P^+(2N+1) \ge 83$ unconditionally at $\varepsilon = 1/10,\, K = 1$,
-    $P^+(2N+1) \ge 113$ for $\gcd(N,3)=1$ at $\varepsilon = 1/100,\, K = 1$, and
-    explicit $K$-threshold non-existence for 4-full squarefull-$\sigma(N)$ and $(1,1/3)$-powerful QPNs), and
+    $P^+(2N+1) \ge 113$ for $\gcd(N,3)=1$ at $\varepsilon = 1/100,\, K = 1$,
+    explicit $K$-threshold non-existence for 4-full squarefull-$\sigma(N)$, $(1,1/3)$-powerful,
+    3-full $\sigma(N)$ ($K \le 340$ unconditional, $K \le 2{,}760$ coprime-3), and
+    4-full $\sigma(N)$ ($K \le 316{,}802$) QPNs, and squarefree-core growth $s \ge 7{,}094{,}461{,}917$
+    for 4-full $N$ at $\varepsilon = 1/10,\, K = 1$), and
     \texttt{Quasiperfect\allowbreak{}Certs/\allowbreak{}Farkas\allowbreak{}Frontier\allowbreak{}Cert.\allowbreak{}lean}---together with the compositional
     sharded proof-tree certificate checker
     (\texttt{Certificate/\allowbreak{}Soundness.\allowbreak{}lean}), the pure-Init

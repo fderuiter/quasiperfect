@@ -43,10 +43,10 @@ theorem coprime_prime_sub_one_mul_sigma_prime_pow {p : ℕ} (hp : p.Prime) (e : 
   rw [Nat.coprime_self_add_right]
   exact Nat.coprime_one_right _
 
-/-- For `0 < ε < 1 / 6`, the cleared numerator and denominator of `1 + ε` satisfy
-    `6 * num < 7 * den`. -/
-lemma six_mul_num_lt_seven_mul_den {ε : ℚ} (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) :
-    6 * (1 + ε).num.natAbs < 7 * (1 + ε).den := by
+/-- For `0 < ε < 1 / 4`, the cleared numerator and denominator of `1 + ε` satisfy
+    `4 * num < 5 * den`. -/
+lemma four_mul_num_lt_five_mul_den {ε : ℚ} (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) :
+    4 * (1 + ε).num.natAbs < 5 * (1 + ε).den := by
   have hq_pos : 0 < 1 + ε := by linarith
   have hden_pos : (0 : ℚ) < ((1 + ε).den : ℚ) := by exact_mod_cast (1 + ε).pos
   have hnum_pos : (0 : ℤ) < (1 + ε).num := Rat.num_pos.mpr hq_pos
@@ -61,18 +61,18 @@ lemma six_mul_num_lt_seven_mul_den {ε : ℚ} (hε_pos : 0 < ε) (hε_lt : ε < 
       _ = ((1 + ε).num : ℚ) / ((1 + ε).den : ℚ) * ((1 + ε).den : ℚ) :=
           (div_mul_cancel₀ _ hne).symm
       _ = (1 + ε) * ((1 + ε).den : ℚ) := by rw [Rat.num_div_den]
-  have h_lt_q : (6 * (1 + ε).num.natAbs : ℚ) < (7 * (1 + ε).den : ℚ) := by
+  have h_lt_q : (4 * (1 + ε).num.natAbs : ℚ) < (5 * (1 + ε).den : ℚ) := by
     rw [h_eq]
     nlinarith
   exact_mod_cast h_lt_q
 
 /-- Pure Layer 1 conditional radical lower bound for `sigma (p ^ (2 * e))` from the local
     ABC triple `((p - 1) * sigma (p ^ (2 * e)), 1, p ^ (2 * e + 1))` for any odd prime `p`
-    and `e ≥ 2`, under `ABCConjectureStatement ε K` with `0 < ε < 1 / 6` and `0 < K`. -/
+    and `e ≥ 2`, under `ABCConjectureStatement ε K` with `0 < ε < 1 / 4` and `0 < K`. -/
 @[ualbf_conjectural_theorem]
 theorem abc_prime_pow_sigma_radical_lower_bound
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
-    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K)
+    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) (hK_pos : 0 < K)
     {p e : ℕ} (hp : p.Prime) (_hp_odd : Odd p) (he : 2 ≤ e) :
     let num := (1 + ε).num.natAbs
     let den := (1 + ε).den
@@ -81,7 +81,7 @@ theorem abc_prime_pow_sigma_radical_lower_bound
   dsimp only
   set num := (1 + ε).num.natAbs
   set den := (1 + ε).den
-  have h67 : 6 * num < 7 * den := six_mul_num_lt_seven_mul_den hε_pos hε_lt
+  have h45 : 4 * num < 5 * den := four_mul_num_lt_five_mul_den hε_pos hε_lt
   have hnum_le : num ≤ (2 * e + 1) * den := by nlinarith
   have hp_ge_2 : 2 ≤ p := hp.two_le
   have hsig_pos : 0 < sigma (p ^ (2 * e)) := by
@@ -149,25 +149,27 @@ theorem abc_prime_pow_sigma_radical_lower_bound
     exact pow_pos this num
   exact le_of_mul_le_mul_right h_step hp_pos
 
-/-- Pure Layer 1 conditional finiteness of pairs `(p, e)` with odd prime `p`, `e ≥ 2`,
-    and squarefull `sigma (p ^ (2 * e))` under `ABCConjectureStatement ε K` with `0 < ε < 1 / 6`. -/
+/-- Pure Layer 1 effective local search box for squarefull `sigma (p ^ (2 * e))`:
+    for any odd prime `p`, `e ≥ 2`, and `IsSquarefull (sigma (p ^ (2 * e)))` under
+    `ABCConjectureStatement ε K` with `0 < ε < 1 / 4` and `0 < K`, extracts the sharp
+    root bound `p ≤ natRootFloor (10 * den - 8 * num) (K ^ (2 * den))` and the exact
+    exponential bound `(3 : ℚ) ^ E_loc ≤ K ^ (2 * den)` where
+    `E_loc = 2 * (2 * e + 1) * den - (2 * e + 4) * num`. -/
 @[ualbf_conjectural_theorem]
-theorem abc_prime_pow_sigma_squarefull_finiteness
+theorem abc_prime_pow_sigma_squarefull_effective_box
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
-    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K) :
-    Set.Finite {pe : ℕ × ℕ |
-      pe.1.Prime ∧ Odd pe.1 ∧ 2 ≤ pe.2 ∧ IsSquarefull (sigma (pe.1 ^ (2 * pe.2)))} := by
+    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) (hK_pos : 0 < K)
+    {p e : ℕ} (hp : p.Prime) (hp_odd : Odd p) (he : 2 ≤ e)
+    (hsqf : IsSquarefull (sigma (p ^ (2 * e)))) :
+    let num := (1 + ε).num.natAbs
+    let den := (1 + ε).den
+    let E_loc := 2 * (2 * e + 1) * den - (2 * e + 4) * num
+    p ≤ natRootFloor (10 * den - 8 * num) (K ^ (2 * den)) ∧
+      (3 : ℚ) ^ E_loc ≤ K ^ (2 * den) := by
+  dsimp only
   set num := (1 + ε).num.natAbs
   set den := (1 + ε).den
-  have h67 : 6 * num < 7 * den := six_mul_num_lt_seven_mul_den hε_pos hε_lt
-  have hden_pos : 0 < den := (1 + ε).pos
-  set P_max : ℕ := Nat.ceil (K ^ (2 * den))
-  set E_max : ℕ := Nat.ceil (K ^ (6 * den))
-  have hfin : (Set.Iic P_max ×ˢ Set.Iic E_max).Finite :=
-    (Set.finite_Iic P_max).prod (Set.finite_Iic E_max)
-  apply hfin.subset
-  intro ⟨p, e⟩ ⟨hp, hp_odd, he, hsqf⟩
-  dsimp only at hp hp_odd he hsqf
+  have h45 : 4 * num < 5 * den := four_mul_num_lt_five_mul_den hε_pos hε_lt
   have h_rad := abc_prime_pow_sigma_radical_lower_bound h_abc hε_pos hε_lt hK_pos hp hp_odd he
   dsimp only at h_rad
   have h_rad_sq : (radical (sigma (p ^ (2 * e))) : ℚ) ^ 2 ≤ (sigma (p ^ (2 * e)) : ℚ) := by
@@ -219,12 +221,6 @@ theorem abc_prime_pow_sigma_squarefull_finiteness
           ring
   set E_loc := 2 * (2 * e + 1) * den - (2 * e + 4) * num
   have h_lt_exp : (2 * e + 4) * num < 2 * (2 * e + 1) * den := by nlinarith
-  have hE_ge_one : 1 ≤ E_loc := Nat.sub_pos_of_lt h_lt_exp
-  have hE_ge_e : e ≤ 3 * E_loc := by
-    have h_lin : 2 * e * den + 6 * ((2 * e + 4) * num) ≤ 6 * (2 * (2 * e + 1) * den) := by
-      nlinarith
-    have h_e_le : 2 * e ≤ 2 * e * den := Nat.le_mul_of_pos_right (2 * e) hden_pos
-    omega
   have h_p_pow : (p : ℚ) ^ E_loc ≤ K ^ (2 * den) := by
     have h_num_le : num ≤ (2 * e + 1) * den := by nlinarith
     have h_lhs_exp :
@@ -242,24 +238,55 @@ theorem abc_prime_pow_sigma_squarefull_finiteness
       have : (0 : ℚ) < (p : ℚ) := by exact_mod_cast hp.pos
       exact pow_pos this _
     exact le_of_mul_le_mul_right h_comb hp_pos
-  have hp_ge_2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp.two_le
+  have hp_ge_3_nat : 3 ≤ p := by
+    have hp2 := hp.two_le
+    have hmod := Nat.odd_iff.mp hp_odd
+    omega
+  have hp_ge_3 : (3 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_ge_3_nat
   have hp_ge_1 : (1 : ℚ) ≤ (p : ℚ) := by linarith
+  have hE0_pos : 0 < 10 * den - 8 * num := by omega
+  have hE0_le : 10 * den - 8 * num ≤ E_loc := by
+    have h_step : 10 * den + (2 * e + 4) * num ≤ 2 * (2 * e + 1) * den + 8 * num := by nlinarith
+    omega
   constructor
-  · have hp_le_K : (p : ℚ) ≤ K ^ (2 * den) := by
-      calc (p : ℚ) = (p : ℚ) ^ 1 := (pow_one _).symm
-        _ ≤ (p : ℚ) ^ E_loc := pow_le_pow_right₀ hp_ge_1 hE_ge_one
-        _ ≤ K ^ (2 * den) := h_p_pow
-    exact_mod_cast le_trans hp_le_K (Nat.le_ceil (K ^ (2 * den)))
-  · have he_le_pow2 : (e : ℚ) ≤ (2 : ℚ) ^ e := by
-      exact_mod_cast le_of_lt (Nat.lt_two_pow_self (n := e))
-    have hpow2_le : (2 : ℚ) ^ e ≤ K ^ (6 * den) := by
-      calc (2 : ℚ) ^ e
-          ≤ (p : ℚ) ^ e := pow_le_pow_left₀ (by positivity) hp_ge_2 e
-        _ ≤ (p : ℚ) ^ (3 * E_loc) := pow_le_pow_right₀ hp_ge_1 hE_ge_e
-        _ = ((p : ℚ) ^ E_loc) ^ 3 := by rw [← pow_mul, mul_comm]
-        _ ≤ (K ^ (2 * den)) ^ 3 := pow_le_pow_left₀ (by positivity) h_p_pow 3
-        _ = K ^ (6 * den) := by rw [← pow_mul]; congr 1; ring
-    exact_mod_cast le_trans (le_trans he_le_pow2 hpow2_le) (Nat.le_ceil (K ^ (6 * den)))
+  · have hp_pow_base : (p : ℚ) ^ (10 * den - 8 * num) ≤ K ^ (2 * den) :=
+      le_trans (pow_le_pow_right₀ hp_ge_1 hE0_le) h_p_pow
+    exact le_natRootFloor_of_pow_le hE0_pos hp_pow_base
+  · exact le_trans (pow_le_pow_left₀ (by positivity) hp_ge_3 E_loc) h_p_pow
+
+/-- Pure Layer 1 conditional finiteness of pairs `(p, e)` with odd prime `p`, `e ≥ 2`,
+    and squarefull `sigma (p ^ (2 * e))` under `ABCConjectureStatement ε K` with `0 < ε < 1 / 4`. -/
+@[ualbf_conjectural_theorem]
+theorem abc_prime_pow_sigma_squarefull_finiteness
+    {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
+    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) (hK_pos : 0 < K) :
+    Set.Finite {pe : ℕ × ℕ |
+      pe.1.Prime ∧ Odd pe.1 ∧ 2 ≤ pe.2 ∧ IsSquarefull (sigma (pe.1 ^ (2 * pe.2)))} := by
+  set num := (1 + ε).num.natAbs
+  set den := (1 + ε).den
+  have h45 : 4 * num < 5 * den := four_mul_num_lt_five_mul_den hε_pos hε_lt
+  set P_max : ℕ := natRootFloor (10 * den - 8 * num) (K ^ (2 * den))
+  set E_max : ℕ := Nat.ceil (K ^ (2 * den))
+  have hfin : (Set.Iic P_max ×ˢ Set.Iic E_max).Finite :=
+    (Set.finite_Iic P_max).prod (Set.finite_Iic E_max)
+  apply hfin.subset
+  intro ⟨p, e⟩ ⟨hp, hp_odd, he, hsqf⟩
+  dsimp only at hp hp_odd he hsqf
+  obtain ⟨hp_le, h3_le⟩ :=
+    abc_prime_pow_sigma_squarefull_effective_box h_abc hε_pos hε_lt hK_pos hp hp_odd he hsqf
+  refine ⟨hp_le, ?_⟩
+  set E_loc := 2 * (2 * e + 1) * den - (2 * e + 4) * num
+  have he_le_Eloc : e ≤ E_loc := by
+    have hden_pos : 1 ≤ den := (1 + ε).pos
+    have h_lin : e + (2 * e + 4) * num ≤ 2 * (2 * e + 1) * den := by nlinarith
+    omega
+  have he_le_pow3 : (e : ℚ) ≤ (3 : ℚ) ^ e := by
+    have h2 : e < 2 ^ e := Nat.lt_two_pow_self (n := e)
+    have h23 : 2 ^ e ≤ 3 ^ e := Nat.pow_le_pow_left (by decide) e
+    exact_mod_cast le_trans (le_of_lt h2) h23
+  have hpow3_le : (3 : ℚ) ^ e ≤ K ^ (2 * den) :=
+    le_trans (pow_le_pow_right₀ (by norm_num : (1 : ℚ) ≤ 3) he_le_Eloc) h3_le
+  exact_mod_cast le_trans (le_trans he_le_pow3 hpow3_le) (Nat.le_ceil (K ^ (2 * den)))
 
 /-! ### Filtered & Chebyshev Primorial Upper Bounds on `radical n` -/
 

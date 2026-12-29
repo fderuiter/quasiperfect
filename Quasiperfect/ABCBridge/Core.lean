@@ -25,9 +25,9 @@ Connects `IsQuasiperfect N` to `NumberTheory.ABCConjecture`:
     `qpn_abc_powerful_finiteness`, `qpn_abc_four_full_squarefull_sigma_finiteness` (`0 < ε < 1/3`),
     and `qpn_abc_sigma_largest_prime_factor_log_lower_bound`.
   - Local prime-power triples `((p - 1) * σ(p^(2e)), 1, p^(2e+1))`:
-    `qpn_abc_local_sigma_radical_lower_bound`, `qpn_abc_local_squarefull_finiteness`
-    (`0 < ε < 1/6`), and valuation bridges via `val_3_ge_4`, `val_5_ge_6`,
-    `qpn_exp_mod8_3`, and `val_ge_6_of_mod8_5`.
+    `qpn_abc_local_sigma_radical_lower_bound`, `qpn_abc_local_squarefull_effective_box`,
+    `qpn_abc_local_squarefull_finiteness` (`0 < ε < 1/4`), and valuation bridges via
+    `val_3_ge_4`, `val_5_ge_6`, `qpn_exp_mod8_3`, and `val_ge_6_of_mod8_5`.
 -/
 
 namespace UALBF.QPN.ABCBridge
@@ -283,13 +283,13 @@ theorem qpn_abc_four_full_squarefull_sigma_finiteness
 
 /-- Local prime-power ABC radical lower bound for any prime factor `p ∈ N.primeFactors`
     of a quasiperfect number `N` with `4 ≤ v_p(N)` under `ABCConjectureStatement ε K`
-    (`0 < ε < 1/6`, `0 < K`). -/
+    (`0 < ε < 1/4`, `0 < K`). -/
 @[ualbf_conjectural_theorem]
 theorem qpn_abc_local_sigma_radical_lower_bound
     {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors)
     (hval : 4 ≤ N.factorization p)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
-    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K) :
+    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) (hK_pos : 0 < K) :
     let num := (1 + ε).num.natAbs
     let den := (1 + ε).den
     (p : ℚ) ^ ((N.factorization p + 1) * den - num) ≤
@@ -303,12 +303,12 @@ theorem qpn_abc_local_sigma_radical_lower_bound
   exact abc_prime_pow_sigma_radical_lower_bound h_abc hε_pos hε_lt hK_pos hp_prime hp_odd he_ge_2
 
 /-- Valuation bridge via `val_3_ge_4`: local prime-power ABC radical lower bound on
-    `σ(3 ^ v_3(N))` whenever `3 ∈ N.primeFactors`. -/
+    `σ(3 ^ v_3(N))` whenever `3 ∈ N.primeFactors` (`0 < ε < 1/4`). -/
 @[ualbf_conjectural_theorem]
 theorem qpn_abc_local_sigma_radical_lower_bound_div_3
     {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∈ N.primeFactors)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
-    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K) :
+    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) (hK_pos : 0 < K) :
     let num := (1 + ε).num.natAbs
     let den := (1 + ε).den
     (3 : ℚ) ^ ((N.factorization 3 + 1) * den - num) ≤
@@ -317,12 +317,12 @@ theorem qpn_abc_local_sigma_radical_lower_bound_div_3
   qpn_abc_local_sigma_radical_lower_bound h_qpn h3 (val_3_ge_4 h_qpn h3) h_abc hε_pos hε_lt hK_pos
 
 /-- Valuation bridge via `val_5_ge_6`: local prime-power ABC radical lower bound on
-    `σ(5 ^ v_5(N))` whenever `5 ∈ N.primeFactors`. -/
+    `σ(5 ^ v_5(N))` whenever `5 ∈ N.primeFactors` (`0 < ε < 1/4`). -/
 @[ualbf_conjectural_theorem]
 theorem qpn_abc_local_sigma_radical_lower_bound_div_5
     {N : ℕ} (h_qpn : IsQuasiperfect N) (h5 : 5 ∈ N.primeFactors)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
-    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K) :
+    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) (hK_pos : 0 < K) :
     let num := (1 + ε).num.natAbs
     let den := (1 + ε).den
     (5 : ℚ) ^ ((N.factorization 5 + 1) * den - num) ≤
@@ -332,12 +332,12 @@ theorem qpn_abc_local_sigma_radical_lower_bound_div_5
   exact qpn_abc_local_sigma_radical_lower_bound h_qpn h5 hval h_abc hε_pos hε_lt hK_pos
 
 /-- Valuation bridge via `qpn_exp_mod8_3`: local prime-power ABC radical lower bound on
-    `σ(p ^ v_p(N))` whenever `p ∈ N.primeFactors` and `p ≡ 3 (mod 8)`. -/
+    `σ(p ^ v_p(N))` whenever `p ∈ N.primeFactors` and `p ≡ 3 (mod 8)` (`0 < ε < 1/4`). -/
 @[ualbf_conjectural_theorem]
 theorem qpn_abc_local_sigma_radical_lower_bound_mod8_3
     {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors) (hmod : p % 8 = 3)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
-    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K) :
+    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) (hK_pos : 0 < K) :
     let num := (1 + ε).num.natAbs
     let den := (1 + ε).den
     (p : ℚ) ^ ((N.factorization p + 1) * den - num) ≤
@@ -349,12 +349,12 @@ theorem qpn_abc_local_sigma_radical_lower_bound_mod8_3
   exact qpn_abc_local_sigma_radical_lower_bound h_qpn hp hval h_abc hε_pos hε_lt hK_pos
 
 /-- Valuation bridge via `val_ge_6_of_mod8_5`: local prime-power ABC radical lower bound on
-    `σ(p ^ v_p(N))` whenever `p ∈ N.primeFactors` and `p ≡ 5 (mod 8)`. -/
+    `σ(p ^ v_p(N))` whenever `p ∈ N.primeFactors` and `p ≡ 5 (mod 8)` (`0 < ε < 1/4`). -/
 @[ualbf_conjectural_theorem]
 theorem qpn_abc_local_sigma_radical_lower_bound_mod8_5
     {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors) (hmod : p % 8 = 5)
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
-    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K) :
+    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) (hK_pos : 0 < K) :
     let num := (1 + ε).num.natAbs
     let den := (1 + ε).den
     (p : ℚ) ^ ((N.factorization p + 1) * den - num) ≤
@@ -364,13 +364,35 @@ theorem qpn_abc_local_sigma_radical_lower_bound_mod8_5
     le_trans (by decide : 4 ≤ 6) (val_ge_6_of_mod8_5 h_qpn hp hmod)
   exact qpn_abc_local_sigma_radical_lower_bound h_qpn hp hval h_abc hε_pos hε_lt hK_pos
 
+/-- Sharp local effective search box bridge for squarefull local divisor sums `σ(p ^ v_p(N))`
+    arising from quasiperfect prime factors with `v_p(N) ≥ 4` under `ABCConjectureStatement ε K`
+    with `0 < ε < 1/4` and `0 < K`. -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_local_squarefull_effective_box
+    {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors)
+    (hval : 4 ≤ N.factorization p) (hsqf : IsSquarefull (sigma (p ^ N.factorization p)))
+    {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
+    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) (hK_pos : 0 < K) :
+    let num := (1 + ε).num.natAbs
+    let den := (1 + ε).den
+    let E_loc := 2 * (N.factorization p + 1) * den - (N.factorization p + 4) * num
+    p ≤ natRootFloor (10 * den - 8 * num) (K ^ (2 * den)) ∧
+      (3 : ℚ) ^ E_loc ≤ K ^ (2 * den) := by
+  have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp
+  have hp_odd : Odd p := Nat.odd_iff.mpr (qpn_prime_odd h_qpn hp)
+  obtain ⟨e, he_eq⟩ := qpn_factorization_even h_qpn p
+  have he_ge_2 : 2 ≤ e := by omega
+  rw [he_eq] at hsqf ⊢
+  exact abc_prime_pow_sigma_squarefull_effective_box h_abc hε_pos hε_lt hK_pos
+    hp_prime hp_odd he_ge_2 hsqf
+
 /-- Conditional finiteness of squarefull local prime-power divisor sums `σ(p^(2e))`
     arising from quasiperfect prime factors with `v_p(N) ≥ 4`, under `ABCConjectureStatement ε K`
-    with `0 < ε < 1/6` and `0 < K`. -/
+    with `0 < ε < 1/4` and `0 < K`. -/
 @[ualbf_conjectural_theorem]
 theorem qpn_abc_local_squarefull_finiteness
     {ε K : ℚ} (h_abc : ABCConjectureStatement ε K)
-    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 6) (hK_pos : 0 < K) :
+    (hε_pos : 0 < ε) (hε_lt : ε < 1 / 4) (hK_pos : 0 < K) :
     Set.Finite {pe : ℕ × ℕ |
       ∃ N : ℕ, IsQuasiperfect N ∧ pe.1 ∈ N.primeFactors ∧
         N.factorization pe.1 = 2 * pe.2 ∧ 4 ≤ N.factorization pe.1 ∧
