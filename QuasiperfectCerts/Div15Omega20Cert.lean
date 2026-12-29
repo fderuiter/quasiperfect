@@ -3,6 +3,7 @@ import Quasiperfect.Kernel.QuadFormNeg2BottleneckCerts
 import Quasiperfect.Kernel.QuadFormNeg2CertVerifier
 import QuasiperfectCerts.Div15Omega20CertAssembly
 import QuasiperfectCerts.EllipticTailCert
+import QuasiperfectCerts.QuadFormNeg2BottleneckCertAssembly
 /-!
 # Certified Pure-Kernel Refutation of `15 ∣ N, Ω(N) = 20`
 

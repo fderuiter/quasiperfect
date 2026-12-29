@@ -1,6 +1,7 @@
 import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.Kernel.Div15Omega20Core
+import Quasiperfect.Kernel.RefutationTree.Core
 /-!
 # Pure-Kernel Mod-24 Reflective Checker (`15 ∣ N`, Config B)
 
@@ -429,5 +430,62 @@ def checkPos3PairsList : List (Nat × Nat × Nat) → Bool
 
 def checkPos3_167_449_Chunk (m0 : Nat) : Bool :=
   checkPos3Tree N5_167_449 S5_167_449 449 107960 9 m0
+
+def checkSpecCovers (cands : List Nat) (specs : List (Nat × Nat × List Nat)) : Bool :=
+  cands.all (fun x => specs.any (fun e => Nat.beq e.1 x))
+def checkSpecsPos (specs : List (Nat × Nat × List Nat)) : Bool :=
+  specs.all (fun e => Nat.ble 1 e.2.1)
+def checkTriplesPos (ts : List (Nat × Nat × Nat)) : Bool :=
+  ts.all (fun e => Nat.ble 1 e.2.2)
+def checkSpecsCoverTriples (specs : List (Nat × Nat × List Nat)) (ts : List (Nat × Nat × Nat)) : Bool :=
+  specs.all (fun e => e.2.2.all (fun y => memTripleList e.1 y ts))
+def checkSpecsCoverTriplesExcept (ex1 ex2 : Nat)
+    (specs : List (Nat × Nat × List Nat)) (ts : List (Nat × Nat × Nat)) : Bool :=
+  specs.all (fun e => e.2.2.all (fun y => (Nat.beq e.1 ex1 && Nat.beq y ex2) || memTripleList e.1 y ts))
+
+def checkNo17Full : Bool :=
+  checkNo17P1All && checkSpecCovers no17P1Candidates no17P2Specs &&
+  checkNo17P2SpecsAll no17P2Specs && checkSpecsCoverTriples no17P2Specs no17Pairs &&
+  checkNo17PairsList no17Pairs
+def checkPos0Full : Bool :=
+  checkPos0QAll && checkSpecCovers pos0QCandidates pos0P1Specs &&
+  checkPos0P1SpecsAll pos0P1Specs && checkSpecsCoverTriplesExcept 179 383 pos0P1Specs pos0OtherPairs &&
+  checkPos0PairsList (pos0OtherPairs.take 28) && checkPos0PairsList (pos0OtherPairs.drop 28) &&
+  checkP4UpperBound N5_179_383 S5_179_383 53532 &&
+  [15, 527, 1039, 1551, 2063].all check179_383_Chunk
+def checkPos1Full : Bool :=
+  checkPos23P1All && checkSpecCovers p2Candidates pos1QSpecs && checkSpecsPos pos1QSpecs &&
+  checkPos1QSpecsAll pos1QSpecs && checkSpecsCoverTriples pos1QSpecs pos1Pairs &&
+  checkPos1PairsList (pos1Pairs.take 24) && checkPos1PairsList (pos1Pairs.drop 24)
+def checkPos23Cover : Bool :=
+  checkPos23P1All && checkSpecCovers p2Candidates p3Specs && checkSpecsPos p3Specs &&
+  checkPos23P2SpecsAll p3Specs && checkSpecsCoverTriplesExcept 167 449 p3Specs otherPairs &&
+  checkTriplesPos otherPairs && checkEulerUB2 N5_167_449 S5_167_449 107960
+def checkPos2Full : Bool :=
+  checkPos23Cover && checkPos2PairsList (otherPairs.take 23) &&
+  checkPos2PairsList (otherPairs.drop 23) &&
+  [18, 530, 1042, 1554, 2066, 2578, 3090, 3602, 4114].all checkPos2_167_449_Chunk
+def checkPos3Full : Bool :=
+  checkPos23Cover && checkPos3PairsList (otherPairs.take 23) &&
+  checkPos3PairsList (otherPairs.drop 23) &&
+  [18, 530, 1042, 1554, 2066, 2578, 3090, 3602, 4114].all checkPos3_167_449_Chunk
+
+/-- Leaf check type for `15 ∣ N` Config B, instantiating polymorphic `RefutationTree`. -/
+inductive Div15ConfigBCheck where
+  | full | no17 | pos0 | pos1 | pos2 | pos3 : Div15ConfigBCheck
+  | quadNoRoot (N6 S6 : Nat) | quarticNoRoot (N6 S6 : Nat) : Div15ConfigBCheck
+  deriving Repr, BEq
+
+abbrev Div15ConfigBTree := UALBF.Kernel.RefutationTree Div15ConfigBCheck
+
+def checkDiv15ConfigB : Div15ConfigBCheck → Bool
+  | .full => checkNo17Full && checkPos0Full && checkPos1Full && checkPos2Full && checkPos3Full
+  | .no17 => checkNo17Full
+  | .pos0 => checkPos0Full
+  | .pos1 => checkPos1Full
+  | .pos2 => checkPos2Full
+  | .pos3 => checkPos3Full
+  | .quadNoRoot N6 S6 => checkQuadNoRoot N6 S6
+  | .quarticNoRoot N6 S6 => checkQuarticNoRoot N6 S6
 
 end UALBF.QPN.Div15ConfigB

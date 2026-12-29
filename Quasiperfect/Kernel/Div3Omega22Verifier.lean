@@ -1,5 +1,6 @@
 import Mathlib.Data.Finset.Sort
 import Mathlib.Tactic
+import Quasiperfect.AbundancyBound
 import Quasiperfect.Kernel.Div3Omega22Core
 import Quasiperfect.Kernel.Div3Omega22Verifier.SubcaseQ43
 import Quasiperfect.Kernel.Div15ConfigBVerifier.Helpers
@@ -7,15 +8,18 @@ import Quasiperfect.Kernel.Div15ConfigBVerifier.Sweeps
 /-!
 # Pure-Kernel Refutation of `3 ∣ N, 5 ∤ N` Residual `Ω(N) = 22` Configurations
 
+Wired into polymorphic `RefutationTree` via `Div3Omega22Check` / `Div3Omega22Tree`
+(`Quasiperfect/Kernel/Div3Omega22Core.lean`). All `by decide` certificate sweeps
+are isolated in zero-Mathlib Layer 3 (`QuasiperfectCerts/Div3Omega22CertAssembly.lean`).
+
 Proves two pure-kernel theorems (zero `sorry`, zero custom axioms, zero `native_decide`):
-1. `qpn_div3_not_div5_omega10_all_sq_refuted`: refutes all-square `ω(N) = 10`
+1. `qpn_div3_omega10_all_sq_refuted`: refutes all-square `ω(N) = 10`
    configurations (`v_3(N) = 4` and `v_p(N) = 2` for all 9 remaining primes) via
    the exact rational Euler-product bound `(3/2) * ∏_{9 primes} p/(p-1) < 2`.
-2. `qpn_div3_not_div5_omega8_bigOmega22_refuted`: refutes `ω(N) = 8, Ω(N) = 22`
-   (`N = 3^4 * q_1^4 * q_2^4 * p_1^2 * p_2^2 * p_3^2 * p_4^2 * p_5^2`), using exact
-   Euler bounds for `7 ∤ N`, `7 ∣ N ∧ 17 ∤ N`, and `q_2 ≥ 67`, mod-3 congruence
-   `σ(N) ≡ 1 (mod 3)` forcing `q_2 ≡ 1 (mod 3)` (eliminating `q_2 = 23`), and pure
-   kernel `decide` refuting the sole remaining pair `q_2 = 43` (5 raw `p_3` checks).
+2. `qpn_div3_not_div5_omega8_bigOmega22_refuted_of_cert`: refutes `ω(N) = 8, Ω(N) = 22`
+   (`N = 3^4 * q_1^4 * q_2^4 * p_1^2 * p_2^2 * p_3^2 * p_4^2 * p_5^2`), parameterized by
+   `checkDiv3Omega22 .full = true` (instantiated unconditionally in
+   `QuasiperfectCerts/Div3Omega22Cert.lean`).
 -/
 
 namespace UALBF.QPN.Div3Omega22
@@ -25,6 +29,7 @@ open UALBF
 open NumberTheory.Arithmetic
 open NumberTheory.EulerProduct
 open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
+open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Valuation
 open UALBF.QPN.ValuationOrder
@@ -47,75 +52,6 @@ private lemma sq9_adm_small {p : ℕ} (hp_lt : p < 234) (hp_prime : p.Prime)
       p = 233 := by omega
   rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first | decide | exact absurd hp_prime (by norm_num)
-
-private lemma euler_prod_le_of_top {S T : Finset ℕ} {M : ℕ}
-    (hcard : S.card ≤ T.card) (hM2 : 2 ≤ M) (hT : ∀ q ∈ T, 2 ≤ q ∧ q ≤ M)
-    (hS : ∀ p ∈ S, 2 ≤ p ∧ (p ≤ M → p ∈ T)) :
-    ∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1)) ≤ ∏ p ∈ T, ((p : ℚ) / ((p : ℚ) - 1)) := by
-  set I := S ∩ T; set S_out := S \ I; set T_rem := T \ I
-  have hI_S : I ⊆ S := Finset.inter_subset_left
-  have hI_T : I ⊆ T := Finset.inter_subset_right
-  have h_card : S_out.card ≤ T_rem.card := by
-    have h1 : S_out.card + I.card = S.card := Finset.card_sdiff_add_card_eq_card hI_S
-    have h2 : T_rem.card + I.card = T.card := Finset.card_sdiff_add_card_eq_card hI_T; omega
-  have hM2q : (2 : ℚ) ≤ (M : ℚ) := by exact_mod_cast hM2
-  have h_piv : (1 : ℚ) ≤ (M : ℚ) / ((M : ℚ) - 1) := by rw [le_div_iff₀ (by linarith)]; linarith
-  have h_S_out : ∏ p ∈ S_out, ((p : ℚ) / ((p : ℚ) - 1)) ≤ ((M : ℚ) / ((M : ℚ) - 1)) ^ S_out.card := by
-    calc ∏ p ∈ S_out, ((p : ℚ) / ((p : ℚ) - 1))
-        ≤ ∏ _p ∈ S_out, ((M : ℚ) / ((M : ℚ) - 1)) := by
-          apply Finset.prod_le_prod
-          · intro p hp
-            have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hS p (Finset.mem_sdiff.mp hp).1).1
-            exact div_nonneg (by linarith) (by linarith)
-          · intro p hp
-            have hpS := (Finset.mem_sdiff.mp hp).1
-            have hpT : p ∉ T := fun hT => (Finset.mem_sdiff.mp hp).2 (Finset.mem_inter.mpr ⟨hpS, hT⟩)
-            have hMp : M ≤ p := by by_contra hlt; exact hpT ((hS p hpS).2 (by omega))
-            exact euler_factor_le_of_le hM2 hMp
-      _ = ((M : ℚ) / ((M : ℚ) - 1)) ^ S_out.card := by rw [Finset.prod_const]
-  have h_T_rem : ((M : ℚ) / ((M : ℚ) - 1)) ^ T_rem.card ≤ ∏ q ∈ T_rem, ((q : ℚ) / ((q : ℚ) - 1)) := by
-    calc ((M : ℚ) / ((M : ℚ) - 1)) ^ T_rem.card
-        = ∏ _q ∈ T_rem, ((M : ℚ) / ((M : ℚ) - 1)) := by rw [Finset.prod_const]
-      _ ≤ ∏ q ∈ T_rem, ((q : ℚ) / ((q : ℚ) - 1)) := by
-          apply Finset.prod_le_prod
-          · intro _ _; linarith
-          · intro q hq
-            obtain ⟨hq2, hqM⟩ := hT q (Finset.mem_sdiff.mp hq).1
-            exact euler_factor_le_of_le hq2 hqM
-  have h_I_nn : (0 : ℚ) ≤ ∏ p ∈ I, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    apply Finset.prod_nonneg; intro p hp
-    have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (hS p (hI_S hp)).1
-    exact div_nonneg (by linarith) (by linarith)
-  rw [← Finset.prod_sdiff hI_S, ← Finset.prod_sdiff hI_T]
-  exact mul_le_mul_of_nonneg_right
-    (le_trans (le_trans h_S_out (pow_le_pow_right₀ h_piv h_card)) h_T_rem) h_I_nn
-
-private lemma qpn_euler_prod_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    (2 : ℚ) < ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
-  have hN_ne : N ≠ 0 := h_qpn.1.ne'
-  have hN_pos : (0 : ℚ) < (N : ℚ) := by exact_mod_cast h_qpn.1
-  have hgt2 : (2 : ℚ) < (sigma N : ℚ) / (N : ℚ) := by
-    rw [h_qpn.2, lt_div_iff₀ hN_pos]; push_cast; linarith
-  have hsigma : (sigma N : ℚ) / (N : ℚ) =
-      ∏ p ∈ N.primeFactors, ((sigma (p ^ N.factorization p) : ℚ) / ((p ^ N.factorization p : ℕ) : ℚ)) := by
-    rw [Finset.prod_div_distrib]
-    have h1 : sigma N = ∏ p ∈ N.primeFactors, sigma (p ^ N.factorization p) := by
-      unfold sigma
-      rw [Nat.sum_divisors hN_ne]
-      refine Finset.prod_congr rfl fun p hp => ?_
-      rw [Nat.divisors_prime_pow (Nat.prime_of_mem_primeFactors hp), Finset.sum_map]; rfl
-    have h2 : N = ∏ p ∈ N.primeFactors, p ^ N.factorization p :=
-      (Nat.prod_factorization_pow_eq_self hN_ne).symm
-    conv_lhs => arg 1; rw [h1]
-    conv_lhs => arg 2; rw [h2]
-    push_cast; rfl
-  have hle : (sigma N : ℚ) / (N : ℚ) ≤ ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    rw [hsigma]
-    apply Finset.prod_le_prod
-    · intro p _; positivity
-    · intro p hp
-      exact le_of_lt (abundancy_prime_pow_lt_euler (Nat.prime_of_mem_primeFactors hp) (N.factorization p))
-  linarith
 
 private lemma sq9_euler_bound_lt_two :
     ((3 : ℚ) / ((3 : ℚ) - 1)) * ∏ p ∈ sq9Set, ((p : ℚ) / ((p : ℚ) - 1)) < 2 := by
@@ -143,7 +79,7 @@ theorem qpn_div3_omega10_all_sq_refuted {N : ℕ} (h_qpn : IsQuasiperfect N)
       ((3 : ℚ) / ((3 : ℚ) - 1)) * ∏ p ∈ sq9Set, ((p : ℚ) / ((p : ℚ) - 1)) := by
     rw [← Finset.mul_prod_erase N.primeFactors (fun p => ((p : ℚ) / ((p : ℚ) - 1))) h3_mem]
     exact mul_le_mul_of_nonneg_left hE_le (by norm_num)
-  have h_gt2 := qpn_euler_prod_gt_two h_qpn
+  have h_gt2 := qpn_two_lt_euler_prod h_qpn
   linarith [sq9_euler_bound_lt_two]
 
 /-! ### Part 2: Euler Bounds for `ω(N) = 8, Ω(N) = 22` (`7 ∤ N`, `17 ∤ N`, `q_2 ≥ 67`) -/
@@ -195,7 +131,11 @@ private lemma q_ge_23_of_v4_ne7 {N q : ℕ} (h_qpn : IsQuasiperfect N) (h5 : ¬(
 
 /-! ### Part 4: Master Refutation of `3 ∣ N, 5 ∤ N, ω(N) = 8, Ω(N) = 22` -/
 
-theorem qpn_div3_not_div5_omega8_bigOmega22_refuted {N q1 q2 : ℕ}
+/-- Master refutation of `3 ∣ N, 5 ∤ N, ω(N) = 8, Ω(N) = 22`, parameterized by
+    `h_cert : checkDiv3Omega22 .full = true` (instantiated unconditionally in
+    `QuasiperfectCerts/Div3Omega22Cert.lean`). -/
+theorem qpn_div3_not_div5_omega8_bigOmega22_refuted_of_cert
+    (h_cert : checkDiv3Omega22 .full = true) {N q1 q2 : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N))
     (hcard : N.primeFactors.card = 8) (hv3 : N.factorization 3 = 4)
     (hq1 : q1 ∈ N.primeFactors.erase 3) (hq2 : q2 ∈ N.primeFactors.erase 3) (hq12 : q1 ≠ q2)
@@ -223,7 +163,7 @@ theorem qpn_div3_not_div5_omega8_bigOmega22_refuted {N q1 q2 : ℕ}
         ← Finset.mul_prod_erase (N.primeFactors.erase 3) (fun p => ((p : ℚ) / ((p : ℚ) - 1))) hq1,
         ← Finset.mul_prod_erase ((N.primeFactors.erase 3).erase q1) (fun p => ((p : ℚ) / ((p : ℚ) - 1))) hq2_e1]
     push_cast; ring
-  have h_gt2 := qpn_euler_prod_gt_two h_qpn
+  have h_gt2 := qpn_two_lt_euler_prod h_qpn
   -- Subcase 1: 7 ∤ N
   by_cases h7 : 7 ∈ N.primeFactors
   · -- 7 ∈ N.primeFactors, so v_7 ≥ 4, hence 7 = q1 ∨ 7 = q2
@@ -447,7 +387,7 @@ theorem qpn_div3_not_div5_omega8_bigOmega22_refuted {N q1 q2 : ℕ}
           have hN' : N0 = 3 ^ 4 * 7 ^ 4 * 43 ^ 4 * 17 ^ 2 := by decide
           rw [hS, hN']
           have := h_qpn.2; rw [hsig_eq, hN_eq] at this; linarith
-        exact div3_omega8_q43_refuted hp1_p hp2_p hmod1 hmod2 hmod3 htab1 htab2 h17_1 h12 h23 h34 hmain
+        exact div3_omega8_q43_refuted h_cert hp1_p hp2_p hmod1 hmod2 hmod3 htab1 htab2 h17_1 h12 h23 h34 hmain
       | [] | [_] | [_, _] | [_, _, _] | _ :: _ :: _ :: _ :: _ :: _ => simp at hL_len
     · -- Subcase 2: 7 ∣ N, 17 ∉ R
       have hR_le : ∏ p ∈ R, ((p : ℚ) / ((p : ℚ) - 1)) ≤ ∏ p ∈ gt17Sq5Set, ((p : ℚ) / ((p : ℚ) - 1)) := by
@@ -494,5 +434,14 @@ theorem qpn_div3_not_div5_omega8_bigOmega22_refuted {N q1 q2 : ℕ}
         ((3 : ℚ) / 2) * ((23 : ℚ) / 22) * ((23 : ℚ) / 22) * ∏ p ∈ sq5Set, ((p : ℚ) / ((p : ℚ) - 1)) := by
       rw [hprod_split]; gcongr
     linarith [no7_bound_lt_two]
+
+/-! ### Part 5: Polymorphic `RefutationTree` Leaf Soundness Bridge -/
+
+/-- Soundness bridge for the `.quadNoRoot` leaf of `Div3Omega22Check`. -/
+theorem checkDiv3Omega22_quadNoRoot_sound {N6 S6 p5 : ℕ}
+    (hN6 : 1 ≤ N6) (hS6 : 2 ≤ S6) (hp5 : 2 ≤ p5)
+    (heq : S6 * (p5 * p5 + p5 + 1) = 2 * (N6 * (p5 * p5)) + 1)
+    (hchk : checkDiv3Omega22 (.quadNoRoot N6 S6) = true) : False :=
+  checkQuadNoRoot_sound hN6 hS6 hp5 heq hchk
 
 end UALBF.QPN.Div3Omega22

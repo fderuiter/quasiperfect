@@ -45,13 +45,27 @@ private lemma sum_two_mul_le {N : ℕ} (h_qpn : IsQuasiperfect N) {S : Finset �
     _ ≤ ∑ p ∈ S, N.factorization p := Finset.sum_le_sum fun p hp =>
         qpn_factorization_ge_two h_qpn (hS hp)
 
+/-- Parameterized refutation of `15 ∣ N` Config B (`3^4 * 5^6 * q^4 * p_1^2 * ... * p_4^2`). -/
+abbrev Div15ConfigBRefuted : Prop :=
+  ∀ {N q : ℕ}, IsQuasiperfect N → 3 ∣ N → 5 ∣ N → N.primeFactors.card = 7 →
+    N.factorization 3 = 4 → N.factorization 5 = 6 →
+    q ∈ (N.primeFactors.erase 3).erase 5 → N.factorization q = 4 →
+    (∀ p ∈ ((N.primeFactors.erase 3).erase 5).erase q, N.factorization p = 2) → False
+
+/-- Parameterized refutation of `3 ∣ N, 5 ∤ N, ω(N) = 8, Ω(N) = 22`. -/
+abbrev Div3Omega22Refuted : Prop :=
+  ∀ {N q1 q2 : ℕ}, IsQuasiperfect N → 3 ∣ N → ¬(5 ∣ N) → N.primeFactors.card = 8 →
+    N.factorization 3 = 4 → q1 ∈ N.primeFactors.erase 3 → q2 ∈ N.primeFactors.erase 3 →
+    q1 ≠ q2 → N.factorization q1 = 4 → N.factorization q2 = 4 →
+    (∀ p ∈ ((N.primeFactors.erase 3).erase q1).erase q2, N.factorization p = 2) → False
+
 /-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 19845 = 5 * 7 * 7 * 3^4`,
-    parameterized by `Div15Omega20Refuted`.
+    parameterized by `Div15Omega20Refuted` and `Div15ConfigBRefuted`.
     Every subcase escaping both the minimal configuration `(3^4 * 5^6 * p_1^2 * ... * p_5^2)`
     and Config B `(3^4 * 5^6 * q^4 * p_1^2 * ... * p_4^2)` satisfies
     `τ(N) ≥ min(5*7*3^6, 13*7*3^5, 5*17*3^5, 5*7*7*3^4, 5*7*5*5*3^3) = 19845`. -/
 theorem qpn_tau_ge_19845_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
-    (h_div15 : Div15Omega20Refuted) :
+    (h_div15 : Div15Omega20Refuted) (h_cfgB : Div15ConfigBRefuted) :
     19845 ≤ N.divisors.card := by
   have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
   have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
@@ -113,7 +127,7 @@ theorem qpn_tau_ge_19845_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) 
     exact le_trans (by norm_num : 19845 ≤ 5 * (7 * (7 * 3 ^ 4))) h_mul
   push Not at hvq_ne4
   by_cases hrest2 : ∀ p ∈ R.erase q, N.factorization p = 2
-  · exact absurd (qpn_div15_config_b_refuted h_qpn h3 h5 hcard7 hv3_ne hv5_ne hqR hvq_ne4 hrest2) id
+  · exact absurd (h_cfgB h_qpn h3 h5 hcard7 hv3_ne hv5_ne hqR hvq_ne4 hrest2) id
   push Not at hrest2
   obtain ⟨r, hrRq, hvr_ne2⟩ := hrest2
   have hr_pf : r ∈ N.primeFactors :=
@@ -139,7 +153,8 @@ theorem qpn_tau_ge_19845_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) 
     - `ω(N) = 8`: minimal `(4, 4, 4, 2^5)` refuted by `qpn_div3_not_div5_omega8_bigOmega22_refuted`;
       any bump gives `≥ 24`. -/
 theorem qpn_bigOmega_ge_24_div_3_not_div_5_of_omega {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) (h8 : 8 ≤ N.primeFactors.card) :
+    (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) (h8 : 8 ≤ N.primeFactors.card)
+    (h_div3_om22 : Div3Omega22Refuted) :
     24 ≤ N.factorization.sum (fun _ k => k) := by
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
   have hv3 : 4 ≤ N.factorization 3 := val_3_ge_4 h_qpn h3_mem
@@ -212,7 +227,7 @@ theorem qpn_bigOmega_ge_24_div_3_not_div_5_of_omega {N : ℕ} (h_qpn : IsQuasipe
   push Not at hv3_ne4 hvq1_ne4 hvq2_ne4
   by_cases hrest2 : ∀ p ∈ R, N.factorization p = 2
   · exact absurd
-      (qpn_div3_not_div5_omega8_bigOmega22_refuted h_qpn h3 h5 hcard8 hv3_ne4
+      (h_div3_om22 h_qpn h3 h5 hcard8 hv3_ne4
         hq1E hq2E hq12 hvq1_ne4 hvq2_ne4 hrest2) id
   push Not at hrest2
   obtain ⟨r, hrR, hvr_ne2⟩ := hrest2
@@ -263,7 +278,7 @@ abbrev Div15Omega22Refuted : Prop :=
     parameterized by the refutations of Configs A, C, D, E, and F
     (with Config B supplied by `qpn_div15_config_b_refuted`). -/
 theorem qpn_tau_ge_25515_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
-    (h_div15 : Div15Omega20Refuted)
+    (h_div15 : Div15Omega20Refuted) (h_cfgB : Div15ConfigBRefuted)
     (h_cfgC : Div15ConfigCRefuted) (h_cfgD : Div15ConfigDRefuted)
     (h_cfgE : Div15ConfigERefuted) (h_cfgF : Div15ConfigFRefuted) :
     25515 ≤ N.divisors.card := by
@@ -371,7 +386,7 @@ theorem qpn_tau_ge_25515_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) 
           (prod_three_pow_le h_qpn (Finset.Subset.trans (Finset.erase_subset _ _) hRq_sub)))))))
   push Not at hvq_ne4
   by_cases hrest2 : ∀ p ∈ R.erase q, N.factorization p = 2
-  · exact absurd (qpn_div15_config_b_refuted h_qpn h3 h5 hcard7 hv3_ne4 hv5_ne6 hqR hvq_ne4 hrest2) id
+  · exact absurd (h_cfgB h_qpn h3 h5 hcard7 hv3_ne4 hv5_ne6 hqR hvq_ne4 hrest2) id
   push Not at hrest2
   obtain ⟨r, hrRq, hvr_ne2⟩ := hrest2
   have hvr_ge2 := qpn_factorization_ge_two h_qpn (hRq_sub hrRq)
@@ -408,7 +423,7 @@ theorem qpn_tau_ge_25515_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) 
     parameterized by the refutations of `(4, 6, 2^5)` and `(4, 6, 2^6)`
     (with Config B `(4, 6, 4, 2^4)` supplied by `qpn_div15_config_b_refuted`). -/
 theorem qpn_bigOmega_ge_24_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
-    (h_div15 : Div15Omega20Refuted) (h_om22 : Div15Omega22Refuted) :
+    (h_div15 : Div15Omega20Refuted) (h_cfgB : Div15ConfigBRefuted) (h_om22 : Div15Omega22Refuted) :
     24 ≤ N.factorization.sum (fun _ k => k) := by
   have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
   have h5 : 5 ∣ N := dvd_trans (by decide : 5 ∣ 15) h15
@@ -470,7 +485,7 @@ theorem qpn_bigOmega_ge_24_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N
     omega
   push Not at hvq_ne4
   by_cases hrest2 : ∀ p ∈ R.erase q, N.factorization p = 2
-  · exact absurd (qpn_div15_config_b_refuted h_qpn h3 h5 hcard7 hv3_ne4 hv5_ne6 hqR hvq_ne4 hrest2) id
+  · exact absurd (h_cfgB h_qpn h3 h5 hcard7 hv3_ne4 hv5_ne6 hqR hvq_ne4 hrest2) id
   push Not at hrest2
   obtain ⟨r, hrRq, hvr_ne2⟩ := hrest2
   have hvr_ge2 := qpn_factorization_ge_two h_qpn (hRq_sub hrRq)

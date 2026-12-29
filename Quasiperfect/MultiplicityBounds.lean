@@ -606,8 +606,9 @@ private lemma exactVal_of_fac_eq {N p k : ℕ} (hN : N ≠ 0) (hp : p.Prime)
     quasiperfect number `N` with `15 ∣ N`, the pure-kernel `QuadFormNeg2BottleneckCerts`
     obstruction certificates force an explicit valuation bump:
     `12 ≤ v_3(N) ∨ 16 ≤ v_5(N) ∨ 4 ≤ v_q(N)`. -/
-@[ualbf_core_theorem]
-theorem qpn_div15_small_prime_valuation_bump {N q : ℕ} (h_qpn : IsQuasiperfect N)
+theorem qpn_div15_small_prime_valuation_bump_of_cert
+    (h_obs : UALBF.Certificate.QuadFormNeg2BottleneckCerts.QuadFormNeg2ObstructedPrimesRefuted)
+    {N q : ℕ} (h_qpn : IsQuasiperfect N)
     (h15 : 15 ∣ N) (hq_dvd : q ∣ N)
     (hq_mem : q = 7 ∨ q = 11 ∨ q = 13 ∨ q = 19 ∨ q = 23 ∨ q = 29 ∨ q = 31 ∨ q = 37 ∨
       q = 42 + 1) :
@@ -637,41 +638,44 @@ theorem qpn_div15_small_prime_valuation_bump {N q : ℕ} (h_qpn : IsQuasiperfect
     have hge2 := qpn_factorization_ge_two h_qpn hq_pf
     obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn q
     omega
+  obtain ⟨h7875, h12375, h14625, h21375, h25875, h32625, h34875, h41625, h48375⟩ := h_obs
   open UALBF.Certificate.QuadFormNeg2BottleneckCerts in
   rcases hq_mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 7) (by decide)
       h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
-    exact no_qpn_exact_prefix_7875 h_qpn hq.1 hq.2
+    exact h7875 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 11) (by decide)
       h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
-    exact no_qpn_exact_prefix_12375 h_qpn hq.1 hq.2
+    exact h12375 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 13) (by decide)
       h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
-    exact no_qpn_exact_prefix_14625 h_qpn hq.1 hq.2
+    exact h14625 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 19) (by decide)
       h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
-    exact no_qpn_exact_prefix_21375 h_qpn hq.1 hq.2
+    exact h21375 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 23) (by decide)
       h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
-    exact no_qpn_exact_prefix_25875 h_qpn hq.1 hq.2
+    exact h25875 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 29) (by decide)
       h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
-    exact no_qpn_exact_prefix_32625 h_qpn hq.1 hq.2
+    exact h32625 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 31) (by decide)
       h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
-    exact no_qpn_exact_prefix_34875 h_qpn hq.1 hq.2
+    exact h34875 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 37) (by decide)
       h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
-    exact no_qpn_exact_prefix_41625 h_qpn hq.1 hq.2
+    exact h41625 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime (42 + 1)) (by decide)
       h3e h5e (exactVal_of_fac_eq hN (by decide) hvq)
-    exact no_qpn_exact_prefix_48375 h_qpn hq.1 hq.2
+    exact h48375 h_qpn hq.1 hq.2
 
 /-- Direct `Ω(N) ≥ 22` lower bound for `15 ∣ N` whenever any obstructed small prime
-    `q ∈ {7, 11, 13, 19, 23, 29, 31, 37, 43}` divides `N`, bypassing `Div15Omega20Refuted`
-    via `qpn_div15_small_prime_valuation_bump`. -/
-@[ualbf_core_theorem]
-theorem qpn_bigOmega_ge_22_div_15_of_small_prime {N q : ℕ} (h_qpn : IsQuasiperfect N)
+    `q ∈ {7, 11, 13, 19, 23, 29, 31, 37, 43}` divides `N`, parameterized on
+    `QuadFormNeg2ObstructedPrimesRefuted` (instantiated unconditionally in
+    `QuasiperfectCerts/MultiplicityBoundsCert.lean`). -/
+theorem qpn_bigOmega_ge_22_div_15_of_small_prime_of_cert
+    (h_obs : UALBF.Certificate.QuadFormNeg2BottleneckCerts.QuadFormNeg2ObstructedPrimesRefuted)
+    {N q : ℕ} (h_qpn : IsQuasiperfect N)
     (h15 : 15 ∣ N) (hq_dvd : q ∣ N)
     (hq_mem : q = 7 ∨ q = 11 ∨ q = 13 ∨ q = 19 ∨ q = 23 ∨ q = 29 ∨ q = 31 ∨ q = 37 ∨
       q = 42 + 1) :
@@ -708,7 +712,7 @@ theorem qpn_bigOmega_ge_22_div_15_of_small_prime {N q : ℕ} (h_qpn : IsQuasiper
           Finset.sum_le_sum fun p hp =>
             qpn_factorization_ge_two h_qpn
               (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp))
-  rcases qpn_div15_small_prime_valuation_bump h_qpn h15 hq_dvd hq_mem with
+  rcases qpn_div15_small_prime_valuation_bump_of_cert h_obs h_qpn h15 hq_dvd hq_mem with
       hv3_12 | hv5_16 | hvq_4
   · omega
   · omega

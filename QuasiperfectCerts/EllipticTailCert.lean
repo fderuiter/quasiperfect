@@ -3,6 +3,7 @@ import Quasiperfect.Kernel.EllipticTailVerifier.BranchBridge
 import Quasiperfect.Kernel.EllipticTailVerifier.TwoPrime
 import Quasiperfect.Kernel.QuadFormNeg2BottleneckCerts
 import Quasiperfect.Kernel.QuadFormNeg2CertVerifier
+import QuasiperfectCerts.QuadFormNeg2BottleneckCert
 import QuasiperfectCerts.EllipticTailCertShard1125
 import QuasiperfectCerts.EllipticTailCertShard19125
 import QuasiperfectCerts.EllipticTailCertShard19125TwoPrimeA

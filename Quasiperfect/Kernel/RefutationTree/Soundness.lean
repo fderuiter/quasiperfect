@@ -13,7 +13,8 @@ Exports the unified compositional soundness theorems for polymorphic
 Each verifier family (`HagisCohenVerifier`, `Div3Omega8Verifier`,
 `SmoothnessStraddleVerifier`, `SecondLargestVerifier`, `FarkasLP`, `LRATBridge`,
 `QuadFormNeg2CertVerifier`, `EllipticTailVerifier`, `ValuationOrderCert`,
-`SigmaSmoothnessVerifier`, `Div15Omega20Verifier`) owns its own concrete leaf
+`SigmaSmoothnessVerifier`, `SigmaSmoothnessBHVVerifier`, `Div15Omega20Verifier`,
+`Div15ConfigBVerifier`, `Div3Omega22Verifier`) owns its own concrete leaf
 type and soundness theorem without coupling unrelated verifier families.
 -/
 

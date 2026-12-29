@@ -365,7 +365,9 @@ private lemma exactVal_of_factorization {N p k : ℕ} (hN : N ≠ 0) (hp : p.Pri
 /-- Direct `QuadFormNeg2` exclusion of all nine obstructed small primes
     `q ∈ {7, 11, 13, 19, 23, 29, 31, 37, 43}` from any `15 ∣ N` minimal-valuation
     configuration (`v_3(N) = 4`, `v_5(N) = 6`, `v_q(N) = 2`). -/
-theorem div15_omega20_not_dvd_obstructed_prime {N q : ℕ} (h_qpn : IsQuasiperfect N)
+theorem div15_omega20_not_dvd_obstructed_prime
+    (h_obs : UALBF.Certificate.QuadFormNeg2BottleneckCerts.QuadFormNeg2ObstructedPrimesRefuted)
+    {N q : ℕ} (h_qpn : IsQuasiperfect N)
     (hv3 : N.factorization 3 = 4) (hv5 : N.factorization 5 = 6)
     (hvq : N.factorization q = 2)
     (hq_mem : q = 7 ∨ q = 11 ∨ q = 13 ∨ q = 19 ∨ q = 23 ∨ q = 29 ∨ q = 31 ∨ q = 37 ∨
@@ -374,34 +376,35 @@ theorem div15_omega20_not_dvd_obstructed_prime {N q : ℕ} (h_qpn : IsQuasiperfe
   have hN : N ≠ 0 := h_qpn.1.ne'
   have h3e : ExactValuation 3 4 N := exactVal_of_factorization hN (by decide) hv3
   have h5e : ExactValuation 5 6 N := exactVal_of_factorization hN (by decide) hv5
+  obtain ⟨h7875, h12375, h14625, h21375, h25875, h32625, h34875, h41625, h48375⟩ := h_obs
   open UALBF.Certificate.QuadFormNeg2BottleneckCerts in
   rcases hq_mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 7) (by decide)
       h3e h5e (exactVal_of_factorization hN (by decide) hvq)
-    exact no_qpn_exact_prefix_7875 h_qpn hq.1 hq.2
+    exact h7875 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 11) (by decide)
       h3e h5e (exactVal_of_factorization hN (by decide) hvq)
-    exact no_qpn_exact_prefix_12375 h_qpn hq.1 hq.2
+    exact h12375 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 13) (by decide)
       h3e h5e (exactVal_of_factorization hN (by decide) hvq)
-    exact no_qpn_exact_prefix_14625 h_qpn hq.1 hq.2
+    exact h14625 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 19) (by decide)
       h3e h5e (exactVal_of_factorization hN (by decide) hvq)
-    exact no_qpn_exact_prefix_21375 h_qpn hq.1 hq.2
+    exact h21375 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 23) (by decide)
       h3e h5e (exactVal_of_factorization hN (by decide) hvq)
-    exact no_qpn_exact_prefix_25875 h_qpn hq.1 hq.2
+    exact h25875 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 29) (by decide)
       h3e h5e (exactVal_of_factorization hN (by decide) hvq)
-    exact no_qpn_exact_prefix_32625 h_qpn hq.1 hq.2
+    exact h32625 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 31) (by decide)
       h3e h5e (exactVal_of_factorization hN (by decide) hvq)
-    exact no_qpn_exact_prefix_34875 h_qpn hq.1 hq.2
+    exact h34875 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime 37) (by decide)
       h3e h5e (exactVal_of_factorization hN (by decide) hvq)
-    exact no_qpn_exact_prefix_41625 h_qpn hq.1 hq.2
+    exact h41625 h_qpn hq.1 hq.2
   · have hq := exact_prefix_1125_mul_of_exactVal (by decide : Nat.Prime (42 + 1)) (by decide)
       h3e h5e (exactVal_of_factorization hN (by decide) hvq)
-    exact no_qpn_exact_prefix_48375 h_qpn hq.1 hq.2
+    exact h48375 h_qpn hq.1 hq.2
 
 end UALBF.QPN.Div15Omega20

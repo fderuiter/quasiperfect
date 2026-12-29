@@ -21,35 +21,6 @@ namespace UALBF.QPN.Div15ConfigB
 open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
 open UALBF.QPN.Div15Omega20
 
-/-! ### Pure-Kernel `decide` Certifications for Pos 2 and Pos 3 -/
-
-private theorem pos23_p2_specs_valid : checkPos23P2SpecsAll p3Specs = true := by decide
-private theorem ub_167_449_valid : checkEulerUB2 N5_167_449 S5_167_449 107960 = true := by decide
-
-private theorem pos2_pairs_valid_1 : checkPos2PairsList (otherPairs.take 23) = true := by decide
-private theorem pos2_pairs_valid_2 : checkPos2PairsList (otherPairs.drop 23) = true := by decide
-private theorem pos2_167_449_0 : checkPos2_167_449_Chunk 18 = true := by decide
-private theorem pos2_167_449_1 : checkPos2_167_449_Chunk 530 = true := by decide
-private theorem pos2_167_449_2 : checkPos2_167_449_Chunk 1042 = true := by decide
-private theorem pos2_167_449_3 : checkPos2_167_449_Chunk 1554 = true := by decide
-private theorem pos2_167_449_4 : checkPos2_167_449_Chunk 2066 = true := by decide
-private theorem pos2_167_449_5 : checkPos2_167_449_Chunk 2578 = true := by decide
-private theorem pos2_167_449_6 : checkPos2_167_449_Chunk 3090 = true := by decide
-private theorem pos2_167_449_7 : checkPos2_167_449_Chunk 3602 = true := by decide
-private theorem pos2_167_449_8 : checkPos2_167_449_Chunk 4114 = true := by decide
-
-private theorem pos3_pairs_valid_1 : checkPos3PairsList (otherPairs.take 23) = true := by decide
-private theorem pos3_pairs_valid_2 : checkPos3PairsList (otherPairs.drop 23) = true := by decide
-private theorem pos3_167_449_0 : checkPos3_167_449_Chunk 18 = true := by decide
-private theorem pos3_167_449_1 : checkPos3_167_449_Chunk 530 = true := by decide
-private theorem pos3_167_449_2 : checkPos3_167_449_Chunk 1042 = true := by decide
-private theorem pos3_167_449_3 : checkPos3_167_449_Chunk 1554 = true := by decide
-private theorem pos3_167_449_4 : checkPos3_167_449_Chunk 2066 = true := by decide
-private theorem pos3_167_449_5 : checkPos3_167_449_Chunk 2578 = true := by decide
-private theorem pos3_167_449_6 : checkPos3_167_449_Chunk 3090 = true := by decide
-private theorem pos3_167_449_7 : checkPos3_167_449_Chunk 3602 = true := by decide
-private theorem pos3_167_449_8 : checkPos3_167_449_Chunk 4114 = true := by decide
-
 /-! ### List-Checker Soundness & Shared `(p_1, p_2)` Prefix Extraction -/
 
 private lemma checkPos23P2SpecsAll_sound :
@@ -93,7 +64,7 @@ private lemma checkPos3PairsList_sound :
 
 /-- Shared `(p_1, p_2)` prefix reduction for Pos 2 and Pos 3: forces `(p_1, p_2)` to be
     `(167, 449)` or an entry of `otherPairs`. -/
-private lemma pos23_prefix_in_pairs {p1 p2 c d nc nd sc sd : ℕ}
+private lemma pos23_prefix_in_pairs (h_cov : checkPos23Cover = true) {p1 p2 c d nc nd sc sd : ℕ}
     (hp1_p : p1.Prime) (hp2_p : p2.Prime)
     (hmod1 : p1 % 24 = 17 ∨ p1 % 24 = 23) (hmod2 : p2 % 24 = 17 ∨ p2 % 24 = 23)
     (htab1 : isTableExcluded p1 = false) (htab2 : isTableExcluded p2 = false)
@@ -105,8 +76,10 @@ private lemma pos23_prefix_in_pairs {p1 p2 c d nc nd sc sd : ℕ}
       S3 * (p1 * p1 + p1 + 1) * (p2 * p2 + p2 + 1) * sc * sd =
         2 * (N3 * (p1 * p1) * (p2 * p2) * nc * nd) + 1) :
     (p1 = 167 ∧ p2 = 449) ∨ ∃ hi, (p1, p2, hi) ∈ otherPairs := by
-  have hN3_pos : 0 < N3 := by decide
-  have hp1_chk := pos23_p1_all_valid
+  unfold checkPos23Cover at h_cov
+  simp only [Bool.and_eq_true] at h_cov
+  obtain ⟨⟨⟨⟨⟨⟨hp1_chk, hp1_cov⟩, hpos⟩, hp2_specs⟩, hp2_cov⟩, _⟩, _⟩ := h_cov
+  have hN3_pos : 0 < N3 := by unfold N3; omega
   unfold checkPos23P1All at hp1_chk; simp only [Bool.and_eq_true] at hp1_chk
   have hp1_le : p1 ≤ 485 :=
     checkEulerUB4_sound (by omega)
@@ -130,17 +103,17 @@ private lemma pos23_prefix_in_pairs {p1 p2 c d nc nd sc sd : ℕ}
   · simp only [hov1, ↓reduceIte] at hcand1
     have hp1_mem : p1 ∈ p2Candidates := (memNatList_iff p2Candidates).mp hcand1
     have hspec : ∃ hi allowed, (p1, hi, allowed) ∈ p3Specs := by
-      have hsub : ∀ x ∈ p2Candidates, x ∈ p3Specs.map Prod.fst := by decide
-      rcases List.mem_map.mp (hsub p1 hp1_mem) with ⟨⟨a, hi, al⟩, hm, rfl⟩
-      exact ⟨hi, al, hm⟩
+      unfold checkSpecCovers at hp1_cov
+      obtain ⟨⟨a, hi, al⟩, hm, heq⟩ := List.any_eq_true.mp (List.all_eq_true.mp hp1_cov p1 hp1_mem)
+      rw [Nat.beq_eq] at heq; subst heq; exact ⟨hi, al, hm⟩
     obtain ⟨p2_hi, allowed, hspec_mem⟩ := hspec
-    have hspec_ok := checkPos23P2SpecsAll_sound p3Specs pos23_p2_specs_valid (p1, p2_hi, allowed) hspec_mem
+    have hspec_ok := checkPos23P2SpecsAll_sound p3Specs hp2_specs (p1, p2_hi, allowed) hspec_mem
     unfold checkPos23P2SpecEntry at hspec_ok
     simp only [nat_mul_eq, nat_add_eq, nat_div_eq, nat_sub_eq, Bool.and_eq_true] at hspec_ok
     set N4 := N3 * (p1 * p1); set S4 := S3 * (p1 * p1 + p1 + 1)
     have hp2_hi_ge1 : 1 ≤ p2_hi := by
-      have hall : ∀ e ∈ p3Specs, 1 ≤ e.2.1 := by decide
-      exact hall (p1, p2_hi, allowed) hspec_mem
+      unfold checkSpecsPos at hpos
+      exact Nat.ble_eq.mp (List.all_eq_true.mp hpos (p1, p2_hi, allowed) hspec_mem)
     have hp2_le : p2 ≤ p2_hi :=
       checkEulerUB3_sound hp2_hi_ge1
         (fun h => euler_ratio_sq (by omega) h)
@@ -165,17 +138,16 @@ private lemma pos23_prefix_in_pairs {p1 p2 c d nc nd sc sd : ℕ}
         id
     · simp only [hov2, ↓reduceIte] at hcand2
       have hp2_mem : p2 ∈ allowed := (memNatList_iff allowed).mp hcand2
-      have hcov : p3Specs.all (fun e => e.2.2.all (fun y =>
-          (e.1 == 167 && y == 449) || memTripleList e.1 y otherPairs)) = true := by decide
-      have hc := List.all_eq_true.mp (List.all_eq_true.mp hcov (p1, p2_hi, allowed) hspec_mem) p2 hp2_mem
-      simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hc
+      unfold checkSpecsCoverTriplesExcept at hp2_cov
+      have hc := List.all_eq_true.mp (List.all_eq_true.mp hp2_cov (p1, p2_hi, allowed) hspec_mem) p2 hp2_mem
+      simp only [Bool.or_eq_true, Bool.and_eq_true, Nat.beq_eq] at hc
       rcases hc with h | h
       · exact Or.inl h
       · exact Or.inr ((memTripleList_iff otherPairs).mp h)
 
 /-! ### Pos 2 Refutation: `p_1 < p_2 < q < p_3` -/
 
-theorem config_b_with17_pos2_refuted {p1 p2 q p3 : ℕ}
+theorem config_b_with17_pos2_refuted (h_cert : checkPos2Full = true) {p1 p2 q p3 : ℕ}
     (hp1_p : p1.Prime) (hp2_p : p2.Prime)
     (hmod1 : p1 % 24 = 17 ∨ p1 % 24 = 23) (hmod2 : p2 % 24 = 17 ∨ p2 % 24 = 23)
     (htab1 : isTableExcluded p1 = false) (htab2 : isTableExcluded p2 = false)
@@ -185,9 +157,16 @@ theorem config_b_with17_pos2_refuted {p1 p2 q p3 : ℕ}
       S3 * (p1 * p1 + p1 + 1) * (p2 * p2 + p2 + 1) *
           (q ^ 4 + q ^ 3 + q ^ 2 + q + 1) * (p3 * p3 + p3 + 1) =
         2 * (N3 * (p1 * p1) * (p2 * p2) * q ^ 4 * (p3 * p3)) + 1) : False := by
-  have hN3_pos : 0 < N3 := by decide
-  have hS3_ge2 : 2 ≤ S3 := by decide
-  have hpref := pos23_prefix_in_pairs (c := q) (d := p3)
+  unfold checkPos2Full at h_cert
+  simp only [Bool.and_eq_true] at h_cert
+  obtain ⟨⟨⟨h_cov, hpairs1⟩, hpairs2⟩, hchunks⟩ := h_cert
+  have h_cov' := h_cov
+  unfold checkPos23Cover at h_cov'
+  simp only [Bool.and_eq_true] at h_cov'
+  obtain ⟨⟨_, htriples_pos⟩, hub167⟩ := h_cov'
+  have hN3_pos : 0 < N3 := by unfold N3; omega
+  have hS3_ge2 : 2 ≤ S3 := by unfold S3; omega
+  have hpref := pos23_prefix_in_pairs h_cov (c := q) (d := p3)
     (nc := q ^ 4) (nd := p3 * p3) (sc := q ^ 4 + q ^ 3 + q ^ 2 + q + 1) (sd := p3 * p3 + p3 + 1)
     hp1_p hp2_p hmod1 hmod2 htab1 htab2 h17_1 h12 h2q hq3
     (by omega) (by omega) (pow_pos (by omega) 4) (Nat.mul_pos (by omega) (by omega))
@@ -213,26 +192,28 @@ theorem config_b_with17_pos2_refuted {p1 p2 q p3 : ℕ}
     have hq_le : q ≤ 107960 :=
       checkEulerUB2_sound (by decide : 1 ≤ 107960)
         (fun h => euler_ratio_pow4 (by decide) h) (fun h => euler_ratio_sq (by decide) h)
-        hq3 hmain' ub_167_449_valid
+        hq3 hmain' hub167
     set m := q / 24
+    have hchk_m : ∀ x ∈ ([18, 530, 1042, 1554, 2066, 2578, 3090, 3602, 4114] : List ℕ),
+        checkPos2_167_449_Chunk x = true := List.all_eq_true.mp hchunks
     have hstepQ : checkPos2QMod24Step N5_167_449 S5_167_449 449 107960 m = true := by
       by_cases h0 : m < 530
-      · exact checkPos2QTree_sound 9 18 pos2_167_449_0 m (by omega) (by omega) (by omega)
+      · exact checkPos2QTree_sound 9 18 (hchk_m 18 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h1 : m < 1042
-      · exact checkPos2QTree_sound 9 530 pos2_167_449_1 m (by omega) (by omega) (by omega)
+      · exact checkPos2QTree_sound 9 530 (hchk_m 530 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h2 : m < 1554
-      · exact checkPos2QTree_sound 9 1042 pos2_167_449_2 m (by omega) (by omega) (by omega)
+      · exact checkPos2QTree_sound 9 1042 (hchk_m 1042 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h3 : m < 2066
-      · exact checkPos2QTree_sound 9 1554 pos2_167_449_3 m (by omega) (by omega) (by omega)
+      · exact checkPos2QTree_sound 9 1554 (hchk_m 1554 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h4 : m < 2578
-      · exact checkPos2QTree_sound 9 2066 pos2_167_449_4 m (by omega) (by omega) (by omega)
+      · exact checkPos2QTree_sound 9 2066 (hchk_m 2066 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h5 : m < 3090
-      · exact checkPos2QTree_sound 9 2578 pos2_167_449_5 m (by omega) (by omega) (by omega)
+      · exact checkPos2QTree_sound 9 2578 (hchk_m 2578 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h6 : m < 3602
-      · exact checkPos2QTree_sound 9 3090 pos2_167_449_6 m (by omega) (by omega) (by omega)
+      · exact checkPos2QTree_sound 9 3090 (hchk_m 3090 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h7 : m < 4114
-      · exact checkPos2QTree_sound 9 3602 pos2_167_449_7 m (by omega) (by omega) (by omega)
-      exact checkPos2QTree_sound 9 4114 pos2_167_449_8 m (by omega) (by omega) (by omega)
+      · exact checkPos2QTree_sound 9 3602 (hchk_m 3602 (by simp)) m (by omega) (by omega) (by omega)
+      exact checkPos2QTree_sound 9 4114 (hchk_m 4114 (by simp)) m (by omega) (by omega) (by omega)
     have hval := checkPos2QMod24Step_sound hstepQ h2q hq_le (by omega)
     unfold checkPos2QVal at hval
     simp only [nat_mul_eq, pow4_eq, sigma4_eq, hN5_eq, hS5_eq] at hval
@@ -242,14 +223,14 @@ theorem config_b_with17_pos2_refuted {p1 p2 q p3 : ℕ}
       have hmem' : (p1, p2, q_hi) ∈ otherPairs.take 23 ++ otherPairs.drop 23 := by
         rwa [List.take_append_drop]
       rcases List.mem_append.mp hmem' with hm | hm
-      · exact checkPos2PairsList_sound _ pos2_pairs_valid_1 _ hm
-      · exact checkPos2PairsList_sound _ pos2_pairs_valid_2 _ hm
+      · exact checkPos2PairsList_sound _ hpairs1 _ hm
+      · exact checkPos2PairsList_sound _ hpairs2 _ hm
     unfold checkPos2PairFull at hfull
     simp only [nat_mul_eq, nat_add_eq, nat_div_eq, Bool.and_eq_true, Nat.blt_eq] at hfull
     obtain ⟨⟨hspan, hub⟩, htree⟩ := hfull
     have hq_hi_ge1 : 1 ≤ q_hi := by
-      have hall : ∀ e ∈ otherPairs, 1 ≤ e.2.2 := by decide
-      exact hall (p1, p2, q_hi) hpair_mem
+      unfold checkTriplesPos at htriples_pos
+      exact Nat.ble_eq.mp (List.all_eq_true.mp htriples_pos (p1, p2, q_hi) hpair_mem)
     have hq_le : q ≤ q_hi :=
       checkEulerUB2_sound hq_hi_ge1
         (fun h => euler_ratio_pow4 (by omega) h) (fun h => euler_ratio_sq (by omega) h)
@@ -261,7 +242,7 @@ theorem config_b_with17_pos2_refuted {p1 p2 q p3 : ℕ}
 
 /-! ### Pos 3 Refutation: `p_1 < p_2 < p_3 < q` -/
 
-theorem config_b_with17_pos3_refuted {p1 p2 p3 q : ℕ}
+theorem config_b_with17_pos3_refuted (h_cert : checkPos3Full = true) {p1 p2 p3 q : ℕ}
     (hp1_p : p1.Prime) (hp2_p : p2.Prime)
     (hmod1 : p1 % 24 = 17 ∨ p1 % 24 = 23) (hmod2 : p2 % 24 = 17 ∨ p2 % 24 = 23)
     (hmod3 : p3 % 24 = 17 ∨ p3 % 24 = 23)
@@ -271,9 +252,16 @@ theorem config_b_with17_pos3_refuted {p1 p2 p3 q : ℕ}
       S3 * (p1 * p1 + p1 + 1) * (p2 * p2 + p2 + 1) *
           (p3 * p3 + p3 + 1) * (q ^ 4 + q ^ 3 + q ^ 2 + q + 1) =
         2 * (N3 * (p1 * p1) * (p2 * p2) * (p3 * p3) * q ^ 4) + 1) : False := by
-  have hN3_pos : 0 < N3 := by decide
-  have hS3_ge2 : 2 ≤ S3 := by decide
-  have hpref := pos23_prefix_in_pairs (c := p3) (d := q)
+  unfold checkPos3Full at h_cert
+  simp only [Bool.and_eq_true] at h_cert
+  obtain ⟨⟨⟨h_cov, hpairs1⟩, hpairs2⟩, hchunks⟩ := h_cert
+  have h_cov' := h_cov
+  unfold checkPos23Cover at h_cov'
+  simp only [Bool.and_eq_true] at h_cov'
+  obtain ⟨⟨_, htriples_pos⟩, hub167⟩ := h_cov'
+  have hN3_pos : 0 < N3 := by unfold N3; omega
+  have hS3_ge2 : 2 ≤ S3 := by unfold S3; omega
+  have hpref := pos23_prefix_in_pairs h_cov (c := p3) (d := q)
     (nc := p3 * p3) (nd := q ^ 4) (sc := p3 * p3 + p3 + 1) (sd := q ^ 4 + q ^ 3 + q ^ 2 + q + 1)
     hp1_p hp2_p hmod1 hmod2 htab1 htab2 h17_1 h12 h23 h3q
     (by omega) (by omega) (Nat.mul_pos (by omega) (by omega)) (pow_pos (by omega) 4)
@@ -299,26 +287,28 @@ theorem config_b_with17_pos3_refuted {p1 p2 p3 q : ℕ}
     have hp3_le : p3 ≤ 107960 :=
       checkEulerUB2_sound (by decide : 1 ≤ 107960)
         (fun h => euler_ratio_sq (by decide) h) (fun h => euler_ratio_pow4 (by decide) h)
-        h3q hmain' ub_167_449_valid
+        h3q hmain' hub167
     set m := p3 / 24
+    have hchk_m : ∀ x ∈ ([18, 530, 1042, 1554, 2066, 2578, 3090, 3602, 4114] : List ℕ),
+        checkPos3_167_449_Chunk x = true := List.all_eq_true.mp hchunks
     have hstep3 : checkPos3Mod24Step N5_167_449 S5_167_449 449 107960 m = true := by
       by_cases h0 : m < 530
-      · exact checkPos3Tree_sound 9 18 pos3_167_449_0 m (by omega) (by omega) (by omega)
+      · exact checkPos3Tree_sound 9 18 (hchk_m 18 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h1 : m < 1042
-      · exact checkPos3Tree_sound 9 530 pos3_167_449_1 m (by omega) (by omega) (by omega)
+      · exact checkPos3Tree_sound 9 530 (hchk_m 530 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h2 : m < 1554
-      · exact checkPos3Tree_sound 9 1042 pos3_167_449_2 m (by omega) (by omega) (by omega)
+      · exact checkPos3Tree_sound 9 1042 (hchk_m 1042 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h3 : m < 2066
-      · exact checkPos3Tree_sound 9 1554 pos3_167_449_3 m (by omega) (by omega) (by omega)
+      · exact checkPos3Tree_sound 9 1554 (hchk_m 1554 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h4 : m < 2578
-      · exact checkPos3Tree_sound 9 2066 pos3_167_449_4 m (by omega) (by omega) (by omega)
+      · exact checkPos3Tree_sound 9 2066 (hchk_m 2066 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h5 : m < 3090
-      · exact checkPos3Tree_sound 9 2578 pos3_167_449_5 m (by omega) (by omega) (by omega)
+      · exact checkPos3Tree_sound 9 2578 (hchk_m 2578 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h6 : m < 3602
-      · exact checkPos3Tree_sound 9 3090 pos3_167_449_6 m (by omega) (by omega) (by omega)
+      · exact checkPos3Tree_sound 9 3090 (hchk_m 3090 (by simp)) m (by omega) (by omega) (by omega)
       by_cases h7 : m < 4114
-      · exact checkPos3Tree_sound 9 3602 pos3_167_449_7 m (by omega) (by omega) (by omega)
-      exact checkPos3Tree_sound 9 4114 pos3_167_449_8 m (by omega) (by omega) (by omega)
+      · exact checkPos3Tree_sound 9 3602 (hchk_m 3602 (by simp)) m (by omega) (by omega) (by omega)
+      exact checkPos3Tree_sound 9 4114 (hchk_m 4114 (by simp)) m (by omega) (by omega) (by omega)
     have hval := checkPos3Mod24Step_sound hstep3 h23 hp3_le (by omega)
     unfold checkPos3P3Val at hval
     simp only [nat_mul_eq, nat_add_eq, hN5_eq, hS5_eq] at hval
@@ -328,14 +318,14 @@ theorem config_b_with17_pos3_refuted {p1 p2 p3 q : ℕ}
       have hmem' : (p1, p2, p3_hi) ∈ otherPairs.take 23 ++ otherPairs.drop 23 := by
         rwa [List.take_append_drop]
       rcases List.mem_append.mp hmem' with hm | hm
-      · exact checkPos3PairsList_sound _ pos3_pairs_valid_1 _ hm
-      · exact checkPos3PairsList_sound _ pos3_pairs_valid_2 _ hm
+      · exact checkPos3PairsList_sound _ hpairs1 _ hm
+      · exact checkPos3PairsList_sound _ hpairs2 _ hm
     unfold checkPos3PairFull at hfull
     simp only [nat_mul_eq, nat_add_eq, nat_div_eq, Bool.and_eq_true, Nat.blt_eq] at hfull
     obtain ⟨⟨hspan, hub⟩, htree⟩ := hfull
     have hp3_hi_ge1 : 1 ≤ p3_hi := by
-      have hall : ∀ e ∈ otherPairs, 1 ≤ e.2.2 := by decide
-      exact hall (p1, p2, p3_hi) hpair_mem
+      unfold checkTriplesPos at htriples_pos
+      exact Nat.ble_eq.mp (List.all_eq_true.mp htriples_pos (p1, p2, p3_hi) hpair_mem)
     have hp3_le : p3 ≤ p3_hi :=
       checkEulerUB2_sound hp3_hi_ge1
         (fun h => euler_ratio_sq (by omega) h) (fun h => euler_ratio_pow4 (by omega) h)

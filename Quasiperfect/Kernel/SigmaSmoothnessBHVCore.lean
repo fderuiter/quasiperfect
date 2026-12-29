@@ -1,3 +1,4 @@
+import Quasiperfect.Kernel.RefutationTree.Core
 import Quasiperfect.Kernel.SigmaSmoothnessCore
 
 /-!
@@ -86,5 +87,25 @@ def bhv331FilterSummary : Bool :=
   mod4eq2.all (fun v => Nat.ble v 50) &&
   Nat.beq evens.length 53 &&
   evens.all (fun v => Nat.ble v 160)
+
+/-- Leaf check type for BHV-filtered smoothness, instantiating polymorphic `RefutationTree`. -/
+inductive SigmaSmoothnessBHVLeaf where
+  | bhvExpAllowed (B v : Nat) : SigmaSmoothnessBHVLeaf
+  | bhv281FilterSummary : SigmaSmoothnessBHVLeaf
+  | bhv331FilterSummary : SigmaSmoothnessBHVLeaf
+  | primeExp281 (B p v r : Nat) : SigmaSmoothnessBHVLeaf
+  | primeExp331 (B p v r : Nat) : SigmaSmoothnessBHVLeaf
+  deriving Repr, BEq
+
+/-- Polymorphic `RefutationTree` instantiation for `SigmaSmoothnessBHV`. -/
+abbrev SigmaSmoothnessBHVTree := UALBF.Kernel.RefutationTree SigmaSmoothnessBHVLeaf
+
+/-- Pure-Init reflective checker for `SigmaSmoothnessBHVLeaf`. -/
+def checkSigmaSmoothnessBHVLeaf : SigmaSmoothnessBHVLeaf → Bool
+  | .bhvExpAllowed B v => bhvExpAllowed B v
+  | .bhv281FilterSummary => bhv281FilterSummary
+  | .bhv331FilterSummary => bhv331FilterSummary
+  | .primeExp281 B p v r => checkBHVPrimeExp B p v r
+  | .primeExp331 B p v r => checkBHVPrimeExp331 B p v r
 
 end UALBF.QPN.SigmaSmoothnessBHV

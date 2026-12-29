@@ -37,33 +37,6 @@ open UALBF.QPN.SigmaSmoothness281Verifier
 open UALBF.QPN.SigmaSmoothnessBHV
 open UALBF.QPN.SmoothnessBHVLjunggren
 
-/-! ### Pure-Kernel `rfl` Verification of `B = 281` Surviving Exponents -/
-
-/-- Pure-kernel `rfl` check: exactly 11 exponents with `v ≡ 2 (mod 4)` survive at `B = 281`. -/
-@[ualbf_core_theorem]
-theorem bhv281_mod4_eq2_count_rfl :
-    (bhvMod4Eq2Exponents 281).length = 11 := rfl
-
-/-- Pure-kernel `rfl` check: every surviving `v ≡ 2 (mod 4)` exponent at `B = 281` satisfies `v ≤ 42`. -/
-@[ualbf_core_theorem]
-theorem bhv281_mod4_eq2_max_rfl :
-    (bhvMod4Eq2Exponents 281).all (fun v => Nat.ble v 42) = true := rfl
-
-/-- Pure-kernel `rfl` check: exactly 45 total even exponents survive at `B = 281`. -/
-@[ualbf_core_theorem]
-theorem bhv281_even_count_rfl :
-    (bhvEvenExponents 281).length = 45 := rfl
-
-/-- Pure-kernel `rfl` check: every surviving even exponent at `B = 281` satisfies `v ≤ 136`. -/
-@[ualbf_core_theorem]
-theorem bhv281_even_max_rfl :
-    (bhvEvenExponents 281).all (fun v => Nat.ble v 136) = true := rfl
-
-/-- Combined pure-kernel `rfl` summary check for `B = 281`. -/
-@[ualbf_core_theorem]
-theorem bhv281_filter_summary_rfl :
-    bhv281FilterSummary = true := rfl
-
 /-! ### Soundness of BHV Filtering & Certificate Entry Points -/
 
 /-- Soundness of `bhvExpAllowed`: for any quasiperfect number `N`, prime factor
@@ -84,6 +57,13 @@ theorem bhvExpAllowed_of_qpn_smooth {N p B : ℕ}
   split_ifs with h4
   · exact decide_eq_true (h6v h4)
   · rfl
+
+/-- `RefutationTree` leaf bridge for `SigmaSmoothnessBHVLeaf.bhvExpAllowed`. -/
+theorem checkSigmaSmoothnessBHVLeaf_bhvExpAllowed_of_qpn_smooth {N p B : ℕ}
+    (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors)
+    (h_smooth : ∀ q ∈ (sigma N).primeFactors, q < B) :
+    checkSigmaSmoothnessBHVLeaf (.bhvExpAllowed B (N.factorization p)) = true :=
+  bhvExpAllowed_of_qpn_smooth h_qpn hp h_smooth
 
 /-- Pure-kernel `rfl` entry point compatible with `QuasiperfectCerts/SigmaSmoothness281Cert.lean`:
     combines the 10 sharded small-prime range certificates with `bhv281FilterSummary = true`
@@ -137,32 +117,7 @@ theorem qpn_sigma_not_280_smooth_of_bhv_cert
       h_t2a h_t2b h_t3a h_t3b)
     h_qpn
 
-/-! ### Pure-Kernel `rfl` Verification of `B = 331` Surviving Exponents & Entry Points -/
-
-/-- Pure-kernel `rfl` check: exactly 13 exponents with `v ≡ 2 (mod 4)` survive at `B = 331`. -/
-@[ualbf_core_theorem]
-theorem bhv331_mod4_eq2_count_rfl :
-    (bhvMod4Eq2Exponents 331).length = 13 := rfl
-
-/-- Pure-kernel `rfl` check: every surviving `v ≡ 2 (mod 4)` exponent at `B = 331` satisfies `v ≤ 50`. -/
-@[ualbf_core_theorem]
-theorem bhv331_mod4_eq2_max_rfl :
-    (bhvMod4Eq2Exponents 331).all (fun v => Nat.ble v 50) = true := rfl
-
-/-- Pure-kernel `rfl` check: exactly 53 total even exponents survive at `B = 331`. -/
-@[ualbf_core_theorem]
-theorem bhv331_even_count_rfl :
-    (bhvEvenExponents 331).length = 53 := rfl
-
-/-- Pure-kernel `rfl` check: every surviving even exponent at `B = 331` satisfies `v ≤ 160`. -/
-@[ualbf_core_theorem]
-theorem bhv331_even_max_rfl :
-    (bhvEvenExponents 331).all (fun v => Nat.ble v 160) = true := rfl
-
-/-- Combined pure-kernel `rfl` summary check for `B = 331`. -/
-@[ualbf_core_theorem]
-theorem bhv331_filter_summary_rfl :
-    bhv331FilterSummary = true := rfl
+/-! ### `B = 331` BHV Certificate Entry Points -/
 
 /-- Pure-kernel `rfl` entry point compatible with `QuasiperfectCerts/SigmaSmoothness331Cert.lean`:
     combines the 5 wheel-30 sharded range certificates with `bhv331FilterSummary = true`
