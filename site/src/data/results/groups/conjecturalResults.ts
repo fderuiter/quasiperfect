@@ -18,7 +18,8 @@ export const conjecturalResultsGroup: NarrativeGroup = {
       whyItMatters:
         'Connects the conditional ABC library directly to proven analytical floors, turning qualitative finiteness into sharp local boxes, k-full non-existence thresholds, squarefree-core power laws, and smoothness frontiers while keeping the unproven hypothesis explicitly parameterized in every theorem signature.',
       mathTex: String.raw`\text{ABC}(\varepsilon, K) \implies (\alpha, \beta)\text{-powerful \& } k\text{-full } \sigma(N) \text{ bounds}, \quad P^+(2N+1) \ge 313 \; (\gcd(N, 15) = 1), \quad \text{unique local hit } (3, 2) \; (\varepsilon = \tfrac{1}{10},\, K = 10)`,
-      mathLabel: 'Conditional ABC sharp local box, k-full K-thresholds, squarefree-core bounds, and Cattaneo primorial frontiers',
+      mathLabel:
+        'Conditional ABC sharp local box, k-full K-thresholds, squarefree-core bounds, and Cattaneo primorial frontiers',
       theorems: [
         'UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound',
         'UALBF.QPN.ABCBridge.qpn_abc_powerful_finiteness',
