@@ -3,6 +3,7 @@
 import Search.CertEmitter
 import Search.CertEmitterCli
 import Search.CertSearch
+import Search.LRATEmitter
 import Search.LeanEmitter
 import Search.LeanEmitterCore
 import Search.LratSolver

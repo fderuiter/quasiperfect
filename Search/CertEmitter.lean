@@ -3,6 +3,7 @@ import Quasiperfect.Kernel.CompressionCore
 import Quasiperfect.Kernel.RefutationTree.Core
 import Search.SimplexSolver
 import Search.LratSolver
+import Search.LRATEmitter
 import Search.CertEmitterCli
 
 /-!
@@ -71,6 +72,15 @@ def lratStepToJson : LRATStep → Json
       ("id", Json.num id),
       ("clause", clauseToJson clause),
       ("hints", Json.arr (hints.toArray.map toJson))
+    ]
+  | .addRAT id pivot clause rupHints ratHints =>
+    Json.mkObj [
+      ("kind", Json.str "add_rat"),
+      ("id", Json.num id),
+      ("pivot", litToJson pivot),
+      ("clause", clauseToJson clause),
+      ("rup_hints", Json.arr (rupHints.toArray.map toJson)),
+      ("rat_hints", Json.arr (ratHints.toArray.map Search.LRATEmitter.ratHintToJson))
     ]
   | .delClauses ids =>
     Json.mkObj [
@@ -194,6 +204,13 @@ theorem extendedCoupledProof_valid :
 def buildSummaryJson : Json :=
   let dynDiv3Ok := (solveQPNFarkasDual div3TailBasis div3TailOmega9Rows).isSome
   let dynTwoPairOk := (solveQPNFarkasDual coprime3PairExclBasis coprime3TwoPairExclRows).isSome
+  let cdclMod9 := Search.LRATEmitter.solveAndPruneReflective
+    Search.LRATEmitter.coprime3Mod9DualExp2Instance true
+  let cdclDiv3 := Search.LRATEmitter.solveAndPruneReflective
+    Search.LRATEmitter.div3Div11Div13ValFloorInstance false
+  let cdclJson : Array Json :=
+    (match cdclMod9 with | some w => #[Search.LRATEmitter.witnessToJson w] | none => #[]) ++
+    (match cdclDiv3 with | some w => #[Search.LRATEmitter.witnessToJson w] | none => #[])
   Json.mkObj [
     ("tool", Json.str "cert-emitter"),
     ("farkas_witnesses", Json.arr #[
@@ -213,6 +230,7 @@ def buildSummaryJson : Json :=
       lratCertToJson "coupled_modular_lte_mod8_demo" coupledDemoCNF coupledDemoProof,
       lratCertToJson "extended_coupled_modular_lte_mod8" extendedCoupledCNF extendedCoupledProof
     ]),
+    ("cdcl_reflective_lrat_witnesses", Json.arr cdclJson),
     ("all_verified", Json.bool (
       checkFarkasCert div3Omega8Cert &&
       checkFarkasCert coprime15Omega9Cert &&
@@ -223,6 +241,8 @@ def buildSummaryJson : Json :=
       checkQPNFarkasCert coprime3PairExclBasis coprime3PairExclOmega9Rows coprime3PairExclOmega9Mults &&
       dynDiv3Ok &&
       dynTwoPairOk &&
+      cdclMod9.isSome &&
+      cdclDiv3.isSome &&
       checkLRAT coupledDemoCNF coupledDemoProof &&
       checkLRAT extendedCoupledCNF extendedCoupledProof
     ))
