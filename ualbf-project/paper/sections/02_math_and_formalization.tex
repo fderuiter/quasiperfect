@@ -224,8 +224,15 @@ reflecting the logical dependency structure of the proofs:
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}FarkasLP/\allowbreak{}PadeBounds.\allowbreak{}lean},
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}FarkasLP/\allowbreak{}RowSoundness.\allowbreak{}lean}, and
     \texttt{Quasiperfect/\allowbreak{}FarkasFrontier.\allowbreak{}lean}), the
-    pure-kernel verified RUP/LRAT refutation bridge
-    (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge.\allowbreak{}lean}),
+    pure-kernel verified RUP/RAT/LRAT refutation bridge and reflective frontier
+    (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATCore.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge/\allowbreak{}RUP.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge/\allowbreak{}Soundness.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge/\allowbreak{}QPNLemmas.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge/\allowbreak{}QPNRulesVal.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge/\allowbreak{}QPNRules.\allowbreak{}lean},
+    \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}LRATBridge.\allowbreak{}lean}, and
+    \texttt{Quasiperfect/\allowbreak{}LRATFrontier.\allowbreak{}lean}),
     pure-kernel $\mathbb{Z}[\sqrt{-2}]$ norm-split bottleneck certificates
     (\texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Quad\allowbreak{}Form\allowbreak{}Neg2\allowbreak{}Bottleneck\allowbreak{}Certs.\allowbreak{}lean}),
     the pure-kernel reflective elliptic infinite-tail checker and verifiers
@@ -234,11 +241,12 @@ reflecting the logical dependency structure of the proofs:
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Elliptic\allowbreak{}Tail\allowbreak{}Verifier/\allowbreak{}Two\allowbreak{}Prime\allowbreak{}Helpers.lean},
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Elliptic\allowbreak{}Tail\allowbreak{}Verifier/\allowbreak{}Two\allowbreak{}Prime.lean}, and
     \texttt{Quasiperfect/\allowbreak{}Kernel/\allowbreak{}Elliptic\allowbreak{}Tail\allowbreak{}Verifier/\allowbreak{}Branch\allowbreak{}Bridge.lean}), and
-    the non-TCB search executables, exact-rational LP and SAT/LRAT solvers,
+    the non-TCB search executables, exact-rational LP and CDCL SAT/LRAT solvers,
     shard-partitioning drivers, and deterministic zero-Mathlib emitter in \texttt{Search/}
     (\texttt{Search/\allowbreak{}ZSqrt2\allowbreak{}Hunter.\allowbreak{}lean},
     \texttt{Search/\allowbreak{}Simplex\allowbreak{}Solver.\allowbreak{}lean},
     \texttt{Search/\allowbreak{}Lrat\allowbreak{}Solver.\allowbreak{}lean},
+    \texttt{Search/\allowbreak{}LRATEmitter.\allowbreak{}lean},
     \texttt{Search/\allowbreak{}Cert\allowbreak{}Search.\allowbreak{}lean},
     \texttt{Search/\allowbreak{}Smoothness\allowbreak{}Search.\allowbreak{}lean},
     \texttt{Search/\allowbreak{}Lean\allowbreak{}Emitter\allowbreak{}Core.\allowbreak{}lean},

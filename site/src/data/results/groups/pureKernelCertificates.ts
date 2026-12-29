@@ -70,5 +70,22 @@ export const pureKernelCertificatesGroup: NarrativeGroup = {
       ],
       kind: 'unconditional',
     },
+    {
+      id: 'reflective-rat-lrat-frontier-soundness',
+      title: 'Reflective QPN Clause Checking & Pure-Kernel RUP+RAT LRAT Bridge',
+      whatItSays:
+        'If checkQPNClauseRules validates a CNF against QPN domain rules (mod-8, mod-3 LTE, valuation floors, cyclotomic exclusions, and modular congruences) and checkLRAT validates a RUP+RAT refutation proof, then no quasiperfect number satisfies the branch assumptions.',
+      proofIntuition:
+        'Each RAT step preserves satisfiability under flipping its pivot literal, while reflective clause checking discharges all five QPNAtom variants in one kernel decide proof with zero manual case dispatch.',
+      whyItMatters:
+        'Enables native Lean 4 CDCL solvers outside the TCB to discharge coupled modular, LTE, and valuation-floor frontier subcases under standard axioms alone.',
+      mathTex: String.raw`\operatorname{checkQPNClauseRules}(A, \mathcal{H}, F, R) \land \operatorname{checkLRAT}(F, \pi) \implies \neg \operatorname{IsQuasiperfect}(N)`,
+      mathLabel: 'Reflective QPN LRAT refutation soundness',
+      theorems: [
+        'UALBF.Certificate.LRATBridge.lrat_qpn_reflective_sound',
+        'UALBF.QPN.LRATFrontier.lrat_coprime3_not_mod9_4_forbids_7sq_31sq',
+      ],
+      kind: 'unconditional',
+    },
   ],
 };

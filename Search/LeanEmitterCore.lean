@@ -69,8 +69,13 @@ def renderCNF (db : CNF) : String :=
   let rows := db.map fun (cid, c) => s!"({cid}, {renderClause c})"
   "[\n    " ++ ",\n    ".intercalate rows ++ "\n  ]"
 
+def renderRatHints (rs : List (Nat × List Nat)) : String :=
+  "[" ++ ", ".intercalate (rs.map fun (cid, hs) => s!"({cid}, {renderNatList hs})") ++ "]"
+
 def renderLRATStep : LRATStep → String
   | .addRUP id c hints => s!".addRUP {id} {renderClause c} {renderNatList hints}"
+  | .addRAT id piv c rupHs ratHs =>
+    s!".addRAT {id} {renderLit piv} {renderClause c} {renderNatList rupHs} {renderRatHints ratHs}"
   | .delClauses ids => s!".delClauses {renderNatList ids}"
 
 def renderLRATProof (proof : LRATProof) : String :=

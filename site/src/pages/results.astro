@@ -174,53 +174,52 @@ const proofAnchor = (name: string) => `${withBase('/proofs/')}#${theoremSlug(nam
                 )}
 
                 {entry.boundChips.length > 0 && (
-                  <div class="results-bound-chips" aria-label="Manifest-interpolated bounds">
+                  <div class="results-bound-chips">
                     {entry.boundChips.map((chip) => (
-                      <span class="results-bound-chip">
-                        <span class="results-bound-chip-label">{chip.label}:</span>{' '}
-                        <code>{chip.value}</code>
+                      <span>
+                        <b>{chip.label}:</b> <code>{chip.value}</code>
                       </span>
                     ))}
                   </div>
                 )}
 
                 <dl class="results-narrative-dl">
-                  <div class="results-narrative-item">
+                  <div>
                     <dt>What it says</dt>
                     <dd>{entry.whatItSays}</dd>
                   </div>
-                  <div class="results-narrative-item">
+                  <div>
                     <dt>Proof intuition</dt>
                     <dd>{entry.proofIntuition}</dd>
                   </div>
-                  <div class="results-narrative-item">
+                  <div>
                     <dt>Why it matters</dt>
                     <dd>{entry.whyItMatters}</dd>
                   </div>
                 </dl>
 
-                <div class="proof-card-grid" aria-label={`Axiom-verified proof cards for ${entry.title}`}>
+                <div class="proof-card-grid">
                   {entry.resolvedTheorems.map((thm) => (
-                    <div class="proof-card" data-theorem-id={thm.name} data-pure-kernel={String(thm.pure_kernel)}>
-                      <div class="proof-card-header">
-                        <a class="proof-card-name" href={proofAnchor(thm.name)}>
+                    <div class="proof-card" data-theorem-id={thm.name}>
+                      <div class="pc-hd">
+                        <a href={proofAnchor(thm.name)}>
                           <code>{thm.name}</code>
                         </a>
                         <span class="pill pill-proven">pure_kernel</span>
                       </div>
-                      <div class="proof-card-meta">
-                        <span class="hash">{thm.module}</span>
+                      <div class="pc-meta">
+                        <span>{thm.module}</span>
                         {' · '}
-                        <a href={theoremSourceUrl(thm.file)} rel="noopener noreferrer" class="hash">
+                        <a href={theoremSourceUrl(thm.file)} rel="noopener noreferrer">
                           {thm.file}
                         </a>
                       </div>
-                      <div class="axiom-badge-row" aria-label="Verified Lean axioms">
-                        <span class="axiom-label">Axioms:</span>
+                      <div class="pc-ax">
+                        <b>Axioms:</b>
                         {thm.axioms.length > 0 ? (
-                          thm.axioms.map((ax) => <span class="axiom-badge">{ax}</span>)
+                          thm.axioms.map((ax) => <span>{ax}</span>)
                         ) : (
-                          <span class="axiom-badge axiom-badge-empty">none (pure definitional)</span>
+                          <span class="ax-empty">none (pure definitional)</span>
                         )}
                       </div>
                     </div>
@@ -273,40 +272,35 @@ const proofAnchor = (name: string) => `${withBase('/proofs/')}#${theoremSlug(nam
                 )}
 
                 {entry.boundChips.length > 0 && (
-                  <div class="results-bound-chips" aria-label="Manifest-interpolated bounds">
+                  <div class="results-bound-chips">
                     {entry.boundChips.map((chip) => (
-                      <span class="results-bound-chip">
-                        <span class="results-bound-chip-label">{chip.label}:</span>{' '}
-                        <code>{chip.value}</code>
+                      <span>
+                        <b>{chip.label}:</b> <code>{chip.value}</code>
                       </span>
                     ))}
                   </div>
                 )}
 
                 <dl class="results-narrative-dl">
-                  <div class="results-narrative-item">
+                  <div>
                     <dt>What it says</dt>
                     <dd>{entry.whatItSays}</dd>
                   </div>
-                  <div class="results-narrative-item">
+                  <div>
                     <dt>Proof intuition</dt>
                     <dd>{entry.proofIntuition}</dd>
                   </div>
-                  <div class="results-narrative-item">
+                  <div>
                     <dt>Why it matters</dt>
                     <dd>{entry.whyItMatters}</dd>
                   </div>
                 </dl>
 
-                <div class="proof-card-grid" aria-label={`Conditional proof cards for ${entry.title}`}>
+                <div class="proof-card-grid">
                   {entry.resolvedTheorems.map((thm) => (
-                    <div
-                      class="proof-card proof-card-conjectural"
-                      data-theorem-id={thm.name}
-                      data-pure-kernel={String(thm.pure_kernel)}
-                    >
-                      <div class="proof-card-header">
-                        <a class="proof-card-name" href={proofAnchor(thm.name)}>
+                    <div class="proof-card proof-card-conjectural" data-theorem-id={thm.name}>
+                      <div class="pc-hd">
+                        <a href={proofAnchor(thm.name)}>
                           <code>{thm.name}</code>
                         </a>
                         <span class="pill pill-conjectural">conjectural</span>
@@ -315,19 +309,19 @@ const proofAnchor = (name: string) => `${withBase('/proofs/')}#${theoremSlug(nam
                         <strong>Hypothesis dependency:</strong>{' '}
                         <code>{thm.hypothesis_dependency ?? 'explicit conditional hypothesis'}</code>
                       </div>
-                      <div class="proof-card-meta">
-                        <span class="hash">{thm.module}</span>
+                      <div class="pc-meta">
+                        <span>{thm.module}</span>
                         {' · '}
-                        <a href={theoremSourceUrl(thm.file)} rel="noopener noreferrer" class="hash">
+                        <a href={theoremSourceUrl(thm.file)} rel="noopener noreferrer">
                           {thm.file}
                         </a>
                       </div>
-                      <div class="axiom-badge-row" aria-label="Verified Lean axioms">
-                        <span class="axiom-label">Axioms:</span>
+                      <div class="pc-ax">
+                        <b>Axioms:</b>
                         {thm.axioms.length > 0 ? (
-                          thm.axioms.map((ax) => <span class="axiom-badge">{ax}</span>)
+                          thm.axioms.map((ax) => <span>{ax}</span>)
                         ) : (
-                          <span class="axiom-badge axiom-badge-empty">none (pure definitional)</span>
+                          <span class="ax-empty">none (pure definitional)</span>
                         )}
                       </div>
                     </div>

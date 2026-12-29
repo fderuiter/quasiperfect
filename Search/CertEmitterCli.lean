@@ -2,6 +2,7 @@ import Lean.Data.Json
 import Quasiperfect.Kernel.CompressionCore
 import Search.SimplexSolver
 import Search.LratSolver
+import Search.LRATEmitter
 import Search.CertSearch
 import Search.SmoothnessSearch
 import Search.LeanEmitter
@@ -152,12 +153,12 @@ def synthesizeFamily (cfg : EmitConfig) (opts : EmitOptions) (fam : String) :
       else
         .error "Farkas LP self-verification failed"
   | "lrat" =>
-    let inst := buildCoupledQpnInstance "coupled_qpn_dynamic" true [5, 13] [7, 19]
-    match solveLRAT inst.cnf with
-    | none => .error "LRAT solver failed to synthesize a checkLRAT-verified proof"
-    | some proof =>
-      if checkLRAT inst.cnf proof then
-        .ok [emitLratModule cfg "LratGenCert" "lratGen" inst.cnf proof]
+    match Search.LRATEmitter.solveAndPruneReflective
+        Search.LRATEmitter.coprime3Mod9DualExp2Instance true with
+    | none => .error "CDCL LRAT solver failed to synthesize a checkLRAT-verified proof"
+    | some w =>
+      if checkQPNClauseRules w.atoms w.assumptions w.cnf w.rules && checkLRAT w.cnf w.proof then
+        .ok [emitLratModule cfg "LratGenCert" "lratGen" w.cnf w.proof]
       else
         .error "LRAT self-verification failed"
   | "bound" =>
@@ -252,9 +253,14 @@ def runEmit (opts : EmitOptions) : IO UInt32 := do
 /-- Execute the `solve-lrat` subcommand. -/
 def runSolveLrat (opts : EmitOptions) : IO UInt32 := do
   let inst := buildCoupledQpnInstance "coupled_qpn_dynamic" true [5, 13] [7, 19]
-  match solveLRAT inst.cnf, solveLRAT branchingCoupledCNF with
-  | some p1, some p2 =>
-    if !(checkLRAT inst.cnf p1 && checkLRAT branchingCoupledCNF p2) then
+  match solveLRAT inst.cnf, solveLRAT branchingCoupledCNF,
+      Search.LRATEmitter.solveAndPruneReflective
+        Search.LRATEmitter.coprime3Mod9DualExp2Instance true,
+      Search.LRATEmitter.solveAndPruneReflective
+        Search.LRATEmitter.div3Div11Div13ValFloorInstance false with
+  | some p1, some p2, some w1, some w2 =>
+    if !(checkLRAT inst.cnf p1 && checkLRAT branchingCoupledCNF p2 &&
+        checkLRAT w1.cnf w1.proof && checkLRAT w2.cnf w2.proof) then
       IO.eprintln "ERROR: synthesized LRAT proof failed checkLRAT"
       return 1
     if opts.format == "lean" || opts.outDir.isSome then
@@ -263,7 +269,7 @@ def runSolveLrat (opts : EmitOptions) : IO UInt32 := do
         maxRecDepth := opts.maxRecDepth
         maxHeartbeats := opts.maxHeartbeats
       }
-      let f1 := emitLratModule cfg "LratCoupledCert" "lratCoupled" inst.cnf p1
+      let f1 := emitLratModule cfg "LratCoupledCert" "lratCoupled" w1.cnf w1.proof
       let f2 := emitLratModule cfg "LratBranchingCert" "lratBranching" branchingCoupledCNF p2
       match opts.outDir with
       | some dir =>
@@ -284,14 +290,18 @@ def runSolveLrat (opts : EmitOptions) : IO UInt32 := do
       let out := Json.mkObj [
         ("tool", Json.str "cert-emitter"),
         ("command", Json.str "solve-lrat"),
-        ("solver", Json.str "native_dpll_rup_lrat"),
+        ("solver", Json.str "native_cdcl_1uip_rat_lrat"),
         ("coupled_qpn_steps", Json.num p1.length),
         ("branching_sat_steps", Json.num p2.length),
+        ("reflective_frontiers", Json.arr #[
+          Search.LRATEmitter.witnessToJson w1,
+          Search.LRATEmitter.witnessToJson w2
+        ]),
         ("verified_by_kernel_checker", Json.bool true)
       ]
       IO.println out.pretty
       return 0
-  | _, _ =>
+  | _, _, _, _ =>
     IO.eprintln "ERROR: native SAT/LRAT synthesizer failed to refute instance"
     return 1
 
