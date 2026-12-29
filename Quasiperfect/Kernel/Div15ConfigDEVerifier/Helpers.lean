@@ -52,10 +52,12 @@ lemma sigma2_mul_lt_succ_mul_sq {p hi : ℕ} (hp : hi + 1 ≤ p) :
     (p * p + p + 1) * hi < (hi + 1) * (p * p) := by
   nlinarith
 
-lemma isAdmissibleV2_of_qpn {N p : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+lemma isAdmissibleV2_of_qpn
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N p : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
     (hp_mem : p ∈ N.primeFactors) (hp3 : p ≠ 3) (hvp : N.factorization p = 2) :
     isAdmissibleV2 p = true := by
-  obtain ⟨hp_prime, hmod24, htab⟩ := qpn_admissible_of_val_eq_2 h_qpn h3 hp_mem hp3 hvp
+  obtain ⟨hp_prime, hmod24, htab⟩ := qpn_admissible_of_val_eq_2 h_floor h_qpn h3 hp_mem hp3 hvp
   have hcat : isCattaneoBadV2 p = false :=
     isCattaneoBadV2_false_of_val_eq_2 h_qpn hp_mem hvp
   have hpb : isPrimeBool p = true := isPrimeBool_complete hp_prime

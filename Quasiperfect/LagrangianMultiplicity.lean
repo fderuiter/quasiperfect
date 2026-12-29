@@ -5,7 +5,7 @@ import Mathlib.Tactic
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
 import Quasiperfect.Valuation
-import Quasiperfect.ValuationOrderCert
+import Quasiperfect.Kernel.ValuationOrderVerifier
 import Quasiperfect.PrasadSunitha
 
 /-!
@@ -121,7 +121,9 @@ private lemma lookupTableFloor_eq_two_or_hasFloor (p : ℕ) :
 
 /-- Soundness of `uncondPrimeFloor`: for every quasiperfect number `N` and every
     prime factor `p ∈ N.primeFactors`, `uncondPrimeFloor p ≤ v_p(N)`. -/
-theorem uncondPrimeFloor_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
+theorem uncondPrimeFloor_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) :
     uncondPrimeFloor p ≤ N.factorization p := by
   unfold uncondPrimeFloor
@@ -130,7 +132,7 @@ theorem uncondPrimeFloor_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
   rcases lookupTableFloor_eq_two_or_hasFloor p improvedPrimeFloorTable with h2 | hhas
   · rw [h2]
     exact qpn_factorization_ge_two h_qpn hp
-  · exact hasFloor_improvedPrimeFloorTable_sound hhas h_qpn hp
+  · exact hasFloor_improvedPrimeFloorTable_sound_of_valid h_floor hhas h_qpn hp
 
 /-! ### Part 2: Parity and Divisor-Product Identities -/
 

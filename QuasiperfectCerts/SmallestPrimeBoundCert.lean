@@ -1,19 +1,17 @@
 import Quasiperfect.SmallestPrimeBound
 import Quasiperfect.AbundancyBound
+import QuasiperfectCerts.Coprime105Omega28Cert
+import QuasiperfectCerts.Coprime1155Omega42Cert
 import QuasiperfectCerts.Div3Omega8Cert
+import QuasiperfectCerts.PrasadSunithaCert
 
 /-!
-# Certified Sharp `ω(N) = 7` Prime Prefix Bounds
+# Certified Sharp `ω(N)` Smallest Prime Factor & Prefix Bounds
 
-Composes the pure-kernel sharded certificate `Div3Omega8Cert`
-(`qpn_div_3_omega_ge_8_outside_fermat_high_exp`) with `SmallestPrimeBound` and
-`AbundancyBound.qpn_totient_bound_div_3` to prove unconditional sharp prime prefix
-bounds for every quasiperfect number `N` with `ω(N) = 7`:
-
-1. `qpn_omega_eq_7_dvd_15`: `15 ∣ N`
-2. `qpn_omega_eq_7_secondPrime_eq_5`: `p₂(N) = 5`
-3. `qpn_omega_eq_7_thirdPrime_ge_17`: `17 ≤ p₃(N)` (combining with
-   `qpn_omega_eq_7_thirdPrime_le_67` to give `17 ≤ p₃(N) ≤ 67`).
+Composes the pure-kernel certificates (`PrasadSunithaCert`, `Coprime105Omega28Cert`,
+`Coprime1155Omega42Cert`, `Div3Omega8Cert`) with `SmallestPrimeBound` and
+`AbundancyBound.qpn_totient_bound_div_3` to instantiate all unconditional
+smallest-prime and `ω(N) = 7, 8, 9` prefix bounds in `UALBF.QPN.SmallestPrimeBound`.
 
 Zero `sorry`, zero custom axioms, zero `native_decide`.
 -/
@@ -25,6 +23,94 @@ open UALBF.QPN.BasicProperties
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.Div3Omega8
 open UALBF.QPN.Div3Omega8.Div3Omega8Cert
+open UALBF.QPN.PrasadSunitha
+
+@[ualbf_core_theorem]
+theorem qpn_omega_eq_7_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 7) :
+    minPrime h_qpn = 3 :=
+  qpn_omega_eq_7_minPrime_eq_3_of_cert omegaBoundsHyp h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_omega_eq_9_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 9) :
+    minPrime h_qpn = 3 :=
+  qpn_omega_eq_9_minPrime_eq_3_of_cert omegaBoundsHyp h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_omega_le_15_minPrime_le_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 15) :
+    minPrime h_qpn ≤ 5 :=
+  qpn_omega_le_15_minPrime_le_5_of_cert omegaBoundsHyp h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_omega_le_14_minPrime_le_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 14) :
+    minPrime h_qpn ≤ 5 :=
+  qpn_omega_le_14_minPrime_le_5_of_cert omegaBoundsHyp h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_omega_le_27_minPrime_le_7 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 27) :
+    minPrime h_qpn ≤ 7 :=
+  qpn_omega_le_27_minPrime_le_7_of_cert
+    (fun hq hc => UALBF.QPN.HagisCohen.qpn_coprime_105_omega_ge_28 hq hc) h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_omega_le_26_minPrime_le_7 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 26) :
+    minPrime h_qpn ≤ 7 :=
+  qpn_omega_le_26_minPrime_le_7_of_cert
+    (fun hq hc => UALBF.QPN.HagisCohen.qpn_coprime_105_omega_ge_28 hq hc) h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_omega_le_41_minPrime_le_11 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card ≤ 41) :
+    minPrime h_qpn ≤ 11 :=
+  qpn_omega_le_41_minPrime_le_11_of_cert
+    (fun hq hc => UALBF.QPN.HagisCohen.qpn_coprime_1155_omega_ge_42 hq hc) h_qpn h_omega
+
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem qpn_omega_eq_7_secondPrime_le_13 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 7) :
+    secondPrime h_qpn ≤ 13 :=
+  qpn_omega_eq_7_secondPrime_le_13_of_cert omegaBoundsHyp h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_omega_eq_7_bounds {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 7) :
+    minPrime h_qpn = 3 ∧ secondPrime h_qpn ≤ 13 :=
+  qpn_omega_eq_7_bounds_of_cert omegaBoundsHyp h_qpn h_omega
+
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem qpn_omega_eq_7_thirdPrime_le_67 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 7) :
+    thirdPrime h_qpn ≤ 67 :=
+  qpn_omega_eq_7_thirdPrime_le_67_of_cert omegaBoundsHyp h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_omega_eq_8_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 8) :
+    minPrime h_qpn = 3 :=
+  qpn_omega_eq_8_minPrime_eq_3_of_cert omegaBoundsHyp h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_omega_eq_8_secondPrime_le_13 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 8) :
+    secondPrime h_qpn ≤ 13 :=
+  qpn_omega_eq_8_secondPrime_le_13_of_cert omegaBoundsHyp h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_omega_eq_8_bounds {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 8) :
+    minPrime h_qpn = 3 ∧ secondPrime h_qpn ≤ 13 :=
+  qpn_omega_eq_8_bounds_of_cert omegaBoundsHyp h_qpn h_omega
+
+@[ualbf_core_theorem]
+theorem qpn_coprime_3_omega_le_11_dvd_35 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) (h_omega : N.primeFactors.card ≤ 11) :
+    35 ∣ N :=
+  qpn_coprime_3_omega_le_11_dvd_35_of_cert omegaBoundsHyp h_qpn h_coprime h_omega
 
 /-- If `N` is quasiperfect with `ω(N) = 7`, then `15 ∣ N`.
     Follows from `qpn_omega_eq_7_minPrime_eq_3` (`3 ∣ N`) composed with

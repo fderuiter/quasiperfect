@@ -18,6 +18,8 @@ open UALBF.QPN.ValuationOrderCert
 /-! ### Part 7: Prefix-Sharded Skeleton Soundness -/
 
 private lemma checkSmoothnessSkeletonAux_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {N fuel depth : ℕ} {specs : List SmoothnessShardSpec}
     {shardCerts : ℕ → BTree SubsetStraddleCert}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
@@ -37,7 +39,7 @@ private lemma checkSmoothnessSkeletonAux_sound
     dsimp only at hskel
     cases rest with
     | nil =>
-      have hcontra := dfs_pruning_contra h_qpn hv
+      have hcontra := dfs_pruning_contra h_omega h_qpn hv
       dsimp only at hcontra
       cases h1 : cond has3 (isEulerCeilingExceeded true eNum eDen)
           (cond (!has3 && true) (isEulerCeilingExceeded false eNum eDen) false) with
@@ -67,9 +69,9 @@ private lemma checkSmoothnessSkeletonAux_sound
               rw [← hst_eq] at hsh
               dsimp only at hsh
               rw [← hv.sufNum_eq, ← hv.sufDen_eq, ← hv.remLen_eq] at hsh
-              exact checkSmoothnessDFS_sound h_qpn hv hsh
+              exact checkSmoothnessDFS_sound h_omega h_floor h_qpn hv hsh
     | cons p ps =>
-      have hcontra := dfs_pruning_contra h_qpn hv
+      have hcontra := dfs_pruning_contra h_omega h_qpn hv
       dsimp only at hcontra
       cases h1 : cond has3 (isEulerCeilingExceeded true eNum eDen)
           (cond (!has3 && Nat.blt 3 p) (isEulerCeilingExceeded false eNum eDen) false) with
@@ -99,13 +101,13 @@ private lemma checkSmoothnessSkeletonAux_sound
               rw [← hst_eq] at hsh
               dsimp only at hsh
               rw [← hv.sufNum_eq, ← hv.sufDen_eq, ← hv.remLen_eq] at hsh
-              exact checkSmoothnessDFS_sound h_qpn hv hsh
+              exact checkSmoothnessDFS_sound h_omega h_floor h_qpn hv hsh
   | succ d ih =>
     unfold checkSmoothnessSkeletonAux at hskel
     dsimp only at hskel
     cases rest with
     | nil =>
-      have hcontra := dfs_pruning_contra h_qpn hv
+      have hcontra := dfs_pruning_contra h_omega h_qpn hv
       dsimp only at hcontra
       cases h1 : cond has3 (isEulerCeilingExceeded true eNum eDen)
           (cond (!has3 && true) (isEulerCeilingExceeded false eNum eDen) false) with
@@ -131,7 +133,7 @@ private lemma checkSmoothnessSkeletonAux_sound
               rw [h4, cond_false] at hskel
               cases hskel
     | cons p ps =>
-      have hcontra := dfs_pruning_contra h_qpn hv
+      have hcontra := dfs_pruning_contra h_omega h_qpn hv
       dsimp only at hcontra
       cases h1 : cond has3 (isEulerCeilingExceeded true eNum eDen)
           (cond (!has3 && Nat.blt 3 p) (isEulerCeilingExceeded false eNum eDen) false) with
@@ -155,7 +157,7 @@ private lemma checkSmoothnessSkeletonAux_sound
             | true => exact hcontra (Or.inr (Or.inr (Or.inr h4)))
             | false =>
               rw [h4, cond_false] at hskel
-              exact dfs_branch_step h_qpn hv (checkSmoothnessSkeletonAux specs d) hskel
+              exact dfs_branch_step h_floor h_qpn hv (checkSmoothnessSkeletonAux specs d) hskel
                 (fun hv' hrec => ih hv' hrec)
 
 /-! ### Part 8: Main Soundness Theorems -/
@@ -199,7 +201,10 @@ private lemma validDFSState_root {N B : ℕ} {primes : List ℕ}
     if `verifySmoothnessBound B primes fuel certs = true`, then every quasiperfect
     number `N` has a prime factor `p ≥ B`. -/
 @[ualbf_core_theorem]
-theorem verifySmoothnessBound_sound (B : ℕ) (primes : List ℕ) (fuel : ℕ)
+theorem verifySmoothnessBound_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (B : ℕ) (primes : List ℕ) (fuel : ℕ)
     (certs : BTree SubsetStraddleCert)
     (hcheck : verifySmoothnessBound B primes fuel certs = true) :
     ∀ N : ℕ, IsQuasiperfect N → ∃ p ∈ N.primeFactors, B ≤ p := by
@@ -208,14 +213,17 @@ theorem verifySmoothnessBound_sound (B : ℕ) (primes : List ℕ) (fuel : ℕ)
   intro N h_qpn
   by_contra h_no
   push Not at h_no
-  exact checkSmoothnessDFS_sound h_qpn (validDFSState_root h_qpn hcheck.1 h_no) hcheck.2
+  exact checkSmoothnessDFS_sound h_omega h_floor h_qpn (validDFSState_root h_qpn hcheck.1 h_no) hcheck.2
 
 /-- Pure-kernel soundness theorem for prefix-sharded smoothness-straddle verification:
     if `checkOddPrimePool B primes = true`, `checkSmoothnessSkeleton primes splitDepth specs = true`,
     and every shard `sp ∈ specs` passes `checkSmoothnessShard`, then every quasiperfect
     number `N` has a prime factor `p ≥ B`. -/
 @[ualbf_core_theorem]
-theorem verifySmoothnessBoundSharded_sound (B : ℕ) (primes : List ℕ) (fuel splitDepth : ℕ)
+theorem verifySmoothnessBoundSharded_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (B : ℕ) (primes : List ℕ) (fuel splitDepth : ℕ)
     (specs : List SmoothnessShardSpec)
     (shardCerts : ℕ → BTree SubsetStraddleCert)
     (hpool : checkOddPrimePool B primes = true)
@@ -225,7 +233,7 @@ theorem verifySmoothnessBoundSharded_sound (B : ℕ) (primes : List ℕ) (fuel s
   intro N h_qpn
   by_contra h_no
   push Not at h_no
-  exact checkSmoothnessSkeletonAux_sound h_qpn hshards
+  exact checkSmoothnessSkeletonAux_sound h_omega h_floor h_qpn hshards
     (validDFSState_root h_qpn hpool h_no) hskel
 
 /-- Pure-kernel soundness theorem for prefix-sharded incremental fixed-max-prime refutation:
@@ -235,7 +243,10 @@ theorem verifySmoothnessBoundSharded_sound (B : ℕ) (primes : List ℕ) (fuel s
     `checkFixedMaxPrimeSkeleton pTarget p2Min primes splitDepth specs = true`, and every
     shard `sp ∈ specs` passes `checkFixedMaxPrimeShard`, then `pNext ≤ largestPrimeFactor N`. -/
 @[ualbf_core_theorem]
-theorem verifyFixedMaxPrimeSharded_sound (pTarget pNext p2Min : ℕ)
+theorem verifyFixedMaxPrimeSharded_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (pTarget pNext p2Min : ℕ)
     (primes : List ℕ) (fuel splitDepth : ℕ)
     (specs : List SmoothnessShardSpec)
     (shardCerts : ℕ → BTree SubsetStraddleCert)
@@ -258,9 +269,9 @@ theorem verifyFixedMaxPrimeSharded_sound (pTarget pNext p2Min : ℕ)
   intro N h_qpn hP1 hP2
   have hne : UALBF.QPN.LargestPrimeFactor.largestPrimeFactor N ≠ pTarget := by
     intro heq
-    exact checkFixedMaxPrimeSkeletonAux_sound h_qpn heq hp2Min_pos hP2
+    exact checkFixedMaxPrimeSkeletonAux_sound h_omega h_floor h_qpn heq hp2Min_pos hP2
       (hdiv3no5 N h_qpn) hshards (fun h => memShardSpec_sound h)
-      (validIncDFSState_root h_qpn hgt19 heq hpool) hskelAux
+      (validIncDFSState_root h_floor h_qpn hgt19 heq hpool) hskelAux
   have hgt : pTarget < UALBF.QPN.LargestPrimeFactor.largestPrimeFactor N := by omega
   by_contra hlt
   push Not at hlt

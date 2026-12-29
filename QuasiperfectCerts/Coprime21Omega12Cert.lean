@@ -4,6 +4,7 @@ import Quasiperfect.PrasadSunitha
 import Quasiperfect.BaselineLowerBound
 import Quasiperfect.CoprimePartitionOmega
 import Quasiperfect.Constants
+import QuasiperfectCerts.Coprime15Omega16Cert
 
 /-!
 # Pure-Kernel 12-Factor and Odd-Square Bounds for `gcd(N, 21) = 1`
@@ -102,8 +103,7 @@ theorem qpn_coprime_21_omega_ge_12 {N : ℕ} (h_qpn : IsQuasiperfect N)
       have h5 : Nat.Coprime 5 N := (Nat.Prime.coprime_iff_not_dvd (by decide)).2 h_ndiv5
       have h3 : Nat.Coprime N 3 := h_cop3
       exact Nat.Coprime.mul_right h3 h5.symm
-    have h16 := qpn_coprime_15_omega_bound h_qpn h_cop15
-    unfold UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND at h16
+    have h16 := qpn_coprime_15_omega_ge_16 h_qpn h_cop15
     omega
   have h5_mem : 5 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h_div5, h_qpn.1.ne'⟩

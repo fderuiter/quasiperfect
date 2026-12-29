@@ -220,7 +220,9 @@ private lemma prod_ratio_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
     linarith
   linarith
 
-lemma div15_omega20_has_17 {N : ℕ} (h_qpn : IsQuasiperfect N)
+lemma div15_omega20_has_17
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∈ N.primeFactors) (h5 : 5 ∈ N.primeFactors)
     (hcard : N.primeFactors.card = 7)
     (hv_rest : ∀ p ∈ (N.primeFactors.erase 3).erase 5, N.factorization p = 2) :
@@ -239,7 +241,7 @@ lemma div15_omega20_has_17 {N : ℕ} (h_qpn : IsQuasiperfect N)
     have hp_ne3 : p ≠ 3 := (Finset.mem_erase.mp hp_e3).1
     have hp_mem : p ∈ N.primeFactors := (Finset.mem_erase.mp hp_e3).2
     obtain ⟨hp_prime, hmod24, htab⟩ :=
-      qpn_admissible_of_val_eq_2 h_qpn h3_dvd hp_mem hp_ne3 (hv_rest p hp)
+      qpn_admissible_of_val_eq_2 h_floor h_qpn h3_dvd hp_mem hp_ne3 (hv_rest p hp)
     have hp_ne17 : p ≠ 17 := fun h => h17_not (h ▸ hp)
     have hgt17 : 17 < p := by omega
     exact ⟨hp_prime, hgt17, hmod24, htab⟩

@@ -10,7 +10,9 @@ open UALBF UALBF.QPN.AbundancyBound UALBF.QPN.BasicProperties UALBF.QPN.HagisCoh
 
 /-! ### Part 3B: Incremental DFS Branching Soundness -/
 
-lemma inc_dfs_branch_step {N pTarget p2Min p : ℕ} {split17 : Bool}
+lemma inc_dfs_branch_step
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N pTarget p2Min p : ℕ} {split17 : Bool}
     {ps : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
     {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen mask bit : ℕ}
@@ -154,7 +156,7 @@ lemma inc_dfs_branch_step {N pTarget p2Min p : ℕ} {split17 : Bool}
             exact absurd List.mem_cons_self hnd
       have hpT_pf : pTarget ∈ N.primeFactors := hv.chosen_pf pTarget hv.pTarget_mem
       have hpT_pr : pTarget.Prime := Nat.prime_of_mem_primeFactors hpT_pf
-      obtain ⟨he0T_le, _⟩ := minExpFor_sound (has3 := true) h_qpn hpT_pf
+      obtain ⟨he0T_le, _⟩ := minExpFor_sound h_floor (has3 := true) h_qpn hpT_pf
         (fun _ => Nat.dvd_of_mem_primeFactors h3_in)
       have hv_l3 : ValidIncDFSState N pTarget p2Min split17 (3 :: ps) sufNum sufDen remLen chosen
           has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 count eNum eDen uNum uDen
@@ -375,7 +377,7 @@ lemma inc_dfs_branch_step {N pTarget p2Min p : ℕ} {split17 : Bool}
             rw [hforb, cond_false] at hstep
             have h3_dvd : has3 = true → 3 ∣ N := fun h =>
               Nat.dvd_of_mem_primeFactors (hv.chosen_pf 3 (hv.has3_iff.mp h))
-            obtain ⟨he0_le, _⟩ := minExpFor_sound h_qpn hp_in h3_dvd
+            obtain ⟨he0_le, _⟩ := minExpFor_sound h_floor h_qpn hp_in h3_dvd
             have hp_ne7_when_no3 : has3 = false → p ≠ 7 := fun hno3 heq => by
               subst heq; simp [hno3] at hp7
             have hp_ne17_when_s17 : split17 = true → p ≠ 17 := fun hs17 heq => by

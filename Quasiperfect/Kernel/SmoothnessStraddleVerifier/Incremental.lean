@@ -18,6 +18,8 @@ open UALBF.QPN.ValuationOrderCert
 /-! ### Part 4: DFS, Skeleton, and Root Soundness -/
 
 lemma checkFixedMaxPrimeDFS_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {N pTarget p2Min fuel : ℕ} {split17 : Bool} {certs : BTree SubsetStraddleCert}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
     {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 : Bool}
@@ -40,7 +42,7 @@ lemma checkFixedMaxPrimeDFS_sound
       count eNum eDen uNum uDen lNum lDen mask bit with
   | nil =>
     unfold checkFixedMaxPrimeDFS at hcheck
-    have hbody := inc_pruning_peel h_qpn hdiv3no5 hv hcheck
+    have hbody := inc_pruning_peel h_omega h_qpn hdiv3no5 hv hcheck
     dsimp only at hbody
     cases hp2 : hasP2 with
     | false =>
@@ -64,7 +66,7 @@ lemma checkFixedMaxPrimeDFS_sound
           rw [hbuild] at hbody
           have h3_dvd : has3 = true → 3 ∣ N := fun h =>
             Nat.dvd_of_mem_primeFactors (hv.chosen_pf 3 (hv.has3_iff.mp h))
-          obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_qpn h3_dvd hv.chosen_pf
+          obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_floor h_qpn h3_dvd hv.chosen_pf
             hv.chosen_nd hv.chosen_pf hv.v3_spec hv.v7_spec hv.v17_spec hbuild
           have hfull : (entries.map (·.p)).toFinset = N.primeFactors := by
             rw [hmap]
@@ -74,8 +76,8 @@ lemma checkFixedMaxPrimeDFS_sound
           exact checkStraddle_sound h_qpn h3_dvd hv.chosen_pf hv_ent hfull hbody
   | cons p ps ih =>
     unfold checkFixedMaxPrimeDFS at hcheck
-    have hbody := inc_pruning_peel h_qpn hdiv3no5 hv hcheck
-    exact inc_dfs_branch_step h_qpn hv (checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17) hbody
+    have hbody := inc_pruning_peel h_omega h_qpn hdiv3no5 hv hcheck
+    exact inc_dfs_branch_step h_floor h_qpn hv (checkFixedMaxPrimeDFS pTarget p2Min certs fuel split17) hbody
       (fun hv' hrec => ih hv' hrec)
 
 private lemma validIncDFSState_reconstruct {N pTarget p2Min : ℕ} {split17 : Bool}
@@ -118,6 +120,8 @@ private lemma validIncDFSState_reconstruct {N pTarget p2Min : ℕ} {split17 : Bo
         rw [h] at this; cases this
 
 lemma checkFixedMaxPrimeSkeletonAux_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {N pTarget p2Min fuel depth : ℕ} {split17 : Bool} {specs : List SmoothnessShardSpec}
     {shardCerts : ℕ → BTree SubsetStraddleCert}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
@@ -144,7 +148,7 @@ lemma checkFixedMaxPrimeSkeletonAux_sound
       count eNum eDen uNum uDen lNum lDen mask bit with
   | zero =>
     unfold checkFixedMaxPrimeSkeletonAux at hskel
-    have hbody := inc_pruning_peel h_qpn hdiv3no5 hv hskel
+    have hbody := inc_pruning_peel h_omega h_qpn hdiv3no5 hv hskel
     obtain ⟨sp, hsp_mem, hst_eq⟩ := hmem hbody
     have hsh := hshards sp hsp_mem
     unfold checkFixedMaxPrimeShard at hsh
@@ -152,18 +156,20 @@ lemma checkFixedMaxPrimeSkeletonAux_sound
     dsimp only at hsh
     obtain ⟨hm7, hm11, hm19, hmp2⟩ := validIncDFSState_reconstruct hv
     rw [← hv.sufNum_eq, ← hv.sufDen_eq, ← hv.remLen_eq, hm7, hm11, hm19, hmp2] at hsh
-    exact checkFixedMaxPrimeDFS_sound h_qpn hP1_eq hp2Min_pos hP2 hdiv3no5 hv hsh
+    exact checkFixedMaxPrimeDFS_sound h_omega h_floor h_qpn hP1_eq hp2Min_pos hP2 hdiv3no5 hv hsh
   | succ d ih =>
     unfold checkFixedMaxPrimeSkeletonAux at hskel
-    have hbody := inc_pruning_peel h_qpn hdiv3no5 hv hskel
+    have hbody := inc_pruning_peel h_omega h_qpn hdiv3no5 hv hskel
     cases rest with
     | nil => cases hbody
     | cons p ps =>
-      exact inc_dfs_branch_step h_qpn hv
+      exact inc_dfs_branch_step h_floor h_qpn hv
         (checkFixedMaxPrimeSkeletonAux pTarget p2Min specs split17 d) hbody
         (fun hv' hrec => ih hv' hrec)
 
-lemma validIncDFSState_root {N pTarget p2Min : ℕ} {split17 : Bool} {primes : List ℕ}
+lemma validIncDFSState_root
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N pTarget p2Min : ℕ} {split17 : Bool} {primes : List ℕ}
     (h_qpn : IsQuasiperfect N)
     (hgt19 : 19 < pTarget)
     (hP1_eq : largestPrimeFactor N = pTarget)
@@ -193,7 +199,7 @@ lemma validIncDFSState_root {N pTarget p2Min : ℕ} {split17 : Bool} {primes : L
   have hpTarget_pf : pTarget ∈ N.primeFactors := by
     rwa [hq_eq, hP1_eq] at hq_pf
   have hpTarget_pr : pTarget.Prime := Nat.prime_of_mem_primeFactors hpTarget_pf
-  obtain ⟨he0_le, _⟩ := minExpFor_sound (has3 := false) h_qpn hpTarget_pf (fun h => by cases h)
+  obtain ⟨he0_le, _⟩ := minExpFor_sound h_floor (has3 := false) h_qpn hpTarget_pf (fun h => by cases h)
   have hsig_eq : fixedMaxPrimeInitLNum false pTarget = sigma (pTarget ^ minExpFor false pTarget) :=
     sigmaPPFast_mul_eq_sigma hpTarget_pr
   refine {

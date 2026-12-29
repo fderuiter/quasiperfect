@@ -295,8 +295,8 @@ assert.equal(resolveBoundValue('highest_sharded_cert_log10', baseBounds, 'plain'
   const shardThm = {
     ...cleanTheorem,
     name: 'UALBF.QPN.Shard.shard_ok',
-    module: 'Quasiperfect.Coprime3Omega10CertShard0',
-    file: 'Quasiperfect/Coprime3Omega10CertShard0.lean',
+    module: 'QuasiperfectCerts.Coprime3Omega10CertShard0',
+    file: 'QuasiperfectCerts/Coprime3Omega10CertShard0.lean',
   };
   const kernelThm = {
     ...cleanTheorem,
@@ -305,8 +305,8 @@ assert.equal(resolveBoundValue('highest_sharded_cert_log10', baseBounds, 'plain'
     file: 'Quasiperfect/Kernel/Leaf.lean',
   };
   assert.equal(isTopLevelNonShardQuasiperfectModule('Quasiperfect/Spoofs.lean'), true);
-  assert.equal(isTopLevelNonShardQuasiperfectModule('Quasiperfect/Coprime3Omega10CertShard0.lean'), false);
-  assert.equal(isTopLevelNonShardQuasiperfectModule('Quasiperfect/HagisCohenCert1.lean'), false);
+  assert.equal(isTopLevelNonShardQuasiperfectModule('QuasiperfectCerts/Coprime3Omega10CertShard0.lean'), false);
+  assert.equal(isTopLevelNonShardQuasiperfectModule('QuasiperfectCerts/HagisCohenCert1.lean'), false);
   assert.equal(isTopLevelNonShardQuasiperfectModule('Quasiperfect/Kernel/Leaf.lean'), false);
   const errs = runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem, helperThm, shardThm, kernelThm], {
     proofFiles: [{ file: 'Quasiperfect/Constants.lean', checksum: 'b'.repeat(64) }],

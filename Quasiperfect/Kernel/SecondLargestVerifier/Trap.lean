@@ -1,15 +1,13 @@
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.AbundancyBound
-import Quasiperfect.Coprime3Omega10Cert
 import Quasiperfect.HagisCohen
-import Quasiperfect.HagisCohenCert
 import Quasiperfect.Kernel.ReflectiveCertSoundness
 import Quasiperfect.Kernel.SecondLargestCore
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.DFS
+import Quasiperfect.Kernel.ValuationOrderVerifier
 import Quasiperfect.Obstruction
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Valuation
-import Quasiperfect.ValuationOrderCert
 /-!
 # Soundness Proof for the Pure-Kernel Second-Largest Prime Factor Verifier
 
@@ -35,12 +33,13 @@ open UALBF
 open NumberTheory.ReflectivePrimitives hiding cond_eq_ite BTree prodList prodPredList lookupBTree
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
-open UALBF.QPN.HagisCohen hiding BTree prodList prodPredList lookupBTree Entry ValidEntries updateEntry lDenOf lNumOf uDenOf uNumOf
+open UALBF.QPN.HagisCohen
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.ReflectiveCertSoundness hiding ValidEntries
 open UALBF.QPN.SmoothnessStraddle
 open UALBF.QPN.Valuation
+open UALBF.QPN.ValuationOrder
 
 /-! ### Part 1: Cofactor Split, Two-Sided `(192/97, 2)` Trap, and Finite `P`-Interval Trap -/
 
@@ -505,7 +504,9 @@ theorem p_interval_trap {N P p1Min lN lD uN uD : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-! ### Part 2: Finite `P`-Interval & `SecondLargestTree` Soundness -/
 
-private lemma checkPCandidate_sound {N P fuel : ℕ} {has3 : Bool} {chosen : List ℕ}
+private lemma checkPCandidate_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N P fuel : ℕ} {has3 : Bool} {chosen : List ℕ}
     {entries : List Entry} {c : PCandidateCert}
     (h_qpn : IsQuasiperfect N)
     (hP : P ∈ N.primeFactors)
@@ -529,7 +530,7 @@ private lemma checkPCandidate_sound {N P fuel : ℕ} {has3 : Bool} {chosen : Lis
       rcases List.mem_cons.mp hq with rfl | hq'
       · exact hP
       · exact Finset.mem_of_mem_erase (hchosen_pf q hq')
-    obtain ⟨hbase_le, hbase_ev⟩ := minExpFor_sound h_qpn hP h3
+    obtain ⟨hbase_le, hbase_ev⟩ := minExpFor_sound h_floor h_qpn hP h3
     obtain ⟨heP_le, heP_ev⟩ :=
       checkExpGap_sound h_qpn hP hbase_ev hbase_le h3 hS_all hc.1.2
     have hP_not_map : P ∉ entries.map (·.p) := by
@@ -561,7 +562,9 @@ private lemma checkPCandidate_sound {N P fuel : ℕ} {has3 : Bool} {chosen : Lis
       simp only [List.map_cons, List.toFinset_cons, hfull, Finset.insert_erase hP]
     exact checkStraddle_sound h_qpn h3 hS_all hv' hfull' hc.2
 
-private lemma checkPInterval_sound {N P fuel cur pHi : ℕ} {has3 : Bool} {chosen : List ℕ}
+private lemma checkPInterval_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N P fuel cur pHi : ℕ} {has3 : Bool} {chosen : List ℕ}
     {entries : List Entry} {cands : List PCandidateCert}
     (h_qpn : IsQuasiperfect N)
     (hP : P ∈ N.primeFactors)
@@ -584,10 +587,12 @@ private lemma checkPInterval_sound {N P fuel cur pHi : ℕ} {has3 : Bool} {chose
     simp only [Bool.and_eq_true, Nat.ble_eq, nat_add_eq] at hcheck
     by_cases hEq : P = cur
     · subst hEq
-      exact checkPCandidate_sound h_qpn hP h3 hchosen_pf hv hfull hcheck.1.2
+      exact checkPCandidate_sound h_floor h_qpn hP h3 hchosen_pf hv hfull hcheck.1.2
     · exact ih (by omega) (by omega) hcheck.2
 
-lemma checkSecondLargestTree_sound {N P p1Min starveNum starveDen fuel : ℕ}
+lemma checkSecondLargestTree_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N P p1Min starveNum starveDen fuel : ℕ}
     {has3 : Bool} {chosen : List ℕ} {entries : List Entry} {t : SecondLargestTree}
     (h_qpn : IsQuasiperfect N)
     (hP : P ∈ N.primeFactors)
@@ -700,7 +705,7 @@ lemma checkSecondLargestTree_sound {N P p1Min starveNum starveDen fuel : ℕ}
           simp only [cond_true]; omega
         | false =>
           simp only [cond_false]; exact hpLo_le
-      exact checkPInterval_sound h_qpn hP h3 hchosen_pf hv hfull hstart_odd hstart_le hP_hi hcheck.2
+      exact checkPInterval_sound h_floor h_qpn hP h3 hchosen_pf hv hfull hstart_odd hstart_le hP_hi hcheck.2
     | splitExpGap idx nextE gapWits loFixed hiGe =>
       unfold checkSecondLargestTree at hcheck
       cases hget : getEntry? idx entries with
@@ -830,7 +835,9 @@ theorem p2_interval_trap {N P1 P2 p2Hi uN uD : ℕ}
     Nat.mul_pos hu_pos (Nat.mul_pos hp2Hi_pos (by omega))
   nlinarith
 
-private lemma checkP2Candidate_sound {N P1 P2 fuel : ℕ} {has3 : Bool} {chosen : List ℕ}
+private lemma checkP2Candidate_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N P1 P2 fuel : ℕ} {has3 : Bool} {chosen : List ℕ}
     {entries : List Entry} {c : PCandidateCert}
     (h_qpn : IsQuasiperfect N)
     (hP1 : P1 ∈ N.primeFactors) (hP2 : P2 ∈ N.primeFactors) (hlt : P2 < P1)
@@ -860,7 +867,7 @@ private lemma checkP2Candidate_sound {N P1 P2 fuel : ℕ} {has3 : Bool} {chosen 
       · have hm := Finset.mem_sdiff.mp (hchosen_pf q hq')
         have hne1 : q ≠ P1 := fun h => hm.2 (by simp [h])
         exact Finset.mem_erase.mpr ⟨hne1, hm.1⟩
-    obtain ⟨hbase_le, hbase_ev⟩ := minExpFor_sound h_qpn hP2 h3
+    obtain ⟨hbase_le, hbase_ev⟩ := minExpFor_sound h_floor h_qpn hP2 h3
     obtain ⟨heP2_le, heP2_ev⟩ :=
       checkExpGap_sound h_qpn hP2 hbase_ev hbase_le h3 hS_all hc.1.2
     have hP2_not_map : P2 ∉ entries.map (·.p) := by
@@ -908,10 +915,12 @@ private lemma checkP2Candidate_sound {N P1 P2 fuel : ℕ} {has3 : Bool} {chosen 
     have hstarve_ratio : 2 * (P2 + 1) * (P2 + 2) ≤ 2 * (P2 + 2 - 1) * (P2 + 2) := by
       have hsub1 : P2 + 2 - 1 = P2 + 1 := by omega
       rw [hsub1]
-    exact checkSecondLargestTree_sound h_qpn hP1 hp1Min_ge2 hP1_ge hstarveDen_pos hstarve_ratio
+    exact checkSecondLargestTree_sound h_floor h_qpn hP1 hp1Min_ge2 hP1_ge hstarveDen_pos hstarve_ratio
       h3 hS_erase hv' hfull' hc.2
 
-private lemma checkP2Interval_sound {N P1 P2 fuel cur p2Hi : ℕ} {has3 : Bool} {chosen : List ℕ}
+private lemma checkP2Interval_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N P1 P2 fuel cur p2Hi : ℕ} {has3 : Bool} {chosen : List ℕ}
     {entries : List Entry} {cands : List PCandidateCert}
     (h_qpn : IsQuasiperfect N)
     (hP1 : P1 ∈ N.primeFactors) (hP2 : P2 ∈ N.primeFactors) (hlt : P2 < P1)
@@ -934,13 +943,15 @@ private lemma checkP2Interval_sound {N P1 P2 fuel cur p2Hi : ℕ} {has3 : Bool} 
     simp only [Bool.and_eq_true, Nat.ble_eq, nat_add_eq] at hcheck
     by_cases hEq : P2 = cur
     · subst hEq
-      exact checkP2Candidate_sound h_qpn hP1 hP2 hlt h3 hchosen_pf hv hfull hcheck.1.2
+      exact checkP2Candidate_sound h_floor h_qpn hP1 hP2 hlt h3 hchosen_pf hv hfull hcheck.1.2
     · exact ih (by omega) (by omega) hcheck.2
 
 /-- Soundness of `checkMultiPrimeTree 2` for a two-prime stripped cofactor
     `N.primeFactors \ {P1, P2}` with `p2Min ≤ P2 < P1`, supporting `.secondLargestStarve`,
     `.secondLargestOverflow`, `.splitExpGap`, and `.p2Interval`. -/
-lemma checkTwoPrimeTree_sound {N P1 P2 p2Min starveNum starveDen fuel : ℕ}
+lemma checkTwoPrimeTree_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N P1 P2 p2Min starveNum starveDen fuel : ℕ}
     {has3 : Bool} {chosen : List ℕ} {entries : List Entry} {t : SecondLargestTree}
     (h_qpn : IsQuasiperfect N)
     (hP1 : P1 ∈ N.primeFactors) (hP2 : P2 ∈ N.primeFactors) (hlt : P2 < P1)
@@ -1047,7 +1058,7 @@ lemma checkTwoPrimeTree_sound {N P1 P2 p2Min starveNum starveDen fuel : ℕ}
           simp only [cond_true]; omega
         | false =>
           simp only [cond_false]; exact hP2_ge
-      exact checkP2Interval_sound h_qpn hP1 hP2 hlt h3 hchosen_pf hv hfull hstart_odd hstart_le
+      exact checkP2Interval_sound h_floor h_qpn hP1 hP2 hlt h3 hchosen_pf hv hfull hstart_odd hstart_le
         hP2_le hcheck.2
     | splitExpGap idx nextE gapWits loFixed hiGe =>
       unfold checkMultiPrimeTree at hcheck

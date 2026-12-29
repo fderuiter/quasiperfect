@@ -1,4 +1,3 @@
-import Quasiperfect.Coprime21Omega12Cert
 import Quasiperfect.Kernel.SecondLargestVerifier.DFSState
 import Quasiperfect.Kernel.SmoothnessIncrementalCore
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.DFS
@@ -135,7 +134,9 @@ private lemma inc_coprime_of_not_mem {N q : ℕ} {rest chosen : List ℕ}
     · exact hnr hr
   exact ((hq.coprime_iff_not_dvd).mpr hndvd).symm
 
-lemma inc_pruning_peel {N pTarget p2Min : ℕ} {split17 : Bool}
+lemma inc_pruning_peel
+    (h_omega : OmegaBoundsHyp)
+    {N pTarget p2Min : ℕ} {split17 : Bool}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
     {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen : ℕ}
@@ -273,7 +274,8 @@ lemma inc_pruning_peel {N pTarget p2Min : ℕ} {split17 : Bool}
             rw [hn5, cond_false] at h3
             simp only [Nat.blt_eq, nat_add_eq, hv.count_eq, hv.remLen_eq,
               UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND] at h3
-            have h7 := qpn_div_3_omega_bound h_qpn (h3_dvd h3b)
+            have h7 := h_omega.div3_ge7 h_qpn (h3_dvd h3b)
+            simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
             omega
         | false =>
           rw [h3b, cond_false] at h3
@@ -289,7 +291,7 @@ lemma inc_pruning_peel {N pTarget p2Min : ℕ} {split17 : Bool}
               have hcop15 : N.gcd 15 = 1 :=
                 (Nat.Coprime.mul_right (Nat.coprime_iff_gcd_eq_one.mpr hcop3)
                   (hno5_cop hn5)).gcd_eq_one
-              have h15 := qpn_coprime_15_omega_bound h_qpn hcop15
+              have h15 := qpn_coprime_15_omega_bound_of_cert h_omega h_qpn hcop15
               omega
             | false =>
               rw [hn5, cond_false] at h3
@@ -300,13 +302,13 @@ lemma inc_pruning_peel {N pTarget p2Min : ℕ} {split17 : Bool}
                 have hcop21 : N.gcd 21 = 1 :=
                   (Nat.Coprime.mul_right (Nat.coprime_iff_gcd_eq_one.mpr hcop3)
                     (hno7_cop hn7)).gcd_eq_one
-                have h12 := qpn_coprime_21_omega_ge_12 h_qpn hcop21
+                have h12 := h_omega.cop21_ge12 h_qpn hcop21
                 omega
               | false =>
                 rw [hn7, cond_false] at h3
                 simp only [Nat.blt_eq, nat_add_eq, hv.count_eq, hv.remLen_eq,
                   UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h3
-                have h10 := qpn_coprime_3_omega_ge_10 h_qpn hcop3
+                have h10 := h_omega.cop3_ge10 h_qpn hcop3
                 omega
       | false =>
         rw [h3, cond_false] at hcheck

@@ -15,6 +15,8 @@ import QuasiperfectCerts.Smoothness97CertAssembly
 import QuasiperfectCerts.ThirdLargest29Cert
 import QuasiperfectCerts.ThirdLargest31Cert
 import QuasiperfectCerts.ThirdLargest41Cert
+import QuasiperfectCerts.PrasadSunithaCert
+import QuasiperfectCerts.ValuationOrderCert
 /-!
 # Certified Largest, Second-Largest, and Third-Largest Prime Factor Lower Bounds
 
@@ -32,6 +34,8 @@ namespace UALBF.QPN.LargestPrimeFactor
 
 open UALBF
 open UALBF.QPN.SmoothnessStraddle
+open UALBF.QPN.PrasadSunitha
+open UALBF.QPN.ValuationOrderCert
 
 /-- Unconditional lower bound `97 ≤ P^+(N)` for every quasiperfect number `N`,
     proved purely by Lean 4 kernel reduction (`rfl`) over 51 prefix-sharded
@@ -41,7 +45,7 @@ open UALBF.QPN.SmoothnessStraddle
 theorem largestPrimeFactor_ge_97 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     97 ≤ largestPrimeFactor N := by
   obtain ⟨p, hp_mem, hp_ge⟩ :=
-    verifySmoothnessBoundSharded_sound 97
+    verifySmoothnessBoundSharded_sound omegaBoundsHyp improvedPrimeFloorTable_valid 97
       Smoothness97Cert.smoothness97Primes 13 6
       Smoothness97Cert.smoothness97Specs
       Smoothness97Cert.smoothness97ShardCerts
@@ -57,7 +61,7 @@ theorem largestPrimeFactor_ge_97 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 theorem exists_prime_dvd_ge_97 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ p : ℕ, p.Prime ∧ p ∣ N ∧ 97 ≤ p := by
   obtain ⟨p, hp_mem, hp_ge⟩ :=
-    verifySmoothnessBoundSharded_sound 97
+    verifySmoothnessBoundSharded_sound omegaBoundsHyp improvedPrimeFloorTable_valid 97
       Smoothness97Cert.smoothness97Primes 13 6
       Smoothness97Cert.smoothness97Specs
       Smoothness97Cert.smoothness97ShardCerts
@@ -170,7 +174,8 @@ theorem secondLargestPrimeFactor_ge_67 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 97) h97)
   have hP_ge : 97 ≤ P := hP_eq.symm ▸ h97
   obtain ⟨p, hp_mem, hp_ge⟩ :=
-    UALBF.QPN.SecondLargest.verifySecondLargestBoundSharded_sound 67 97 192 97
+    UALBF.QPN.SecondLargest.verifySecondLargestBoundSharded_sound
+      omegaBoundsHyp improvedPrimeFloorTable_valid 67 97 192 97
       UALBF.QPN.SecondLargest.SecondLargest67Cert.secondLargest67Primes 18 6
       UALBF.QPN.SecondLargest.SecondLargest67Cert.secondLargest67Specs
       UALBF.QPN.SecondLargest.SecondLargest67Cert.secondLargest67ShardCerts
@@ -277,7 +282,8 @@ theorem thirdLargestPrimeFactor_ge_29 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   obtain ⟨hstarve, hovf⟩ := UALBF.QPN.SecondLargest.abundancy_trap_cofactor_two_primes
     h_qpn hP1_mem hP2_mem hP1_ne_P2 (by decide) (by decide) (hP1_eq.symm ▸ h97) (hP2_eq.symm ▸ h67)
     (by decide : 0 < 6499) (by decide : 12672 * (97 * 67) ≤ 2 * ((97 - 1) * (67 - 1)) * 6499)
-  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyMultiPrimeBound_sound 29 2 67 12672 6499
+  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyMultiPrimeBound_sound
+    omegaBoundsHyp improvedPrimeFloorTable_valid 29 2 67 12672 6499
     true UALBF.QPN.SecondLargest.ThirdLargest29Cert.thirdLargest29Primes 0
     UALBF.QPN.SecondLargest.ThirdLargest29Cert.thirdLargest29Pool_ok
     UALBF.QPN.SecondLargest.ThirdLargest29Cert.thirdLargest29DFS_ok
@@ -355,7 +361,7 @@ theorem largestPrimeFactor_mul_second_mul_third_ge_149089 {N : ℕ}
 @[ualbf_core_theorem]
 theorem largestPrimeFactor_ge_101 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     101 ≤ largestPrimeFactor N :=
-  verifyFixedMaxPrimeSharded_sound 97 101 67
+  verifyFixedMaxPrimeSharded_sound omegaBoundsHyp improvedPrimeFloorTable_valid 97 101 67
     Smoothness101Cert.smoothness101Primes 11 7
     Smoothness101Cert.smoothness101Specs
     Smoothness101Cert.smoothness101ShardCerts
@@ -386,7 +392,7 @@ theorem exists_prime_dvd_ge_101 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 @[ualbf_core_theorem]
 theorem largestPrimeFactor_ge_103 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     103 ≤ largestPrimeFactor N :=
-  verifyFixedMaxPrimeSharded_sound 101 103 67
+  verifyFixedMaxPrimeSharded_sound omegaBoundsHyp improvedPrimeFloorTable_valid 101 103 67
     Smoothness103Cert.smoothness103Primes 13 7
     Smoothness103Cert.smoothness103Specs
     Smoothness103Cert.smoothness103ShardCerts
@@ -466,7 +472,8 @@ theorem fourthLargestPrimeFactor_ge_23 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     (hP1_eq.symm ▸ h97) (hP2_eq.symm ▸ h67) (hP3_eq.symm ▸ h29)
     (by decide : 0 < 188471)
     (by decide : 354816 * (97 * (67 * 29)) ≤ 2 * ((97 - 1) * ((67 - 1) * (29 - 1))) * 188471)
-  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyMultiPrimeBound_sound 23 3 29 354816
+  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyMultiPrimeBound_sound
+    omegaBoundsHyp improvedPrimeFloorTable_valid 23 3 29 354816
     188471 true UALBF.QPN.SecondLargest.FourthLargest23Cert.fourthLargest23Primes 0
     UALBF.QPN.SecondLargest.FourthLargest23Cert.fourthLargest23Pool_ok
     UALBF.QPN.SecondLargest.FourthLargest23Cert.fourthLargest23DFS_ok
@@ -531,7 +538,8 @@ theorem thirdLargestPrimeFactor_ge_31 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   obtain ⟨hstarve, hovf⟩ := UALBF.QPN.SecondLargest.abundancy_trap_cofactor_two_primes
     h_qpn hP1_mem hP2_mem (by omega) (by decide) (by decide) (hP1_eq.symm ▸ h97) (hP2_eq.symm ▸ h67)
     (by decide : 0 < 6499) (by decide : 12672 * (97 * 67) ≤ 2 * ((97 - 1) * (67 - 1)) * 6499)
-  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyTwoPrimeBound_sound 31 67 12672 6499
+  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyTwoPrimeBound_sound
+    omegaBoundsHyp improvedPrimeFloorTable_valid 31 67 12672 6499
     true UALBF.QPN.SecondLargest.ThirdLargest31Cert.thirdLargest31Primes 7
     UALBF.QPN.SecondLargest.ThirdLargest31Cert.thirdLargest31Certs
     UALBF.QPN.SecondLargest.ThirdLargest31Cert.thirdLargest31Pool_ok
@@ -557,7 +565,8 @@ theorem secondLargestPrimeFactor_ge_71 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 103) h103)
   have hP_ge : 103 ≤ P := hP_eq.symm ▸ h103
   obtain ⟨p, hp_mem, hp_ge⟩ :=
-    UALBF.QPN.SecondLargest.verifySecondLargestBoundSharded_sound 71 103 204 103
+    UALBF.QPN.SecondLargest.verifySecondLargestBoundSharded_sound
+      omegaBoundsHyp improvedPrimeFloorTable_valid 71 103 204 103
       UALBF.QPN.SecondLargest.SecondLargest71Cert.secondLargest71Primes 13 7
       UALBF.QPN.SecondLargest.SecondLargest71Cert.secondLargest71Specs
       UALBF.QPN.SecondLargest.SecondLargest71Cert.secondLargest71ShardCerts
@@ -615,7 +624,8 @@ theorem thirdLargestPrimeFactor_ge_41 {N : ℕ} (h_qpn : IsQuasiperfect N) :
   obtain ⟨hstarve, hovf⟩ := UALBF.QPN.SecondLargest.abundancy_trap_cofactor_two_primes
     h_qpn hP1_mem hP2_mem (by omega) (by decide) (by decide) (hP1_eq.symm ▸ h103) (hP2_eq.symm ▸ h71)
     (by decide : 0 < 7313) (by decide : 14280 * (103 * 71) ≤ 2 * ((103 - 1) * (71 - 1)) * 7313)
-  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyTwoPrimeSweepBound_sound 41 71 14280 7313
+  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyTwoPrimeSweepBound_sound
+    omegaBoundsHyp improvedPrimeFloorTable_valid 41 71 14280 7313
     true UALBF.QPN.SecondLargest.ThirdLargest41Cert.thirdLargest41Primes 14
     UALBF.QPN.SecondLargest.ThirdLargest41Cert.thirdLargest41Certs
     UALBF.QPN.SecondLargest.ThirdLargest41Cert.thirdLargest41Pool_ok
@@ -684,7 +694,8 @@ theorem fourthLargestPrimeFactor_ge_29 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     (hP1_eq.symm ▸ h103) (hP2_eq.symm ▸ h71) (hP3_eq.symm ▸ h41)
     (by decide : 0 < 299833)
     (by decide : 571200 * (103 * (71 * 41)) ≤ 2 * ((103 - 1) * ((71 - 1) * (41 - 1))) * 299833)
-  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyThreePrimeBound_sound 29 41 571200 299833
+  obtain ⟨p, hp_mem, hp_ge⟩ := UALBF.QPN.SecondLargest.verifyThreePrimeBound_sound
+    omegaBoundsHyp improvedPrimeFloorTable_valid 29 41 571200 299833
     true UALBF.QPN.SecondLargest.FourthLargest29Cert.fourthLargest29Primes 16
     UALBF.QPN.SecondLargest.FourthLargest29Cert.fourthLargest29Certs
     UALBF.QPN.SecondLargest.FourthLargest29Cert.fourthLargest29Pool_ok

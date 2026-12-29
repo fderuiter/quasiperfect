@@ -28,6 +28,7 @@ open UALBF.QPN.Div15Mixed
 
 /-- Master soundness theorem for `15 ∣ N` 8-prime profile `(4, 6, 2^6)` (`Ω(N) = 22`). -/
 theorem qpn_div15_omega22_refuted_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
     (hcert : checkDiv15Omega22 .full = true) {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hcard : N.primeFactors.card = 8)
@@ -68,9 +69,9 @@ theorem qpn_div15_omega22_refuted_of_cert
       have hpf' := (Finset.mem_erase.mp hp3).2
       have hne3 := (Finset.mem_erase.mp hp3).1
       have hv := hv_rest p hp
-      obtain ⟨hp_p, hm24, htab⟩ := qpn_admissible_of_val_eq_2 h_qpn h3 hpf' hne3 hv
+      obtain ⟨hp_p, hm24, htab⟩ := qpn_admissible_of_val_eq_2 h_floor h_qpn h3 hpf' hne3 hv
       exact ⟨hp_p, hm24, htab, isCattaneoBadV2_false_of_val_eq_2 h_qpn hpf' hv,
-        isAdmissibleV2_of_qpn h_qpn h3 hpf' hne3 hv⟩
+        isAdmissibleV2_of_qpn h_floor h_qpn h3 hpf' hne3 hv⟩
     obtain ⟨hp1_p, hm1, ht1, _, _⟩ := hprops p1 (hmem_R p1 (by simp))
     obtain ⟨hp2_p, hm2, ht2, _, hadm2⟩ := hprops p2 (hmem_R p2 (by simp))
     obtain ⟨hp3_p, hm3, ht3, _, hadm3⟩ := hprops p3 (hmem_R p3 (by simp))

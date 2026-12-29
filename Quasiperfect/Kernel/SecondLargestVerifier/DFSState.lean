@@ -6,7 +6,7 @@ open UALBF
 open NumberTheory.ReflectivePrimitives hiding cond_eq_ite BTree prodList prodPredList lookupBTree
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
-open UALBF.QPN.HagisCohen hiding BTree prodList prodPredList lookupBTree Entry ValidEntries updateEntry lDenOf lNumOf uDenOf uNumOf
+open UALBF.QPN.HagisCohen
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.ReflectiveCertSoundness hiding ValidEntries
@@ -258,7 +258,9 @@ lemma euler_ceil5_contra {N : ℕ} {chosen : List ℕ} {has3 no3 no5 no7 has11 h
             (by decide : 0 < UALBF.Manifest.EULER_CEILING_DEN)
             (qpn_totient_bound_coprime_3 h_qpn hcop3) hceil
 
-lemma mp_dfs_pruning_contra {N strippedCount p1Min starveNum starveDen : ℕ}
+lemma mp_dfs_pruning_contra
+    (h_omega : OmegaBoundsHyp)
+    {N strippedCount p1Min starveNum starveDen : ℕ}
     {useDiv3No5Omega8 : Bool} {stripped : Finset ℕ}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
     {has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool}
@@ -391,7 +393,8 @@ lemma mp_dfs_pruning_contra {N strippedCount p1Min starveNum starveDen : ℕ}
         rw [hrule, cond_false] at homega
         simp only [Nat.blt_eq, nat_add_eq, hv.count_eq, hv.remLen_eq,
           UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND] at homega
-        have h7 := qpn_div_3_omega_bound h_qpn (h3_dvd h3b)
+        have h7 := h_omega.div3_ge7 h_qpn (h3_dvd h3b)
+        simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
         omega
     | false =>
       rw [h3b, cond_false] at homega
@@ -407,13 +410,13 @@ lemma mp_dfs_pruning_contra {N strippedCount p1Min starveNum starveDen : ℕ}
           have h5c : Nat.Coprime N 5 := hno5_cop hn5
           have hcop15 : N.gcd 15 = 1 :=
             (Nat.Coprime.mul_right (Nat.coprime_iff_gcd_eq_one.mpr hcop3) h5c).gcd_eq_one
-          have h15 := qpn_coprime_15_omega_bound h_qpn hcop15
+          have h15 := h_omega.cop15_ge16 h_qpn hcop15
           omega
         | false =>
           rw [hn5, cond_false] at homega
           simp only [Nat.blt_eq, nat_add_eq, hv.count_eq, hv.remLen_eq,
             UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at homega
-          have h10 := qpn_coprime_3_omega_ge_10 h_qpn hcop3
+          have h10 := h_omega.cop3_ge10 h_qpn hcop3
           omega
   · exact mp_early_overflow_contra hovf_trap hv.chosen_pf hv.lDen_pos hv.l_bound hovf
 

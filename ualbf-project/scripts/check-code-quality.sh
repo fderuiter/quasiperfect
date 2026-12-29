@@ -81,17 +81,50 @@ while IFS= read -r file; do
                 fi
                 ;;
         esac
+    fi
 
-        # Block unisolated Layer 2 certificate sweeps outside SoundnessTests/ and *Tests.lean
-        if [[ "$rel_path" != Quasiperfect/Kernel/SoundnessTests/* && "$rel_path" != Quasiperfect/Kernel/*Tests.lean ]]; then
-            sweep_hits="$(python3 - "$file" <<'PYEOF'
+    # Enforce Layer 2 / Layer 3 separation across ALL of Quasiperfect/
+    if [[ "$file" == "$TARGET_ROOT/Quasiperfect/"* ]]; then
+        rel_path="${file#"$TARGET_ROOT"/}"
+        base_name="$(basename "$file")"
+
+        # Reject any *Cert*.lean certificate modules in Quasiperfect/ outside Quasiperfect/Kernel/
+        if [[ "$rel_path" != Quasiperfect/Kernel/* && "$base_name" == *Cert*.lean ]]; then
+            case "$rel_path" in
+                # Pre-existing algebraic CRT & small Pocklington primality helper (not a reflective sweep):
+                Quasiperfect/PeriodicValuation/Certs.lean)
+                    ;;
+                *)
+                    echo "[QUALITY ERROR] Layer 3 certificate file placed inside Layer 2 Quasiperfect/: $file"
+                    echo "  Relocate certificate modules (*Cert*.lean) to QuasiperfectCerts/."
+                    VIOLATIONS=$((VIOLATIONS + 1))
+                    ;;
+            esac
+        fi
+
+        # Block unisolated Layer 2 certificate sweeps across all of Quasiperfect/
+        # (excluding Kernel/SoundnessTests/ and *Tests.lean)
+        if [[ "$rel_path" != Quasiperfect/Kernel/SoundnessTests/* && "$rel_path" != Quasiperfect/*Tests.lean && "$rel_path" != Quasiperfect/Kernel/*Tests.lean ]]; then
+            sweep_hits="$(python3 - "$file" "$rel_path" <<'PYEOF'
 import re, sys
 
 path = sys.argv[1]
+rel_path = sys.argv[2]
 text = open(path, encoding="utf-8").read()
 # Strip Lean block comments /- ... -/ and line comments -- ... while preserving newlines
 text = re.sub(r'/-[\s\S]*?-/', lambda m: '\n' * m.group(0).count('\n'), text)
 text = re.sub(r'--[^\n]*', '', text)
+
+# Pre-existing non-certificate analytical/demo files with tracked helper sweeps
+LEGACY_ALLOWED_FILES = {
+    "Quasiperfect/AnalyticalLowerBound.lean",
+    "Quasiperfect/AbundancyBound.lean",
+    "Quasiperfect/FarkasFrontier.lean",
+    "Quasiperfect/LRATFrontier.lean",
+}
+
+if rel_path in LEGACY_ALLOWED_FILES:
+    sys.exit(0)
 
 # Split into top-level declaration blocks starting at column 0
 decl_starts = [m.start() for m in re.finditer(
@@ -107,22 +140,24 @@ for idx in range(len(decl_starts) - 1):
     if not m:
         continue
     name = m.group(1)
-    if (name.startswith("test_")
-            or name.startswith("coupledDemo")
-            or name.startswith("ratDemo")
-            or name in {
-                "coprime15Omega9Cert_valid",
-                "coprime21Omega9Cert_valid",
-                "div3Omega8Cert_valid",
-                "small_admissible_no17_tree",
-            }):
+    if rel_path.startswith("Quasiperfect/Kernel/") and (
+        name.startswith("test_")
+        or name.startswith("coupledDemo")
+        or name.startswith("ratDemo")
+        or name in {
+            "coprime15Omega9Cert_valid",
+            "coprime21Omega9Cert_valid",
+            "div3Omega8Cert_valid",
+            "small_admissible_no17_tree",
+        }
+    ):
         continue
     pos = block.find(":=")
     if pos == -1:
         continue
     sig = block[:pos]
     body = block[pos + 2:].strip()
-    if not re.fullmatch(r'(?:by\s+decide|rfl)', body):
+    if not re.fullmatch(r'(?:by\s+decide(?:\s+\+kernel)?|rfl)', body):
         continue
     # Flag boolean `= true` sweeps, `check*` calls, and `bhv*` filter summary evaluations
     if re.search(r'=\s*true\b', sig) or re.search(r'\b(?:check|bhv)[A-Za-z0-9_\']*\b', sig):

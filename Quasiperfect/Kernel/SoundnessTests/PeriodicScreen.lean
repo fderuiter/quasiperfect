@@ -154,8 +154,9 @@ theorem positive_refutationTree_combinedScreen_bound10 :
     checkRefutationTree checkCombinedScreenLeaf combinedScreenBound10Tree 10 = true := by
   decide
 
-theorem no_qpn_le_10_via_combinedScreen : ∀ N ≤ 10, ¬ IsQuasiperfect N :=
-  checkRefutationTree_combinedScreen_sound combinedScreenBound10Tree 10
+theorem no_qpn_le_10_via_combinedScreen (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp) :
+    ∀ N ≤ 10, ¬ IsQuasiperfect N :=
+  checkRefutationTree_combinedScreen_sound_of_cert h_omega combinedScreenBound10Tree 10
     positive_refutationTree_combinedScreen_bound10
 
 end UALBF.Certificate.SoundnessTests

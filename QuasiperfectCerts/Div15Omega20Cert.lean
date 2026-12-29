@@ -4,6 +4,7 @@ import Quasiperfect.Kernel.QuadFormNeg2CertVerifier
 import QuasiperfectCerts.Div15Omega20CertAssembly
 import QuasiperfectCerts.EllipticTailCert
 import QuasiperfectCerts.QuadFormNeg2BottleneckCertAssembly
+import QuasiperfectCerts.ValuationOrderCert
 /-!
 # Certified Pure-Kernel Refutation of `15 ∣ N, Ω(N) = 20`
 
@@ -28,7 +29,9 @@ theorem qpn_div15_omega20_refuted {N : ℕ} (h_qpn : IsQuasiperfect N)
     (hv3 : N.factorization 3 = 4) (hv5 : N.factorization 5 = 6)
     (hv_rest : ∀ p ∈ (N.primeFactors.erase 3).erase 5, N.factorization p = 2) :
     False :=
-  qpn_div15_omega20_refuted_of_cert div15Omega20_full_ok h_qpn h3 h5 hcard hv3 hv5 hv_rest
+  qpn_div15_omega20_refuted_of_cert
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid
+    div15Omega20_full_ok h_qpn h3 h5 hcard hv3 hv5 hv_rest
 
 /-- Prefix-aware `omegaCeiling` certificate entries (`m = 1` unfixed prime `19^20` over fixed
     6-prime prefix `{3^4, 5^6, 7^4, 11^4, 13^6, 17^2}`): verified strictly by kernel `decide`. -/

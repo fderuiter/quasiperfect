@@ -319,8 +319,9 @@ theorem positive_adaptive_multilevel_sharded100_passes :
   decide
 
 /-- Positive kernel theorem derived from `checkShardedCert_sound` on the multi-level adaptive bundle. -/
-theorem no_qpn_le_100_adaptive_sharded : ∀ N ≤ 100, ¬ IsQuasiperfect N :=
-  checkShardedCert_sound sampleShardedSkeleton100 100 sampleAdaptiveSpecs100 sampleAdaptiveMap100
+theorem no_qpn_le_100_adaptive_sharded (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp) :
+    ∀ N ≤ 100, ¬ IsQuasiperfect N :=
+  checkShardedCert_sound_of_omega h_omega sampleShardedSkeleton100 100 sampleAdaptiveSpecs100 sampleAdaptiveMap100
     positive_adaptive_multilevel_sharded100_passes
 
 /-- Negative kernel test: equal-level/cyclic shard reference (`child.level >= parent.level`) is rejected. -/
@@ -349,8 +350,9 @@ theorem refutationTree_schema_100_passes :
     checkRefutationTree checkLeaf sampleValidTree100 100 = true := by
   decide
 
-theorem no_qpn_le_100_via_refutationTree : ∀ N ≤ 100, ¬ IsQuasiperfect N :=
-  checkRefutationTree_sound checkLeaf (fun r ctx bound N => @checkLeaf_sound r ctx bound N)
+theorem no_qpn_le_100_via_refutationTree (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp) :
+    ∀ N ≤ 100, ¬ IsQuasiperfect N :=
+  checkRefutationTree_sound checkLeaf (fun r ctx bound N => @checkLeaf_sound h_omega r ctx bound N)
     sampleValidTree100 100 refutationTree_schema_100_passes
 
 /-- `RefutationTree` sharded soundness test via `checkShardedRefutationTree_sound`. -/
@@ -359,8 +361,9 @@ theorem refutationTree_sharded_100_passes :
       sampleShardSpecs100 sampleShardMap100 = true := by
   decide
 
-theorem no_qpn_le_100_sharded_via_refutationTree : ∀ N ≤ 100, ¬ IsQuasiperfect N :=
-  checkShardedRefutationTree_sound checkLeaf (fun r ctx bound N => @checkLeaf_sound r ctx bound N)
+theorem no_qpn_le_100_sharded_via_refutationTree (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp) :
+    ∀ N ≤ 100, ¬ IsQuasiperfect N :=
+  checkShardedRefutationTree_sound checkLeaf (fun r ctx bound N => @checkLeaf_sound h_omega r ctx bound N)
     sampleShardedSkeleton100 100 sampleShardSpecs100 sampleShardMap100
     refutationTree_sharded_100_passes
 

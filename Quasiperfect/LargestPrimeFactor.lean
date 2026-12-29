@@ -10,7 +10,6 @@ import Quasiperfect.AbundancyBound
 import Quasiperfect.BHVBridge
 import Quasiperfect.BasicProperties
 import Quasiperfect.HagisCohen
-import Quasiperfect.HagisCohenCert
 import Quasiperfect.Kernel.SecondLargestVerifier
 import Quasiperfect.LjunggrenBridge
 import Quasiperfect.Obstruction

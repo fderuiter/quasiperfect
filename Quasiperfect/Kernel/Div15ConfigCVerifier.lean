@@ -201,6 +201,7 @@ private lemma refute_configC_with17 {q a2 a3 a4 : ℕ}
           hchk3
 
 theorem qpn_div15_config_c_refuted_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
     (hcert : checkDiv15ConfigC .full = true) {N q : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hcard : N.primeFactors.card = 7)
@@ -258,9 +259,9 @@ theorem qpn_div15_config_c_refuted_of_cert
       have hx3 := Finset.mem_of_mem_erase hx5
       have hpf := (Finset.mem_erase.mp hx3).2
       have hne3 := (Finset.mem_erase.mp hx3).1
-      obtain ⟨hp, hm, ht⟩ := qpn_admissible_of_val_eq_2 h_qpn h3 hpf hne3 (hv_rest x hx)
+      obtain ⟨hp, hm, ht⟩ := qpn_admissible_of_val_eq_2 h_floor h_qpn h3 hpf hne3 (hv_rest x hx)
       exact ⟨hp, hm, ht, isCattaneoBadV2_false_of_val_eq_2 h_qpn hpf (hv_rest x hx),
-        isAdmissibleV2_of_qpn h_qpn h3 hpf hne3 (hv_rest x hx)⟩
+        isAdmissibleV2_of_qpn h_floor h_qpn h3 hpf hne3 (hv_rest x hx)⟩
     obtain ⟨ha1_p, hm1, ht1, _, hadm1⟩ := get_info a1 (hp_mem a1 (by simp))
     obtain ⟨ha2_p, hm2, ht2, _, hadm2⟩ := get_info a2 (hp_mem a2 (by simp))
     obtain ⟨ha3_p, hm3, ht3, hcat3, hadm3⟩ := get_info a3 (hp_mem a3 (by simp))
@@ -344,7 +345,7 @@ theorem qpn_div15_config_c_refuted_of_cert
           (a1 * a1 + a1 + 1) * (a2 * a2 + a2 + 1) * (a3 * a3 + a3 + 1) * (a4 * a4 + a4 + 1) := by
         dsimp [M]; ring
       exact q_mod8_of_sigma_mod16 hq_odd hM16 (by rwa [hre])
-    have hadm_q : isAdmissibleV6 q = true := isAdmissibleV6_of_qpn h_qpn hq_pf hq_gt5 hq8 hvq
+    have hadm_q : isAdmissibleV6 q = true := isAdmissibleV6_of_qpn h_floor h_qpn hq_pf hq_gt5 hq8 hvq
     have hcat_q : isCattaneoBadV6 q = false := isCattaneoBadV6_false_of_val_eq_6 h_qpn hq_pf hvq
     by_cases ha1_17 : a1 = 17
     · subst ha1_17

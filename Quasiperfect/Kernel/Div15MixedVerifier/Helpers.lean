@@ -7,7 +7,7 @@ import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
 import Quasiperfect.Valuation
-import Quasiperfect.ValuationOrderCert
+import Quasiperfect.Kernel.ValuationOrderVerifier
 import Quasiperfect.Kernel.Div15ConfigBVerifier.Helpers
 import Quasiperfect.Kernel.Div15MixedCore
 /-!
@@ -83,13 +83,15 @@ lemma hasFloorGe8_sound {q : ℕ} :
     · obtain ⟨e, hmem, heq, hef⟩ := hasFloorGe8_sound tl h
       exact ⟨e, by simp [hmem], heq, hef⟩
 
-lemma isTableExcludedV6_false_of_val_eq_6 {N q : ℕ} (h_qpn : IsQuasiperfect N)
+lemma isTableExcludedV6_false_of_val_eq_6
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N q : ℕ} (h_qpn : IsQuasiperfect N)
     (hq : q ∈ N.primeFactors) (hv : N.factorization q = 6) :
     isTableExcludedV6 q = false := by
   by_contra h
   have ht : isTableExcludedV6 q = true := by cases hval : isTableExcludedV6 q <;> simp_all
   obtain ⟨e, hmem, heq, hfl⟩ := hasFloorGe8_sound improvedPrimeFloorTable ht
-  have hge := improvedPrimeFloorTable_sound e hmem h_qpn (heq.symm ▸ hq)
+  have hge := checkFloorTable_sound improvedPrimeFloorTable h_floor e hmem h_qpn (heq.symm ▸ hq)
   rw [heq, hv] at hge; omega
 
 lemma qpn_not_cattaneo_dvd_sigma_pp {N p k q : ℕ} (h_qpn : IsQuasiperfect N)

@@ -1,17 +1,17 @@
 import Quasiperfect.Kernel.HagisCohenCore
 import Quasiperfect.Constants
-import Quasiperfect.Coprime3Omega10CertShard0
-import Quasiperfect.Coprime3Omega10CertShard1
-import Quasiperfect.Coprime3Omega10CertShard2
-import Quasiperfect.Coprime3Omega10CertShard3
-import Quasiperfect.Coprime3Omega10CertShard4
-import Quasiperfect.Coprime3Omega10CertShard5
-import Quasiperfect.Coprime3Omega10CertShard6
-import Quasiperfect.Coprime3Omega10CertShard7
-import Quasiperfect.Coprime3Omega10CertShard8
-import Quasiperfect.Coprime3Omega10CertShard9
-import Quasiperfect.Coprime3Omega10CertShard10
-import Quasiperfect.Coprime3Omega10CertShard11
+import QuasiperfectCerts.Coprime3Omega10CertShard0
+import QuasiperfectCerts.Coprime3Omega10CertShard1
+import QuasiperfectCerts.Coprime3Omega10CertShard2
+import QuasiperfectCerts.Coprime3Omega10CertShard3
+import QuasiperfectCerts.Coprime3Omega10CertShard4
+import QuasiperfectCerts.Coprime3Omega10CertShard5
+import QuasiperfectCerts.Coprime3Omega10CertShard6
+import QuasiperfectCerts.Coprime3Omega10CertShard7
+import QuasiperfectCerts.Coprime3Omega10CertShard8
+import QuasiperfectCerts.Coprime3Omega10CertShard9
+import QuasiperfectCerts.Coprime3Omega10CertShard10
+import QuasiperfectCerts.Coprime3Omega10CertShard11
 /-!
 # Pure-Kernel Coprime-to-3 10-Factor Certificate Assembly
 

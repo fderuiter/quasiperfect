@@ -120,10 +120,25 @@ private lemma one_lt_sigma_prime_pow_of_mem {N p : ℕ} (h_qpn : IsQuasiperfect 
 @[ualbf_core_theorem]
 theorem qpn_sigma_not_prime {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ¬ (sigma N).Prime := by
-  have hcard : 7 ≤ N.primeFactors.card := by
-    have h := qpn_hagis1982_omega_bound h_qpn
-    simpa only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] using h
-  have hgt1 : 1 < N.primeFactors.card := by omega
+  have hgt1 : 1 < N.primeFactors.card := by
+    have h_gt2 := qpn_prod_ratio_gt_two h_qpn
+    by_contra hle
+    have hle1 : N.primeFactors.card ≤ 1 := by omega
+    interval_cases hc : N.primeFactors.card
+    · rw [Finset.card_eq_zero.mp hc, Finset.prod_empty] at h_gt2; norm_num at h_gt2
+    · obtain ⟨p, hp⟩ := Finset.card_eq_one.mp hc
+      have hp_mem : p ∈ N.primeFactors := by rw [hp]; simp
+      have hp_pr := Nat.prime_of_mem_primeFactors hp_mem
+      have hp_dvd := Nat.dvd_of_mem_primeFactors hp_mem
+      have h_odd := (qpn_is_odd_square h_qpn).1
+      have hp_ne2 : p ≠ 2 := by
+        intro h2; subst h2; rcases h_odd with ⟨m, hm⟩; rcases hp_dvd with ⟨q, hq⟩; omega
+      have hp_ge3 : (3 : ℚ) ≤ (p : ℚ) := by
+        have := hp_pr.two_le; exact_mod_cast (show 3 ≤ p by omega)
+      rw [hp, Finset.prod_singleton] at h_gt2
+      have hle2 : (p : ℚ) / ((p : ℚ) - 1) ≤ 3 / 2 := by
+        rw [div_le_div_iff₀ (by linarith) (by norm_num)]; linarith
+      linarith
   obtain ⟨p, hp, q, hq, hpq⟩ := Finset.one_lt_card.mp hgt1
   have hprod := sigma_eq_prod_primeFactors h_qpn.1.ne'
   have hsplit :
@@ -374,16 +389,15 @@ private lemma prime_pow_mod_48_cases {q k : ℕ}
     have hu43 : u = 43 := by omega
     exact Or.inr ⟨hu43, h3⟩
 
-/-- If `σ(N) = q ^ k` with `q` prime for a quasiperfect number `N`, then
-    `q ≡ 19 (mod 48)` with `k ≡ 1 (mod 4)`, or `q ≡ 43 (mod 48)` with `k ≡ 3 (mod 4)`,
-    and `7 ≤ k`. -/
-@[ualbf_core_theorem]
-theorem qpn_sigma_prime_power_mod_48 {N q k : ℕ} (h_qpn : IsQuasiperfect N)
+/-- Parameterized mod-48 prime-power obstruction, instantiated unconditionally in
+    `QuasiperfectCerts/PrasadSunithaCert.lean`. -/
+theorem qpn_sigma_prime_power_mod_48_of_omega (h_omega_hyp : OmegaBoundsHyp)
+    {N q k : ℕ} (h_qpn : IsQuasiperfect N)
     (hq : q.Prime) (h_eq : sigma N = q ^ k) :
     ((q % 48 = 19 ∧ k % 4 = 1) ∨ (q % 48 = 43 ∧ k % 4 = 3)) ∧ 7 ≤ k := by
   have hk_ge7 : 7 ≤ k := by
     have hcard : 7 ≤ N.primeFactors.card := by
-      have h := qpn_hagis1982_omega_bound h_qpn
+      have h := qpn_hagis1982_omega_bound_of_cert h_omega_hyp h_qpn
       simpa only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] using h
     have hprod : ∏ p ∈ N.primeFactors, sigma (p ^ (N.factorization p)) = q ^ k := by
       rw [← sigma_eq_prod_primeFactors h_qpn.1.ne', h_eq]
@@ -442,16 +456,14 @@ theorem qpn_sigma_prime_power_mod_48 {N q k : ℕ} (h_qpn : IsQuasiperfect N)
     omega
   exact ⟨prime_pow_mod_48_cases hq2 hq3 hmod48_sigma, hk_ge7⟩
 
-/-- Lifted Touchard CRT prime-power congruence modulo `1296`:
-    if `σ(N) = q ^ k` with `q` prime for a quasiperfect number `N`, then `3 ∤ q ^ k`
-    eliminates the `3 ∣ σ(N)` branch of `qpn_sigma_mod_1296_survival`, forcing
-    the unique residue `q ^ k % 1296 = 163` alongside `qpn_sigma_prime_power_mod_48`. -/
-@[ualbf_core_theorem]
-theorem qpn_sigma_prime_power_mod_1296 {N q k : ℕ} (h_qpn : IsQuasiperfect N)
+/-- Parameterized lifted Touchard CRT prime-power congruence modulo `1296`,
+    instantiated unconditionally in `QuasiperfectCerts/PrasadSunithaCert.lean`. -/
+theorem qpn_sigma_prime_power_mod_1296_of_omega (h_omega_hyp : OmegaBoundsHyp)
+    {N q k : ℕ} (h_qpn : IsQuasiperfect N)
     (hq : q.Prime) (h_eq : sigma N = q ^ k) :
     q ^ k % 1296 = 163 ∧
       (((q % 48 = 19 ∧ k % 4 = 1) ∨ (q % 48 = 43 ∧ k % 4 = 3)) ∧ 7 ≤ k) := by
-  have h48 := qpn_sigma_prime_power_mod_48 h_qpn hq h_eq
+  have h48 := qpn_sigma_prime_power_mod_48_of_omega h_omega_hyp h_qpn hq h_eq
   have ⟨h16, h81⟩ := qpn_sigma_mod_1296_survival h_qpn
   rw [h_eq] at h16 h81
   have hq3_ndvd : ¬ (3 ∣ q) := by

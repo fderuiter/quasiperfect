@@ -11,8 +11,9 @@ namespace UALBF.Certificate.Soundness
 
 open UALBF UALBF.Certificate
 
-/-- Soundness of every accepted leaf refutation rule. -/
-theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
+/-- Soundness of every accepted leaf refutation rule, parameterized by `OmegaBoundsHyp`. -/
+theorem checkLeaf_sound (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
     (hleaf : checkLeaf reason ctx bound = true)
     (hctx : CtxHolds ctx N)
     (hN_le : N ≤ bound)
@@ -28,10 +29,10 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
   | mod5Reachability _ => exact checkLeaf_mod5Reachability_sound hleaf hctx hN_le h_qpn
   | specialFactorParity _ => exact checkLeaf_specialFactorParity_sound hleaf hctx hN_le h_qpn
   | mod16Conservation _ => exact checkLeaf_mod16Conservation_sound hleaf hctx hN_le h_qpn
-  | prasadSunitha _ _ => exact checkLeaf_prasadSunitha_sound hleaf hctx hN_le h_qpn
+  | prasadSunitha _ _ => exact checkLeaf_prasadSunitha_sound h_omega hleaf hctx hN_le h_qpn
   | eulerCeiling => exact checkLeaf_eulerCeiling_sound hleaf hctx hN_le h_qpn
-  | coprime3Omega8 _ _ => exact checkLeaf_coprime3Omega8_sound hleaf hctx hN_le h_qpn
-  | div3Omega7 _ _ => exact checkLeaf_div3Omega7_sound hleaf hctx hN_le h_qpn
+  | coprime3Omega8 _ _ => exact checkLeaf_coprime3Omega8_sound h_omega hleaf hctx hN_le h_qpn
+  | div3Omega7 _ _ => exact checkLeaf_div3Omega7_sound h_omega hleaf hctx hN_le h_qpn
   | mod8ExpBound _ _ => exact checkLeaf_mod8ExpBound_sound hleaf hctx hN_le h_qpn
   | suffixCongruence => exact checkLeaf_suffixCongruence_sound hleaf hctx hN_le h_qpn
   | directCheck _ => exact checkLeaf_directCheck_sound hleaf hctx hN_le h_qpn

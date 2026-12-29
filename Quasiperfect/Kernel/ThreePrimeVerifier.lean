@@ -14,13 +14,13 @@ open UALBF
 open NumberTheory.ReflectivePrimitives hiding cond_eq_ite BTree prodList prodPredList lookupBTree
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
-open UALBF.QPN.HagisCohen hiding BTree prodList prodPredList lookupBTree Entry ValidEntries
-  updateEntry lDenOf lNumOf uDenOf uNumOf
+open UALBF.QPN.HagisCohen
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.ReflectiveCertSoundness hiding ValidEntries
 open UALBF.QPN.SmoothnessStraddle
 open UALBF.QPN.Valuation
+open UALBF.QPN.ValuationOrder
 
 /-- Exact finite `P3`-interval upper bound for three stripped odd primes `P3 < P2 < P1`:
     if `S_s * uD ≤ N_s * uN` on `N.primeFactors \ {P1, P2, P3}` and
@@ -118,7 +118,9 @@ theorem p3_interval_trap {N P1 P2 P3 p3Hi uN uD : ℕ}
     Nat.mul_pos hu_pos (Nat.mul_pos hp3Hi_pos (Nat.mul_pos (by omega) (by omega)))
   nlinarith
 
-private lemma checkP3Candidate_sound {N P1 P2 P3 fuel : ℕ} {has3 : Bool} {chosen : List ℕ}
+private lemma checkP3Candidate_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N P1 P2 P3 fuel : ℕ} {has3 : Bool} {chosen : List ℕ}
     {entries : List Entry} {c : PCandidateCert}
     (h_qpn : IsQuasiperfect N)
     (hP1 : P1 ∈ N.primeFactors) (hP2 : P2 ∈ N.primeFactors) (hP3 : P3 ∈ N.primeFactors)
@@ -152,7 +154,7 @@ private lemma checkP3Candidate_sound {N P1 P2 P3 fuel : ℕ} {has3 : Bool} {chos
           rcases h with rfl | rfl
           · exact Or.inl rfl
           · exact Or.inr (Or.inl rfl))⟩
-    obtain ⟨hbase_le, hbase_ev⟩ := minExpFor_sound h_qpn hP3 h3
+    obtain ⟨hbase_le, hbase_ev⟩ := minExpFor_sound h_floor h_qpn hP3 h3
     obtain ⟨heP3_le, heP3_ev⟩ :=
       checkExpGap_sound h_qpn hP3 hbase_ev hbase_le h3 hS_all hc.1.2
     have hP3_not_map : P3 ∉ entries.map (·.p) := by
@@ -204,10 +206,12 @@ private lemma checkP3Candidate_sound {N P1 P2 P3 fuel : ℕ} {has3 : Bool} {chos
       rw [hs1, hs2]; exact le_of_eq (by ring)
     obtain ⟨hstarve_in, hovf_in⟩ := abundancy_trap_cofactor_two_primes h_qpn hP1 hP2 (by omega)
       (by omega) (by omega) hP1_ge hP2_ge (Nat.mul_pos (by omega) (by omega)) hratio
-    exact checkTwoPrimeTree_sound_sweep h_qpn hP1 hP2 hlt21 hP2_ge hstarve_in hovf_in
+    exact checkTwoPrimeTree_sound_sweep h_floor h_qpn hP1 hP2 hlt21 hP2_ge hstarve_in hovf_in
       h3 hS_sdiff2 hv' hfull' hc.2
 
-private lemma checkP3Interval_sound {N P1 P2 P3 fuel cur p3Hi : ℕ} {has3 : Bool} {chosen : List ℕ}
+private lemma checkP3Interval_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N P1 P2 P3 fuel cur p3Hi : ℕ} {has3 : Bool} {chosen : List ℕ}
     {entries : List Entry} {cands : List PCandidateCert}
     (h_qpn : IsQuasiperfect N)
     (hP1 : P1 ∈ N.primeFactors) (hP2 : P2 ∈ N.primeFactors) (hP3 : P3 ∈ N.primeFactors)
@@ -230,12 +234,14 @@ private lemma checkP3Interval_sound {N P1 P2 P3 fuel cur p3Hi : ℕ} {has3 : Boo
     simp only [Bool.and_eq_true, Nat.ble_eq, nat_add_eq] at hcheck
     by_cases hEq : P3 = cur
     · subst hEq
-      exact checkP3Candidate_sound h_qpn hP1 hP2 hP3 hlt21 hlt32 h3 hchosen_pf hv hfull hcheck.1.2
+      exact checkP3Candidate_sound h_floor h_qpn hP1 hP2 hP3 hlt21 hlt32 h3 hchosen_pf hv hfull hcheck.1.2
     · exact ih (by omega) (by omega) hcheck.2
 
 /-- Soundness of `checkThreePrimeTree` for a three-prime stripped cofactor
     `N.primeFactors \ {P1, P2, P3}` with `p3Min ≤ P3 < P2 < P1`. -/
-lemma checkThreePrimeTree_sound {N P1 P2 P3 p3Min starveNum starveDen fuel : ℕ}
+lemma checkThreePrimeTree_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N P1 P2 P3 p3Min starveNum starveDen fuel : ℕ}
     {has3 : Bool} {chosen : List ℕ} {entries : List Entry} {t : ThreePrimeTree}
     (h_qpn : IsQuasiperfect N)
     (hP1 : P1 ∈ N.primeFactors) (hP2 : P2 ∈ N.primeFactors) (hP3 : P3 ∈ N.primeFactors)
@@ -340,7 +346,7 @@ lemma checkThreePrimeTree_sound {N P1 P2 P3 p3Min starveNum starveDen fuel : ℕ
           simp only [cond_true]; omega
         | false =>
           simp only [cond_false]; exact hP3_ge
-      exact checkP3Interval_sound h_qpn hP1 hP2 hP3 hlt21 hlt32 h3 hchosen_pf hv hfull
+      exact checkP3Interval_sound h_floor h_qpn hP1 hP2 hP3 hlt21 hlt32 h3 hchosen_pf hv hfull
         hstart_odd hstart_le hP3_le hcheck.2
     | splitExpGap idx nextE gapWits loFixed hiGe =>
       unfold checkThreePrimeTree at hcheck
@@ -378,7 +384,10 @@ lemma checkThreePrimeTree_sound {N P1 P2 P3 p3Min starveNum starveDen fuel : ℕ
 /-- Pure-kernel soundness theorem for unsharded three-prime cofactor verification with
     `ThreePrimeTree.p3Interval` triple-trapping leaf certificates (`stripped = {P1, P2, P3}`). -/
 @[ualbf_core_theorem]
-theorem verifyThreePrimeBound_sound (B p3Min starveNum starveDen : ℕ)
+theorem verifyThreePrimeBound_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (B p3Min starveNum starveDen : ℕ)
     (useDiv3No5Omega8 : Bool) (primes : List ℕ) (fuel : ℕ)
     (certs : BTree ThreePrimeSubsetCert)
     (hpool : checkOddPrimePool B primes = true)
@@ -407,14 +416,14 @@ theorem verifyThreePrimeBound_sound (B p3Min starveNum starveDen : ℕ)
     intro q hq; simp only [Finset.mem_insert, Finset.mem_singleton] at hq
     rcases hq with rfl | rfl | rfl <;> omega
   by_contra h_no; push Not at h_no
-  exact checkCustomMPDFS_sound
+  exact checkCustomMPDFS_sound h_omega h_floor
     (α := ThreePrimeSubsetCert)
     (getInitExps := (·.initExps))
     (checkTree := fun h3 ch ent f sc => checkThreePrimeTree p3Min starveNum starveDen h3 ch ent f sc.tree)
     h_qpn hsub hcard hge hstarve hovf
     (fun h => hdiv3no5 h N h_qpn)
     (fun _ h3 hch hv hfull htree =>
-      checkThreePrimeTree_sound h_qpn hP1 hP2 hP3 hlt21 hlt32 hp3Min hstarve hovf h3 hch hv hfull htree)
+      checkThreePrimeTree_sound h_floor h_qpn hP1 hP2 hP3 hlt21 hlt32 hp3Min hstarve hovf h3 hch hv hfull htree)
     (validMPState_root_custom h_qpn hpool h_no) hdfs
 
 end UALBF.QPN.SecondLargest

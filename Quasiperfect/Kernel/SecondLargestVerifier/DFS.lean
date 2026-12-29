@@ -6,14 +6,17 @@ open UALBF
 open NumberTheory.ReflectivePrimitives hiding cond_eq_ite BTree prodList prodPredList lookupBTree
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
-open UALBF.QPN.HagisCohen hiding BTree prodList prodPredList lookupBTree Entry ValidEntries updateEntry lDenOf lNumOf uDenOf uNumOf
+open UALBF.QPN.HagisCohen
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.ReflectiveCertSoundness hiding ValidEntries
 open UALBF.QPN.SmoothnessStraddle
 open UALBF.QPN.Valuation
+open UALBF.QPN.ValuationOrder
 
-lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
+lemma mp_dfs_branch_step
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N p : ℕ} {stripped : Finset ℕ}
     {ps : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
     {has3 has5 has7 has11 has19 v3Fixed4 v7Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen mask bit : ℕ}
@@ -252,7 +255,7 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
           rw [hforb, cond_false] at hstep
           have h3_dvd : has3 = true → 3 ∣ N := fun h =>
             Nat.dvd_of_mem_primeFactors (Finset.mem_sdiff.mp (hv.chosen_pf 3 (hv.has3_iff.mp h))).1
-          obtain ⟨he0_le, _⟩ := minExpFor_sound h_qpn hp_pf h3_dvd
+          obtain ⟨he0_le, _⟩ := minExpFor_sound h_floor h_qpn hp_pf h3_dvd
           have hp_ne7_when_no3 : has3 = false → p ≠ 7 := fun hno3 heq => by
             subst heq; simp [hno3] at hp7
           have hpm1_pos : 0 < Nat.sub p 1 := by
@@ -299,6 +302,8 @@ lemma mp_dfs_branch_step {N p : ℕ} {stripped : Finset ℕ}
       · exact hrec (validMPState_exclude hv hp_in) hstep.2
 
 lemma checkMultiPrimeDFS_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {N strippedCount p1Min starveNum starveDen fuel : ℕ} {useDiv3No5Omega8 : Bool}
     {stripped : Finset ℕ} {certs : BTree SecondLargestSubsetCert}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
@@ -336,7 +341,7 @@ lemma checkMultiPrimeDFS_sound
   | nil =>
     unfold checkMultiPrimeDFS at hcheck
     dsimp only at hcheck
-    have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_ge
+    have hcontra := mp_dfs_pruning_contra h_omega h_qpn hstripped_sub hstripped_card hstripped_ge
       hstarve hovf_trap hdiv3no5 hv
     dsimp only at hcontra
     cases h1 : isEulerCeilingExceeded5 has3
@@ -382,7 +387,7 @@ lemma checkMultiPrimeDFS_sound
                   (Finset.mem_sdiff.mp (hv.chosen_pf q hq)).1
                 have h3_dvd : has3 = true → 3 ∣ N := fun h =>
                   Nat.dvd_of_mem_primeFactors (hchosen_pf_full 3 (hv.has3_iff.mp h))
-                obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_qpn h3_dvd hchosen_pf_full
+                obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_floor h_qpn h3_dvd hchosen_pf_full
                   hv.chosen_nd hchosen_pf_full hv.v3_spec hv.v7_spec (fun h => by cases h) hbuild
                 have hfull : (entries.map (·.p)).toFinset = N.primeFactors \ stripped := by
                   rw [hmap]
@@ -393,7 +398,7 @@ lemma checkMultiPrimeDFS_sound
   | cons p ps ih =>
     unfold checkMultiPrimeDFS at hcheck
     dsimp only at hcheck
-    have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_ge
+    have hcontra := mp_dfs_pruning_contra h_omega h_qpn hstripped_sub hstripped_card hstripped_ge
       hstarve hovf_trap hdiv3no5 hv
     dsimp only at hcontra
     cases h1 : isEulerCeilingExceeded5 has3
@@ -424,7 +429,7 @@ lemma checkMultiPrimeDFS_sound
           | true => exact hcontra (Or.inr (Or.inr (Or.inr h4)))
           | false =>
             rw [h4, cond_false] at hcheck
-            exact mp_dfs_branch_step h_qpn hv
+            exact mp_dfs_branch_step h_floor h_qpn hv
               (checkMultiPrimeDFS strippedCount p1Min starveNum starveDen useDiv3No5Omega8 certs fuel)
               hcheck (fun hv' hrec => ih hv' hrec)
 

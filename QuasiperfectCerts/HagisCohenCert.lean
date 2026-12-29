@@ -1,12 +1,12 @@
 import Quasiperfect.Kernel.HagisCohenVerifier
-import Quasiperfect.HagisCohenCert1
-import Quasiperfect.HagisCohenCert2
-import Quasiperfect.HagisCohenCert3
-import Quasiperfect.HagisCohenCert4
-import Quasiperfect.HagisCohenCert5
-import Quasiperfect.HagisCohenCert6
-import Quasiperfect.HagisCohenCert7
-import Quasiperfect.HagisCohenCert8
+import QuasiperfectCerts.HagisCohenCert1
+import QuasiperfectCerts.HagisCohenCert2
+import QuasiperfectCerts.HagisCohenCert3
+import QuasiperfectCerts.HagisCohenCert4
+import QuasiperfectCerts.HagisCohenCert5
+import QuasiperfectCerts.HagisCohenCert6
+import QuasiperfectCerts.HagisCohenCert7
+import QuasiperfectCerts.HagisCohenCert8
 /-!
 # Hagis & Cohen (1982) 3-Divisible 7-Factor Bound Assembly
 

@@ -79,12 +79,14 @@ lemma q_mod8_of_sigma_mod16 {q M : ℕ} (hq_odd : q % 2 = 1)
   · exact Or.inl h
   · exact Or.inr h
 
-lemma isAdmissibleV6_of_qpn {N q : ℕ} (h_qpn : IsQuasiperfect N)
+lemma isAdmissibleV6_of_qpn
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N q : ℕ} (h_qpn : IsQuasiperfect N)
     (hq_mem : q ∈ N.primeFactors) (hq_gt5 : 5 < q) (hq8 : q % 8 = 5 ∨ q % 8 = 7)
     (hvq : N.factorization q = 6) :
     isAdmissibleV6 q = true := by
   have hq_p : q.Prime := Nat.prime_of_mem_primeFactors hq_mem
-  have htab : isTableExcludedV6 q = false := isTableExcludedV6_false_of_val_eq_6 h_qpn hq_mem hvq
+  have htab : isTableExcludedV6 q = false := isTableExcludedV6_false_of_val_eq_6 h_floor h_qpn hq_mem hvq
   have hcat : isCattaneoBadV6 q = false := isCattaneoBadV6_false_of_val_eq_6 h_qpn hq_mem hvq
   have hpb : isPrimeBool q = true := isPrimeBool_complete hq_p
   unfold isAdmissibleV6

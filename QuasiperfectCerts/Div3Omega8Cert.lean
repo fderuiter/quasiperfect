@@ -1,6 +1,6 @@
 import Quasiperfect.Kernel.Div3Omega8Verifier
-import Quasiperfect.PrasadSunitha
 import QuasiperfectCerts.Div3Omega8CertAssembly
+import QuasiperfectCerts.PrasadSunithaCert
 /-! Pure-kernel sharded certificate theorem for `3 ∣ N, ω(N) = 7` outside the
     explicitly isolated high-exponent Fermat-stem predicate `FermatStemHighExp N`.
     All 79 shard modules (`Div3Omega8CertShard0..78`) and `Div3Omega8CertAssembly`

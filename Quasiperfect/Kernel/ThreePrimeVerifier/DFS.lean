@@ -14,17 +14,20 @@ open UALBF
 open NumberTheory.ReflectivePrimitives hiding cond_eq_ite BTree prodList prodPredList lookupBTree
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
-open UALBF.QPN.HagisCohen hiding BTree prodList prodPredList lookupBTree Entry ValidEntries
-  updateEntry lDenOf lNumOf uDenOf uNumOf ExpWitness
+open UALBF.QPN.HagisCohen
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.ReflectiveCertSoundness hiding ValidEntries
 open UALBF.QPN.SmoothnessStraddle
 open UALBF.QPN.Valuation
+open UALBF.QPN.ValuationOrder hiding ExpWitness
 
 /-- Generic soundness theorem for `checkCustomMPDFS`, reusing `mp_dfs_pruning_contra`
     and `mp_dfs_branch_step` from `SecondLargestVerifier.DFS`. -/
-lemma checkCustomMPDFS_sound {α : Type} {N strippedCount p1Min starveNum starveDen fuel : ℕ}
+lemma checkCustomMPDFS_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {α : Type} {N strippedCount p1Min starveNum starveDen fuel : ℕ}
     {useDiv3No5Omega8 : Bool} {stripped : Finset ℕ}
     {getInitExps : α → List (ℕ × List ExpWitness)}
     {checkTree : Bool → List ℕ → List Entry → ℕ → α → Bool}
@@ -60,7 +63,7 @@ lemma checkCustomMPDFS_sound {α : Type} {N strippedCount p1Min starveNum starve
   | nil =>
     unfold checkCustomMPDFS at hcheck
     dsimp only at hcheck
-    have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_ge
+    have hcontra := mp_dfs_pruning_contra h_omega h_qpn hstripped_sub hstripped_card hstripped_ge
       hstarve hovf_trap hdiv3no5 hv
     dsimp only at hcontra
     cases h1 : isEulerCeilingExceeded5 has3
@@ -106,7 +109,7 @@ lemma checkCustomMPDFS_sound {α : Type} {N strippedCount p1Min starveNum starve
                   (Finset.mem_sdiff.mp (hv.chosen_pf q hq)).1
                 have h3_dvd : has3 = true → 3 ∣ N := fun h =>
                   Nat.dvd_of_mem_primeFactors (hchosen_pf_full 3 (hv.has3_iff.mp h))
-                obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_qpn h3_dvd hchosen_pf_full
+                obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_floor h_qpn h3_dvd hchosen_pf_full
                   hv.chosen_nd hchosen_pf_full hv.v3_spec hv.v7_spec (fun h => by cases h) hbuild
                 have hfull : (entries.map (·.p)).toFinset = N.primeFactors \ stripped := by
                   rw [hmap]
@@ -117,7 +120,7 @@ lemma checkCustomMPDFS_sound {α : Type} {N strippedCount p1Min starveNum starve
   | cons p ps ih =>
     unfold checkCustomMPDFS at hcheck
     dsimp only at hcheck
-    have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_ge
+    have hcontra := mp_dfs_pruning_contra h_omega h_qpn hstripped_sub hstripped_card hstripped_ge
       hstarve hovf_trap hdiv3no5 hv
     dsimp only at hcontra
     cases h1 : isEulerCeilingExceeded5 has3
@@ -148,7 +151,7 @@ lemma checkCustomMPDFS_sound {α : Type} {N strippedCount p1Min starveNum starve
           | true => exact hcontra (Or.inr (Or.inr (Or.inr h4)))
           | false =>
             rw [h4, cond_false] at hcheck
-            exact mp_dfs_branch_step h_qpn hv
+            exact mp_dfs_branch_step h_floor h_qpn hv
               (checkCustomMPDFS getInitExps checkTree strippedCount p1Min starveNum starveDen
                 useDiv3No5Omega8 certs fuel)
               hcheck (fun hv' hrec => ih hv' hrec)
@@ -178,7 +181,10 @@ lemma validMPState_root_custom {N B : ℕ} {stripped : Finset ℕ} {primes : Lis
 /-- Pure-kernel soundness theorem for unsharded two-prime cofactor verification with
     `.p2Interval` and `.sweepRange` mod-30 wheel-sweep leaf certificates (`stripped = {P1, P2}`). -/
 @[ualbf_core_theorem]
-theorem verifyTwoPrimeSweepBound_sound (B p2Min starveNum starveDen : ℕ)
+theorem verifyTwoPrimeSweepBound_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (B p2Min starveNum starveDen : ℕ)
     (useDiv3No5Omega8 : Bool) (primes : List ℕ) (fuel : ℕ)
     (certs : BTree SecondLargestSubsetCert)
     (hpool : checkOddPrimePool B primes = true)
@@ -202,14 +208,14 @@ theorem verifyTwoPrimeSweepBound_sound (B p2Min starveNum starveDen : ℕ)
     intro q hq; simp only [Finset.mem_insert, Finset.mem_singleton] at hq
     rcases hq with rfl | rfl <;> omega
   by_contra h_no; push Not at h_no
-  exact checkCustomMPDFS_sound
+  exact checkCustomMPDFS_sound h_omega h_floor
     (α := SecondLargestSubsetCert)
     (getInitExps := (·.initExps))
     (checkTree := fun h3 ch ent f sc => checkTwoPrimeTree p2Min starveNum starveDen h3 ch ent f sc.tree)
     h_qpn hsub hcard hge hstarve hovf
     (fun h => hdiv3no5 h N h_qpn)
     (fun _ h3 hch hv hfull htree =>
-      checkTwoPrimeTree_sound_sweep h_qpn hP1 hP2 hlt hp2Min hstarve hovf h3 hch hv hfull htree)
+      checkTwoPrimeTree_sound_sweep h_floor h_qpn hP1 hP2 hlt hp2Min hstarve hovf h3 hch hv hfull htree)
     (validMPState_root_custom h_qpn hpool h_no) hdfs
 
 end UALBF.QPN.SecondLargest

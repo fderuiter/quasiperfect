@@ -1,5 +1,6 @@
 import Quasiperfect.ABCBridge
 import QuasiperfectCerts.AnalyticalLowerBoundCert
+import QuasiperfectCerts.ValuationOrderCert
 
 /-!
 # Certified Conditional ABC Smoothness & Non-Existence Bounds (Layer 3)
@@ -252,5 +253,28 @@ theorem qpn_abc_four_full_squarefree_core_ge_7751460_eps_1_10
     7751460 ≤ s := by
   have h := qpn_abc_four_full_squarefree_core_ge_7094461917_eps_1_10 h_qpn h_4full h_core h_abc
   omega
+
+/-- Coprime-15 conditional smoothness bound under `ABCConjectureStatement (1 / 100) 1`:
+    `313 ≤ largestPrimeFactor (2 * N + 1)`. -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_coprime_15_largestPrimeFactor_sigma_ge_313
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h_cop15 : N.gcd 15 = 1)
+    (h_abc : ABCConjectureStatement (1 / 100) 1) :
+    313 ≤ largestPrimeFactor (2 * N + 1) :=
+  qpn_abc_coprime_15_largestPrimeFactor_sigma_ge_313_of_cert
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid h_qpn h_cop15 h_abc
+
+/-- Coprime-15 conditional non-existence of quasiperfect numbers with 3-full `σ(N)` under
+    `ABCConjectureStatement (1 / 10) K` for all `0 < K ≤ 5944787848`. -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_coprime_15_three_full_sigma_not_exists_eps_1_10
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h_cop15 : N.gcd 15 = 1)
+    (h_3full : IsKFull 3 (sigma N))
+    {K : ℚ} (h_abc : ABCConjectureStatement (1 / 10) K)
+    (hK_pos : 0 < K) (hK_le : K ≤ 5944787848) :
+    False :=
+  qpn_abc_coprime_15_three_full_sigma_not_exists_eps_1_10_of_cert
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid
+    h_qpn h_cop15 h_3full h_abc hK_pos hK_le
 
 end UALBF.QPN.ABCBridge

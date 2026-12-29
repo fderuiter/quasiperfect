@@ -1,4 +1,5 @@
 import Quasiperfect.Kernel.Div3Omega8Verifier.Primitives
+import Quasiperfect.Kernel.HagisCohenVerifier.Sweep
 import Quasiperfect.Kernel.ReflectiveCertSoundness.EulerCeiling
 
 namespace UALBF.QPN.Div3Omega8
