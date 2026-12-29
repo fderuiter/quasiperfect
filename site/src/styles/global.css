@@ -1112,7 +1112,7 @@ tr[id^="thm-"],
   margin: 0.75rem 0 1rem;
 }
 
-.results-bound-chip {
+.results-bound-chips > span {
   display: inline-flex;
   align-items: baseline;
   gap: 0.3rem;
@@ -1123,7 +1123,7 @@ tr[id^="thm-"],
   font-size: 0.85rem;
 }
 
-.results-bound-chip-label {
+.results-bound-chips b {
   color: var(--text-muted);
   font-weight: 600;
 }
@@ -1135,14 +1135,14 @@ tr[id^="thm-"],
   margin: 0.85rem 0 1.15rem;
 }
 
-.results-narrative-item {
+.results-narrative-dl > div {
   background: var(--surface-alt);
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   padding: 0.8rem 0.95rem;
 }
 
-.results-narrative-item dt {
+.results-narrative-dl dt {
   font-size: 0.78rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -1151,7 +1151,7 @@ tr[id^="thm-"],
   margin-bottom: 0.3rem;
 }
 
-.results-narrative-item dd {
+.results-narrative-dl dd {
   margin: 0;
   font-size: 0.9375rem;
   color: var(--text);
@@ -1180,7 +1180,7 @@ tr[id^="thm-"],
   background: #fffbeb;
 }
 
-.proof-card-header {
+.pc-hd {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1188,16 +1188,22 @@ tr[id^="thm-"],
   gap: 0.4rem;
 }
 
-.proof-card-name {
+.pc-hd > a {
   font-size: 0.84rem;
   word-break: break-word;
   font-weight: 600;
 }
 
-.proof-card-meta {
+.pc-meta {
+  font-family: var(--font-mono);
   font-size: 0.8rem;
   color: var(--text-muted);
   word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.pc-meta a {
+  color: var(--text-muted);
 }
 
 .proof-card-hypothesis {
@@ -1209,7 +1215,7 @@ tr[id^="thm-"],
   padding: 0.3rem 0.5rem;
 }
 
-.axiom-badge-row {
+.pc-ax {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1217,13 +1223,13 @@ tr[id^="thm-"],
   margin-top: 0.15rem;
 }
 
-.axiom-label {
+.pc-ax > b {
   font-size: 0.76rem;
   font-weight: 700;
   color: var(--text-muted);
 }
 
-.axiom-badge {
+.pc-ax > span {
   font-family: var(--font-mono);
   font-size: 0.74rem;
   background: var(--accent-soft);
@@ -1233,7 +1239,7 @@ tr[id^="thm-"],
   padding: 0.1rem 0.45rem;
 }
 
-.axiom-badge-empty {
+.pc-ax > .ax-empty {
   background: var(--ok-bg);
   color: var(--ok-text);
   border-color: var(--ok-border);
