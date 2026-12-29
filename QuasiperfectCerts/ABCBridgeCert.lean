@@ -137,4 +137,120 @@ theorem qpn_abc_powerful_1_1_3_not_exists_eps_1_10
   · rw [hnum, hden]
     decide
 
+/-! ### Part 3: Conditional `k`-Full `σ(N)` Non-Existence Thresholds (`ε = 1/10`) -/
+
+/-- Conditional non-existence of quasiperfect numbers with 3-full `σ(N)` under
+    `ABCConjectureStatement (1 / 10) K` for all `0 < K ≤ 340`, composing
+    `qpn_lower_bound_unconditional` (`N ≥ 1.1971 × 10^32`). -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_three_full_sigma_not_exists_eps_1_10
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3full : IsKFull 3 (sigma N))
+    {K : ℚ} (h_abc : ABCConjectureStatement (1 / 10) K)
+    (hK_pos : 0 < K) (hK_le : K ≤ 340) :
+    False := by
+  have h_lb := qpn_lower_bound_unconditional h_qpn
+  have hnum : (1 + (1 / 10 : ℚ)).num.natAbs = 11 := by norm_num
+  have hden : (1 + (1 / 10 : ℚ)).den = 10 := by norm_num
+  apply qpn_abc_kfull_sigma_not_exists_of_K_le
+    (K_max := 340) h_qpn h_3full h_lb h_abc (by norm_num) hK_pos
+    (by exact_mod_cast hK_le)
+  · rw [hnum, hden]; decide
+  · rw [hnum, hden]; decide
+
+/-- Corollary of `qpn_abc_three_full_sigma_not_exists_eps_1_10` covering `0 < K ≤ 57`. -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_three_full_sigma_not_exists_eps_1_10_K_57
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3full : IsKFull 3 (sigma N))
+    {K : ℚ} (h_abc : ABCConjectureStatement (1 / 10) K)
+    (hK_pos : 0 < K) (hK_le : K ≤ 57) :
+    False :=
+  qpn_abc_three_full_sigma_not_exists_eps_1_10 h_qpn h_3full h_abc hK_pos (by linarith)
+
+/-- Conditional non-existence of quasiperfect numbers with `gcd(N, 3) = 1` and 3-full `σ(N)`
+    under `ABCConjectureStatement (1 / 10) K` for all `0 < K ≤ 2760`, composing
+    `qpn_lower_bound_coprime_3` (`N ≥ 9.5082 × 10^42`). -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_coprime_3_three_full_sigma_not_exists_eps_1_10
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h_cop3 : N.gcd 3 = 1)
+    (h_3full : IsKFull 3 (sigma N))
+    {K : ℚ} (h_abc : ABCConjectureStatement (1 / 10) K)
+    (hK_pos : 0 < K) (hK_le : K ≤ 2760) :
+    False := by
+  have h_lb := qpn_lower_bound_coprime_3 h_qpn h_cop3
+  have hnum : (1 + (1 / 10 : ℚ)).num.natAbs = 11 := by norm_num
+  have hden : (1 + (1 / 10 : ℚ)).den = 10 := by norm_num
+  apply qpn_abc_kfull_sigma_not_exists_of_K_le
+    (K_max := 2760) h_qpn h_3full h_lb h_abc (by norm_num) hK_pos
+    (by exact_mod_cast hK_le)
+  · rw [hnum, hden]; decide
+  · rw [hnum, hden]; decide
+
+/-- Corollary of `qpn_abc_coprime_3_three_full_sigma_not_exists_eps_1_10` covering `0 < K ≤ 1995`. -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_coprime_3_three_full_sigma_not_exists_eps_1_10_K_1995
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h_cop3 : N.gcd 3 = 1)
+    (h_3full : IsKFull 3 (sigma N))
+    {K : ℚ} (h_abc : ABCConjectureStatement (1 / 10) K)
+    (hK_pos : 0 < K) (hK_le : K ≤ 1995) :
+    False :=
+  qpn_abc_coprime_3_three_full_sigma_not_exists_eps_1_10 h_qpn h_cop3 h_3full h_abc hK_pos
+    (by linarith)
+
+/-- Conditional non-existence of quasiperfect numbers with 4-full `σ(N)` under
+    `ABCConjectureStatement (1 / 10) K` for all `0 < K ≤ 316802`, composing
+    `qpn_lower_bound_unconditional` (`N ≥ 1.1971 × 10^32`). -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_four_full_sigma_not_exists_eps_1_10
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h_4full_sig : IsKFull 4 (sigma N))
+    {K : ℚ} (h_abc : ABCConjectureStatement (1 / 10) K)
+    (hK_pos : 0 < K) (hK_le : K ≤ 316802) :
+    False := by
+  have h_lb := qpn_lower_bound_unconditional h_qpn
+  have hnum : (1 + (1 / 10 : ℚ)).num.natAbs = 11 := by norm_num
+  have hden : (1 + (1 / 10 : ℚ)).den = 10 := by norm_num
+  apply qpn_abc_kfull_sigma_not_exists_of_K_le
+    (K_max := 316802) h_qpn h_4full_sig h_lb h_abc (by norm_num) hK_pos
+    (by exact_mod_cast hK_le)
+  · rw [hnum, hden]; decide
+  · rw [hnum, hden]; decide
+
+/-- Corollary of `qpn_abc_four_full_sigma_not_exists_eps_1_10` covering `0 < K ≤ 7446`. -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_four_full_sigma_not_exists_eps_1_10_K_7446
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h_4full_sig : IsKFull 4 (sigma N))
+    {K : ℚ} (h_abc : ABCConjectureStatement (1 / 10) K)
+    (hK_pos : 0 < K) (hK_le : K ≤ 7446) :
+    False :=
+  qpn_abc_four_full_sigma_not_exists_eps_1_10 h_qpn h_4full_sig h_abc hK_pos (by linarith)
+
+/-! ### Part 4: Conditional 4-Full Squarefree-Core Lower Bounds (`ε = 1/10, K = 1`) -/
+
+/-- Conditional lower bound on the squarefree core `s` of `2 * N + 1 = s * y^2` for any
+    4-full quasiperfect number `N` under `ABCConjectureStatement (1 / 10) 1`, composing
+    `qpn_lower_bound_unconditional` (`N ≥ 1.1971 × 10^32`) to prove `7094461917 ≤ s`. -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_four_full_squarefree_core_ge_7094461917_eps_1_10
+    {N s y : ℕ} (h_qpn : IsQuasiperfect N) (h_4full : IsFourFull N)
+    (h_core : 2 * N + 1 = s * y ^ 2)
+    (h_abc : ABCConjectureStatement (1 / 10) 1) :
+    7094461917 ≤ s := by
+  have h_lb := qpn_lower_bound_unconditional h_qpn
+  have hnum : (1 + (1 / 10 : ℚ)).num.natAbs = 11 := by norm_num
+  have hden : (1 + (1 / 10 : ℚ)).den = 10 := by norm_num
+  apply qpn_abc_four_full_squarefree_core_ge_of_lower_bound h_qpn h_4full h_core h_lb
+    h_abc (by norm_num) (by norm_num)
+  rw [hnum, hden]
+  decide
+
+/-- Corollary of `qpn_abc_four_full_squarefree_core_ge_7094461917_eps_1_10` proving
+    `7751460 ≤ s` under `ABCConjectureStatement (1 / 10) 1`. -/
+@[ualbf_conjectural_theorem]
+theorem qpn_abc_four_full_squarefree_core_ge_7751460_eps_1_10
+    {N s y : ℕ} (h_qpn : IsQuasiperfect N) (h_4full : IsFourFull N)
+    (h_core : 2 * N + 1 = s * y ^ 2)
+    (h_abc : ABCConjectureStatement (1 / 10) 1) :
+    7751460 ≤ s := by
+  have h := qpn_abc_four_full_squarefree_core_ge_7094461917_eps_1_10 h_qpn h_4full h_core h_abc
+  omega
+
 end UALBF.QPN.ABCBridge
