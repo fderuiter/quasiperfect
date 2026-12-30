@@ -1,6 +1,13 @@
 import Mathlib.Data.Finset.Basic
 import Mathlib.Data.Rat.Defs
-import Mathlib.Tactic
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Data.Nat.Cast.Order.Ring
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Zify
 import NumberTheory.Attributes
 /-!
 # Generalized Per-Bucket Rational Rankin Bounds (Layer 1)

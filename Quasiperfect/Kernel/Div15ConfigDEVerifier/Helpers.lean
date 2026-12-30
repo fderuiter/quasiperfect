@@ -1,4 +1,7 @@
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.Ring
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.Kernel.Div15ConfigBVerifier.Helpers
 import Quasiperfect.Kernel.Div15ConfigDECore

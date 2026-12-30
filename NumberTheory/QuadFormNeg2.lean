@@ -2,7 +2,9 @@ import Mathlib.Data.Nat.ChineseRemainder
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.ZMod.Basic
 import Mathlib.NumberTheory.Zsqrtd.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Ring
 import NumberTheory.Attributes
 import NumberTheory.DiophantinePower
 

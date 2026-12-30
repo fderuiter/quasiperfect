@@ -1,4 +1,4 @@
-import Mathlib.Tactic
+import Mathlib.Tactic.Ring
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.Kernel.Div15Omega20Core
 import Quasiperfect.Kernel.Div15ConfigBCore

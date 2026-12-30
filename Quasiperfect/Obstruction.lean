@@ -1,5 +1,6 @@
 import Mathlib.NumberTheory.LegendreSymbol.QuadraticReciprocity
 import Mathlib.Data.ZMod.Basic
+import Mathlib.Tactic.NormNum.Prime
 import NumberTheory.QuadraticObstruction
 import Quasiperfect.BasicProperties
 /-!

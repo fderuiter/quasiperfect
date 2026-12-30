@@ -1,5 +1,10 @@
 import Mathlib.Data.Finset.Sort
-import Mathlib.Tactic
+import Mathlib.Tactic.GCongr
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.NormNum.Prime
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.Ring
 import Quasiperfect.AbundancyBound
 import Quasiperfect.Kernel.Div3Omega22Core
 import Quasiperfect.Kernel.Div3Omega22Verifier.SubcaseQ43

@@ -4,7 +4,7 @@ import NumberTheory.QuadraticObstruction
 import NumberTheory.ReflectivePrimitives
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.Valuation
-import Mathlib.Tactic
+import Mathlib.Tactic.NormNum.Prime
 
 /-!
 # Periodic Valuation Helpers and Large-Prime Certificates (`d ≤ 31`)

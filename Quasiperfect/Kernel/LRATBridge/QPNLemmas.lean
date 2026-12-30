@@ -6,7 +6,7 @@ import Quasiperfect.Valuation
 import Quasiperfect.ValuationObstruction
 import Quasiperfect.ValuationConservation
 import Quasiperfect.Kernel.LRATBridge.Soundness
-import Mathlib.Tactic
+import Mathlib.Tactic.Ring
 
 /-!
 # QPN Atom Semantics & Domain Clause Soundness Lemmas

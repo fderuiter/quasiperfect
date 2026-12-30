@@ -1,4 +1,5 @@
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
 import NumberTheory.PrimalityCertSoundness
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.BasicProperties

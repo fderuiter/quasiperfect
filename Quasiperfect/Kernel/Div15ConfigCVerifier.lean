@@ -1,5 +1,7 @@
 import Mathlib.Data.Finset.Sort
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.Ring
 import Quasiperfect.Kernel.Div15ConfigCVerifier.No17
 /-!
 # Master Soundness Verifier for `15 ∣ N` Config C (`(4, 6, 6, 2^4)`, `τ(N) = 19,845`)

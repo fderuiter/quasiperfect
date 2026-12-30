@@ -1,4 +1,6 @@
-import Mathlib.Tactic
+import Mathlib.Tactic.GCongr
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
 import Quasiperfect.Kernel.Div15Omega20Core
 import Quasiperfect.Kernel.Div15ConfigBCore
 import Quasiperfect.Kernel.Div15ConfigBVerifier.Helpers

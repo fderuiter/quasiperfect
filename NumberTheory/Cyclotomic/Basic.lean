@@ -4,7 +4,8 @@ import Mathlib.RingTheory.Polynomial.Cyclotomic.Eval
 import Mathlib.Data.Int.NatAbs
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Data.Nat.Factorization.Induction
-import Mathlib.Tactic
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Ring
 
 /-!
 # Cyclotomic Expansion of `σ(p^(2e))` & Evaluation Bounds

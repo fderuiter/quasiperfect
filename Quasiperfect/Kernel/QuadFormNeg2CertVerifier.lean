@@ -1,5 +1,5 @@
 import Mathlib.Data.Nat.Factorization.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.Ring
 import NumberTheory.Attributes
 import NumberTheory.FactorCertSoundness
 import NumberTheory.PrimalityCertSoundness

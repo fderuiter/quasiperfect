@@ -1,4 +1,4 @@
-import Mathlib.Tactic
+import Mathlib.Tactic.Push
 import Quasiperfect.Kernel.Div15ConfigFVerifier.Tails
 /-!
 # Soundness of `O0..O5` Subcase Checkers (`17 ∣ N`) for Config F (`(4, 6, 4, 4, 2^3)`)

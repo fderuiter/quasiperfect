@@ -95,28 +95,47 @@ def test_tactic_macro_violation_in_root_aggregator_file(tmp_path: Path) -> None:
     assert "Quasiperfect.lean" in result.stdout
 
 
-def test_layer1_line_limit_applies_only_to_number_theory_subdir(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.parametrize("subdir", ("NumberTheory", "Quasiperfect", "Search"))
+def test_500_loc_limit_applies_to_non_cert_subdirs(tmp_path: Path, subdir: str) -> None:
     fixture_root = _create_clean_lean_tree(tmp_path / "repo")
     long_body = "-- filler line\n" * 505
 
-    # Root aggregator and non-Layer-1 files over 500 LOC should not trigger Layer 1 check
+    # Root aggregators and Layer 3 certificate shards over 500 LOC remain allowed
     (fixture_root / "NumberTheory.lean").write_text(long_body, encoding="utf-8")
-    (fixture_root / "Quasiperfect" / "Large.lean").write_text(
+    (fixture_root / "QuasiperfectCerts" / "Large.lean").write_text(
         long_body, encoding="utf-8"
     )
     res_allowed = _run_quality_check(f"{fixture_root}/")
     assert res_allowed.returncode == 0, res_allowed.stdout + res_allowed.stderr
 
-    # File under NumberTheory/ over 500 LOC must fail, even with trailing slash target
-    (fixture_root / "NumberTheory" / "Large.lean").write_text(
-        long_body, encoding="utf-8"
-    )
+    # Files over 500 LOC under NumberTheory/, Quasiperfect/, or Search/ must fail
+    (fixture_root / subdir / "Large.lean").write_text(long_body, encoding="utf-8")
     res_blocked = _run_quality_check(f"{fixture_root}/")
     assert res_blocked.returncode == 1
-    assert "[QUALITY ERROR] Layer 1 file exceeds 500 LOC" in res_blocked.stdout
-    assert "NumberTheory/Large.lean" in res_blocked.stdout
+    assert "[QUALITY ERROR] Lean module exceeds 500 LOC" in res_blocked.stdout
+    assert f"{subdir}/Large.lean" in res_blocked.stdout
+
+
+@pytest.mark.parametrize(
+    "bad_import",
+    ("import Mathlib\n", "import Mathlib.Tactic\n", "import Mathlib.Tactic -- note\n"),
+)
+def test_umbrella_mathlib_imports_blocked(tmp_path: Path, bad_import: str) -> None:
+    fixture_root = _create_clean_lean_tree(tmp_path / "repo")
+    (fixture_root / "Quasiperfect" / "Targeted.lean").write_text(
+        "import Mathlib.Tactic.Ring\nimport Mathlib.Data.Nat.Prime.Basic\n",
+        encoding="utf-8",
+    )
+    res_ok = _run_quality_check(str(fixture_root))
+    assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
+
+    (fixture_root / "Quasiperfect" / "BadImport.lean").write_text(
+        bad_import, encoding="utf-8"
+    )
+    res_blocked = _run_quality_check(str(fixture_root))
+    assert res_blocked.returncode == 1
+    assert "[QUALITY ERROR] Umbrella Mathlib import detected" in res_blocked.stdout
+    assert "Quasiperfect/BadImport.lean" in res_blocked.stdout
 
 
 def test_missing_root_aggregator_file_fails_closed(tmp_path: Path) -> None:

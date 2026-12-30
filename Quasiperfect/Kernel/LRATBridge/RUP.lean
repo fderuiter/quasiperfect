@@ -1,6 +1,6 @@
+import Mathlib.Tactic.Lemma
 import NumberTheory.Attributes
 import Quasiperfect.Kernel.LRATCore
-import Mathlib.Tactic
 
 /-!
 # Pure-Kernel Soundness of RUP Clause Derivation

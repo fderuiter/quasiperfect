@@ -1,4 +1,5 @@
 import Quasiperfect.UpperBoundByOmega.NielsenEntryP3
+import Mathlib.Tactic.NormNum.Prime
 
 /-!
 # Entry Recovery (`t = 0 → t ≥ 2`) for the All-`k` Nielsen Bound

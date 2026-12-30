@@ -1,6 +1,6 @@
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.Ring
 import NumberTheory.Attributes
 import NumberTheory.Ljunggren.HigherPower
 import NumberTheory.Ljunggren.OddExponent

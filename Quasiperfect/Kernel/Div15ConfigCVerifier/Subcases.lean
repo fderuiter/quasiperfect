@@ -1,4 +1,7 @@
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Zify
 import Quasiperfect.Kernel.Div15ConfigCCore
 import Quasiperfect.Kernel.Div15ConfigDEVerifier.Helpers
 /-!

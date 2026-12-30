@@ -1,3 +1,4 @@
+import Mathlib.Tactic.NormNum.Prime
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier.FactorBounds
 /-!
 # Soundness of Stripping, Bucket Checkers, and Parameterized Odd-Tree Ranges

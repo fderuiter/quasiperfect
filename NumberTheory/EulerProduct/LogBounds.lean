@@ -4,7 +4,11 @@ import NumberTheory.FarkasLP.Soundness
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.Calculus.MeanValue
-import Mathlib.Tactic
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
 
 /-!
 # Pure Logarithmic Euler-Product Bounds & Prime-Indicator Lemmas (Layer 1)
