@@ -52,6 +52,8 @@ export const RESULT_GROUP_REGISTRY: readonly ResultGroupRegistration[] = [
 export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>> = {
   'Quasiperfect/ABCBridge.lean':
     'Thin root aggregator re-exporting Quasiperfect/ABCBridge/{Core,CattaneoPrimorial,Composition,KFullAndCore}.lean.',
+  'Quasiperfect/AbundancyBound.lean':
+    'Thin root facade re-exporting Quasiperfect/AbundancyBound/{Core,HeadProducts,CorrectionBounds,TotientWindows,SubPartitionDiv33,SubPartitionCoprime,StarvationCore,Fixed64Ceiling,StarvationPruning,HeadMod9,HeadMod9Bounds}.lean (theorems cited directly on /results/).',
   'Quasiperfect/AnalyticalLowerBound.lean':
     'Shared analytical odd-square lower-bound lemmas represented via companion QuasiperfectCerts/AnalyticalLowerBoundCert.lean theorems.',
   'Quasiperfect/Basic.lean': 'Core IsQuasiperfect and sigma definitions (no standalone headline theorems).',
@@ -63,6 +65,8 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
     'Shared odd-square prime-chain lower-bound helper lemmas feeding AnalyticalLowerBound and CoprimePartitionOmega.',
   'Quasiperfect/ComponentBounds.lean':
     'Internal component-count helper bounds feeding PrasadSunitha and AnalyticalLowerBound.',
+  'Quasiperfect/EllipticClosure.lean':
+    'Thin root facade re-exporting Quasiperfect/EllipticClosure/{OnePrime,TwoPrime,SubAndSuperCritical}.lean (theorems cited directly on /results/).',
   'Quasiperfect/HagisCohen.lean':
     'Shared Hagis-Cohen verifier framework represented via companion QuasiperfectCerts certificate modules (Coprime3Omega10Cert, Coprime15Omega16Cert, Coprime21Omega12Cert, Coprime105Omega28Cert, Coprime1155Omega42Cert).',
   'Quasiperfect/LargestPrimeFactor.lean':
@@ -83,6 +87,8 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
     'Shared Prasad-Sunitha omega-bound framework represented via companion QuasiperfectCerts/PrasadSunithaCert.lean theorems.',
   'Quasiperfect/SieveSoundness.lean':
     'Internal modular raycast sieve soundness helpers supporting the search engine and TouchardBridge.',
+  'Quasiperfect/SigmaDiophantine.lean':
+    'Thin root facade re-exporting Quasiperfect/SigmaDiophantine/{NonPower,PrimePower}.lean (theorems cited directly on /results/).',
   'Quasiperfect/SmallestPrimeBound.lean':
     'Internal smallest-prime and forced-prefix helper bounds represented via companion QuasiperfectCerts/SmallestPrimeBoundCert.lean theorems.',
   'Quasiperfect/Valuation.lean':
