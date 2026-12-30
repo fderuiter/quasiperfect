@@ -1,3 +1,4 @@
+import NumberTheory.DivisorSum
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.AbundancyBound
 import Quasiperfect.HagisCohen
@@ -30,6 +31,7 @@ Zero `sorry`, zero custom `axiom`, and zero `native_decide`.
 namespace UALBF.QPN.SecondLargest
 
 open UALBF
+open UALBF.Pure.DivisorSum
 open NumberTheory.ReflectivePrimitives hiding cond_eq_ite BTree prodList prodPredList lookupBTree
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
@@ -43,58 +45,8 @@ open UALBF.QPN.ValuationOrder
 
 /-! ### Part 1: Cofactor Split, Two-Sided `(192/97, 2)` Trap, and Finite `P`-Interval Trap -/
 
-lemma sdiff_erase_eq_singleton {S : Finset ℕ} {P : ℕ} (hP : P ∈ S) :
-    S \ S.erase P = {P} := by
-  ext q
-  simp only [Finset.mem_sdiff, Finset.mem_erase, Finset.mem_singleton]
-  constructor
-  · rintro ⟨hq, hnot⟩
-    by_contra hne
-    exact hnot ⟨hne, hq⟩
-  · rintro rfl
-    exact ⟨hP, fun h => h.1 rfl⟩
-
-lemma prodPow_split_erase {N P : ℕ} (hN : N ≠ 0) (hP : P ∈ N.primeFactors) :
-    N = prodPow N (N.primeFactors.erase P) * P ^ N.factorization P := by
-  have hsub : N.primeFactors.erase P ⊆ N.primeFactors := Finset.erase_subset P _
-  have h := prodPow_split hN hsub
-  rw [sdiff_erase_eq_singleton hP] at h
-  simpa [prodPow] using h
-
-lemma sigma_split_erase {N P : ℕ} (hN : N ≠ 0) (hP : P ∈ N.primeFactors) :
-    sigma N = prodSigma N (N.primeFactors.erase P) * sigma (P ^ N.factorization P) := by
-  have hsub : N.primeFactors.erase P ⊆ N.primeFactors := Finset.erase_subset P _
-  have h := sigma_split hN hsub
-  rw [sdiff_erase_eq_singleton hP] at h
-  simpa [prodSigma] using h
-
-lemma sigma_prime_pow_ge_three_terms {P a : ℕ} (hP : P.Prime) (ha : 2 ≤ a) :
-    P ^ (a - 2) + P ^ (a - 1) + P ^ a ≤ sigma (P ^ a) := by
-  rw [sigma_pp_eq_geom hP]
-  have hsub : ({a - 2, a - 1, a} : Finset ℕ) ⊆ Finset.range (a + 1) := by
-    intro x hx
-    simp only [Finset.mem_insert, Finset.mem_singleton] at hx
-    rw [Finset.mem_range]
-    rcases hx with rfl | rfl | rfl <;> omega
-  have hle := Finset.sum_le_sum_of_subset (f := fun i => P ^ i) hsub
-  have h1 : a - 2 ∉ ({a - 1, a} : Finset ℕ) := by simp only [Finset.mem_insert, Finset.mem_singleton]; omega
-  have h2 : a - 1 ∉ ({a} : Finset ℕ) := by simp only [Finset.mem_singleton]; omega
-  rw [Finset.sum_insert h1, Finset.sum_insert h2, Finset.sum_singleton] at hle
-  linarith
-
-lemma self_le_sigma {m : ℕ} (hm : m ≠ 0) : m ≤ sigma m := by
-  unfold sigma
-  exact Finset.single_le_sum (f := fun d => d) (fun _ _ => Nat.zero_le _)
-    (Nat.mem_divisors.mpr ⟨dvd_refl m, hm⟩)
-
-lemma prodPow_le_prodSigma (N : ℕ) (T : Finset ℕ) (hT : T ⊆ N.primeFactors) :
-    prodPow N T ≤ prodSigma N T := by
-  simp only [prodPow, prodSigma]
-  apply Finset.prod_le_prod'
-  intro q hq
-  have hq_ne : q ^ N.factorization q ≠ 0 :=
-    pow_ne_zero _ (Nat.prime_of_mem_primeFactors (hT hq)).ne_zero
-  exact self_le_sigma hq_ne
+export UALBF.Pure.DivisorSum (sdiff_erase_eq_singleton prodPow_split_erase sigma_split_erase
+  sigma_prime_pow_ge_three_terms prodPow_le_prodSigma)
 
 /-- Two-sided abundancy trap for the small-prime cofactor `N_small` of a quasiperfect `N`
     after stripping a prime factor `P ≥ p1Min`:

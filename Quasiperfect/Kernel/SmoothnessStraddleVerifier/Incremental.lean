@@ -197,7 +197,8 @@ lemma validIncDFSState_root
   have hP1_pos : 1 ≤ largestPrimeFactor N := by omega
   obtain ⟨q, hq_pf, hq_eq⟩ := exists_mem_primeFactors_eq_largestPrimeFactor hP1_pos
   have hpTarget_pf : pTarget ∈ N.primeFactors := by
-    rwa [hq_eq, hP1_eq] at hq_pf
+    rw [hq_eq] at hq_pf
+    exact hP1_eq ▸ hq_pf
   have hpTarget_pr : pTarget.Prime := Nat.prime_of_mem_primeFactors hpTarget_pf
   obtain ⟨he0_le, _⟩ := minExpFor_sound h_floor (has3 := false) h_qpn hpTarget_pf (fun h => by cases h)
   have hsig_eq : fixedMaxPrimeInitLNum false pTarget = sigma (pTarget ^ minExpFor false pTarget) :=

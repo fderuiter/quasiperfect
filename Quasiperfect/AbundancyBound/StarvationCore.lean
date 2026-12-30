@@ -63,66 +63,7 @@ lemma euler_factor_pos {p : ℕ} (hp : p.Prime) :
   have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp.two_le
   exact div_pos (by linarith) (by linarith)
 
-/-- For any positive integer `N`, `abundancy_index N ≤ ∏ p ∈ N.primeFactors, p / (p - 1)`. -/
-theorem abundancy_index_le_euler_prod {N : ℕ} (hN : N > 0) :
-    abundancy_index N ≤ ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
-  by_cases h1 : N = 1
-  · subst h1
-    simp [abundancy_index, sigma]
-  · have hN_gt1 : N > 1 := by omega
-    have h_decomp := totient_ratio_decomp hN_gt1
-    have h_tot_eq : (N : ℚ) / (N.totient : ℚ) =
-        ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
-      have hT_pos : (0 : ℚ) < (N.totient : ℚ) :=
-        Nat.cast_pos.mpr (Nat.totient_pos.mpr hN)
-      have hT_ne : (N.totient : ℚ) ≠ 0 := ne_of_gt hT_pos
-      have h_id := Nat.totient_mul_prod_primeFactors N
-      have h_cast_pred : (↑(∏ p ∈ N.primeFactors, (p - 1)) : ℚ) =
-          ∏ p ∈ N.primeFactors, ((p : ℚ) - 1) := by
-        rw [Nat.cast_prod]
-        apply Finset.prod_congr rfl
-        intro p hp
-        have hp_ge : 1 ≤ p := (Nat.mem_primeFactors.mp hp).1.one_le
-        rw [Nat.cast_sub hp_ge, Nat.cast_one]
-      have h_id_q : (N.totient : ℚ) * (∏ p ∈ N.primeFactors, (p : ℚ)) =
-          (N : ℚ) * (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) := by
-        have h_cast : (↑(N.totient * ∏ p ∈ N.primeFactors, p) : ℚ) =
-            (↑(N * ∏ p ∈ N.primeFactors, (p - 1)) : ℚ) := by exact_mod_cast h_id
-        rw [Nat.cast_mul, Nat.cast_prod, Nat.cast_mul, h_cast_pred] at h_cast
-        exact h_cast
-      have h_prod_pred_ne : (∏ p ∈ N.primeFactors, ((p : ℚ) - 1)) ≠ 0 := by
-        rw [Finset.prod_ne_zero_iff]
-        intro p hp
-        have : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (Nat.mem_primeFactors.mp hp).1.two_le
-        linarith
-      rw [Finset.prod_div_distrib, div_eq_div_iff hT_ne h_prod_pred_ne]
-      linarith [h_id_q]
-    have h_corr_ge1 : (1 : ℚ) ≤ ∏ p ∈ N.primeFactors,
-        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
-      have h_one : (1 : ℚ) = ∏ _p ∈ N.primeFactors, (1 : ℚ) := Finset.prod_const_one.symm
-      rw [h_one]
-      apply Finset.prod_le_prod
-      · intro _ _; norm_num
-      · intro p hp
-        have hp_prime := (Nat.mem_primeFactors.mp hp).1
-        have hp_ge2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_prime.two_le
-        have h_pow_gt1 : (1 : ℚ) < (p : ℚ) ^ (N.factorization p + 1) := by
-          calc (1 : ℚ) < (p : ℚ) := by linarith
-            _ = (p : ℚ) ^ 1 := (pow_one _).symm
-            _ ≤ (p : ℚ) ^ (N.factorization p + 1) :=
-              pow_le_pow_right₀ (by linarith) (by omega)
-        rw [le_div_iff₀ (by linarith)]
-        linarith
-    have h_abund_nonneg : (0 : ℚ) ≤ abundancy_index N := by
-      unfold abundancy_index
-      positivity
-    calc abundancy_index N
-        = abundancy_index N * 1 := (mul_one _).symm
-      _ ≤ abundancy_index N * ∏ p ∈ N.primeFactors,
-            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
-          mul_le_mul_of_nonneg_left h_corr_ge1 h_abund_nonneg
-      _ = (N : ℚ) / (N.totient : ℚ) := h_decomp.symm
-      _ = ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := h_tot_eq
+export NumberTheory.EulerProduct (abundancy_index_le_euler_prod)
 
 /-- Every quasiperfect number `N` satisfies strict Euler-product abundancy:
     `2 < ∏ p ∈ N.primeFactors, p / (p - 1)`. -/

@@ -2,6 +2,7 @@ import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Tactic.Ring
 import NumberTheory.Attributes
+import NumberTheory.DivisorSum
 import NumberTheory.Ljunggren.HigherPower
 import NumberTheory.Ljunggren.OddExponent
 import Quasiperfect.Basic
@@ -33,21 +34,10 @@ namespace UALBF.QPN.LjunggrenBridge
 
 open UALBF
 open NumberTheory.Ljunggren
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
-
-private lemma sigma_prime_pow_dvd_sigma {N p : ℕ} (hN : N ≠ 0) (hp : p.Prime) :
-    sigma (p ^ (N.factorization p)) ∣ sigma N := by
-  have hmul : N = p ^ (N.factorization p) * (N / p ^ (N.factorization p)) :=
-    (Nat.mul_div_cancel' (Nat.ordProj_dvd N p)).symm
-  have hcop : Nat.Coprime (p ^ (N.factorization p)) (N / p ^ (N.factorization p)) :=
-    (Nat.coprime_ordCompl hp hN).pow_left (N.factorization p)
-  have hsig : sigma N = sigma (p ^ (N.factorization p)) * sigma (N / p ^ (N.factorization p)) := by
-    conv_lhs => rw [hmul]
-    unfold sigma
-    exact Nat.Coprime.sum_divisors_mul hcop
-  exact ⟨sigma (N / p ^ (N.factorization p)), hsig⟩
 
 /-- For any prime factor `p` of a quasiperfect number `N`, `σ(p ^ v_p(N))` is a
     perfect square if and only if `p = 3` and `v_p(N) = 4`. -/

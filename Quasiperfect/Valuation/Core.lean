@@ -1,4 +1,5 @@
 import NumberTheory.Cyclotomic
+import NumberTheory.DivisorSum
 import NumberTheory.MultiplicativeOrder
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
@@ -28,21 +29,15 @@ namespace UALBF.QPN.Valuation
 open UALBF
 open NumberTheory.Cyclotomic
 open NumberTheory.MultiplicativeOrder
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.SieveSoundness
 
 /-! ### Part 1: Divisor-Sum Helpers for Prime Powers -/
 
-lemma sigma_ge_self {n : ℕ} (hn : 0 < n) : n ≤ sigma n := by
-  unfold sigma
-  have hmem : n ∈ n.divisors := Nat.mem_divisors.mpr ⟨dvd_refl n, hn.ne'⟩
-  exact Finset.single_le_sum (f := id) (fun _ _ => Nat.zero_le _) hmem
-
-lemma sigma_pp_eq_geom {p e : ℕ} (hp : p.Prime) :
-    sigma (p ^ e) = ∑ i ∈ Finset.range (e + 1), p ^ i := by
-  unfold sigma
-  exact Nat.sum_divisors_prime_pow hp
+export UALBF.Pure.DivisorSum (sigma_ge_self sigma_pp_eq_geom odd_sq_mod_8 sigma_pp_even_mod_8
+  sigma_pp_mod_3_of_mod_1)
 
 /-! ### Part 2: Cattaneo (1951) Modulo-8 and Hagis–Cohen (1982) Modulo-3 Exponent Rules -/
 
@@ -103,39 +98,6 @@ lemma qpn_sigma_pp_mod_8 {N p : ℕ} (h_qpn : IsQuasiperfect N)
   have hq_ne2 : q ≠ 2 := by
     rintro rfl; exact hodd hqs
   exact legendre_cattaneo_obstruction h_qpn hq hq_ne2 hqN
-
-lemma odd_sq_mod_8 {p : ℕ} (hp : p % 2 = 1) : (p * p) % 8 = 1 := by
-  have h : p % 8 = 1 ∨ p % 8 = 3 ∨ p % 8 = 5 ∨ p % 8 = 7 := by omega
-  rcases h with h | h | h | h <;> simp [Nat.mul_mod, h]
-
-lemma sigma_pp_even_mod_8 {p k : ℕ} (hp : p.Prime) (hodd : p % 2 = 1) :
-    sigma (p ^ (2 * k)) % 8 = (1 + k * (p + 1)) % 8 := by
-  rw [sigma_pp_eq_geom hp]
-  induction k with
-  | zero => simp
-  | succ k ih =>
-    have h1 : 2 * (k + 1) + 1 = (2 * k + 1) + 2 := by omega
-    rw [h1, Finset.sum_range_succ, Finset.sum_range_succ]
-    have h_even_pow : p ^ (2 * k) % 8 = 1 := by
-      rw [pow_mul]
-      have hsq : p ^ 2 % 8 = 1 := by simpa [sq] using odd_sq_mod_8 hodd
-      rw [Nat.pow_mod, hsq]
-      simp
-    have h_p2k1 : p ^ (2 * k + 1) % 8 = p % 8 := by
-      rw [pow_succ, Nat.mul_mod, h_even_pow]
-      simp
-    have h_p2k2 : p ^ (2 * k + 2) % 8 = 1 := by
-      have : 2 * k + 2 = 2 * (k + 1) := by omega
-      rw [this, pow_mul, Nat.pow_mod]
-      have hsq : p ^ 2 % 8 = 1 := by simpa [sq] using odd_sq_mod_8 hodd
-      rw [hsq]; simp
-    have h_step : (∑ x ∈ Finset.range (2 * k + 1), p ^ x + p ^ (2 * k + 1) + p ^ (2 * k + 2)) % 8 =
-        ((∑ x ∈ Finset.range (2 * k + 1), p ^ x) % 8 + p ^ (2 * k + 1) % 8 + p ^ (2 * k + 2) % 8) % 8 := by
-      omega
-    rw [h_step, ih, h_p2k1, h_p2k2]
-    have h_alg : 1 + (k + 1) * (p + 1) = (1 + k * (p + 1)) + p + 1 := by ring
-    rw [h_alg]
-    omega
 
 lemma qpn_prime_odd {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors) :
     p % 2 = 1 := by
@@ -199,17 +161,6 @@ lemma qpn_exp_mod8_1 {N p : ℕ} (h_qpn : IsQuasiperfect N)
   have h_eq : (1 + k * (p + 1)) % 8 = (1 + (k % 4) * 2) % 8 := by omega
   rw [h_eq] at h8
   omega
-
-lemma sigma_pp_mod_3_of_mod_1 {p e : ℕ} (hp : p.Prime) (hmod : p % 3 = 1) :
-    sigma (p ^ e) % 3 = (e + 1) % 3 := by
-  rw [sigma_pp_eq_geom hp]
-  induction e with
-  | zero => simp
-  | succ e ih =>
-    rw [Finset.sum_range_succ]
-    have hpow : p ^ (e + 1) % 3 = 1 := by
-      rw [Nat.pow_mod, hmod]; simp
-    omega
 
 /-- Hagis & Cohen (1982): if `3 ∣ N` and `p ∣ N` with `p ≡ 1 (mod 3)`, then
     `3 ∤ (v_p(N) + 1)`. -/

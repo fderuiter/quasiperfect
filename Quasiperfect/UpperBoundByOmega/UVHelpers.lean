@@ -10,7 +10,7 @@ extraction, and the four arithmetic step inequalities.
 
 namespace UALBF.QPN.UpperBoundByOmega
 
-open UALBF NumberTheory.Arithmetic NumberTheory.EulerProduct
+open UALBF NumberTheory.Arithmetic NumberTheory.EulerProduct UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties UALBF.QPN.CofactorIdentity
 open Finset
 
@@ -51,11 +51,6 @@ lemma odd_prod_of_mem {N : ℕ} (h_qpn : IsQuasiperfect N)
     rw [Finset.prod_insert ha]
     exact Odd.mul (qpn_prime_odd_ge3 h_qpn (hV (Finset.mem_insert_self a s))).1
       (ih (Finset.Subset.trans (Finset.subset_insert a s) hV))
-
-lemma self_le_sigma {n : ℕ} (hn : 0 < n) : n ≤ sigma n := by
-  unfold sigma
-  exact Finset.single_le_sum (f := fun d => d) (fun _ _ => Nat.zero_le _)
-    (Nat.mem_divisors_self n hn.ne')
 
 lemma prod_one_sub_inv_le_one {N : ℕ} (h_qpn : IsQuasiperfect N)
     {V : Finset ℕ} (hV : V ⊆ N.primeFactors) :

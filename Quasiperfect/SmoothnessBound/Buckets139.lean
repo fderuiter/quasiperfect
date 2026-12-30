@@ -9,38 +9,13 @@ namespace UALBF.QPN.SmoothnessBound
 open UALBF
 open NumberTheory.RationalBounds
 open NumberTheory.Zsigmondy
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.TouchardQPN
 open UALBF.QPN.Valuation
 
-lemma sigma_pp_strictMono {p₁ p₂ r : ℕ} (hp₁ : p₁.Prime) (hp₂ : p₂.Prime)
-    (hr : 3 ≤ r) (hlt : p₁ < p₂) : sigma (p₁ ^ (r - 1)) < sigma (p₂ ^ (r - 1)) := by
-  rw [sigma_pp_eq_geom hp₁, sigma_pp_eq_geom hp₂, Nat.sub_add_cancel (by omega : 1 ≤ r)]
-  apply Finset.sum_lt_sum
-  · intro k _
-    exact Nat.pow_le_pow_left hlt.le k
-  · exact ⟨1, Finset.mem_range.mpr (by omega), by simpa using hlt⟩
-
-lemma sigma_pp_eq_prod_of_smooth {p r : ℕ} {D : Finset ℕ}
-    (hp : p.Prime)
-    (h_smooth : ∀ q ∈ (sigma (p ^ (r - 1))).primeFactors, q ∈ D) :
-    sigma (p ^ (r - 1)) = ∏ q ∈ D, q ^ ((sigma (p ^ (r - 1))).factorization q) := by
-  have hsig_ne0 : sigma (p ^ (r - 1)) ≠ 0 := by
-    rw [sigma_pp_eq_geom hp]
-    have hpos : 0 < ∑ k ∈ Finset.range (r - 1 + 1), p ^ k :=
-      Finset.sum_pos (fun k _ => pow_pos hp.pos k) ⟨0, Finset.mem_range.mpr (by omega)⟩
-    omega
-  have hprod : (∏ q ∈ (sigma (p ^ (r - 1))).primeFactors,
-      q ^ ((sigma (p ^ (r - 1))).factorization q)) = sigma (p ^ (r - 1)) :=
-    Nat.prod_factorization_pow_eq_self hsig_ne0
-  conv_lhs => rw [← hprod]
-  apply Finset.prod_subset h_smooth
-  intro q _ hq_not
-  have h0 : (sigma (p ^ (r - 1))).factorization q = 0 := by
-    by_contra hne
-    exact hq_not (Finsupp.mem_support_iff.mpr hne)
-  rw [h0, pow_zero]
+export UALBF.Pure.DivisorSum (sigma_pp_strictMono sigma_pp_eq_prod_of_smooth)
 
 /-- Generic Rankin bucket sum bound for a single odd prime `r ≥ 3` and allowed prime set `D`. -/
 lemma rankin_bucket_sum_le {r : ℕ} {D S : Finset ℕ} {ρ : ℕ → ℚ}
@@ -308,46 +283,5 @@ lemma bucket_r53_le {S : Finset ℕ}
       10993 / (10 ^ 6) := by
     norm_num [D, ρ]
   exact le_trans h hnum
-
-lemma sigma_pp_div_le_one_add_inv_pred' {p e : ℕ} (hp : p.Prime) :
-    (sigma (p ^ e) : ℚ) / (p ^ e : ℚ) ≤ 1 + (1 : ℚ) / ((p : ℚ) - 1) := by
-  have hp_gt1 : (1 : ℚ) < (p : ℚ) := by exact_mod_cast hp.one_lt
-  have hp_sub_pos : (0 : ℚ) < (p : ℚ) - 1 := by linarith
-  have hpe_pos : (0 : ℚ) < (p : ℚ) ^ e := by positivity
-  have hmul : (sigma (p ^ e) : ℚ) * ((p : ℚ) - 1) = (p : ℚ) ^ (e + 1) - 1 := by
-    have hnat := sigma_pp_mul_sub_one' (e := e) hp
-    have hp1 : 1 ≤ p := hp.one_lt.le
-    have hpow1 : 1 ≤ p ^ (e + 1) := Nat.one_le_pow _ _ hp1
-    have hcast : ((sigma (p ^ e) * (p - 1) : ℕ) : ℚ) = ((p ^ (e + 1) - 1 : ℕ) : ℚ) := by
-      exact_mod_cast hnat
-    rw [Nat.cast_mul, Nat.cast_sub hp1, Nat.cast_sub hpow1, Nat.cast_pow, Nat.cast_one] at hcast
-    exact hcast
-  have h1 : (sigma (p ^ e) : ℚ) / (p ^ e : ℚ) ≤ (p : ℚ) / ((p : ℚ) - 1) := by
-    rw [div_le_div_iff₀ hpe_pos hp_sub_pos, hmul, pow_succ]
-    linarith
-  have h2 : (p : ℚ) / ((p : ℚ) - 1) = 1 + (1 : ℚ) / ((p : ℚ) - 1) := by
-    field_simp
-    ring
-  linarith
-
-lemma abundancy_index_eq_prod_primeFactors' {N : ℕ} (hN : N ≠ 0) :
-    abundancy_index N =
-      ∏ p ∈ N.primeFactors, (sigma (p ^ N.factorization p) : ℚ) / (p ^ N.factorization p : ℚ) := by
-  unfold abundancy_index
-  have hprod_N : (N : ℚ) = ∏ p ∈ N.primeFactors, ((p ^ N.factorization p : ℕ) : ℚ) := by
-    have h := Nat.prod_factorization_pow_eq_self hN
-    conv_lhs => rw [← h]
-    push_cast
-    rfl
-  have hprod_sig : (sigma N : ℚ) = ∏ p ∈ N.primeFactors, (sigma (p ^ N.factorization p) : ℚ) := by
-    rw [sigma_eq_prod_primeFactors hN]
-    push_cast
-    rfl
-  rw [hprod_sig, hprod_N, Finset.prod_div_distrib]
-  congr 1
-  apply Finset.prod_congr rfl
-  intro p _
-  push_cast
-  rfl
 
 end UALBF.QPN.SmoothnessBound

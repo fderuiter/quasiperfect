@@ -8,6 +8,7 @@ import Mathlib.Tactic.NormNum.Prime
 import Mathlib.Tactic.Ring
 import Quasiperfect.Basic
 import NumberTheory.DiophantinePower
+import NumberTheory.DivisorSum
 import NumberTheory.Zsigmondy
 import Quasiperfect.BHVBridge
 import Quasiperfect.BasicProperties
@@ -48,6 +49,7 @@ namespace UALBF.QPN.SigmaDiophantine
 open UALBF
 open NumberTheory.DiophantinePower
 open NumberTheory.Zsigmondy
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.BHVBridge
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.LjunggrenBridge
@@ -58,54 +60,7 @@ open UALBF.QPN.TouchardQPN
 
 /-! ### Helper Lemmas -/
 
-/-- Multiplicativity of `σ` over the prime-power factorization of any nonzero `N`. -/
-lemma sigma_eq_prod_primeFactors {N : ℕ} (hN : N ≠ 0) :
-    sigma N = ∏ p ∈ N.primeFactors, sigma (p ^ (N.factorization p)) := by
-  classical
-  have h_sub : ∀ T : Finset ℕ, T ⊆ N.primeFactors →
-      sigma (∏ p ∈ T, p ^ (N.factorization p)) =
-        ∏ p ∈ T, sigma (p ^ (N.factorization p)) := by
-    intro T
-    induction T using Finset.induction with
-    | empty =>
-      intro _
-      simp [sigma]
-    | @insert p s hps ih =>
-      intro hs_sub
-      have hp_mem : p ∈ N.primeFactors := hs_sub (Finset.mem_insert_self p s)
-      have hs_mem : s ⊆ N.primeFactors := fun x hx => hs_sub (Finset.mem_insert_of_mem hx)
-      have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp_mem
-      have hcop : Nat.Coprime (p ^ (N.factorization p)) (∏ q ∈ s, q ^ (N.factorization q)) := by
-        apply Nat.Coprime.prod_right
-        intro q hq
-        apply Nat.Coprime.pow
-        have hq_prime : q.Prime := Nat.prime_of_mem_primeFactors (hs_mem hq)
-        have hne : p ≠ q := fun heq => hps (heq ▸ hq)
-        exact (Nat.coprime_primes hp_prime hq_prime).mpr hne
-      rw [Finset.prod_insert hps, Finset.prod_insert hps, ← ih hs_mem]
-      unfold sigma
-      exact Nat.Coprime.sum_divisors_mul hcop
-  have hfull : ∏ p ∈ N.primeFactors, p ^ (N.factorization p) = N :=
-    Nat.prod_factorization_pow_eq_self hN
-  conv_lhs => rw [← hfull]
-  exact h_sub N.primeFactors (Finset.Subset.refl _)
-
-/-- For any `n ≥ 2`, `1 < σ(n)` since `1` and `n` are distinct divisors of `n`. -/
-lemma one_lt_sigma_of_two_le {n : ℕ} (hn : 2 ≤ n) : 1 < sigma n := by
-  unfold sigma
-  have h1 : 1 ∈ n.divisors := Nat.mem_divisors.mpr ⟨one_dvd n, by omega⟩
-  have hn_mem : n ∈ n.divisors := Nat.mem_divisors.mpr ⟨dvd_refl n, by omega⟩
-  have hsub : ({1, n} : Finset ℕ) ⊆ n.divisors := by
-    intro x hx
-    simp only [Finset.mem_insert, Finset.mem_singleton] at hx
-    rcases hx with rfl | rfl
-    · exact h1
-    · exact hn_mem
-  have hsum : ∑ d ∈ ({1, n} : Finset ℕ), d ≤ ∑ d ∈ n.divisors, d :=
-    Finset.sum_le_sum_of_subset hsub
-  have hpair : ∑ d ∈ ({1, n} : Finset ℕ), d = 1 + n := by
-    rw [Finset.sum_pair (by omega : 1 ≠ n)]
-  omega
+export UALBF.Pure.DivisorSum (one_lt_sigma_of_two_le)
 
 /-- For any `p ∈ N.primeFactors` of a QPN `N`, `1 < σ(p ^ (N.factorization p))`. -/
 lemma one_lt_sigma_prime_pow_of_mem {N p : ℕ} (h_qpn : IsQuasiperfect N)

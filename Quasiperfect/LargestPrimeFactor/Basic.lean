@@ -4,6 +4,7 @@ import Mathlib.Tactic.NormNum
 import Quasiperfect.Basic
 import NumberTheory.Arithmetic
 import NumberTheory.DiophantinePower
+import NumberTheory.DivisorSum
 import NumberTheory.RationalBounds
 import NumberTheory.Zsigmondy
 import Quasiperfect.AbundancyBound
@@ -49,6 +50,8 @@ open NumberTheory.Arithmetic
 open NumberTheory.DiophantinePower
 open NumberTheory.RationalBounds
 open NumberTheory.Zsigmondy
+open UALBF.Pure.DivisorSum hiding largestPrimeFactor secondLargestPrimeFactor
+  thirdLargestPrimeFactor fourthLargestPrimeFactor
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BHVBridge
 open UALBF.QPN.BasicProperties
@@ -60,160 +63,37 @@ open UALBF.QPN.Valuation
 
 /-! ### Part 1: Largest Prime Factor Definition and Basic Lemmas -/
 
-/-- The largest prime factor `P^+(n)` of a natural number `n`, defined as the
-    supremum of `n.primeFactors` (returning `0` when `n ≤ 1`). -/
-def largestPrimeFactor (n : ℕ) : ℕ :=
-  n.primeFactors.sup id
+/-- Compatibility alias for `UALBF.Pure.DivisorSum.largestPrimeFactor`. -/
+abbrev largestPrimeFactor (n : ℕ) : ℕ :=
+  UALBF.Pure.DivisorSum.largestPrimeFactor n
 
-/-- Any prime factor `q ∈ n.primeFactors` is at most `largestPrimeFactor n`. -/
-theorem largestPrimeFactor_ge_of_mem {n q : ℕ} (hq : q ∈ n.primeFactors) :
-    q ≤ largestPrimeFactor n :=
-  Finset.le_sup (f := id) hq
+/-- Compatibility alias for `UALBF.Pure.DivisorSum.secondLargestPrimeFactor`. -/
+abbrev secondLargestPrimeFactor (n : ℕ) : ℕ :=
+  UALBF.Pure.DivisorSum.secondLargestPrimeFactor n
 
-/-- Any prime `q ∣ n` for `n ≠ 0` is at most `largestPrimeFactor n`. -/
-theorem largestPrimeFactor_ge_of_dvd {n q : ℕ} (hn : n ≠ 0) (hq : q.Prime) (hdvd : q ∣ n) :
-    q ≤ largestPrimeFactor n :=
-  largestPrimeFactor_ge_of_mem (Nat.mem_primeFactors.mpr ⟨hq, hdvd, hn⟩)
+/-- Compatibility alias for `UALBF.Pure.DivisorSum.thirdLargestPrimeFactor`. -/
+abbrev thirdLargestPrimeFactor (n : ℕ) : ℕ :=
+  UALBF.Pure.DivisorSum.thirdLargestPrimeFactor n
 
-/-- Whenever `1 ≤ largestPrimeFactor n`, the supremum is attained by a prime factor of `n`. -/
-theorem exists_mem_primeFactors_eq_largestPrimeFactor {n : ℕ} (hpos : 1 ≤ largestPrimeFactor n) :
-    ∃ q ∈ n.primeFactors, q = largestPrimeFactor n := by
-  have hne : n.primeFactors.Nonempty := by
-    by_contra h_empty
-    rw [Finset.not_nonempty_iff_eq_empty] at h_empty
-    have h0 : largestPrimeFactor n = 0 := by simp [largestPrimeFactor, h_empty]
-    omega
-  obtain ⟨q, hq_mem, hq_eq⟩ := Finset.exists_mem_eq_sup n.primeFactors hne id
-  exact ⟨q, hq_mem, hq_eq.symm⟩
+/-- Compatibility alias for `UALBF.Pure.DivisorSum.fourthLargestPrimeFactor`. -/
+abbrev fourthLargestPrimeFactor (n : ℕ) : ℕ :=
+  UALBF.Pure.DivisorSum.fourthLargestPrimeFactor n
 
-/-- The second-largest prime factor `P_2^+(n)` of a natural number `n`, defined as the
-    supremum of `n.primeFactors.erase (largestPrimeFactor n)` (returning `0` if `ω(n) ≤ 1`). -/
-def secondLargestPrimeFactor (n : ℕ) : ℕ :=
-  (n.primeFactors.erase (largestPrimeFactor n)).sup id
-
-/-- Any prime factor `q ∈ n.primeFactors.erase (largestPrimeFactor n)` is at most
-    `secondLargestPrimeFactor n`. -/
-theorem secondLargestPrimeFactor_ge_of_mem {n q : ℕ}
-    (hq : q ∈ n.primeFactors.erase (largestPrimeFactor n)) :
-    q ≤ secondLargestPrimeFactor n :=
-  Finset.le_sup (f := id) hq
-
-/-- Whenever `1 ≤ secondLargestPrimeFactor n`, the supremum is attained by a prime factor
-    in `n.primeFactors.erase (largestPrimeFactor n)`. -/
-theorem exists_mem_primeFactors_eq_secondLargestPrimeFactor {n : ℕ}
-    (hpos : 1 ≤ secondLargestPrimeFactor n) :
-    ∃ q ∈ n.primeFactors.erase (largestPrimeFactor n), q = secondLargestPrimeFactor n := by
-  have hne : (n.primeFactors.erase (largestPrimeFactor n)).Nonempty := by
-    by_contra h_empty
-    rw [Finset.not_nonempty_iff_eq_empty] at h_empty
-    have h0 : secondLargestPrimeFactor n = 0 := by simp [secondLargestPrimeFactor, h_empty]
-    omega
-  obtain ⟨q, hq_mem, hq_eq⟩ := Finset.exists_mem_eq_sup _ hne id
-  exact ⟨q, hq_mem, hq_eq.symm⟩
-
-/-- Whenever `1 ≤ secondLargestPrimeFactor n`, strictly
-    `secondLargestPrimeFactor n < largestPrimeFactor n`. -/
-theorem secondLargestPrimeFactor_lt_largestPrimeFactor {n : ℕ}
-    (hpos : 1 ≤ secondLargestPrimeFactor n) :
-    secondLargestPrimeFactor n < largestPrimeFactor n := by
-  obtain ⟨q, hq_mem, hq_eq⟩ := exists_mem_primeFactors_eq_secondLargestPrimeFactor hpos
-  have hq_ne : q ≠ largestPrimeFactor n := (Finset.mem_erase.mp hq_mem).1
-  have hq_le : q ≤ largestPrimeFactor n :=
-    largestPrimeFactor_ge_of_mem (Finset.mem_of_mem_erase hq_mem)
-  omega
-
-/-- The third-largest prime factor `P_3^+(n)` of a natural number `n`, defined as the
-    supremum of `(n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)`
-    (returning `0` if `ω(n) ≤ 2`). -/
-def thirdLargestPrimeFactor (n : ℕ) : ℕ :=
-  ((n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)).sup id
-
-/-- Any prime factor `q ∈ (n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)`
-    is at most `thirdLargestPrimeFactor n`. -/
-theorem thirdLargestPrimeFactor_ge_of_mem {n q : ℕ}
-    (hq : q ∈ (n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)) :
-    q ≤ thirdLargestPrimeFactor n :=
-  Finset.le_sup (f := id) hq
-
-/-- Whenever `1 ≤ thirdLargestPrimeFactor n`, the supremum is attained by a prime factor
-    in `(n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)`. -/
-theorem exists_mem_primeFactors_eq_thirdLargestPrimeFactor {n : ℕ}
-    (hpos : 1 ≤ thirdLargestPrimeFactor n) :
-    ∃ q ∈ (n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n),
-      q = thirdLargestPrimeFactor n := by
-  have hne :
-      ((n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)).Nonempty := by
-    by_contra h_empty
-    rw [Finset.not_nonempty_iff_eq_empty] at h_empty
-    have h0 : thirdLargestPrimeFactor n = 0 := by simp [thirdLargestPrimeFactor, h_empty]
-    omega
-  obtain ⟨q, hq_mem, hq_eq⟩ := Finset.exists_mem_eq_sup _ hne id
-  exact ⟨q, hq_mem, hq_eq.symm⟩
-
-/-- Whenever `1 ≤ thirdLargestPrimeFactor n`, strictly
-    `thirdLargestPrimeFactor n < secondLargestPrimeFactor n`. -/
-theorem thirdLargestPrimeFactor_lt_secondLargestPrimeFactor {n : ℕ}
-    (hpos : 1 ≤ thirdLargestPrimeFactor n) :
-    thirdLargestPrimeFactor n < secondLargestPrimeFactor n := by
-  obtain ⟨q, hq_mem, hq_eq⟩ := exists_mem_primeFactors_eq_thirdLargestPrimeFactor hpos
-  have hq_ne : q ≠ secondLargestPrimeFactor n := (Finset.mem_erase.mp hq_mem).1
-  have hq_le : q ≤ secondLargestPrimeFactor n :=
-    secondLargestPrimeFactor_ge_of_mem (Finset.mem_of_mem_erase hq_mem)
-  omega
-
-/-- The fourth-largest prime factor `P_4^+(n)` of a natural number `n`, defined as the
-    supremum of
-    `((n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)).erase (thirdLargestPrimeFactor n)`
-    (returning `0` if `ω(n) ≤ 3`). -/
-def fourthLargestPrimeFactor (n : ℕ) : ℕ :=
-  (((n.primeFactors.erase (largestPrimeFactor n)).erase (secondLargestPrimeFactor n)).erase
-    (thirdLargestPrimeFactor n)).sup id
-
-/-- Any prime factor `q` remaining after erasing the three largest prime factors of `n`
-    is at most `fourthLargestPrimeFactor n`. -/
-theorem fourthLargestPrimeFactor_ge_of_mem {n q : ℕ}
-    (hq : q ∈ ((n.primeFactors.erase (largestPrimeFactor n)).erase
-      (secondLargestPrimeFactor n)).erase (thirdLargestPrimeFactor n)) :
-    q ≤ fourthLargestPrimeFactor n :=
-  Finset.le_sup (f := id) hq
-
-/-- Whenever `1 ≤ fourthLargestPrimeFactor n`, the supremum is attained by a prime factor
-    remaining after erasing the three largest prime factors of `n`. -/
-theorem exists_mem_primeFactors_eq_fourthLargestPrimeFactor {n : ℕ}
-    (hpos : 1 ≤ fourthLargestPrimeFactor n) :
-    ∃ q ∈ ((n.primeFactors.erase (largestPrimeFactor n)).erase
-        (secondLargestPrimeFactor n)).erase (thirdLargestPrimeFactor n),
-      q = fourthLargestPrimeFactor n := by
-  have hne :
-      (((n.primeFactors.erase (largestPrimeFactor n)).erase
-        (secondLargestPrimeFactor n)).erase (thirdLargestPrimeFactor n)).Nonempty := by
-    by_contra h_empty
-    rw [Finset.not_nonempty_iff_eq_empty] at h_empty
-    have h0 : fourthLargestPrimeFactor n = 0 := by simp [fourthLargestPrimeFactor, h_empty]
-    omega
-  obtain ⟨q, hq_mem, hq_eq⟩ := Finset.exists_mem_eq_sup _ hne id
-  exact ⟨q, hq_mem, hq_eq.symm⟩
-
-/-- Whenever `1 ≤ fourthLargestPrimeFactor n`, strictly
-    `fourthLargestPrimeFactor n < thirdLargestPrimeFactor n`. -/
-theorem fourthLargestPrimeFactor_lt_thirdLargestPrimeFactor {n : ℕ}
-    (hpos : 1 ≤ fourthLargestPrimeFactor n) :
-    fourthLargestPrimeFactor n < thirdLargestPrimeFactor n := by
-  obtain ⟨q, hq_mem, hq_eq⟩ := exists_mem_primeFactors_eq_fourthLargestPrimeFactor hpos
-  have hq_ne : q ≠ thirdLargestPrimeFactor n := (Finset.mem_erase.mp hq_mem).1
-  have hq_le : q ≤ thirdLargestPrimeFactor n :=
-    thirdLargestPrimeFactor_ge_of_mem (Finset.mem_of_mem_erase hq_mem)
-  omega
-
-/-- Cofactor decomposition of `n` stripping its largest prime factor `P = largestPrimeFactor n`:
-    `n = prodPow n (n.primeFactors.erase P) * P ^ (n.factorization P)`. -/
-theorem cofactor_decomp_largestPrimeFactor {n : ℕ} (hn : n ≠ 0)
-    (hpos : 1 ≤ largestPrimeFactor n) :
-    n = prodPow n (n.primeFactors.erase (largestPrimeFactor n)) *
-        (largestPrimeFactor n) ^ (n.factorization (largestPrimeFactor n)) := by
-  obtain ⟨P, hP_mem, hP_eq⟩ := exists_mem_primeFactors_eq_largestPrimeFactor hpos
-  rw [← hP_eq]
-  exact UALBF.QPN.SecondLargest.prodPow_split_erase hn hP_mem
+export UALBF.Pure.DivisorSum (
+  largestPrimeFactor_ge_of_mem
+  largestPrimeFactor_ge_of_dvd
+  exists_mem_primeFactors_eq_largestPrimeFactor
+  secondLargestPrimeFactor_ge_of_mem
+  exists_mem_primeFactors_eq_secondLargestPrimeFactor
+  secondLargestPrimeFactor_lt_largestPrimeFactor
+  thirdLargestPrimeFactor_ge_of_mem
+  exists_mem_primeFactors_eq_thirdLargestPrimeFactor
+  thirdLargestPrimeFactor_lt_secondLargestPrimeFactor
+  fourthLargestPrimeFactor_ge_of_mem
+  exists_mem_primeFactors_eq_fourthLargestPrimeFactor
+  fourthLargestPrimeFactor_lt_thirdLargestPrimeFactor
+  cofactor_decomp_largestPrimeFactor
+)
 
 /-! ### Part 2: Valuation-Driven Zsigmondy Lower Bound on `P^+(2N + 1)` -/
 

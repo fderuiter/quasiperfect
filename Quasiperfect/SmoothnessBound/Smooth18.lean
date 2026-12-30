@@ -12,6 +12,7 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Push
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Zify
+import NumberTheory.DivisorSum
 import NumberTheory.RationalBounds
 import NumberTheory.Zsigmondy
 import Quasiperfect.BasicProperties
@@ -38,6 +39,8 @@ for every quasiperfect number `N`:
 -/
 
 namespace UALBF.QPN.SmoothnessBound
+
+open UALBF.Pure.DivisorSum
 
 open UALBF
 open NumberTheory.RationalBounds
@@ -69,65 +72,7 @@ lemma prime_lt_19_mod_8_cases {q : ℕ} (hq : q.Prime) (hlt : q < 19)
     q = 3 ∨ q = 11 ∨ q = 17 := by
   interval_cases q <;> simp_all (config := { decide := true })
 
-/-- Geometric-series identity `σ(p^e) * (p - 1) = p^(e + 1) - 1` for prime `p`. -/
-lemma sigma_pp_mul_sub_one' {p e : ℕ} (hp : p.Prime) :
-    sigma (p ^ e) * (p - 1) = p ^ (e + 1) - 1 := by
-  rw [sigma_pp_eq_geom hp]
-  have hp1 : 1 ≤ p := hp.one_lt.le
-  have hpow : 1 ≤ p ^ (e + 1) := Nat.one_le_pow _ _ hp1
-  zify [hp1, hpow]
-  have h := geom_sum_mul (p : ℤ) (e + 1)
-  linarith
-
-/-- If `a ∣ b` with `1 ≤ a` and `1 ≤ b`, then `σ(p^(a - 1)) ∣ σ(p^(b - 1))`. -/
-lemma sigma_pp_dvd_sigma_pp_of_dvd {p a b : ℕ} (hp : p.Prime)
-    (ha : 1 ≤ a) (hb : 1 ≤ b) (hdvd : a ∣ b) :
-    sigma (p ^ (a - 1)) ∣ sigma (p ^ (b - 1)) := by
-  have hp_sub : 0 < p - 1 := by have := hp.two_le; omega
-  have h1 : sigma (p ^ (a - 1)) * (p - 1) = p ^ a - 1 := by
-    have h := sigma_pp_mul_sub_one' (e := a - 1) hp
-    rwa [Nat.sub_add_cancel ha] at h
-  have h2 : sigma (p ^ (b - 1)) * (p - 1) = p ^ b - 1 := by
-    have h := sigma_pp_mul_sub_one' (e := b - 1) hp
-    rwa [Nat.sub_add_cancel hb] at h
-  obtain ⟨k, rfl⟩ := hdvd
-  have hpow_dvd : p ^ a - 1 ∣ (p ^ a) ^ k - 1 := by
-    simpa [one_pow] using Nat.sub_dvd_pow_sub_pow (p ^ a) 1 k
-  rw [← pow_mul] at hpow_dvd
-  rw [← h1, ← h2] at hpow_dvd
-  exact (Nat.mul_dvd_mul_iff_right hp_sub).mp hpow_dvd
-
-/-- Multiplicativity of `σ` over the prime-power factorization of any nonzero `N`. -/
-lemma sigma_eq_prod_primeFactors {N : ℕ} (hN : N ≠ 0) :
-    sigma N = ∏ p ∈ N.primeFactors, sigma (p ^ (N.factorization p)) := by
-  classical
-  have h_sub : ∀ T : Finset ℕ, T ⊆ N.primeFactors →
-      sigma (∏ p ∈ T, p ^ (N.factorization p)) =
-        ∏ p ∈ T, sigma (p ^ (N.factorization p)) := by
-    intro T
-    induction T using Finset.induction with
-    | empty =>
-      intro _
-      simp [sigma]
-    | @insert p s hps ih =>
-      intro hs_sub
-      have hp_mem : p ∈ N.primeFactors := hs_sub (Finset.mem_insert_self p s)
-      have hs_mem : s ⊆ N.primeFactors := fun x hx => hs_sub (Finset.mem_insert_of_mem hx)
-      have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp_mem
-      have hcop : Nat.Coprime (p ^ (N.factorization p)) (∏ q ∈ s, q ^ (N.factorization q)) := by
-        apply Nat.Coprime.prod_right
-        intro q hq
-        apply Nat.Coprime.pow
-        have hq_prime : q.Prime := Nat.prime_of_mem_primeFactors (hs_mem hq)
-        have hne : p ≠ q := fun heq => hps (heq ▸ hq)
-        exact (Nat.coprime_primes hp_prime hq_prime).mpr hne
-      rw [Finset.prod_insert hps, Finset.prod_insert hps, ← ih hs_mem]
-      unfold sigma
-      exact Nat.Coprime.sum_divisors_mul hcop
-  have hfull : ∏ p ∈ N.primeFactors, p ^ (N.factorization p) = N :=
-    Nat.prod_factorization_pow_eq_self hN
-  conv_lhs => rw [← hfull]
-  exact h_sub N.primeFactors (Finset.Subset.refl _)
+export UALBF.Pure.DivisorSum (sigma_pp_dvd_sigma_pp_of_dvd)
 
 /-- If `σ(N)` is 18-smooth, then for every `p ∈ N.primeFactors`, every prime factor `r`
     of `N.factorization p + 1` must equal `5`. -/
@@ -214,7 +159,7 @@ lemma not_dvd_sigma_pp_of_exp_factors_five {p e q : ℕ}
     have hq_dvd_e1 : q ∣ e + 1 := (ZMod.natCast_eq_zero_iff (e + 1) q).mp hsig_zero
     exact hq_ne_5 (h_exp q hq hq_dvd_e1)
   · have hq_dvd_pow : q ∣ p ^ (e + 1) - 1 := by
-      rw [← sigma_pp_mul_sub_one' hp]
+      rw [← sigma_pp_mul_sub_one hp]
       exact dvd_mul_of_dvd_left hq_dvd_sig (p - 1)
     have hp_pow_zmod : (p : ZMod q) ^ (e + 1) = 1 := by
       have h1 : ((p ^ (e + 1) - 1 : ℕ) : ZMod q) = 0 :=

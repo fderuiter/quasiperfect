@@ -7,6 +7,7 @@ import NumberTheory.Attributes
 import NumberTheory.BHV.CyclotomicFactor
 import NumberTheory.BHV.Lucas
 import NumberTheory.BHV.SplitReal
+import NumberTheory.DivisorSum
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
@@ -36,20 +37,9 @@ namespace UALBF.QPN.BHVBridge
 
 open UALBF
 open NumberTheory.BHV
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
-
-private lemma sigma_prime_pow_dvd_sigma {N p : ℕ} (hN : N ≠ 0) (hp : p.Prime) :
-    sigma (p ^ (N.factorization p)) ∣ sigma N := by
-  have hmul : N = p ^ (N.factorization p) * (N / p ^ (N.factorization p)) :=
-    (Nat.mul_div_cancel' (Nat.ordProj_dvd N p)).symm
-  have hcop : Nat.Coprime (p ^ (N.factorization p)) (N / p ^ (N.factorization p)) :=
-    (Nat.coprime_ordCompl hp hN).pow_left (N.factorization p)
-  have hsig : sigma N = sigma (p ^ (N.factorization p)) * sigma (N / p ^ (N.factorization p)) := by
-    conv_lhs => rw [hmul]
-    unfold sigma
-    exact Nat.Coprime.sum_divisors_mul hcop
-  exact ⟨sigma (N / p ^ (N.factorization p)), hsig⟩
 
 private lemma qpn_prime_ge_three {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) : 3 ≤ p := by
@@ -62,14 +52,6 @@ private lemma qpn_prime_ge_three {N p : ℕ} (h_qpn : IsQuasiperfect N)
     obtain ⟨c, hc⟩ := h2
     omega
   have := hp_prime.two_le
-  omega
-
-private lemma sigma_prime_pow_pos {p e : ℕ} (hp : p.Prime) : 0 < sigma (p ^ e) := by
-  unfold sigma
-  rw [Nat.sum_divisors_prime_pow hp]
-  have h0 : 0 ∈ Finset.range (e + 1) := Finset.mem_range.mpr (by omega)
-  have h1 : 1 ≤ ∑ i ∈ Finset.range (e + 1), p ^ i :=
-    le_trans (by simp) (Finset.single_le_sum (fun _ _ => Nat.zero_le _) h0)
   omega
 
 /-- Every prime-power component `p ^ v_p(N)` of a quasiperfect number `N` admits a

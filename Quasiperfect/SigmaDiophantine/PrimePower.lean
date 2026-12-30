@@ -9,6 +9,7 @@ namespace UALBF.QPN.SigmaDiophantine
 open UALBF
 open NumberTheory.DiophantinePower
 open NumberTheory.Zsigmondy
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.BHVBridge
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.LjunggrenBridge

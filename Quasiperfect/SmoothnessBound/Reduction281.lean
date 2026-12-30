@@ -9,6 +9,7 @@ namespace UALBF.QPN.SmoothnessBound
 open UALBF
 open NumberTheory.RationalBounds
 open NumberTheory.Zsigmondy
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.TouchardQPN
@@ -191,7 +192,7 @@ theorem prime_minFac_reduction_281 {N p : ℕ} (h_qpn : IsQuasiperfect N)
         exact (hr_prime.eq_one_or_self_of_dvd q hq_dvd_r).resolve_left hq_prime.ne_one
       · right
         have hq_dvd_pow : q ∣ p ^ r - 1 := by
-          have hmul := sigma_pp_mul_sub_one' (e := r - 1) hp_prime
+          have hmul := sigma_pp_mul_sub_one (e := r - 1) hp_prime
           rw [Nat.sub_add_cancel (by omega : 1 ≤ r)] at hmul
           rw [← hmul]
           exact dvd_mul_of_dvd_left hq_dvd_sig (p - 1)

@@ -7,6 +7,7 @@ import NumberTheory.BHV
 import NumberTheory.Basic
 import NumberTheory.Cyclotomic
 import NumberTheory.DiophantinePower
+import NumberTheory.DivisorSum
 import NumberTheory.EulerProduct
 import NumberTheory.FactorCertSoundness
 import NumberTheory.FarkasLP

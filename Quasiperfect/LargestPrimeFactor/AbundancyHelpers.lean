@@ -135,70 +135,7 @@ lemma v4_classification {N p : ℕ} (h_qpn : IsQuasiperfect N)
       have h68921 : p ^ 4 + p ^ 3 + p ^ 2 + p + 1 = 68921 := by simpa [m] using hm_eq'
       exact pow_four_sum_ne_between (a := 15) (by decide) (by decide) h68921
 
-/-- Multiplicative factorization of `abundancy_index N` over `N.primeFactors`. -/
-lemma abundancy_index_eq_prod_primeFactors {N : ℕ} (hN : N ≠ 0) :
-    abundancy_index N =
-      ∏ p ∈ N.primeFactors,
-        (sigma (p ^ N.factorization p) : ℚ) / (p ^ N.factorization p : ℚ) := by
-  classical
-  have hsigma : sigma N = ∏ p ∈ N.primeFactors, sigma (p ^ N.factorization p) := by
-    have hsub : ∀ T : Finset ℕ, T ⊆ N.primeFactors →
-        sigma (∏ p ∈ T, p ^ N.factorization p) = ∏ p ∈ T, sigma (p ^ N.factorization p) := by
-      intro T
-      induction T using Finset.induction with
-      | empty => intro _; simp [sigma]
-      | @insert p s hps ih =>
-        intro hs_sub
-        have hp_mem : p ∈ N.primeFactors := hs_sub (Finset.mem_insert_self p s)
-        have hs_mem : s ⊆ N.primeFactors := fun x hx => hs_sub (Finset.mem_insert_of_mem hx)
-        have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp_mem
-        have hcop : Nat.Coprime (p ^ N.factorization p) (∏ q ∈ s, q ^ N.factorization q) := by
-          apply Nat.Coprime.prod_right
-          intro q hq
-          apply Nat.Coprime.pow
-          have hq_prime := Nat.prime_of_mem_primeFactors (hs_mem hq)
-          exact (Nat.coprime_primes hp_prime hq_prime).mpr (fun heq => hps (heq ▸ hq))
-        rw [Finset.prod_insert hps, Finset.prod_insert hps, ← ih hs_mem]
-        unfold sigma
-        exact Nat.Coprime.sum_divisors_mul hcop
-    have hfull : ∏ p ∈ N.primeFactors, p ^ N.factorization p = N :=
-      Nat.prod_factorization_pow_eq_self hN
-    conv_lhs => rw [← hfull]
-    exact hsub N.primeFactors (Finset.Subset.refl _)
-  unfold abundancy_index
-  have hN_prod : ∏ p ∈ N.primeFactors, p ^ N.factorization p = N :=
-    Nat.prod_factorization_pow_eq_self hN
-  rw [Finset.prod_div_distrib, ← Nat.cast_prod]
-  have hden : (∏ p ∈ N.primeFactors, ((p ^ N.factorization p : ℕ) : ℚ)) = (N : ℚ) := by
-    rw [← Nat.cast_prod, hN_prod]
-  have hden' : (∏ p ∈ N.primeFactors, (p : ℚ) ^ N.factorization p) = (N : ℚ) := by
-    simpa only [Nat.cast_pow] using hden
-  rw [hden', hsigma]
-
-/-- For every prime `p` and `v : ℕ`, `σ(p ^ v) / p ^ v ≤ 1 + 1 / (p - 1)`. -/
-lemma sigma_pp_div_le_one_add_inv_pred {p v : ℕ} (hp : p.Prime) :
-    (sigma (p ^ v) : ℚ) / (p ^ v : ℚ) ≤ 1 + 1 / ((p : ℚ) - 1) := by
-  have hp2_nat : 2 ≤ p := hp.two_le
-  have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp2_nat
-  have hp_pos : (0 : ℚ) < (p : ℚ) := by linarith
-  have hp_sub : (0 : ℚ) < (p : ℚ) - 1 := by linarith
-  have hpv_pos : (0 : ℚ) < (p : ℚ) ^ v := pow_pos hp_pos v
-  have hgeom : (sigma (p ^ v) : ℚ) * ((p : ℚ) - 1) = (p : ℚ) ^ (v + 1) - 1 := by
-    have hnat := nat_geom_sum p (v + 1) (by omega : 1 ≤ p)
-    have hsig : sigma (p ^ v) = ∑ i ∈ Finset.range (v + 1), p ^ i := by
-      unfold sigma
-      exact Nat.sum_divisors_prime_pow hp
-    rw [← hsig] at hnat
-    have hcast : (((p - 1) * sigma (p ^ v) + 1 : ℕ) : ℚ) = ((p ^ (v + 1) : ℕ) : ℚ) := by
-      exact_mod_cast hnat
-    push_cast [Nat.cast_sub (by have := hp.two_le; omega : 1 ≤ p)] at hcast
-    linarith
-  have h1 : (1 : ℚ) + 1 / ((p : ℚ) - 1) = (p : ℚ) / ((p : ℚ) - 1) := by
-    field_simp
-    ring
-  rw [h1, div_le_div_iff₀ hpv_pos hp_sub]
-  rw [hgeom, pow_succ]
-  linarith
+export UALBF.Pure.DivisorSum (abundancy_index_eq_prod_primeFactors sigma_pp_div_le_one_add_inv_pred)
 
 /-- Helper: if `c * r ^ k ≤ p - 1` with `c > 0`, `r > 0`, then
     `1 / (p - 1) ≤ (1 / c) * (1 / r) ^ k` over `ℚ`. -/

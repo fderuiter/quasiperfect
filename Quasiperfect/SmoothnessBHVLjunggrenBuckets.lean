@@ -5,6 +5,7 @@ import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Push
 import NumberTheory.Attributes
+import NumberTheory.DivisorSum
 import NumberTheory.Ljunggren.OddExponent
 import NumberTheory.RationalBounds.GeometricRankinGen
 import NumberTheory.RationalBounds.GeometricRankinNonSquare
@@ -29,39 +30,8 @@ namespace UALBF.QPN.SmoothnessBHVLjunggren
 open UALBF
 open NumberTheory.Ljunggren
 open NumberTheory.RationalBounds
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.LjunggrenBridge
-
-private lemma sigma_pp_eq_geom {p e : ℕ} (hp : p.Prime) :
-    sigma (p ^ e) = ∑ k ∈ Finset.range (e + 1), p ^ k := by
-  unfold sigma
-  rw [Nat.divisors_prime_pow hp, Finset.sum_map]
-  rfl
-
-private lemma sigma_pp_eq_prod_of_smooth {p e : ℕ} {D : Finset ℕ}
-    (hp : p.Prime) (h_smooth : ∀ q ∈ (sigma (p ^ e)).primeFactors, q ∈ D) :
-    sigma (p ^ e) = ∏ q ∈ D, q ^ ((sigma (p ^ e)).factorization q) := by
-  have hpos : 0 < sigma (p ^ e) := by
-    rw [sigma_pp_eq_geom hp]
-    exact Finset.sum_pos (fun k _ => pow_pos hp.pos k) ⟨0, Finset.mem_range.mpr (by omega)⟩
-  have h1 : sigma (p ^ e) =
-      ∏ q ∈ (sigma (p ^ e)).primeFactors, q ^ ((sigma (p ^ e)).factorization q) := by
-    have hprod := Nat.prod_factorization_pow_eq_self hpos.ne'
-    simpa [Finsupp.prod, Nat.support_factorization] using hprod.symm
-  conv_lhs => rw [h1]
-  exact Finset.prod_subset h_smooth (fun q _ hq_not => by
-    have hz : (sigma (p ^ e)).factorization q = 0 := by
-      rw [← Nat.support_factorization] at hq_not
-      exact Finsupp.notMem_support_iff.mp hq_not
-    rw [hz, pow_zero])
-
-private lemma sigma_pp_strictMono {p₁ p₂ r : ℕ} (hp₁ : p₁.Prime) (hp₂ : p₂.Prime)
-    (hr : 3 ≤ r) (hlt : p₁ < p₂) :
-    sigma (p₁ ^ (r - 1)) < sigma (p₂ ^ (r - 1)) := by
-  rw [sigma_pp_eq_geom hp₁, sigma_pp_eq_geom hp₂]
-  apply Finset.sum_lt_sum
-  · intro k _
-    exact Nat.pow_le_pow_left hlt.le k
-  · exact ⟨1, Finset.mem_range.mpr (by omega), by simpa using hlt⟩
 
 private lemma exists_odd_val_in_D_of_not_isSquare {s : ℕ} {D : Finset ℕ}
     (hs_ne0 : s ≠ 0) (hs_smooth : ∀ q ∈ s.primeFactors, q ∈ D) (hnsq : ¬ IsSquare s) :

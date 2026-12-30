@@ -1,5 +1,6 @@
 import NumberTheory.Basic
 import NumberTheory.Cyclotomic
+import NumberTheory.DivisorSum
 import NumberTheory.MultiplicativeOrder
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
@@ -34,35 +35,11 @@ namespace NumberTheory.QAdicConservation
 
 open NumberTheory.Cyclotomic
 open NumberTheory.MultiplicativeOrder
+open UALBF.Pure.DivisorSum
 
 /-! ### Part 1: Global `q`-adic Valuation Conservation -/
 
-/-- Multiplicative prime-power decomposition of `σ(n)` for `n ≠ 0`. -/
-lemma sigma_eq_prod_primeFactors {n : ℕ} (hn : n ≠ 0) :
-    sigma n = ∏ p ∈ n.primeFactors, sigma (p ^ n.factorization p) := by
-  have h_lhs : sigma n =
-      ∏ p ∈ n.primeFactors, ∑ k ∈ Finset.range (n.factorization p + 1), p ^ k := by
-    unfold sigma
-    rw [Nat.sum_divisors hn]
-  rw [h_lhs]
-  apply Finset.prod_congr rfl
-  intro p hp
-  unfold sigma
-  rw [Nat.sum_divisors_prime_pow (Nat.prime_of_mem_primeFactors hp)]
-
-/-- For any prime `p` and exponent `e`, `σ(p^e) ≠ 0`. -/
-lemma sigma_prime_pow_ne_zero {p e : ℕ} (hp : p.Prime) :
-    sigma (p ^ e) ≠ 0 := by
-  have hsigma : sigma (p ^ e) = ∑ k ∈ Finset.range (e + 1), p ^ k := by
-    unfold sigma
-    exact Nat.sum_divisors_prime_pow hp
-  have hpos : 0 < sigma (p ^ e) := by
-    rw [hsigma]
-    have h0 : 0 ∈ Finset.range (e + 1) := Finset.mem_range.mpr (Nat.succ_pos e)
-    have hle : p ^ 0 ≤ ∑ k ∈ Finset.range (e + 1), p ^ k :=
-      Finset.single_le_sum (f := fun k => p ^ k) (fun _ _ => Nat.zero_le _) h0
-    simpa using hle
-  exact hpos.ne'
+export UALBF.Pure.DivisorSum (sigma_eq_prod_primeFactors sigma_prime_pow_ne_zero)
 
 /-- **Global `q`-adic valuation conservation**:
     for any nonzero `n` and any natural number `q`,
