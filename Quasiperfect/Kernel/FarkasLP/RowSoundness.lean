@@ -198,7 +198,7 @@ lemma row_sound_pairExclusion {N : ℕ} (basis : List ℕ) (a b : ℕ)
   have hb_lt : b < basis.length := (List.getElem?_eq_some_iff.mp hb_eq).1
   unfold ConstraintSatisfied QPNLinearRow.toLinearConstraint
   rw [dotReal_pairExclusion (basis.length + 1) a b hab (by omega) (by omega), QNum.one_toReal]
-  unfold qpnIndicator
+  unfold qpnIndicator primeIndicator
   rw [ha_eq, hb_eq]
   dsimp only
   by_cases hpa : pa ∈ N.primeFactors
