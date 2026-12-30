@@ -31,20 +31,18 @@ lemma div_pred_antitone {a b : ℚ} (ha : 1 < a) (hab : a ≤ b) :
   rw [div_le_div_iff₀ hb_sub ha_sub]
   nlinarith
 
-/-- For p ≥ 7 and v ≥ 2:
-    p^{v+1}/(p^{v+1}-1) ≤ p³/(p³-1), since x/(x-1) is decreasing. -/
-lemma cube_reciprocal_mono (p : ℕ) (hp : p ≥ 7) (v : ℕ) (hv : v ≥ 2) :
-    (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) ≤ (p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1) := by
-  have _hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
-    calc (1 : ℚ) < (7 : ℚ) ^ 3 := by norm_num
-      _ ≤ (p : ℚ) ^ 3 := by
-          apply pow_le_pow_left₀ (by norm_num : (0 : ℚ) ≤ 7)
-          exact_mod_cast hp
-  have h_le : (p : ℚ) ^ 3 ≤ (p : ℚ) ^ (v + 1) := by
-    apply pow_le_pow_right₀
-    · exact_mod_cast (by omega : 1 ≤ p)
-    · omega
-  exact div_pred_antitone _hp3_gt1 h_le
+/-- For `p ≥ 2` and `k ≤ v`,
+    `p^(v+1) / (p^(v+1) - 1) ≤ p^(k+1) / (p^(k+1) - 1)`, since `x / (x - 1)` is decreasing. -/
+lemma cube_reciprocal_mono (p : ℕ) (hp : p ≥ 2) (v k : ℕ) (hv : k ≤ v) :
+    (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) ≤ (p : ℚ) ^ (k + 1) / ((p : ℚ) ^ (k + 1) - 1) := by
+  have hpk_gt1 : (1 : ℚ) < (p : ℚ) ^ (k + 1) := by
+    calc (1 : ℚ) < (2 : ℚ) := by norm_num
+      _ ≤ (p : ℚ) := by exact_mod_cast hp
+      _ = (p : ℚ) ^ 1 := (pow_one _).symm
+      _ ≤ (p : ℚ) ^ (k + 1) := pow_le_pow_right₀ (by exact_mod_cast (by omega : 1 ≤ p)) (by omega)
+  have h_le : (p : ℚ) ^ (k + 1) ≤ (p : ℚ) ^ (v + 1) :=
+    pow_le_pow_right₀ (by exact_mod_cast (by omega : 1 ≤ p)) (by omega)
+  exact div_pred_antitone hpk_gt1 h_le
 
 /-! ### Reciprocal Cube Comparison -/
 
@@ -145,41 +143,43 @@ lemma telescoping_sq_inv_Icc (K M : ℕ) (_hK : K ≥ 2) (hM : M ≥ K) :
   rw [Nat.cast_add, Nat.cast_one, Nat.cast_sub (by omega : K ≤ M)]
   ring
 
-/-- ∑_{n∈S} 1/n³ ≤ 1/72 for any finite set S of distinct naturals all ≥ 7. -/
-lemma finset_sum_cube_reciprocal_bound (S : Finset ℕ) (hS : ∀ n ∈ S, n ≥ 7) :
-    ∑ n ∈ S, (1 : ℚ) / (n : ℚ) ^ 3 ≤ 1 / 72 := by
+/-- For any finite set `S` of naturals all `≥ K` with `K ≥ 2`, the sum of `1 / n^3`
+    over `S` is at most `1 / (2 * (K - 1)^2)`. Uses `inv_cube_le_half_telescope`
+    and `telescoping_sq_inv_Icc`. -/
+lemma finite_sum_inv_cube_sq_le (S : Finset ℕ) (K : ℕ) (hK : K ≥ 2)
+    (hS : ∀ n ∈ S, n ≥ K) :
+    ∑ n ∈ S, (1 : ℚ) / (n : ℚ) ^ 3 ≤ 1 / (2 * ((K : ℚ) - 1) ^ 2) := by
   by_cases hS_empty : S = ∅
-  · rw [hS_empty, Finset.sum_empty]; norm_num
+  · rw [hS_empty, Finset.sum_empty]
+    positivity
   have h_step1 : ∑ n ∈ S, (1 : ℚ) / (n : ℚ) ^ 3 ≤
       ∑ n ∈ S, (1 : ℚ) / 2 * (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) :=
-    Finset.sum_le_sum (fun n hn => inv_cube_le_half_telescope n (le_trans (by norm_num : 2 ≤ 7) (hS n hn)))
+    Finset.sum_le_sum (fun n hn => inv_cube_le_half_telescope n (le_trans hK (hS n hn)))
   have h_step2 : ∑ n ∈ S, (1 : ℚ) / 2 * (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) =
       1 / 2 * ∑ n ∈ S, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) := by
     rw [← Finset.mul_sum]
   have hS_nonempty : S.Nonempty := Finset.nonempty_of_ne_empty hS_empty
   set M := S.max' hS_nonempty with _hM_def
   have hM_mem : M ∈ S := S.max'_mem hS_nonempty
-  have hM_ge_7 : M ≥ 7 := hS M hM_mem
-  have h_subset : S ⊆ Finset.Icc 7 M := fun n hn =>
+  have hM_ge_K : M ≥ K := hS M hM_mem
+  have h_subset : S ⊆ Finset.Icc K M := fun n hn =>
     Finset.mem_Icc.mpr ⟨hS n hn, S.le_max' n hn⟩
   have h_step5 : ∑ n ∈ S, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) ≤
-      ∑ n ∈ Finset.Icc 7 M, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) :=
+      ∑ n ∈ Finset.Icc K M, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) :=
     Finset.sum_le_sum_of_subset_of_nonneg h_subset
       (fun n hn_Icc _ => sq_inv_sub_nonneg n
-        (le_trans (by norm_num : 2 ≤ 7) (Finset.mem_Icc.mp hn_Icc).1))
-  have h_step6 : ∑ n ∈ Finset.Icc 7 M, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) =
-      1 / ((7 : ℚ) - 1) ^ 2 - 1 / (M : ℚ) ^ 2 :=
-    telescoping_sq_inv_Icc 7 M (by norm_num) hM_ge_7
-  have h_step7 : 1 / ((7 : ℚ) - 1) ^ 2 - 1 / (M : ℚ) ^ 2 ≤ 1 / 36 := by
-    have : 1 / ((7 : ℚ) - 1) ^ 2 = 1 / 36 := by norm_num
-    rw [this]
+        (le_trans hK (Finset.mem_Icc.mp hn_Icc).1))
+  have h_step6 : ∑ n ∈ Finset.Icc K M, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) =
+      1 / ((K : ℚ) - 1) ^ 2 - 1 / (M : ℚ) ^ 2 :=
+    telescoping_sq_inv_Icc K M hK hM_ge_K
+  have h_step7 : 1 / ((K : ℚ) - 1) ^ 2 - 1 / (M : ℚ) ^ 2 ≤ 1 / ((K : ℚ) - 1) ^ 2 := by
     linarith [div_nonneg (by norm_num : (0 : ℚ) ≤ 1) (sq_nonneg (M : ℚ))]
   calc ∑ n ∈ S, (1 : ℚ) / (n : ℚ) ^ 3
       ≤ 1 / 2 * ∑ n ∈ S, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) := by linarith [h_step1, h_step2]
-    _ ≤ 1 / 2 * (1 / 36) := by
+    _ ≤ 1 / 2 * (1 / ((K : ℚ) - 1) ^ 2) := by
         apply mul_le_mul_of_nonneg_left _ (by norm_num)
         linarith [h_step5, h_step6, h_step7]
-    _ = 1 / 72 := by norm_num
+    _ = 1 / (2 * ((K : ℚ) - 1) ^ 2) := by rw [one_div_mul_one_div]
 
 /-! ### Weierstrass Product Inequality -/
 
@@ -210,31 +210,32 @@ lemma prod_one_plus_le_inv {ι : Type*} [DecidableEq ι]
       nlinarith [mul_nonneg _hxa_nn _hS'_nn, sq_nonneg (x a)]
     linarith
 
-/-! ### Correction Factor Assembly: C < 36/35 -/
+/-! ### Parametric Correction Factor Assembly -/
 
-/-- For any finite set S of primes ≥ 7:
-    ∏_{p∈S} p³/(p³-1) < 36/35. -/
-lemma cube_correction_factor_lt (S : Finset ℕ) (hS : ∀ p ∈ S, p ≥ 7) :
-    ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) < 36 / 35 := by
+/-- For any `K ≥ 3` and any finite set `S` of naturals all `≥ K`,
+    `∏ p ∈ S, p^3 / (p^3 - 1) < (K - 1)^2 / ((K - 1)^2 - 1)`. -/
+lemma cube_correction_factor_lt (K : ℕ) (hK : K ≥ 3) (S : Finset ℕ) (hS : ∀ p ∈ S, p ≥ K) :
+    ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) <
+      ((K : ℚ) - 1) ^ 2 / (((K : ℚ) - 1) ^ 2 - 1) := by
+  have hK_q : (3 : ℚ) ≤ (K : ℚ) := by exact_mod_cast hK
+  have hKm1_sq_gt1 : (1 : ℚ) < ((K : ℚ) - 1) ^ 2 := by nlinarith
+  have hKm1_sq_pos : (0 : ℚ) < ((K : ℚ) - 1) ^ 2 := by linarith
+  have hKm1_sub_pos : (0 : ℚ) < ((K : ℚ) - 1) ^ 2 - 1 := by linarith
   by_cases hS_empty : S = ∅
-  · rw [hS_empty, Finset.prod_empty]; norm_num
+  · rw [hS_empty, Finset.prod_empty, one_lt_div hKm1_sub_pos]
+    linarith
   have h_rewrite : ∀ p ∈ S, (p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1) = 1 + 1 / ((p : ℚ) ^ 3 - 1) := by
     intro p hp
-    have _hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
-      calc (1 : ℚ) < (7 : ℚ) ^ 3 := by norm_num
-        _ ≤ (p : ℚ) ^ 3 := by
-            apply pow_le_pow_left₀ (by norm_num : (0 : ℚ) ≤ 7)
-            exact_mod_cast (hS p hp)
+    have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
+      calc (1 : ℚ) < (2 : ℚ) ^ 3 := by norm_num
+        _ ≤ (p : ℚ) ^ 3 := pow_le_pow_left₀ (by norm_num) (by exact_mod_cast (by have := hS p hp; omega : 2 ≤ p)) 3
     have _h_sub_pos : (0 : ℚ) < (p : ℚ) ^ 3 - 1 := by linarith
     field_simp
     ring
   rw [Finset.prod_congr rfl h_rewrite]
-  -- Show ∑ 1/(p³-1) < 1/36
-  have h_sum_bound : ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1) < 1 / 36 := by
-    have _h_each_le : ∀ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1) ≤ 2 / (p : ℚ) ^ 3 :=
-      fun p hp => le_of_lt (reciprocal_cube_comparison p (le_trans (by norm_num : 2 ≤ 7) (hS p hp)))
+  have h_sum_bound : ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1) < 1 / ((K : ℚ) - 1) ^ 2 := by
     have h_each_lt : ∀ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1) < 2 / (p : ℚ) ^ 3 :=
-      fun p hp => reciprocal_cube_comparison p (le_trans (by norm_num : 2 ≤ 7) (hS p hp))
+      fun p hp => reciprocal_cube_comparison p (by have := hS p hp; omega)
     have h_2sum_eq : ∀ p ∈ S, (2 : ℚ) / (p : ℚ) ^ 3 = 2 * (1 / (p : ℚ) ^ 3) :=
       fun p _ => by ring
     have h_sum_lt : ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1) <
@@ -245,89 +246,79 @@ lemma cube_correction_factor_lt (S : Finset ℕ) (hS : ∀ p ∈ S, p ≥ 7) :
         exact ⟨q, hq, by rw [← h_2sum_eq q hq]; exact h_each_lt q hq⟩
     have h_factor : ∑ p ∈ S, 2 * (1 / (p : ℚ) ^ 3) = 2 * ∑ p ∈ S, 1 / (p : ℚ) ^ 3 :=
       (Finset.mul_sum S (fun p => 1 / (p : ℚ) ^ 3) 2).symm
-    have h_cube_bound := finset_sum_cube_reciprocal_bound S hS
-    linarith [h_sum_lt, h_factor, h_cube_bound]
-  have h_sum_lt_1 : ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1) < 1 := by linarith [h_sum_bound]
+    have h_cube_bound := finite_sum_inv_cube_sq_le S K (by omega) hS
+    have h_two_mul : 2 * (1 / (2 * ((K : ℚ) - 1) ^ 2)) = 1 / ((K : ℚ) - 1) ^ 2 := by
+      field_simp [ne_of_gt hKm1_sq_pos]
+    linarith [h_sum_lt, h_factor, h_cube_bound, h_two_mul]
+  have h_inv_lt1 : 1 / ((K : ℚ) - 1) ^ 2 < 1 := by
+    rw [div_lt_one hKm1_sq_pos]; exact hKm1_sq_gt1
+  have h_sum_lt_1 : ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1) < 1 := lt_trans h_sum_bound h_inv_lt1
   have h_nn : ∀ p ∈ S, (0 : ℚ) ≤ 1 / ((p : ℚ) ^ 3 - 1) := by
     intro p hp
     apply div_nonneg (by norm_num : (0 : ℚ) ≤ 1)
     have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
-      calc (1 : ℚ) < (7 : ℚ) ^ 3 := by norm_num
-        _ ≤ (p : ℚ) ^ 3 := by
-            apply pow_le_pow_left₀ (by norm_num : (0 : ℚ) ≤ 7)
-            exact_mod_cast (hS p hp)
+      calc (1 : ℚ) < (2 : ℚ) ^ 3 := by norm_num
+        _ ≤ (p : ℚ) ^ 3 := pow_le_pow_left₀ (by norm_num) (by exact_mod_cast (by have := hS p hp; omega : 2 ≤ p)) 3
     linarith [hp3_gt1]
   have h_prod := prod_one_plus_le_inv S (fun p => 1 / ((p : ℚ) ^ 3 - 1)) h_nn h_sum_lt_1
-  have h_denom_gt : 35 / 36 < 1 - ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1) := by linarith [h_sum_bound]
-  have h_denom_pos : (0 : ℚ) < 1 - ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1) := by linarith [h_sum_bound]
-  have h_inv_lt : 1 / (1 - ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1)) < 36 / 35 := by
-    rw [div_lt_div_iff₀ h_denom_pos (by norm_num : (0 : ℚ) < 35)]
-    nlinarith [h_denom_gt]
-  linarith [h_prod, h_inv_lt]
+  have h_denom_gt : 1 - 1 / ((K : ℚ) - 1) ^ 2 < 1 - ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1) := by
+    linarith [h_sum_bound]
+  have h_denom_pos : (0 : ℚ) < 1 - 1 / ((K : ℚ) - 1) ^ 2 := by linarith [h_inv_lt1]
+  have h_inv_lt : 1 / (1 - ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) ^ 3 - 1)) <
+      1 / (1 - 1 / ((K : ℚ) - 1) ^ 2) :=
+    one_div_lt_one_div_of_lt h_denom_pos h_denom_gt
+  have h_rhs_eq : 1 / (1 - 1 / ((K : ℚ) - 1) ^ 2) =
+      ((K : ℚ) - 1) ^ 2 / (((K : ℚ) - 1) ^ 2 - 1) := by
+    have h1 : (1 : ℚ) - 1 / ((K : ℚ) - 1) ^ 2 = (((K : ℚ) - 1) ^ 2 - 1) / ((K : ℚ) - 1) ^ 2 := by
+      rw [sub_div, div_self (ne_of_gt hKm1_sq_pos)]
+    rw [h1, one_div_div]
+  linarith [h_prod, h_inv_lt, h_rhs_eq]
 
-/-- The correction factor ∏ p^{v+1}/(p^{v+1}-1) < 36/35
-    for primes ≥ 7 with exponents ≥ 2. -/
-lemma correction_factor_telescoping (S : Finset ℕ)
-    (hS_ge7 : ∀ p ∈ S, p ≥ 7)
-    (v : ℕ → ℕ) (hv : ∀ p ∈ S, v p ≥ 2) :
-    ∏ p ∈ S, ((p ^ (v p + 1) : ℚ) / (p ^ (v p + 1) - 1)) < 36 / 35 := by
+/-- Parametric correction factor telescoping bound: for `K ≥ 3`, exponent lower bound `k ≥ 2`,
+    and any finite set `S` of naturals `p ≥ K` with `v p ≥ k`,
+    `∏ p ∈ S, p^(v p + 1) / (p^(v p + 1) - 1) < (K - 1)^2 / ((K - 1)^2 - 1)`. -/
+lemma correction_factor_telescoping (K k : ℕ) (hK : K ≥ 3) (hk : k ≥ 2) (S : Finset ℕ)
+    (hS : ∀ p ∈ S, p ≥ K)
+    (v : ℕ → ℕ) (hv : ∀ p ∈ S, v p ≥ k) :
+    ∏ p ∈ S, ((p ^ (v p + 1) : ℚ) / (p ^ (v p + 1) - 1)) <
+      ((K : ℚ) - 1) ^ 2 / (((K : ℚ) - 1) ^ 2 - 1) := by
   have h_bound : ∏ p ∈ S, ((p ^ (v p + 1) : ℚ) / (p ^ (v p + 1) - 1)) ≤
       ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) := by
     apply Finset.prod_le_prod
     · intro p hp
       have hp_pos : (0 : ℚ) < (p : ℚ) := by
-        have := hS_ge7 p hp
+        have := hS p hp
         exact_mod_cast (by omega : 0 < p)
       have h_pow_pos : (0 : ℚ) < (p : ℚ) ^ (v p + 1) := pow_pos hp_pos _
       have _h_pow_gt1 : (1 : ℚ) < (p : ℚ) ^ (v p + 1) := by
-        have hp_gt1 : (1 : ℚ) < (p : ℚ) := by exact_mod_cast (by have := hS_ge7 p hp; omega : 1 < p)
+        have hp_gt1 : (1 : ℚ) < (p : ℚ) := by exact_mod_cast (by have := hS p hp; omega : 1 < p)
         calc (1 : ℚ) < (p : ℚ) := hp_gt1
           _ = (p : ℚ) ^ 1 := (pow_one _).symm
-          _ ≤ (p : ℚ) ^ (v p + 1) := by
-              apply pow_le_pow_right₀
-              · exact le_of_lt (by linarith)
-              · omega
+          _ ≤ (p : ℚ) ^ (v p + 1) := pow_le_pow_right₀ (le_of_lt hp_gt1) (by omega)
       exact le_of_lt (div_pos h_pow_pos (by linarith))
     · intro p hp
-      exact cube_reciprocal_mono p (hS_ge7 p hp) (v p) (hv p hp)
+      exact cube_reciprocal_mono p (by have := hS p hp; omega) (v p) 2 (by have := hv p hp; omega)
   calc ∏ p ∈ S, ((p ^ (v p + 1) : ℚ) / (p ^ (v p + 1) - 1))
       ≤ ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) := h_bound
-    _ < 36 / 35 := cube_correction_factor_lt S hS_ge7
+    _ < ((K : ℚ) - 1) ^ 2 / (((K : ℚ) - 1) ^ 2 - 1) := cube_correction_factor_lt K hK S hS
 
-/-! ### Absolute Correction Factor Bound: ≤ 343/342 -/
+/-! ### Absolute Correction Factor Bound -/
 
-/-- For p ≥ 7 and v ≥ 2, the correction factor p^{v+1}/(p^{v+1}-1) ≤ 343/342. -/
-
-lemma correction_factor_le_cube {p v : ℕ} (hp : p ≥ 7) (hv : v ≥ 2) :
-    (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) ≤ 343 / 342 := by
-  have _hp_ge : (7 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp
-  have hv1_ge : v + 1 ≥ 3 := by omega
-  -- p^(v+1) ≥ 7^3 = 343
-  have h_pvp1_ge : (343 : ℚ) ≤ (p : ℚ) ^ (v + 1) := by
-    calc (343 : ℚ) = (7 : ℚ) ^ 3 := by norm_num
-      _ ≤ (7 : ℚ) ^ (v + 1) := by
-          exact pow_le_pow_right₀ (by norm_num : (1 : ℚ) ≤ 7) hv1_ge
-      _ ≤ (p : ℚ) ^ (v + 1) := by
-          exact pow_le_pow_left₀ (by linarith : (0 : ℚ) ≤ 7) _hp_ge _
-  -- Now 343 ≤ p^(v+1), so p^(v+1)/(p^(v+1)-1) ≤ 343/(343-1) = 343/342
-  have _h_343_pos : (0 : ℚ) < 343 := by norm_num
-  have _h_pvp1_pos : (0 : ℚ) < (p : ℚ) ^ (v + 1) := by linarith
-  -- Use div_pred_antitone but the output has (343 - 1), we need to show 343 - 1 = 342
-  have _h_eq : (343 : ℚ) - 1 = 342 := by norm_num
-  have h_result := div_pred_antitone (by norm_num : (1 : ℚ) < 343) h_pvp1_ge
-  rwa [_h_eq] at h_result
-
-/-! ### Head product: primes 7 through 61 -/
-
-/-- Product of p^3/(p^3-1) for the 15 primes 7,11,...,61 is < 10048/10000.
-    The exact product ≈ 1.004716..., and 10048/10000 = 1.0048. -/
-
-lemma head_product_bound :
-    (343 : ℚ) / 342 * (1331 / 1330) * (2197 / 2196) * (4913 / 4912) *
-    (6859 / 6858) * (12167 / 12166) * (24389 / 24388) * (29791 / 29790) *
-    (50653 / 50652) * (68921 / 68920) * (79507 / 79506) * (103823 / 103822) *
-    (148877 / 148876) * (205379 / 205378) * (226981 / 226980) < 10048 / (10000 : ℚ) := by
-  norm_num
+/-- For `K ≥ 2`, `p ≥ K`, and `v ≥ k`,
+    `p^(v+1) / (p^(v+1) - 1) ≤ K^(k+1) / (K^(k+1) - 1)`. -/
+lemma correction_factor_le_cube {K p v k : ℕ} (hK : K ≥ 2) (hp : p ≥ K) (hv : v ≥ k) :
+    (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) ≤ (K : ℚ) ^ (k + 1) / ((K : ℚ) ^ (k + 1) - 1) := by
+  have hK_ge1 : (1 : ℚ) ≤ (K : ℚ) := by exact_mod_cast (by omega : 1 ≤ K)
+  have hK_gt1 : (1 : ℚ) < (K : ℚ) ^ (k + 1) := by
+    calc (1 : ℚ) < (2 : ℚ) := by norm_num
+      _ ≤ (K : ℚ) := by exact_mod_cast hK
+      _ = (K : ℚ) ^ 1 := (pow_one _).symm
+      _ ≤ (K : ℚ) ^ (k + 1) := pow_le_pow_right₀ hK_ge1 (by omega)
+  have h_pvp1_ge : (K : ℚ) ^ (k + 1) ≤ (p : ℚ) ^ (v + 1) := by
+    calc (K : ℚ) ^ (k + 1)
+        ≤ (K : ℚ) ^ (v + 1) := pow_le_pow_right₀ hK_ge1 (by omega)
+      _ ≤ (p : ℚ) ^ (v + 1) := pow_le_pow_left₀ (by linarith) (by exact_mod_cast hp) _
+  exact div_pred_antitone hK_gt1 h_pvp1_ge
 
 
 end NumberTheory.RationalBounds

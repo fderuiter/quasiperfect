@@ -320,4 +320,46 @@ lemma qpn_prefix_base_case {N : ℕ} (h_qpn : IsQuasiperfect N)
         Nat.mul_lt_mul_of_pos_left hpow_lt hA_pos
     _ = 2 * A ^ 2 + A * ((2 * A - 1) / (2 * A - sigma A)) := by ring
 
+/-! ### Layer 2 Sylvester Specializations (Target `2`, Upper Bound `3`, Factor `6`) -/
+
+/-- Layer 2 QPN specialization of `partialEuler_ne_even` at target `k = 2`. -/
+lemma partialEuler_ne_two {A t : ℕ} (hA : 0 < A) (hoddSig : Odd (sigma A))
+    (f : ℕ → ℕ) (hf : ∀ i < t, Odd (f i) ∧ 3 ≤ f i) :
+    abundancy_index A * ∏ i ∈ Finset.range t, ((f i : ℚ) / ((f i : ℚ) - 1)) ≠ 2 := by
+  simpa only [Nat.cast_ofNat] using partialEuler_ne_even (k := 2) hA even_two hoddSig f hf
+
+/-- Layer 2 QPN specialization of `sylvester_step_of_partialEuler_lt` at target `k = 2`. -/
+lemma sylvester_step_of_partialEuler_lt_two {A M t : ℕ} {f : ℕ → ℕ}
+    (hA : 0 < A) (hsigA_pos : 0 < sigma A) (hsigA : sigma A < 2 * A) (ht : t < M)
+    (hf3 : ∀ i < M, 3 ≤ f i) (hf_mono : ∀ s < M - t, f t + s ≤ f (t + s))
+    (hPt : abundancy_index A * ∏ i ∈ Finset.range t, ((f i : ℚ) / ((f i : ℚ) - 1)) < 2)
+    (hPM : (2 : ℚ) < abundancy_index A * ∏ i ∈ Finset.range M, ((f i : ℚ) / ((f i : ℚ) - 1))) :
+    f t ≤ (2 * M * A) * ∏ i ∈ Finset.range t, f i :=
+  sylvester_step_of_partialEuler_lt (k := 2) hA hsigA_pos hsigA ht hf3 hf_mono hPt hPM
+
+/-- Layer 2 QPN specialization of `extract_bounded_factor` at target `k = 2`, factor `D = 6`. -/
+lemma extract_bounded_factor_qpn {A M r : ℕ} {f v : ℕ → ℕ}
+    (hA : 0 < A) (hr_pos : 1 ≤ r) (hr_le : r ≤ M)
+    (hf3 : ∀ i < r, 3 ≤ f i) (hprod_f : ∏ i ∈ Finset.range r, f i ≤ (2 * M * A) ^ (2 ^ M - 1))
+    (hprod_lt : ∏ i ∈ Finset.range r, (1 - 1 / ((f i : ℚ) ^ (v i + 1))) <
+      1 - 1 / (6 * ((A * ∏ i ∈ Finset.range r, f i : ℕ) : ℚ))) :
+    ∃ i < r, (f i) ^ (v i) ≤ 6 * M * A * (2 * M * A) ^ (2 ^ M - 1) :=
+  extract_bounded_factor (k := 2) (D := 6) hA (by decide) hr_pos hr_le hf3 hprod_f hprod_lt
+
+/-- Layer 2 QPN specialization of `partialEuler_gap_lower_bound` at target `k = 2`. -/
+lemma partialEuler_gap_lower_bound_two {A r : ℕ} {f : ℕ → ℕ} (hA : 0 < A)
+    (hf3 : ∀ i < r, 3 ≤ f i)
+    (hPr_gt : (2 : ℚ) < abundancy_index A * ∏ i ∈ Finset.range r, ((f i : ℚ) / ((f i : ℚ) - 1))) :
+    1 / ((A * ∏ i ∈ Finset.range r, f i : ℕ) : ℚ) ≤
+      abundancy_index A * ∏ i ∈ Finset.range r, ((f i : ℚ) / ((f i : ℚ) - 1)) - 2 :=
+  partialEuler_gap_lower_bound (k := 2) hA hf3 hPr_gt
+
+/-- Layer 2 QPN specialization of `abundancy_gap_product_lt` at target `2`, bound `3`, factor `6`. -/
+lemma abundancy_gap_product_lt_two {Pr Af : ℚ} (hPr2 : 2 < Pr) (hPr3 : Pr < 3)
+    (hAf_pos : 0 < Af) (hgap : 1 / Af ≤ Pr - 2) {prodVal : ℚ}
+    (hupper : Pr * prodVal < (Pr + 2) / 2) :
+    prodVal < 1 - 1 / (6 * Af) :=
+  abundancy_gap_product_lt (k := 2) (U := 3) (D := 6) (by norm_num) hPr2 hPr3 (by norm_num)
+    hAf_pos hgap hupper
+
 end UALBF.QPN.UpperBoundByOmega

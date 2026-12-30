@@ -120,9 +120,11 @@ lemma partialEuler_eq_div (A t : ℕ) (f : ℕ → ℕ) (hf : ∀ i < t, 1 ≤ f
       rw [Nat.cast_sub (hf i (Finset.mem_range.mp hi)), Nat.cast_one]
   rw [hden]; ring
 
-lemma partialEuler_ne_two {A t : ℕ} (hA : 0 < A) (hoddSig : Odd (sigma A))
+/-- A partial Euler product with odd `σ(A)` and odd factors `f i ≥ 3` cannot equal any even
+    natural target `k`. -/
+lemma partialEuler_ne_even {A t k : ℕ} (hA : 0 < A) (hk : Even k) (hoddSig : Odd (sigma A))
     (f : ℕ → ℕ) (hf : ∀ i < t, Odd (f i) ∧ 3 ≤ f i) :
-    abundancy_index A * ∏ i ∈ Finset.range t, ((f i : ℚ) / ((f i : ℚ) - 1)) ≠ 2 := by
+    abundancy_index A * ∏ i ∈ Finset.range t, ((f i : ℚ) / ((f i : ℚ) - 1)) ≠ (k : ℚ) := by
   intro hEq
   rw [partialEuler_eq_div A t f (fun i hi => by have := (hf i hi).2; omega)] at hEq
   have hden_pos : (0 : ℚ) < ((A * ∏ i ∈ Finset.range t, (f i - 1) : ℕ) : ℚ) :=
@@ -130,7 +132,7 @@ lemma partialEuler_ne_two {A t : ℕ} (hA : 0 < A) (hoddSig : Odd (sigma A))
       have := (hf i (Finset.mem_range.mp hi)).2; omega))
   rw [div_eq_iff (ne_of_gt hden_pos)] at hEq
   have hnat : sigma A * ∏ i ∈ Finset.range t, f i =
-      2 * (A * ∏ i ∈ Finset.range t, (f i - 1)) := by exact_mod_cast hEq
+      k * (A * ∏ i ∈ Finset.range t, (f i - 1)) := by exact_mod_cast hEq
   have hnum_odd : Odd (sigma A * ∏ i ∈ Finset.range t, f i) := by
     refine Odd.mul hoddSig ?_
     clear hEq hnat hden_pos
@@ -139,7 +141,9 @@ lemma partialEuler_ne_two {A t : ℕ} (hA : 0 < A) (hoddSig : Odd (sigma A))
     | succ t' ih =>
       rw [Finset.prod_range_succ]
       exact Odd.mul (ih (fun i hi => hf i (Nat.lt_succ_of_lt hi))) (hf t' (Nat.lt_succ_self t')).1
-  obtain ⟨k, hk⟩ := hnum_odd; omega
+  have heven : Even (k * (A * ∏ i ∈ Finset.range t, (f i - 1))) := hk.mul_right _
+  rw [← hnat] at heven
+  exact Nat.not_even_iff_odd.mpr hnum_odd heven
 
 lemma sorted_getElem_add_le {L : List ℕ} (hpair : L.Pairwise (· ≤ ·))
     (hnodup : L.Nodup) {i j : ℕ} (hij : i ≤ j) (hj : j < L.length) :
@@ -170,14 +174,14 @@ lemma prod_finset_eq_prod_range_sort {α : Type*} [CommMonoid α]
     rw [List.map_cons, List.prod_cons, List.length_cons, Finset.prod_range_succ']
     simp only [List.getD_cons_zero, List.getD_cons_succ]; rw [mul_comm, ih]
 
-/-- Sylvester-sequence step: `P t < 2 < P M` with `σ(A) < 2A` gives
-    `f t ≤ (2 * M * A) * ∏_{i < t} f i`. -/
-lemma sylvester_step_of_partialEuler_lt_two {A M t : ℕ} {f : ℕ → ℕ}
-    (hA : 0 < A) (hsigA_pos : 0 < sigma A) (hsigA : sigma A < 2 * A) (ht : t < M)
+/-- Sylvester-sequence step for any positive integer target `k`: `P t < k < P M` with
+    `σ(A) < k * A` gives `f t ≤ (k * M * A) * ∏_{i < t} f i`. -/
+lemma sylvester_step_of_partialEuler_lt {A M t k : ℕ} {f : ℕ → ℕ}
+    (hA : 0 < A) (hsigA_pos : 0 < sigma A) (hsigA : sigma A < k * A) (ht : t < M)
     (hf3 : ∀ i < M, 3 ≤ f i) (hf_mono : ∀ s < M - t, f t + s ≤ f (t + s))
-    (hPt : abundancy_index A * ∏ i ∈ Finset.range t, ((f i : ℚ) / ((f i : ℚ) - 1)) < 2)
-    (hPM : (2 : ℚ) < abundancy_index A * ∏ i ∈ Finset.range M, ((f i : ℚ) / ((f i : ℚ) - 1))) :
-    f t ≤ (2 * M * A) * ∏ i ∈ Finset.range t, f i := by
+    (hPt : abundancy_index A * ∏ i ∈ Finset.range t, ((f i : ℚ) / ((f i : ℚ) - 1)) < (k : ℚ))
+    (hPM : (k : ℚ) < abundancy_index A * ∏ i ∈ Finset.range M, ((f i : ℚ) / ((f i : ℚ) - 1))) :
+    f t ≤ (k * M * A) * ∏ i ∈ Finset.range t, f i := by
   set num := sigma A * ∏ i ∈ Finset.range t, f i
   set den := A * ∏ i ∈ Finset.range t, (f i - 1)
   have hfrac := partialEuler_eq_div A t f (fun i hi => by have := hf3 i (by omega); omega)
@@ -187,9 +191,9 @@ lemma sylvester_step_of_partialEuler_lt_two {A M t : ℕ} {f : ℕ → ℕ}
   have hnum_pos : 0 < num :=
     Nat.mul_pos hsigA_pos (Finset.prod_pos fun i hi => by
       have := hf3 i (by have := Finset.mem_range.mp hi; omega); omega)
-  have hnum_lt_2den : num < 2 * den := by
+  have hnum_lt_kden : num < k * den := by
     rw [hfrac, div_lt_iff₀ hden_pos] at hPt; exact_mod_cast hPt
-  have hnum_lt_2A : num < 2 * A * ∏ i ∈ Finset.range t, f i :=
+  have hnum_lt_kA : num < k * A * ∏ i ∈ Finset.range t, f i :=
     Nat.mul_lt_mul_of_pos_right hsigA (Finset.prod_pos fun i hi => by
       have := hf3 i (by have := Finset.mem_range.mp hi; omega); omega)
   have hft_q : (3 : ℚ) ≤ (f t : ℚ) := by exact_mod_cast hf3 t ht
@@ -209,94 +213,95 @@ lemma sylvester_step_of_partialEuler_lt_two {A M t : ℕ} {f : ℕ → ℕ}
         1 + ((M - t : ℕ) : ℚ) / ((f t : ℚ) - 1) := by push_cast; field_simp [hft_sub]; ring
     exact heq ▸ hprod_le
   have hPt_pos : (0 : ℚ) < (num : ℚ) / (den : ℚ) := div_pos (by exact_mod_cast hnum_pos) hden_pos
-  have htail_gt : 2 / ((num : ℚ) / (den : ℚ)) <
+  have htail_gt : (k : ℚ) / ((num : ℚ) / (den : ℚ)) <
       ∏ s ∈ Finset.range (M - t), ((f (t + s) : ℚ) / ((f (t + s) : ℚ) - 1)) := by
     rw [div_lt_iff₀ hPt_pos, mul_comm, ← hfrac, mul_assoc, ← Finset.prod_range_add,
       Nat.add_sub_cancel' (le_of_lt ht)]
     exact hPM
-  have h2_div_Pt : 1 + 1 / ((2 * A * ∏ i ∈ Finset.range t, f i : ℕ) : ℚ) <
-      2 / ((num : ℚ) / (den : ℚ)) := by
+  have hk_div_Pt : 1 + 1 / ((k * A * ∏ i ∈ Finset.range t, f i : ℕ) : ℚ) <
+      (k : ℚ) / ((num : ℚ) / (den : ℚ)) := by
     rw [div_div_eq_mul_div]
     have hnum_q : (0 : ℚ) < (num : ℚ) := by exact_mod_cast hnum_pos
-    have hnum_lt_q : (num : ℚ) < ((2 * A * ∏ i ∈ Finset.range t, f i : ℕ) : ℚ) := by
-      exact_mod_cast hnum_lt_2A
-    have hgap : (num : ℚ) + 1 ≤ 2 * (den : ℚ) := by
-      have : num + 1 ≤ 2 * den := hnum_lt_2den; exact_mod_cast this
-    have h1 : 1 + 1 / ((2 * A * ∏ i ∈ Finset.range t, f i : ℕ) : ℚ) < 1 + 1 / (num : ℚ) := by
+    have hnum_lt_q : (num : ℚ) < ((k * A * ∏ i ∈ Finset.range t, f i : ℕ) : ℚ) := by
+      exact_mod_cast hnum_lt_kA
+    have hgap : (num : ℚ) + 1 ≤ (k : ℚ) * (den : ℚ) := by
+      have : num + 1 ≤ k * den := hnum_lt_kden; exact_mod_cast this
+    have h1 : 1 + 1 / ((k * A * ∏ i ∈ Finset.range t, f i : ℕ) : ℚ) < 1 + 1 / (num : ℚ) := by
       linarith [one_div_lt_one_div_of_lt hnum_q hnum_lt_q]
-    have h2 : 1 + 1 / (num : ℚ) ≤ 2 * (den : ℚ) / (num : ℚ) := by
+    have h2 : 1 + 1 / (num : ℚ) ≤ (k : ℚ) * (den : ℚ) / (num : ℚ) := by
       rw [le_div_iff₀ hnum_q]
       have : (1 + 1 / (num : ℚ)) * (num : ℚ) = (num : ℚ) + 1 := by field_simp [ne_of_gt hnum_q]
       linarith
     exact lt_of_lt_of_le h1 h2
-  have hcomp : 1 / ((2 * A * ∏ i ∈ Finset.range t, f i : ℕ) : ℚ) <
+  have hcomp : 1 / ((k * A * ∏ i ∈ Finset.range t, f i : ℕ) : ℚ) <
       ((M - t : ℕ) : ℚ) / ((f t : ℚ) - 1) := by linarith
-  have h2A_q : (0 : ℚ) < ((2 * A * ∏ i ∈ Finset.range t, f i : ℕ) : ℚ) := by
-    exact_mod_cast (lt_trans hnum_pos hnum_lt_2A)
-  rw [div_lt_div_iff₀ h2A_q (by linarith), one_mul] at hcomp
-  have hft_nat : f t - 1 < (M - t) * (2 * A * ∏ i ∈ Finset.range t, f i) := by
+  have hkA_q : (0 : ℚ) < ((k * A * ∏ i ∈ Finset.range t, f i : ℕ) : ℚ) := by
+    exact_mod_cast (lt_trans hnum_pos hnum_lt_kA)
+  rw [div_lt_div_iff₀ hkA_q (by linarith), one_mul] at hcomp
+  have hft_nat : f t - 1 < (M - t) * (k * A * ∏ i ∈ Finset.range t, f i) := by
     have h1 : 1 ≤ f t := by have := hf3 t ht; omega
-    have : ((f t - 1 : ℕ) : ℚ) < (((M - t) * (2 * A * ∏ i ∈ Finset.range t, f i) : ℕ) : ℚ) := by
+    have : ((f t - 1 : ℕ) : ℚ) < (((M - t) * (k * A * ∏ i ∈ Finset.range t, f i) : ℕ) : ℚ) := by
       rw [Nat.cast_sub h1, Nat.cast_one, Nat.cast_mul]; exact hcomp
     exact_mod_cast this
-  have hbound : (M - t) * (2 * A * ∏ i ∈ Finset.range t, f i) ≤
-      (2 * M * A) * ∏ i ∈ Finset.range t, f i := by
-    calc (M - t) * (2 * A * ∏ i ∈ Finset.range t, f i)
-        ≤ M * (2 * A * ∏ i ∈ Finset.range t, f i) := Nat.mul_le_mul_right _ (Nat.sub_le M t)
-      _ = (2 * M * A) * ∏ i ∈ Finset.range t, f i := by ring
+  have hbound : (M - t) * (k * A * ∏ i ∈ Finset.range t, f i) ≤
+      (k * M * A) * ∏ i ∈ Finset.range t, f i := by
+    calc (M - t) * (k * A * ∏ i ∈ Finset.range t, f i)
+        ≤ M * (k * A * ∏ i ∈ Finset.range t, f i) := Nat.mul_le_mul_right _ (Nat.sub_le M t)
+      _ = (k * M * A) * ∏ i ∈ Finset.range t, f i := by ring
   omega
 
-/-- Abundancy-gap extraction: from `∏_{i < r} (1 - 1/f_i^(v_i+1)) < 1 - 1/(6 * A * ∏ f)`,
-    extracts an index `i < r` with `f i ^ v_i ≤ 6 * M * A * (2 * M * A)^(2^M - 1)`. -/
-lemma extract_bounded_factor {A M r : ℕ} {f v : ℕ → ℕ}
-    (hA : 0 < A) (hr_pos : 1 ≤ r) (hr_le : r ≤ M)
-    (hf3 : ∀ i < r, 3 ≤ f i) (hprod_f : ∏ i ∈ Finset.range r, f i ≤ (2 * M * A) ^ (2 ^ M - 1))
+/-- Abundancy-gap extraction for target `k` and denominator factor `D > 0`:
+    from `∏_{i < r} (1 - 1/f_i^(v_i+1)) < 1 - 1/(D * A * ∏ f)`,
+    extracts an index `i < r` with `f i ^ v_i ≤ D * M * A * (k * M * A)^(2^M - 1)`. -/
+lemma extract_bounded_factor {A M r k D : ℕ} {f v : ℕ → ℕ}
+    (hA : 0 < A) (hD : 0 < D) (hr_pos : 1 ≤ r) (hr_le : r ≤ M)
+    (hf3 : ∀ i < r, 3 ≤ f i) (hprod_f : ∏ i ∈ Finset.range r, f i ≤ (k * M * A) ^ (2 ^ M - 1))
     (hprod_lt : ∏ i ∈ Finset.range r, (1 - 1 / ((f i : ℚ) ^ (v i + 1))) <
-      1 - 1 / (6 * ((A * ∏ i ∈ Finset.range r, f i : ℕ) : ℚ))) :
-    ∃ i < r, (f i) ^ (v i) ≤ 6 * M * A * (2 * M * A) ^ (2 ^ M - 1) := by
+      1 - 1 / ((D : ℚ) * ((A * ∏ i ∈ Finset.range r, f i : ℕ) : ℚ))) :
+    ∃ i < r, (f i) ^ (v i) ≤ D * M * A * (k * M * A) ^ (2 ^ M - 1) := by
   have hAf_pos : (0 : ℚ) < ((A * ∏ j ∈ Finset.range r, f j : ℕ) : ℚ) :=
     Nat.cast_pos.mpr (Nat.mul_pos hA (Finset.prod_pos fun j hj => by
       have := hf3 j (Finset.mem_range.mp hj); omega))
+  have hD_pos : (0 : ℚ) < (D : ℚ) := Nat.cast_pos.mpr hD
   have hbern := one_sub_sum_le_prod_one_sub r (fun i => 1 / ((f i : ℚ) ^ (v i + 1))) (fun i hi => by
     have hfi : (3 : ℚ) ≤ (f i : ℚ) := by exact_mod_cast hf3 i (Finset.mem_range.mp hi)
     have h1 : (1 : ℚ) ≤ (f i : ℚ) ^ (v i + 1) := one_le_pow₀ (by linarith)
     exact ⟨by positivity, div_le_one_of_le₀ h1 (by linarith)⟩)
   obtain ⟨i, hi_lt, hi_gt⟩ := exists_gt_div_of_sum_gt (by omega : 0 < r)
     (fun i => 1 / ((f i : ℚ) ^ (v i + 1)))
-    (1 / (6 * ((A * ∏ j ∈ Finset.range r, f j : ℕ) : ℚ))) (by linarith)
+    (1 / ((D : ℚ) * ((A * ∏ j ∈ Finset.range r, f j : ℕ) : ℚ))) (by linarith)
   refine ⟨i, hi_lt, ?_⟩
   have hfi_pos : (0 : ℚ) < (f i : ℚ) ^ (v i + 1) := by
     have hfi : (3 : ℚ) ≤ (f i : ℚ) := by exact_mod_cast hf3 i hi_lt
     positivity
   have hr_q : (0 : ℚ) < (r : ℚ) := by exact_mod_cast hr_pos
   rw [div_div, div_lt_div_iff₀ (by positivity) hfi_pos, one_mul, one_mul] at hi_gt
-  have hlt_nat : (f i) ^ (v i + 1) < 6 * r * (A * ∏ j ∈ Finset.range r, f j) := by
+  have hlt_nat : (f i) ^ (v i + 1) < D * r * (A * ∏ j ∈ Finset.range r, f j) := by
     have : (((f i) ^ (v i + 1) : ℕ) : ℚ) <
-        ((6 * r * (A * ∏ j ∈ Finset.range r, f j) : ℕ) : ℚ) := by
-      rw [Nat.cast_pow, Nat.cast_mul, Nat.cast_mul, Nat.cast_ofNat]
-      linarith
+        ((D * r * (A * ∏ j ∈ Finset.range r, f j) : ℕ) : ℚ) := by
+      rw [Nat.cast_pow, Nat.cast_mul, Nat.cast_mul]; linarith
     exact_mod_cast this
   have hle1 : (f i) ^ (v i) ≤ (f i) ^ (v i + 1) :=
     Nat.pow_le_pow_right (by have := hf3 i hi_lt; omega) (Nat.le_succ (v i))
-  have hle2 : 6 * r * (A * ∏ j ∈ Finset.range r, f j) ≤
-      6 * M * A * (2 * M * A) ^ (2 ^ M - 1) := by
-    calc 6 * r * (A * ∏ j ∈ Finset.range r, f j)
-        = 6 * r * A * ∏ j ∈ Finset.range r, f j := by ring
-      _ ≤ 6 * M * A * (2 * M * A) ^ (2 ^ M - 1) :=
-        Nat.mul_le_mul (Nat.mul_le_mul_right A (Nat.mul_le_mul_left 6 hr_le)) hprod_f
+  have hle2 : D * r * (A * ∏ j ∈ Finset.range r, f j) ≤
+      D * M * A * (k * M * A) ^ (2 ^ M - 1) := by
+    calc D * r * (A * ∏ j ∈ Finset.range r, f j)
+        = D * r * A * ∏ j ∈ Finset.range r, f j := by ring
+      _ ≤ D * M * A * (k * M * A) ^ (2 ^ M - 1) :=
+        Nat.mul_le_mul (Nat.mul_le_mul_right A (Nat.mul_le_mul_left D hr_le)) hprod_f
   omega
 
-/-- Pure Layer 1 lower bound on `P r - 2` whenever `2 < P r`. -/
-lemma partialEuler_gap_lower_bound {A r : ℕ} {f : ℕ → ℕ} (hA : 0 < A)
+/-- Pure Layer 1 lower bound on `P r - k` whenever `k < P r`. -/
+lemma partialEuler_gap_lower_bound {A r k : ℕ} {f : ℕ → ℕ} (hA : 0 < A)
     (hf3 : ∀ i < r, 3 ≤ f i)
-    (hPr_gt : (2 : ℚ) < abundancy_index A * ∏ i ∈ Finset.range r, ((f i : ℚ) / ((f i : ℚ) - 1))) :
+    (hPr_gt : (k : ℚ) < abundancy_index A * ∏ i ∈ Finset.range r, ((f i : ℚ) / ((f i : ℚ) - 1))) :
     1 / ((A * ∏ i ∈ Finset.range r, f i : ℕ) : ℚ) ≤
-      abundancy_index A * ∏ i ∈ Finset.range r, ((f i : ℚ) / ((f i : ℚ) - 1)) - 2 := by
+      abundancy_index A * ∏ i ∈ Finset.range r, ((f i : ℚ) / ((f i : ℚ) - 1)) - (k : ℚ) := by
   have hfrac := partialEuler_eq_div A r f (fun i hi => by have := hf3 i hi; omega)
   have hden_pos : (0 : ℚ) < ((A * ∏ i ∈ Finset.range r, (f i - 1) : ℕ) : ℚ) :=
     Nat.cast_pos.mpr (Nat.mul_pos hA (Finset.prod_pos fun i hi => by
       have := hf3 i (Finset.mem_range.mp hi); omega))
-  have hnum_gt : 2 * (A * ∏ i ∈ Finset.range r, (f i - 1)) <
+  have hnum_gt : k * (A * ∏ i ∈ Finset.range r, (f i - 1)) <
       sigma A * ∏ i ∈ Finset.range r, f i := by
     rw [hfrac, lt_div_iff₀ hden_pos] at hPr_gt; exact_mod_cast hPr_gt
   have hden_le_q : ((A * ∏ i ∈ Finset.range r, (f i - 1) : ℕ) : ℚ) ≤
@@ -304,32 +309,36 @@ lemma partialEuler_gap_lower_bound {A r : ℕ} {f : ℕ → ℕ} (hA : 0 < A)
     exact_mod_cast Nat.mul_le_mul_left A (Finset.prod_le_prod' fun i _ => Nat.sub_le (f i) 1)
   refine le_trans (one_div_le_one_div_of_le hden_pos hden_le_q) ?_
   rw [hfrac, div_le_iff₀ hden_pos]
-  have hgap_q : 2 * ((A * ∏ i ∈ Finset.range r, (f i - 1) : ℕ) : ℚ) + 1 ≤
+  have hgap_q : (k : ℚ) * ((A * ∏ i ∈ Finset.range r, (f i - 1) : ℕ) : ℚ) + 1 ≤
       ((sigma A * ∏ i ∈ Finset.range r, f i : ℕ) : ℚ) := by
-    have : 2 * (A * ∏ i ∈ Finset.range r, (f i - 1)) + 1 ≤
+    have : k * (A * ∏ i ∈ Finset.range r, (f i - 1)) + 1 ≤
         sigma A * ∏ i ∈ Finset.range r, f i := hnum_gt
     exact_mod_cast this
   have : ((((sigma A * ∏ i ∈ Finset.range r, f i : ℕ) : ℚ) /
-      ((A * ∏ i ∈ Finset.range r, (f i - 1) : ℕ) : ℚ)) - 2) *
+      ((A * ∏ i ∈ Finset.range r, (f i - 1) : ℕ) : ℚ)) - (k : ℚ)) *
       ((A * ∏ i ∈ Finset.range r, (f i - 1) : ℕ) : ℚ) =
       ((sigma A * ∏ i ∈ Finset.range r, f i : ℕ) : ℚ) -
-        2 * ((A * ∏ i ∈ Finset.range r, (f i - 1) : ℕ) : ℚ) := by
+        (k : ℚ) * ((A * ∏ i ∈ Finset.range r, (f i - 1) : ℕ) : ℚ) := by
     field_simp [ne_of_gt hden_pos]
   linarith
 
-/-- Pure rational gap-to-product bridge for the two branches (`r < M` and `r = M`). -/
-lemma abundancy_gap_product_lt {Pr Af : ℚ} (hPr2 : 2 < Pr) (hPr3 : Pr < 3)
-    (hAf_pos : 0 < Af) (hgap : 1 / Af ≤ Pr - 2) {prodVal : ℚ}
-    (hupper : Pr * prodVal < (Pr + 2) / 2) :
-    prodVal < 1 - 1 / (6 * Af) := by
-  have hgap6 : 1 ≤ (Pr - 2) * Af := by
+/-- Pure rational gap-to-product bridge for general target `k > 0`, upper bound `U`,
+    and denominator coefficient `D ≥ 2 * U`. -/
+lemma abundancy_gap_product_lt {k U D Pr Af : ℚ} (hk : 0 < k) (hPr_gt : k < Pr)
+    (hPr_lt : Pr < U) (hD : 2 * U ≤ D) (hAf_pos : 0 < Af) (hgap : 1 / Af ≤ Pr - k)
+    {prodVal : ℚ} (hupper : Pr * prodVal < (Pr + k) / 2) :
+    prodVal < 1 - 1 / (D * Af) := by
+  have hPr_pos : 0 < Pr := lt_trans hk hPr_gt
+  have hD_pos : 0 < D := by linarith
+  have hgap1 : 1 ≤ (Pr - k) * Af := by
     have := (div_le_iff₀ hAf_pos).mp hgap; linarith
-  have hprod_lt : prodVal < (Pr + 2) / (2 * Pr) := by
+  have hprod_lt : prodVal < (Pr + k) / (2 * Pr) := by
     rw [lt_div_iff₀ (by positivity)]; linarith
-  have h1 : 1 / (6 * Af) < (Pr - 2) / (2 * Pr) := by
-    rw [div_lt_div_iff₀ (by positivity) (by positivity)]; nlinarith
-  have h2 : (Pr + 2) / (2 * Pr) = 1 - (Pr - 2) / (2 * Pr) := by
-    field_simp [show Pr ≠ 0 by linarith]; ring
+  have h1 : 1 / (D * Af) < (Pr - k) / (2 * Pr) := by
+    rw [div_lt_div_iff₀ (by positivity) (by positivity)]
+    nlinarith
+  have h2 : (Pr + k) / (2 * Pr) = 1 - (Pr - k) / (2 * Pr) := by
+    field_simp [ne_of_gt hPr_pos]; ring
   linarith
 
 /-- Finset form of the union / Bernoulli lower bound:

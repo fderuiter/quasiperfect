@@ -88,38 +88,6 @@ theorem sum_pow_mul_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
   exact le_trans h_le (mul_le_mul h1 h2 (Finset.sum_nonneg (fun k _ => pow_nonneg hr₂0 k))
     (le_trans h1_nn h1))
 
-/-- Specialized geometric tail bound for `r = 1 / 4` (`1 / (1 - 1/4) = 4 / 3`). -/
-theorem sum_inv_four_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
-    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S) :
-    ∑ i ∈ S, ((1 : ℚ) / 4) ^ (f i) ≤ 4 / 3 := by
-  have h := sum_pow_le_inv_of_injOn S f hf (r := (1 : ℚ) / 4) (by norm_num) (by norm_num)
-  norm_num at h
-  exact h
-
-/-- Specialized geometric tail bound for `r = 1 / 16` (`1 / (1 - 1/16) = 16 / 15`). -/
-theorem sum_inv_sixteen_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
-    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S) :
-    ∑ i ∈ S, ((1 : ℚ) / 16) ^ (f i) ≤ 16 / 15 := by
-  have h := sum_pow_le_inv_of_injOn S f hf (r := (1 : ℚ) / 16) (by norm_num) (by norm_num)
-  norm_num at h
-  exact h
-
-/-- Specialized geometric tail bound for `r = 1 / 3` (`1 / (1 - 1/3) = 3 / 2`). -/
-theorem sum_inv_three_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
-    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S) :
-    ∑ i ∈ S, ((1 : ℚ) / 3) ^ (f i) ≤ 3 / 2 := by
-  have h := sum_pow_le_inv_of_injOn S f hf (r := (1 : ℚ) / 3) (by norm_num) (by norm_num)
-  norm_num at h
-  exact h
-
-/-- Specialized geometric tail bound for `r = 1 / 6` (`1 / (1 - 1/6) = 6 / 5`). -/
-theorem sum_inv_six_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
-    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S) :
-    ∑ i ∈ S, ((1 : ℚ) / 6) ^ (f i) ≤ 6 / 5 := by
-  have h := sum_pow_le_inv_of_injOn S f hf (r := (1 : ℚ) / 6) (by norm_num) (by norm_num)
-  norm_num at h
-  exact h
-
 /-! ### Multi-Variable Geometric-Series Bounds over Finite Index Sets -/
 
 /-- General multi-variable geometric-series bound over a finite index set `D`:
@@ -284,7 +252,7 @@ theorem sum_prod_pow_le_prod_geom_cap_one_of_injOn {ι α : Type*} [DecidableEq 
     rw [hrhs]
     exact sum_prod_pow_le_prod_geom_of_injOn D S e he_inj ρ hρ0 hρ1
 
-/-! ### Exact Rational Rankin Tail Inequalities (`P_cut = 16^4 + 3 = 65539`) -/
+/-! ### Parametric Exact Rational Rankin Tail Inequalities -/
 
 /-- For any `p ≥ 1` and `m ≥ 2`, `∑_{j ≤ m} p^j < (p + 1)^m`. -/
 lemma geom_sum_succ_lt_succ_pow {p m : ℕ} (hp : 1 ≤ p) (hm : 2 ≤ m) :
@@ -313,64 +281,68 @@ lemma geom_sum_succ_lt_succ_pow {p m : ℕ} (hp : 1 ≤ p) (hm : 2 ≤ m) :
       rw [hstep, pow_succ']
       nlinarith
 
-/-- For every `p ≥ 65539` (`16^4 + 3`), `(p - 1)^2 ≥ 16^4 * (p + 1)`. -/
+/-- For any cutoff parameter `B` and `p ≥ B + 3`, `B * (p + 1) ≤ (p - 1) ^ 2`. -/
 @[ualbf_core_theorem]
-lemma pred_sq_ge_sixteen_pow_four_mul_succ {p : ℕ} (hp : 65539 ≤ p) :
-    16 ^ 4 * (p + 1) ≤ (p - 1) ^ 2 := by
+lemma pred_sq_ge_mul_succ {B p : ℕ} (hp : B + 3 ≤ p) :
+    B * (p + 1) ≤ (p - 1) ^ 2 := by
   have hp1 : 1 ≤ p := by omega
   zify [hp1]
   nlinarith
 
-/-- For every `p ≥ 65539` (`16^4 + 3`), `(p - 1)^4 ≥ 16^12 * (p + 1)`. -/
+/-- For any cutoff parameter `B`, exponent multiplier `m ≥ 2`, and `p ≥ B + 3`,
+    `B ^ (m - 1) * (p + 1) ≤ (p - 1) ^ m`. -/
 @[ualbf_core_theorem]
-lemma pred_pow_four_ge_sixteen_pow_twelve_mul_succ {p : ℕ} (hp : 65539 ≤ p) :
-    16 ^ 12 * (p + 1) ≤ (p - 1) ^ 4 := by
-  have hsq : 16 ^ 4 * (p + 1) ≤ (p - 1) ^ 2 := pred_sq_ge_sixteen_pow_four_mul_succ hp
-  have hsq2 : 16 ^ 8 ≤ (p - 1) ^ 2 := by
-    have h1 : 16 ^ 4 ≤ p - 1 := by omega
-    calc 16 ^ 8 = (16 ^ 4) ^ 2 := by norm_num
-      _ ≤ (p - 1) ^ 2 := Nat.pow_le_pow_left h1 2
-  calc 16 ^ 12 * (p + 1) = 16 ^ 8 * (16 ^ 4 * (p + 1)) := by ring
-    _ ≤ (p - 1) ^ 2 * (p - 1) ^ 2 := Nat.mul_le_mul hsq2 hsq
-    _ = (p - 1) ^ 4 := by ring
+lemma pred_pow_ge_mul_succ {B m p : ℕ} (hm : 2 ≤ m) (hp : B + 3 ≤ p) :
+    B ^ (m - 1) * (p + 1) ≤ (p - 1) ^ m := by
+  have hsq : B * (p + 1) ≤ (p - 1) ^ 2 := pred_sq_ge_mul_succ hp
+  have hrem : B ^ (m - 2) ≤ (p - 1) ^ (m - 2) :=
+    Nat.pow_le_pow_left (by omega) (m - 2)
+  have hsplit1 : m - 2 + 1 = m - 1 := by omega
+  have hsplit2 : m - 2 + 2 = m := by omega
+  calc B ^ (m - 1) * (p + 1)
+      = B ^ (m - 2 + 1) * (p + 1) := by rw [hsplit1]
+    _ = B ^ (m - 2) * (B * (p + 1)) := by rw [pow_succ]; ring
+    _ ≤ (p - 1) ^ (m - 2) * (p - 1) ^ 2 := Nat.mul_le_mul hrem hsq
+    _ = (p - 1) ^ (m - 2 + 2) := (pow_add (p - 1) (m - 2) 2).symm
+    _ = (p - 1) ^ m := by rw [hsplit2]
 
-/-- Exact rational Rankin term bound: if `p ≥ 65539`, `r ≥ 3`, `s < (p + 1)^(r - 1)`,
-    `s = ∏ q ∈ D, q^(e q)`, and `1 ≤ (q : ℚ) * (ρ q)^(4 * (r - 1))` for all `q ∈ D`,
-    then `1 / (p - 1) ≤ (1 / 4096) * ∏ q ∈ D, (ρ q)^(e q)`. -/
+/-- Parametric exact rational Rankin term bound: for cutoff `B`, exponent multiplier `m ≥ 2`,
+    prefactor denominator `C > 0` with `C ^ m ≤ B ^ (m - 1)`, `p ≥ B + 3`, `r ≥ 2`,
+    `0 < s < (p + 1) ^ (r - 1)`, `s = ∏ q ∈ D, q ^ (e q)`, and
+    `1 ≤ (q : ℚ) * (ρ q) ^ (m * (r - 1))` for all `q ∈ D`, we have
+    `1 / (p - 1) ≤ (1 / C) * ∏ q ∈ D, (ρ q) ^ (e q)`. -/
 @[ualbf_core_theorem]
-theorem inv_pred_le_rankin_prod {p r s : ℕ} {D : Finset ℕ} {e : ℕ → ℕ} {ρ : ℕ → ℚ}
-    (hp : 65539 ≤ p) (hr : 3 ≤ r)
+theorem inv_pred_le_rankin_prod {B m C p r s : ℕ} {D : Finset ℕ} {e : ℕ → ℕ} {ρ : ℕ → ℚ}
+    (hm : 2 ≤ m) (hC_pos : 0 < C) (hC_le : C ^ m ≤ B ^ (m - 1))
+    (hp : B + 3 ≤ p) (hr : 2 ≤ r)
     (hs_pos : 0 < s) (hs_lt : s < (p + 1) ^ (r - 1))
     (hs_eq : s = ∏ q ∈ D, q ^ (e q))
     (hρ0 : ∀ q ∈ D, 0 ≤ ρ q)
-    (hρ_spec : ∀ q ∈ D, (1 : ℚ) ≤ (q : ℚ) * (ρ q) ^ (4 * (r - 1))) :
-    (1 : ℚ) / ((p : ℚ) - 1) ≤ (1 / 4096 : ℚ) * ∏ q ∈ D, (ρ q) ^ (e q) := by
-  set d : ℕ := 4 * (r - 1)
-  have hd_pos : 0 < d := by omega
-  have hd_ne : d ≠ 0 := by omega
+    (hρ_spec : ∀ q ∈ D, (1 : ℚ) ≤ (q : ℚ) * (ρ q) ^ (m * (r - 1))) :
+    (1 : ℚ) / ((p : ℚ) - 1) ≤ (1 / (C : ℚ)) * ∏ q ∈ D, (ρ q) ^ (e q) := by
+  set d : ℕ := m * (r - 1)
+  have hd_ne : d ≠ 0 := Nat.mul_ne_zero (by omega) (by omega)
   have hp_sub_pos : (0 : ℚ) < (p : ℚ) - 1 := by
-    have : (65539 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp
+    have : (3 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (by omega : 3 ≤ p)
     linarith
   have hlhs_nn : (0 : ℚ) ≤ 1 / ((p : ℚ) - 1) := by positivity
   have hprod_nn : (0 : ℚ) ≤ ∏ q ∈ D, (ρ q) ^ (e q) :=
     Finset.prod_nonneg (fun q hq => pow_nonneg (hρ0 q hq) (e q))
-  have hrhs_nn : (0 : ℚ) ≤ (1 / 4096 : ℚ) * ∏ q ∈ D, (ρ q) ^ (e q) := by positivity
+  have hC_q_pos : (0 : ℚ) < (C : ℚ) := Nat.cast_pos.mpr hC_pos
+  have hrhs_nn : (0 : ℚ) ≤ (1 / (C : ℚ)) * ∏ q ∈ D, (ρ q) ^ (e q) := by positivity
   rw [← pow_le_pow_iff_left₀ hlhs_nn hrhs_nn hd_ne]
-  -- Step 1: (p - 1)^d ≥ 4096^d * s
-  have hpow4 : 16 ^ 12 * (p + 1) ≤ (p - 1) ^ 4 :=
-    pred_pow_four_ge_sixteen_pow_twelve_mul_succ hp
-  have hpow_nat : 4096 ^ d * s ≤ (p - 1) ^ d := by
-    have h1 : (16 ^ 12 * (p + 1)) ^ (r - 1) ≤ ((p - 1) ^ 4) ^ (r - 1) :=
-      Nat.pow_le_pow_left hpow4 (r - 1)
-    have h2 : ((p - 1) ^ 4) ^ (r - 1) = (p - 1) ^ d := by rw [← pow_mul]
-    have h3 : (16 ^ 12 * (p + 1)) ^ (r - 1) = 4096 ^ d * (p + 1) ^ (r - 1) := by
-      rw [mul_pow]
-      congr 1
-      have h16 : (16 ^ 12 : ℕ) = 4096 ^ 4 := by norm_num
-      rw [h16, ← pow_mul]
+  -- Step 1: (p - 1)^d ≥ C^d * s
+  have hpow_m : C ^ m * (p + 1) ≤ (p - 1) ^ m :=
+    le_trans (Nat.mul_le_mul_right (p + 1) hC_le) (pred_pow_ge_mul_succ hm hp)
+  have hpow_nat : C ^ d * s ≤ (p - 1) ^ d := by
+    have h1 : (C ^ m * (p + 1)) ^ (r - 1) ≤ ((p - 1) ^ m) ^ (r - 1) :=
+      Nat.pow_le_pow_left hpow_m (r - 1)
+    have h2 : ((p - 1) ^ m) ^ (r - 1) = (p - 1) ^ d := by rw [← pow_mul]
+    have h3 : (C ^ m * (p + 1)) ^ (r - 1) = C ^ d * (p + 1) ^ (r - 1) := by
+      rw [mul_pow, ← pow_mul]
     rw [h2, h3] at h1
     exact le_trans (Nat.mul_le_mul_left _ hs_lt.le) h1
-  have hpow_q : (4096 : ℚ) ^ d * (s : ℚ) ≤ ((p : ℚ) - 1) ^ d := by
+  have hpow_q : (C : ℚ) ^ d * (s : ℚ) ≤ ((p : ℚ) - 1) ^ d := by
     have hp1 : 1 ≤ p := by omega
     have hcast : ((p - 1 : ℕ) : ℚ) = (p : ℚ) - 1 := by
       rw [Nat.cast_sub hp1, Nat.cast_one]
@@ -391,18 +363,18 @@ theorem inv_pred_le_rankin_prod {p r s : ℕ} {D : Finset ℕ} {e : ℕ → ℕ}
     exact one_le_pow₀ (hρ_spec q hq)
   -- Step 3: combine
   have hs_q_pos : (0 : ℚ) < (s : ℚ) := Nat.cast_pos.mpr hs_pos
-  have h4096_pos : (0 : ℚ) < (4096 : ℚ) ^ d := by positivity
-  have hden_pos : (0 : ℚ) < (4096 : ℚ) ^ d * (s : ℚ) := mul_pos h4096_pos hs_q_pos
+  have hCd_pos : (0 : ℚ) < (C : ℚ) ^ d := pow_pos hC_q_pos d
+  have hden_pos : (0 : ℚ) < (C : ℚ) ^ d * (s : ℚ) := mul_pos hCd_pos hs_q_pos
   calc ((1 : ℚ) / ((p : ℚ) - 1)) ^ d
       = 1 / ((p : ℚ) - 1) ^ d := by rw [div_pow, one_pow]
-    _ ≤ 1 / ((4096 : ℚ) ^ d * (s : ℚ)) :=
+    _ ≤ 1 / ((C : ℚ) ^ d * (s : ℚ)) :=
         div_le_div_of_nonneg_left one_pos.le hden_pos hpow_q
-    _ ≤ ((s : ℚ) * (∏ q ∈ D, (ρ q) ^ (e q)) ^ d) / ((4096 : ℚ) ^ d * (s : ℚ)) :=
+    _ ≤ ((s : ℚ) * (∏ q ∈ D, (ρ q) ^ (e q)) ^ d) / ((C : ℚ) ^ d * (s : ℚ)) :=
         div_le_div_of_nonneg_right hmul_ge1 hden_pos.le
-    _ = ((1 / 4096 : ℚ) * ∏ q ∈ D, (ρ q) ^ (e q)) ^ d := by
+    _ = ((1 / (C : ℚ)) * ∏ q ∈ D, (ρ q) ^ (e q)) ^ d := by
         rw [mul_pow, div_pow, one_pow]
         have hs_ne : (s : ℚ) ≠ 0 := ne_of_gt hs_q_pos
-        have h4_ne : (4096 : ℚ) ^ d ≠ 0 := ne_of_gt h4096_pos
+        have hC_ne : (C : ℚ) ^ d ≠ 0 := ne_of_gt hCd_pos
         field_simp
 
 

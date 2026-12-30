@@ -258,7 +258,7 @@ lemma correction_factor_subset_bound_gen {N : ℕ} (h_qpn : IsQuasiperfect N)
       ∏ p ∈ tail, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) ≤
         (6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2) /
           (6 * (6 * (((T - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) := by
-    apply tail_correction_bound_generic T hT
+    apply tail_correction_bound_generic T (by omega)
     · intro p hp
       have hp_mem := Finset.mem_filter.mp hp
       have h_not_le := hp_mem.2

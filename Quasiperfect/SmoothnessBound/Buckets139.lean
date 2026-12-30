@@ -17,6 +17,19 @@ open UALBF.QPN.Valuation
 
 export UALBF.Pure.DivisorSum (sigma_pp_strictMono sigma_pp_eq_prod_of_smooth)
 
+/-- Layer 2 QPN specialization of `inv_pred_le_rankin_prod` at `P_cut = 16^4 + 3 = 65539`,
+    exponent multiplier `m = 4`, and prefactor `1 / 4096`. -/
+lemma inv_pred_le_rankin_prod_qpn {p r s : ℕ} {D : Finset ℕ} {e : ℕ → ℕ} {ρ : ℕ → ℚ}
+    (hp : 65539 ≤ p) (hr : 3 ≤ r)
+    (hs_pos : 0 < s) (hs_lt : s < (p + 1) ^ (r - 1))
+    (hs_eq : s = ∏ q ∈ D, q ^ (e q))
+    (hρ0 : ∀ q ∈ D, 0 ≤ ρ q)
+    (hρ_spec : ∀ q ∈ D, (1 : ℚ) ≤ (q : ℚ) * (ρ q) ^ (4 * (r - 1))) :
+    (1 : ℚ) / ((p : ℚ) - 1) ≤ (1 / 4096 : ℚ) * ∏ q ∈ D, (ρ q) ^ (e q) := by
+  have h := inv_pred_le_rankin_prod (B := 16 ^ 4) (m := 4) (C := 4096)
+    (by decide) (by decide) (by decide) hp (by omega) hs_pos hs_lt hs_eq hρ0 hρ_spec
+  simpa only [Nat.cast_ofNat] using h
+
 /-- Generic Rankin bucket sum bound for a single odd prime `r ≥ 3` and allowed prime set `D`. -/
 lemma rankin_bucket_sum_le {r : ℕ} {D S : Finset ℕ} {ρ : ℕ → ℚ}
     (hr : 3 ≤ r)
@@ -43,7 +56,7 @@ lemma rankin_bucket_sum_le {r : ℕ} {D S : Finset ℕ} {ρ : ℕ → ℚ}
       exact geom_sum_succ_lt_succ_pow hp_prime.one_lt.le (by omega)
     have hsig_eq : sigma (p ^ (r - 1)) = ∏ q ∈ D, q ^ (e p q) :=
       sigma_pp_eq_prod_of_smooth hp_prime (hS_smooth p hp)
-    exact inv_pred_le_rankin_prod hp_ge hr hsig_pos hsig_lt hsig_eq hρ0 hρ_spec
+    exact inv_pred_le_rankin_prod_qpn hp_ge hr hsig_pos hsig_lt hsig_eq hρ0 hρ_spec
   have he_inj : ∀ p₁ ∈ S, ∀ p₂ ∈ S, (∀ q ∈ D, e p₁ q = e p₂ q) → p₁ = p₂ := by
     intro p₁ hp₁ p₂ hp₂ hEq
     dsimp only [e] at hEq
