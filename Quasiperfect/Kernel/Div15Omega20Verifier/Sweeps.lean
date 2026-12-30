@@ -10,7 +10,7 @@ import NumberTheory.Arithmetic
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.BasicProperties
 import Quasiperfect.Valuation
-import Quasiperfect.ValuationOrderCert
+import Quasiperfect.Kernel.ValuationOrderVerifier
 import Quasiperfect.Kernel.Div15Omega20Core
 /-!
 # Soundness of `Div15Omega20` Arithmetic, Quadratic Bracket, and Mod-24 Sweeps
@@ -83,7 +83,9 @@ lemma hasFloorGe4_sound {p : ℕ} :
     · obtain ⟨e, hmem, hep, hef⟩ := hasFloorGe4_sound tl h
       exact ⟨e, by simp [hmem], hep, hef⟩
 
-lemma isTableExcluded_false_of_val_eq_2 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+lemma isTableExcluded_false_of_val_eq_2
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (hv : N.factorization p = 2) :
     isTableExcluded p = false := by
   by_contra h
@@ -92,7 +94,7 @@ lemma isTableExcluded_false_of_val_eq_2 {N p : ℕ} (h_qpn : IsQuasiperfect N)
     | false => exact absurd hval h
     | true => rfl
   obtain ⟨e, hmem, hep, hfloor⟩ := hasFloorGe4_sound improvedPrimeFloorTable htrue
-  have hge := improvedPrimeFloorTable_sound e hmem h_qpn (hep.symm ▸ hp)
+  have hge := checkFloorTable_sound improvedPrimeFloorTable h_floor e hmem h_qpn (hep.symm ▸ hp)
   rw [hep, hv] at hge
   omega
 
@@ -123,7 +125,9 @@ lemma memTripleList_iff {p2 p3 : ℕ} :
         · exact absurd ⟨rfl, rfl⟩ hab
         · exact ⟨h, hmem⟩
 
-lemma qpn_admissible_of_val_eq_2 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+lemma qpn_admissible_of_val_eq_2
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (hp : p ∈ N.primeFactors) (hp3 : p ≠ 3) (hv : N.factorization p = 2) :
     p.Prime ∧ (p % 24 = 17 ∨ p % 24 = 23) ∧ isTableExcluded p = false := by
   have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp
@@ -140,7 +144,7 @@ lemma qpn_admissible_of_val_eq_2 {N p : ℕ} (h_qpn : IsQuasiperfect N)
     have := (Nat.prime_dvd_prime_iff_eq (by decide : Nat.Prime 3) hp_prime).mp h3dvd
     exact hp3 this.symm
   have hmod24 : p % 24 = 17 ∨ p % 24 = 23 := by omega
-  exact ⟨hp_prime, hmod24, isTableExcluded_false_of_val_eq_2 h_qpn hp hv⟩
+  exact ⟨hp_prime, hmod24, isTableExcluded_false_of_val_eq_2 h_floor h_qpn hp hv⟩
 
 lemma overflow_contra {N M R : ℕ} (h_qpn : IsQuasiperfect N)
     (hN : N = M * R) (hcop : Nat.Coprime M R) (hM : 1 ≤ M) (hR : 2 ≤ R)

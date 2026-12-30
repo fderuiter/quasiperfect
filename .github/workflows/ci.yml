@@ -507,6 +507,8 @@ jobs:
             targets: ""
           - lane: div15-and-core
             targets: "QuasiperfectCerts.Bound10Cert QuasiperfectCerts.Div15ConfigBCert QuasiperfectCerts.Div15ConfigCCert QuasiperfectCerts.Div15ConfigDECert QuasiperfectCerts.Div15ConfigFCert QuasiperfectCerts.Div15Omega20Cert QuasiperfectCerts.Div15Omega22Cert QuasiperfectCerts.Div3Omega22Cert QuasiperfectCerts.EllipticTailCert QuasiperfectCerts.FarkasFrontierCert QuasiperfectCerts.QuadFormNeg2BottleneckCert"
+          - lane: hagis-and-omega
+            targets: "QuasiperfectCerts.ValuationOrderCert QuasiperfectCerts.HagisCohenCert QuasiperfectCerts.Coprime3Omega8Cert QuasiperfectCerts.Coprime3Omega9Cert QuasiperfectCerts.Coprime3Omega10Cert QuasiperfectCerts.Coprime15Omega16Cert QuasiperfectCerts.Coprime21Omega12Cert QuasiperfectCerts.Coprime105Omega28Cert QuasiperfectCerts.Coprime1155Omega42Cert QuasiperfectCerts.PrasadSunithaCert"
           - lane: smoothness-and-order
             targets: "QuasiperfectCerts.Smoothness97CertAssembly QuasiperfectCerts.Smoothness101CertAssembly QuasiperfectCerts.Smoothness103CertAssembly QuasiperfectCerts.SecondLargest53CertAssembly QuasiperfectCerts.SecondLargest67CertAssembly QuasiperfectCerts.SecondLargest71CertAssembly QuasiperfectCerts.FourthLargest29Cert"
           - lane: sigma-smoothness

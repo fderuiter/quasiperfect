@@ -8,7 +8,7 @@ import Quasiperfect.Kernel.EllipticTailCore
 import Quasiperfect.Kernel.EllipticTailVerifier
 import Quasiperfect.Kernel.Soundness.ContextBase
 import Quasiperfect.Valuation
-import Quasiperfect.ValuationOrderCert
+import Quasiperfect.Kernel.ValuationOrderVerifier
 
 /-!
 # Two-Prime `EllipticTailCert` Helper Soundness Lemmas
@@ -132,18 +132,22 @@ private lemma certifiedFloorLookup_le_factorization {N p : ℕ} (h_qpn : IsQuasi
       exact certifiedFloorLookup_le_factorization h_qpn hp rest
         (fun e' he' => hsound e' (by simp [he']))
 
-private lemma minPrimeFloor_le_factorization {N p : ℕ} (h_qpn : IsQuasiperfect N)
+private lemma minPrimeFloor_le_factorization
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (div3 : Bool) (hdiv3 : div3 = true → 3 ∣ N) (hp : p ∈ N.primeFactors) :
     minPrimeFloor div3 p ≤ N.factorization p := by
   unfold minPrimeFloor
   have hm := modPrimeFloor_le_factorization h_qpn div3 hdiv3 hp
   have hc := certifiedFloorLookup_le_factorization h_qpn hp improvedPrimeFloorTable
-    (fun e he hmem => improvedPrimeFloorTable_sound e he h_qpn hmem)
+    (fun e he hmem => checkFloorTable_sound improvedPrimeFloorTable h_floor e he h_qpn hmem)
   cases hcmp : Nat.ble (modPrimeFloor div3 p) (certifiedFloorLookup p improvedPrimeFloorTable)
   · simpa [hcmp] using hm
   · simpa [hcmp] using hc
 
-theorem checkSuperCriticalFloor_sound {m0 D p : ℕ}
+theorem checkSuperCriticalFloor_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {m0 D p : ℕ}
     (hD : sigma (m0 ^ 2) = D) (hp : p.Prime) (hcop_p : Nat.Coprime m0 p)
     (h : checkSuperCriticalFloor m0 D p = true) :
     ∀ a q b : ℕ, 1 ≤ a → q.Prime → q ≠ p → 1 ≤ b → Nat.Coprime m0 q →
@@ -174,7 +178,7 @@ theorem checkSuperCriticalFloor_sound {m0 D p : ℕ}
         Nat.ne_of_gt h_qpn.1⟩
     set e := minPrimeFloor (Nat.beq (Nat.mod m0 3) 0) p
     have he : e ≤ (m0 ^ 2 * p ^ (2 * a) * q ^ (2 * b)).factorization p :=
-      minPrimeFloor_le_factorization h_qpn _ hdiv3 hp_mem
+      minPrimeFloor_le_factorization h_floor h_qpn _ hdiv3 hp_mem
     have hsig_eq : sigma (m0 ^ 2 * p ^ e) = D * sigmaPrimePow p e := by
       rw [← hD, sigmaPrimePow_eq_sigma hp e]
       unfold sigma

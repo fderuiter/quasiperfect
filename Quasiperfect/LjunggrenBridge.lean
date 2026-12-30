@@ -120,11 +120,11 @@ theorem qpn_card_odd_val_cattaneo_components_ge {N : ℕ} (h_qpn : IsQuasiperfec
   have ⟨hp_ne3, hp_mem⟩ := Finset.mem_erase.mp hp
   exact qpn_sigma_prime_pow_exists_odd_val_cattaneo_prime h_qpn hp_mem (fun h => hp_ne3 h.1)
 
-/-- Unconditionally, at least `6` prime-power components of any quasiperfect number `N`
-    emit an odd-multiplicity Cattaneo prime (combining Ljunggren non-squareness with
-    Hagis-Cohen `ω(N) ≥ 7`). -/
-@[ualbf_core_theorem, ualbf_manifest_bound]
-theorem qpn_card_odd_val_cattaneo_components_ge_six {N : ℕ} (h_qpn : IsQuasiperfect N) :
+/-- Parameterized bound: at least `6` prime-power components of any quasiperfect number `N`
+    emit an odd-multiplicity Cattaneo prime, instantiated unconditionally in
+    `QuasiperfectCerts/PrasadSunithaCert.lean`. -/
+theorem qpn_card_odd_val_cattaneo_components_ge_six_of_omega (h_omega_hyp : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ S : Finset ℕ, S ⊆ N.primeFactors ∧ 6 ≤ S.card ∧
       ∀ p ∈ S, ∃ q : ℕ, q.Prime ∧
         q ∣ sigma (p ^ (N.factorization p)) ∧
@@ -132,7 +132,7 @@ theorem qpn_card_odd_val_cattaneo_components_ge_six {N : ℕ} (h_qpn : IsQuasipe
         Odd ((sigma (p ^ (N.factorization p))).factorization q) ∧
         (q % 8 = 1 ∨ q % 8 = 3) := by
   have h_omega : 7 ≤ N.primeFactors.card := by
-    have h := qpn_hagis1982_omega_bound h_qpn
+    have h := qpn_hagis1982_omega_bound_of_cert h_omega_hyp h_qpn
     simpa only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] using h
   obtain ⟨S, hS_sub, hS_card, hS_prop⟩ := qpn_card_odd_val_cattaneo_components_ge h_qpn
   exact ⟨S, hS_sub, by omega, hS_prop⟩

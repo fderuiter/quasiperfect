@@ -64,7 +64,8 @@ abbrev Div3Omega22Refuted : Prop :=
     Every subcase escaping both the minimal configuration `(3^4 * 5^6 * p_1^2 * ... * p_5^2)`
     and Config B `(3^4 * 5^6 * q^4 * p_1^2 * ... * p_4^2)` satisfies
     `τ(N) ≥ min(5*7*3^6, 13*7*3^5, 5*17*3^5, 5*7*7*3^4, 5*7*5*5*3^3) = 19845`. -/
-theorem qpn_tau_ge_19845_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
+theorem qpn_tau_ge_19845_div_15_of_refuted (h_omega : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
     (h_div15 : Div15Omega20Refuted) (h_cfgB : Div15ConfigBRefuted) :
     19845 ≤ N.divisors.card := by
   have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
@@ -76,7 +77,7 @@ theorem qpn_tau_ge_19845_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) 
   have hv5_6 : 6 ≤ N.factorization 5 := val_5_ge_6 h_qpn h5_mem
   have hv3 : 5 ≤ N.factorization 3 + 1 := by omega
   have hv5 : 7 ≤ N.factorization 5 + 1 := by omega
-  have h7 := qpn_hagis1982_omega_bound h_qpn
+  have h7 := qpn_hagis1982_omega_bound_of_cert h_omega h_qpn
   simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
   set R := (N.primeFactors.erase 3).erase 5
   have hR_card : 5 ≤ R.card := by
@@ -152,7 +153,9 @@ theorem qpn_tau_ge_19845_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) 
     - `ω(N) = 9`: `qpn_div_3_not_div_5_two_high_exp_of_omega_le_9` gives `4 + 4 + 4 + 6 * 2 = 24`.
     - `ω(N) = 8`: minimal `(4, 4, 4, 2^5)` refuted by `qpn_div3_not_div5_omega8_bigOmega22_refuted`;
       any bump gives `≥ 24`. -/
-theorem qpn_bigOmega_ge_24_div_3_not_div_5_of_omega {N : ℕ} (h_qpn : IsQuasiperfect N)
+theorem qpn_bigOmega_ge_24_div_3_not_div_5_of_omega
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) (h8 : 8 ≤ N.primeFactors.card)
     (h_div3_om22 : Div3Omega22Refuted) :
     24 ≤ N.factorization.sum (fun _ k => k) := by
@@ -174,7 +177,7 @@ theorem qpn_bigOmega_ge_24_div_3_not_div_5_of_omega {N : ℕ} (h_qpn : IsQuasipe
     · have : 6 ≤ N.factorization 3 := by obtain ⟨k, hk⟩ := hv3_even; omega
       omega
     by_cases hall2 : ∀ p ∈ E, N.factorization p = 2
-    · exact absurd (qpn_div3_omega10_all_sq_refuted h_qpn h3 h10 hall2) id
+    · exact absurd (qpn_div3_omega10_all_sq_refuted h_floor h_qpn h3 h10 hall2) id
     push Not at hall2
     obtain ⟨q, hqE, hvq_ne2⟩ := hall2
     have hvq_ge2 := qpn_factorization_ge_two h_qpn (Finset.mem_of_mem_erase hqE)
@@ -187,7 +190,7 @@ theorem qpn_bigOmega_ge_24_div_3_not_div_5_of_omega {N : ℕ} (h_qpn : IsQuasipe
     omega
   -- Now ω(N) ∈ {8, 9}
   have h_le9 : N.primeFactors.card ≤ 9 := by omega
-  have h_high2 := qpn_div_3_not_div_5_two_high_exp_of_omega_le_9 h_qpn h3 h5 h_le9
+  have h_high2 := qpn_div_3_not_div_5_two_high_exp_of_omega_le_9 h_floor h_qpn h3 h5 h_le9
   set H := E.filter (fun p => 4 ≤ N.factorization p)
   obtain ⟨q1, hq1H, q2, hq2H, hq12⟩ := Finset.one_lt_card.mp (by omega : 1 < H.card)
   have hq1E : q1 ∈ E := (Finset.mem_filter.mp hq1H).1
@@ -277,7 +280,8 @@ abbrev Div15Omega22Refuted : Prop :=
 /-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 25515 = 5 * 7 * 3^6`,
     parameterized by the refutations of Configs A, C, D, E, and F
     (with Config B supplied by `qpn_div15_config_b_refuted`). -/
-theorem qpn_tau_ge_25515_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
+theorem qpn_tau_ge_25515_div_15_of_refuted (h_omega : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
     (h_div15 : Div15Omega20Refuted) (h_cfgB : Div15ConfigBRefuted)
     (h_cfgC : Div15ConfigCRefuted) (h_cfgD : Div15ConfigDRefuted)
     (h_cfgE : Div15ConfigERefuted) (h_cfgF : Div15ConfigFRefuted) :
@@ -291,7 +295,7 @@ theorem qpn_tau_ge_25515_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) 
   have hv5_6 : 6 ≤ N.factorization 5 := val_5_ge_6 h_qpn h5_mem
   have hv3 : 5 ≤ N.factorization 3 + 1 := by omega
   have hv5 : 7 ≤ N.factorization 5 + 1 := by omega
-  have h7 := qpn_hagis1982_omega_bound h_qpn
+  have h7 := qpn_hagis1982_omega_bound_of_cert h_omega h_qpn
   simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
   set R := (N.primeFactors.erase 3).erase 5
   have hR_sub : R ⊆ N.primeFactors :=
@@ -422,7 +426,8 @@ theorem qpn_tau_ge_25515_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) 
 /-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 24`,
     parameterized by the refutations of `(4, 6, 2^5)` and `(4, 6, 2^6)`
     (with Config B `(4, 6, 4, 2^4)` supplied by `qpn_div15_config_b_refuted`). -/
-theorem qpn_bigOmega_ge_24_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
+theorem qpn_bigOmega_ge_24_div_15_of_refuted (h_omega : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N)
     (h_div15 : Div15Omega20Refuted) (h_cfgB : Div15ConfigBRefuted) (h_om22 : Div15Omega22Refuted) :
     24 ≤ N.factorization.sum (fun _ k => k) := by
   have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 15) h15
@@ -432,7 +437,7 @@ theorem qpn_bigOmega_ge_24_div_15_of_refuted {N : ℕ} (h_qpn : IsQuasiperfect N
   have h5_e3 : 5 ∈ N.primeFactors.erase 3 := Finset.mem_erase.mpr ⟨by decide, h5_mem⟩
   have hv3_4 : 4 ≤ N.factorization 3 := val_3_ge_4 h_qpn h3_mem
   have hv5_6 : 6 ≤ N.factorization 5 := val_5_ge_6 h_qpn h5_mem
-  have h7 := qpn_hagis1982_omega_bound h_qpn
+  have h7 := qpn_hagis1982_omega_bound_of_cert h_omega h_qpn
   simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
   set R := (N.primeFactors.erase 3).erase 5
   have hR_sub : R ⊆ N.primeFactors :=

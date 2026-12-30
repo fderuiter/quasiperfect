@@ -14,7 +14,9 @@ open UALBF.QPN.Valuation
 open UALBF.QPN.ValuationOrder
 open UALBF.QPN.ValuationOrderCert
 
-lemma dfs_branch_step {N p : ℕ}
+lemma dfs_branch_step
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N p : ℕ}
     {ps : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
     {has3 has5 v3Fixed4 v7Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen mask bit : ℕ}
@@ -224,7 +226,7 @@ lemma dfs_branch_step {N p : ℕ}
           rw [hforb, cond_false] at hstep
           have h3_dvd : has3 = true → 3 ∣ N := fun h =>
             Nat.dvd_of_mem_primeFactors (hv.chosen_pf 3 (hv.has3_iff.mp h))
-          obtain ⟨he0_le, _⟩ := minExpFor_sound h_qpn hp_in h3_dvd
+          obtain ⟨he0_le, _⟩ := minExpFor_sound h_floor h_qpn hp_in h3_dvd
           have hp_ne7_when_no3 : has3 = false → p ≠ 7 := fun hno3 heq => by
             subst heq; simp [hno3] at hp7
           have hpm1_pos : 0 < Nat.sub p 1 := by simp only [nat_sub_eq]; have := hp_pr.two_le; omega
@@ -255,6 +257,8 @@ lemma dfs_branch_step {N p : ℕ}
       · exact hrec (validDFSState_exclude hv hp_in) hstep.2
 
 lemma checkSmoothnessDFS_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {N fuel : ℕ} {certs : BTree SubsetStraddleCert}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
     {has3 has5 v3Fixed4 v7Fixed2 : Bool}
@@ -270,7 +274,7 @@ lemma checkSmoothnessDFS_sound
   | nil =>
     unfold checkSmoothnessDFS at hcheck
     dsimp only at hcheck
-    have hcontra := dfs_pruning_contra h_qpn hv
+    have hcontra := dfs_pruning_contra h_omega h_qpn hv
     dsimp only at hcontra
     cases h1 : cond has3 (isEulerCeilingExceeded true eNum eDen)
         (cond (!has3 && true) (isEulerCeilingExceeded false eNum eDen) false) with
@@ -307,7 +311,7 @@ lemma checkSmoothnessDFS_sound
                 dsimp only at hcheck
                 have h3_dvd : has3 = true → 3 ∣ N := fun h =>
                   Nat.dvd_of_mem_primeFactors (hv.chosen_pf 3 (hv.has3_iff.mp h))
-                obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_qpn h3_dvd hv.chosen_pf
+                obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_floor h_qpn h3_dvd hv.chosen_pf
                   hv.chosen_nd hv.chosen_pf hv.v3_spec hv.v7_spec (fun h => by cases h) hbuild
                 have hfull : (entries.map (·.p)).toFinset = N.primeFactors := by
                   rw [hmap]
@@ -318,7 +322,7 @@ lemma checkSmoothnessDFS_sound
   | cons p ps ih =>
     unfold checkSmoothnessDFS at hcheck
     dsimp only at hcheck
-    have hcontra := dfs_pruning_contra h_qpn hv
+    have hcontra := dfs_pruning_contra h_omega h_qpn hv
     dsimp only at hcontra
     cases h1 : cond has3 (isEulerCeilingExceeded true eNum eDen)
         (cond (!has3 && Nat.blt 3 p) (isEulerCeilingExceeded false eNum eDen) false) with
@@ -342,7 +346,7 @@ lemma checkSmoothnessDFS_sound
           | true => exact hcontra (Or.inr (Or.inr (Or.inr h4)))
           | false =>
             rw [h4, cond_false] at hcheck
-            exact dfs_branch_step h_qpn hv (checkSmoothnessDFS certs fuel) hcheck
+            exact dfs_branch_step h_floor h_qpn hv (checkSmoothnessDFS certs fuel) hcheck
               (fun hv' hrec => ih hv' hrec)
 
 private lemma beqNatList_eq {xs ys : List ℕ} (h : beqNatList xs ys = true) : xs = ys := by

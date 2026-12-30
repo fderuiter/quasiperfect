@@ -6,7 +6,7 @@ export const coprimePartitionBoundsGroup: NarrativeGroup = {
   subtitle:
     'Escalating distinct prime-factor and magnitude floors for gcd(N, 21), gcd(N, 105), gcd(N, 1155), and gcd(N, 15015)',
   summary:
-    'Pure-kernel Euler-product and reflective certificate bounds in Quasiperfect/CoprimePartitionOmega.lean, Coprime21Omega12Cert.lean, Coprime105Omega28Cert.lean, and Coprime1155Omega42Cert.lean proving steep omega(N) and odd-square magnitude explosions as small prime factors are excluded.',
+    'Pure-kernel Euler-product and reflective certificate bounds in Quasiperfect/CoprimePartitionOmega.lean, QuasiperfectCerts/Coprime21Omega12Cert.lean, QuasiperfectCerts/Coprime105Omega28Cert.lean, and QuasiperfectCerts/Coprime1155Omega42Cert.lean proving steep omega(N) and odd-square magnitude explosions as small prime factors are excluded.',
   kind: 'unconditional',
   entries: [
     {

@@ -22,7 +22,9 @@ open UALBF.QPN.Div15Omega20
 open UALBF.QPN.Div15ConfigB
 open UALBF.QPN.Div15Mixed
 
-lemma refute_div15_all_v2_of_cert {N N0 S0 e3 e5 hi2 : ℕ} {specs : List (ℕ × ℕ)}
+lemma refute_div15_all_v2_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N N0 S0 e3 e5 hi2 : ℕ} {specs : List (ℕ × ℕ)}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hcard : N.primeFactors.card = 7)
     (hv3 : N.factorization 3 = e3) (hv5 : N.factorization 5 = e5)
@@ -65,9 +67,9 @@ lemma refute_div15_all_v2_of_cert {N N0 S0 e3 e5 hi2 : ℕ} {specs : List (ℕ �
       have hx3 := Finset.mem_of_mem_erase hx
       have hpf := (Finset.mem_erase.mp hx3).2
       have hne3 := (Finset.mem_erase.mp hx3).1
-      obtain ⟨hp, hm, ht⟩ := qpn_admissible_of_val_eq_2 h_qpn h3 hpf hne3 (hv_rest x hx)
+      obtain ⟨hp, hm, ht⟩ := qpn_admissible_of_val_eq_2 h_floor h_qpn h3 hpf hne3 (hv_rest x hx)
       exact ⟨hp, hm, ht, isCattaneoBadV2_false_of_val_eq_2 h_qpn hpf (hv_rest x hx),
-        isAdmissibleV2_of_qpn h_qpn h3 hpf hne3 (hv_rest x hx)⟩
+        isAdmissibleV2_of_qpn h_floor h_qpn h3 hpf hne3 (hv_rest x hx)⟩
     obtain ⟨hp1_p, hm1, ht1, _, _⟩ := get_info p1 (hp_mem p1 (by simp))
     obtain ⟨hp2_p, hm2, ht2, _, hadm2⟩ := get_info p2 (hp_mem p2 (by simp))
     obtain ⟨hp3_p, hm3, ht3, _, hadm3⟩ := get_info p3 (hp_mem p3 (by simp))
@@ -321,6 +323,7 @@ lemma refute_div15_all_v2_of_cert {N N0 S0 e3 e5 hi2 : ℕ} {specs : List (ℕ �
     simp at hL_len
 
 theorem qpn_div15_config_d_refuted_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
     (hcert : checkDiv15ConfigDE .configD = true) {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hcard : N.primeFactors.card = 7)
@@ -329,7 +332,7 @@ theorem qpn_div15_config_d_refuted_of_cert
     False := by
   unfold checkDiv15ConfigDE at hcert
   simp only [Bool.and_eq_true] at hcert
-  exact refute_div15_all_v2_of_cert h_qpn h3 h5 hcard hv3 hv5 hv_rest
+  exact refute_div15_all_v2_of_cert h_floor h_qpn h3 h5 hcard hv3 hv5 hv_rest
     (N0 := N0_D) (S0 := S0_D) (hi2 := 485) (specs := specsD)
     (by decide) (by rw [sigma_3_pow_4, sigma_5_pow_16]; decide)
     (by decide) (by decide) (Or.inr (Or.inr (Or.inl (by decide)))) (by decide)
@@ -348,6 +351,7 @@ private lemma checkP2List_append {N3 S3 : ℕ} :
     · simp at h1
 
 theorem qpn_div15_config_e_refuted_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
     (hcert : checkDiv15ConfigDE .configE = true) {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hcard : N.primeFactors.card = 7)
@@ -358,7 +362,7 @@ theorem qpn_div15_config_e_refuted_of_cert
   simp only [Bool.and_eq_true] at hcert
   have hlist : checkP2List (N0_E * 289) (S0_E * 307) specsE = true :=
     checkP2List_append specsE0 specsE1 hcert.1.2 hcert.2
-  exact refute_div15_all_v2_of_cert h_qpn h3 h5 hcard hv3 hv5 hv_rest
+  exact refute_div15_all_v2_of_cert h_floor h_qpn h3 h5 hcard hv3 hv5 hv_rest
     (N0 := N0_E) (S0 := S0_E) (hi2 := 968) (specs := specsE)
     (by decide) (by rw [sigma_3_pow_12, sigma_5_pow_6]; decide)
     (by decide) (by decide) (Or.inr (Or.inl (by decide))) (by decide)

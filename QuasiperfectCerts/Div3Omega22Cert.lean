@@ -1,5 +1,6 @@
 import Quasiperfect.Kernel.Div3Omega22Verifier
 import QuasiperfectCerts.Div3Omega22CertAssembly
+import QuasiperfectCerts.ValuationOrderCert
 /-!
 # Certified Pure-Kernel Refutation of `3 ∣ N, 5 ∤ N, ω(N) = 8, Ω(N) = 22`
 
@@ -23,7 +24,9 @@ theorem qpn_div3_not_div5_omega8_bigOmega22_refuted {N q1 q2 : ℕ}
     (hvq1 : N.factorization q1 = 4) (hvq2 : N.factorization q2 = 4)
     (hv_rest : ∀ p ∈ ((N.primeFactors.erase 3).erase q1).erase q2, N.factorization p = 2) :
     False :=
-  qpn_div3_not_div5_omega8_bigOmega22_refuted_of_cert div3Omega22_full_ok
+  qpn_div3_not_div5_omega8_bigOmega22_refuted_of_cert
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid
+    div3Omega22_full_ok
     h_qpn h3 h5 hcard hv3 hq1 hq2 hq12 hvq1 hvq2 hv_rest
 
 end UALBF.QPN.Div3Omega22

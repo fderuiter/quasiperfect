@@ -1,5 +1,5 @@
 import Quasiperfect.Kernel.HagisCohenVerifier
-import Quasiperfect.ValuationOrderCert
+import QuasiperfectCerts.ValuationOrderCert
 import Quasiperfect.BaselineLowerBound
 import Quasiperfect.CoprimePartitionOmega
 

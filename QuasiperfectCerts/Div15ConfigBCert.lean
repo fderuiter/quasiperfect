@@ -1,5 +1,6 @@
 import Quasiperfect.Kernel.Div15ConfigBVerifier
 import QuasiperfectCerts.Div15ConfigBCertAssembly
+import QuasiperfectCerts.ValuationOrderCert
 
 /-!
 # Certified `15 ∣ N`, `ω(N) = 7`, `Ω(N) = 20` Config B Refutation
@@ -26,6 +27,8 @@ theorem qpn_div15_config_b_refuted {N q : ℕ}
     (hvq : N.factorization q = 4)
     (hv_rest : ∀ p ∈ ((N.primeFactors.erase 3).erase 5).erase q, N.factorization p = 2) :
     False :=
-  qpn_div15_config_b_refuted_of_cert div15ConfigB_full_ok h_qpn h3 h5 hcard hv3 hv5 hq hvq hv_rest
+  qpn_div15_config_b_refuted_of_cert
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid
+    div15ConfigB_full_ok h_qpn h3 h5 hcard hv3 hv5 hq hvq hv_rest
 
 end UALBF.QPN.Div15ConfigB

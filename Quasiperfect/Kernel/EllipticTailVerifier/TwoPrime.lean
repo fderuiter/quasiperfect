@@ -28,6 +28,8 @@ open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
 open NumberTheory.PrimalityCert
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.EllipticClosure
+open UALBF.QPN.ValuationOrder
+open UALBF.QPN.ValuationOrderCert
 
 /-! ### Part 1: Binary-Tree `q` and `p` Sweep Soundness -/
 
@@ -106,7 +108,9 @@ private lemma odd_prime_ge3_of_two_prime_qpn {m0 p q a b : ℕ}
   have := hp.two_le; have := hq.two_le
   exact ⟨hp_odd, hq_odd, by omega, by omega⟩
 
-theorem checkTwoPrimePCand_sound {m0 D qDepth p : ℕ}
+theorem checkTwoPrimePCand_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {m0 D qDepth p : ℕ}
     (hm0_pos : 0 < m0) (hD : sigma (m0 ^ 2) = D)
     (hp : p.Prime) (hp_odd : p % 2 = 1) (hcop_p : Nat.Coprime m0 p)
     (hltT : p + 2 + 2 * 2 ^ qDepth < 1052676)
@@ -125,7 +129,7 @@ theorem checkTwoPrimePCand_sound {m0 D qDepth p : ℕ}
   · have hble_t : Nat.ble (Nat.mul (2 * (m0 * m0)) (Nat.sub p 1)) (Nat.mul D p) = true := by
       simp only [nat_ble_eq_decide, nat_mul_eq, nat_sub_eq, decide_eq_true_eq]; exact hsup
     rw [hble_t] at h; dsimp only [cond] at h
-    exact checkSuperCriticalFloor_sound hD hp hcop_p h a q b ha hq (Nat.ne_of_gt hpq) hb hcop_q h_qpn
+    exact checkSuperCriticalFloor_sound h_floor hD hp hcop_p h a q b ha hq (Nat.ne_of_gt hpq) hb hcop_q h_qpn
   · have hble_f : Nat.ble (Nat.mul (2 * (m0 * m0)) (Nat.sub p 1)) (Nat.mul D p) = false := by
       simp only [nat_ble_eq_decide, nat_mul_eq, nat_sub_eq, decide_eq_false_iff_not, not_le]
       exact Nat.lt_of_not_ge hsup
@@ -147,7 +151,9 @@ theorem checkTwoPrimePCand_sound {m0 D qDepth p : ℕ}
     · exact qpn_two_prime_tail_subcritical_closure_ge hp hcop_p hsub' hqhi' a q b ha hq
         (Nat.ne_of_gt hpq) (Nat.le_of_not_lt hq_lt) hb hcop_q h_qpn
 
-theorem checkTwoPrimePTree_sound {m0 D qDepth : ℕ}
+theorem checkTwoPrimePTree_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {m0 D qDepth : ℕ}
     (hm0_pos : 0 < m0) (hD : sigma (m0 ^ 2) = D) :
     ∀ (pDepth pLo : ℕ),
       pLo + 2 * 2 ^ pDepth + 2 + 2 * 2 ^ qDepth < 1052676 →
@@ -173,7 +179,7 @@ theorem checkTwoPrimePTree_sound {m0 D qDepth : ℕ}
       simp only [nat_ble_eq_decide, nat_mul_eq, decide_eq_false_iff_not, not_le]; exact hp_bound
     rw [hble_f] at h; dsimp only [cond] at h
     have ⟨hp_odd, _, _, _⟩ := odd_prime_ge3_of_two_prime_qpn hp hq ha hb h_qpn
-    exact checkTwoPrimePCand_sound hm0_pos hD hp hp_odd hcop_p (by omega) h a q b ha hq hpq hb hcop_q h_qpn
+    exact checkTwoPrimePCand_sound h_floor hm0_pos hD hp hp_odd hcop_p (by omega) h a q b ha hq hpq hb hcop_q h_qpn
   | succ pDepth ih =>
     intro pLo hltT h p a q b hp hq hpq hlo hhi hmod ha hb hcop_p hcop_q h_qpn
     unfold checkTwoPrimePTree at h
@@ -204,6 +210,7 @@ theorem checkTwoPrimePTree_sound {m0 D qDepth : ℕ}
 /-- Soundness of `.twoPrimeSupercritical`. -/
 @[ualbf_core_theorem]
 theorem checkEllipticTailCert_twoPrimeSupercritical_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {m0 D p : ℕ} {m0Cert : FactorCert} {pCert : PrimalityCert}
     (h : checkEllipticTailCert (.twoPrimeSupercritical m0 D p m0Cert pCert) = true) :
     ∀ a q b : ℕ, 1 ≤ a → q.Prime → q ≠ p → 1 ≤ b → Nat.Coprime m0 q →
@@ -216,7 +223,7 @@ theorem checkEllipticTailCert_twoPrimeSupercritical_sound
   obtain ⟨_, hD⟩ := checkPrefixSigmaSq_sound hpfx
   simp only [nat_beq_eq_beq, beq_iff_eq] at hpt hcop
   have hp : p.Prime := by rw [← hpt]; exact checkPrimalityCert_sound pCert hpc
-  exact checkSuperCriticalFloor_sound hD hp hcop hsup
+  exact checkSuperCriticalFloor_sound h_floor hD hp hcop hsup
 
 /-- Soundness of `.twoPrimePair`. -/
 @[ualbf_core_theorem]
@@ -272,6 +279,7 @@ theorem checkEllipticTailCert_twoPrimeQRange_sound
 /-- Soundness of `.twoPrimePRange`. -/
 @[ualbf_core_theorem]
 theorem checkEllipticTailCert_twoPrimePRange_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {m0 D pLo pDepth qDepth : ℕ} {m0Cert : FactorCert}
     (h : checkEllipticTailCert (.twoPrimePRange m0 D m0Cert pLo pDepth qDepth) = true) :
     ∀ p a q b : ℕ, p.Prime → q.Prime → p < q → pLo ≤ p → p < pLo + 2 * 2 ^ pDepth →
@@ -294,13 +302,14 @@ theorem checkEllipticTailCert_twoPrimePRange_sound
   rw [hshiftP, hshiftQ] at hltT
   intro p a q b hp hq hpq hlo hhi ha hb hcop_p hcop_q h_qpn
   have ⟨hp_odd, _, _, _⟩ := odd_prime_ge3_of_two_prime_qpn hp hq ha hb h_qpn
-  exact checkTwoPrimePTree_sound hm0_pos hD pDepth pLo hltT htree
+  exact checkTwoPrimePTree_sound h_floor hm0_pos hD pDepth pLo hltT htree
     p a q b hp hq hpq hlo hhi (by omega) ha hb hcop_p hcop_q h_qpn
 
 /-- Soundness of `.twoPrimeFull`: unconditional full two-prime infinite-tail closure for all
     distinct primes `p ≠ q` coprime to `m₀` and all `a, b ≥ 1`. -/
 @[ualbf_core_theorem]
 theorem checkEllipticTailCert_twoPrimeFull_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {m0 D pDepth qDepth : ℕ} {m0Cert : FactorCert}
     (h : checkEllipticTailCert (.twoPrimeFull m0 D m0Cert pDepth qDepth) = true) :
     ∀ p a q b : ℕ, p.Prime → q.Prime → p ≠ q → 1 ≤ a → 1 ≤ b →
@@ -334,7 +343,7 @@ theorem checkEllipticTailCert_twoPrimeFull_sound
     have hp_lt : p < 3 + 2 * 2 ^ pDepth := by
       by_contra hge; push Not at hge
       have := Nat.mul_le_mul_left (2 * (m0 * m0) - D) hge; omega
-    exact checkTwoPrimePTree_sound hm0_pos hD pDepth 3 hltT htree
+    exact checkTwoPrimePTree_sound h_floor hm0_pos hD pDepth 3 hltT htree
       p a q b hp hq hpq hp3 hp_lt (by omega) ha hb hcop_p hcop_q h_qpn
   intro p a q b hp hq hpq ha hb hcop_p hcop_q h_qpn
   rcases lt_or_gt_of_ne hpq with hlt | hgt

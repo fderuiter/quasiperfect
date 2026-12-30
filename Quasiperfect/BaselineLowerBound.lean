@@ -126,15 +126,14 @@ lemma qpn_prod_sq_ge_of_prime_chain {N lb : ℕ} (h_qpn : IsQuasiperfect N)
       (fun _ hp => (Nat.mem_primeFactors.mp hp).1) h_lb)
     (qpn_prod_primeFactors_sq_le h_qpn)
 
-/-- Unconditional pure odd-square baseline lower bound on any quasiperfect number `N`:
+/-- Parameterized pure odd-square baseline lower bound on any quasiperfect number `N`:
     `N ≥ 23520996524025` (`3^2 * 5^2 * 7^2 * 11^2 * 13^2 * 17^2 * 19^2`),
-    combining `qpn_is_odd_square`, `qpn_factorization_ge_two`, and
-    `qpn_hagis1982_omega_bound` (`ω(N) ≥ 7`) without valuation floors. -/
-@[ualbf_core_theorem]
-theorem qpn_lower_bound_unconditional_sq {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    instantiated unconditionally in `QuasiperfectCerts/PrasadSunithaCert.lean`. -/
+theorem qpn_lower_bound_unconditional_sq_of_omega (h_omega_hyp : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N) :
     23520996524025 ≤ N := by
   have h_odd : Odd N := (qpn_is_odd_square h_qpn).1
-  have h_omega : 7 ≤ N.primeFactors.card := qpn_hagis1982_omega_bound h_qpn
+  have h_omega : 7 ≤ N.primeFactors.card := qpn_hagis1982_omega_bound_of_cert h_omega_hyp h_qpn
   have h_ge3 : ∀ p ∈ N.primeFactors, 3 ≤ p := fun p hp => by
     have ⟨hp_prime, hp_dvd, _⟩ := Nat.mem_primeFactors.mp hp
     have h2 : p ≠ 2 := fun h => by
@@ -144,12 +143,11 @@ theorem qpn_lower_bound_unconditional_sq {N : ℕ} (h_qpn : IsQuasiperfect N) :
     (qpn_prod_sq_ge_of_prime_chain h_qpn [3, 5, 7, 11, 13, 17, 19]
       (by decide) (by simpa using h_omega) h_ge3)
 
-/-- Pure odd-square baseline lower bound for any quasiperfect number `N` with `gcd(N, 15) = 1`:
+/-- Parameterized pure odd-square baseline lower bound for `gcd(N, 15) = 1`:
     `N ≥ 15285071557677427358507559514565648611799881` (`7^2 * 11^2 * ... * 61^2`),
-    combining `qpn_is_odd_square`, `qpn_factorization_ge_two`, and
-    `qpn_coprime_15_omega_bound` (`ω(N) ≥ 15`) without valuation floors. -/
-@[ualbf_core_theorem]
-theorem qpn_lower_bound_coprime_15_sq {N : ℕ} (h_qpn : IsQuasiperfect N)
+    instantiated unconditionally in `QuasiperfectCerts/PrasadSunithaCert.lean`. -/
+theorem qpn_lower_bound_coprime_15_sq_of_omega (h_omega_hyp : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
     15285071557677427358507559514565648611799881 ≤ N :=
   le_trans
@@ -158,7 +156,7 @@ theorem qpn_lower_bound_coprime_15_sq {N : ℕ} (h_qpn : IsQuasiperfect N)
     (qpn_prod_sq_ge_of_prime_chain h_qpn
       [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61] (by decide)
       (by
-        have h16 := qpn_coprime_15_omega_bound h_qpn h_coprime
+        have h16 := qpn_coprime_15_omega_bound_of_cert h_omega_hyp h_qpn h_coprime
         simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h16
         have hlen : [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61].length = 15 := by
           decide

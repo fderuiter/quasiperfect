@@ -592,22 +592,32 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
     def test_is_auxiliary_manifest_module_coprime3_omega10_shards(self):
         self.assertTrue(
             verify_paper_sync._is_auxiliary_manifest_module(
-                "Quasiperfect/Coprime3Omega10CertAssembly.lean"
+                "QuasiperfectCerts/Coprime3Omega10CertAssembly.lean"
             )
         )
         self.assertTrue(
             verify_paper_sync._is_auxiliary_manifest_module(
-                "Quasiperfect/Coprime3Omega10CertShard0.lean"
+                "QuasiperfectCerts/Coprime3Omega10CertShard0.lean"
             )
         )
         self.assertTrue(
             verify_paper_sync._is_auxiliary_manifest_module(
-                "Quasiperfect/Coprime3Omega10CertShard11.lean"
+                "QuasiperfectCerts/Coprime3Omega10CertShard11.lean"
+            )
+        )
+        self.assertTrue(
+            verify_paper_sync._is_auxiliary_manifest_module(
+                "QuasiperfectCerts/HagisCohenCert1.lean"
             )
         )
         self.assertFalse(
             verify_paper_sync._is_auxiliary_manifest_module(
-                "Quasiperfect/Coprime3Omega10Cert.lean"
+                "Quasiperfect/Coprime3Omega10CertShard0.lean"
+            )
+        )
+        self.assertFalse(
+            verify_paper_sync._is_auxiliary_manifest_module(
+                "Quasiperfect/HagisCohenCert1.lean"
             )
         )
 

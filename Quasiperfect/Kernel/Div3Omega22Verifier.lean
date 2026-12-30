@@ -60,7 +60,9 @@ private lemma sq9_euler_bound_lt_two :
 /-- Refutes all-square `ω(N) = 10` configurations in the `3 ∣ N` branch:
     if `ω(N) = 10` and `v_p(N) = 2` for every `p ≠ 3`, the Euler product is
     bounded by `(3/2) * ∏_{p ∈ {17,41,71,89,113,137,167,191,233}} p/(p-1) < 2`. -/
-theorem qpn_div3_omega10_all_sq_refuted {N : ℕ} (h_qpn : IsQuasiperfect N)
+theorem qpn_div3_omega10_all_sq_refuted
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (hcard : N.primeFactors.card = 10)
     (hv_rest : ∀ p ∈ N.primeFactors.erase 3, N.factorization p = 2) : False := by
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
@@ -71,9 +73,9 @@ theorem qpn_div3_omega10_all_sq_refuted {N : ℕ} (h_qpn : IsQuasiperfect N)
     intro p hp
     have hp_ne3 := (Finset.mem_erase.mp hp).1
     have hp_pf := (Finset.mem_erase.mp hp).2
-    obtain ⟨hp_p, hmod, _⟩ := qpn_admissible_of_val_eq_2 h_qpn h3 hp_pf hp_ne3 (hv_rest p hp)
-    have h23 : p ≠ 23 := by rintro rfl; have := val_23_ge_4 h_qpn hp_pf; have := hv_rest 23 hp; omega
-    have h47 : p ≠ 47 := by rintro rfl; have := val_47_ge_6 h_qpn hp_pf; have := hv_rest 47 hp; omega
+    obtain ⟨hp_p, hmod, htab⟩ := qpn_admissible_of_val_eq_2 h_floor h_qpn h3 hp_pf hp_ne3 (hv_rest p hp)
+    have h23 : p ≠ 23 := by rintro rfl; exact absurd htab (by decide)
+    have h47 : p ≠ 47 := by rintro rfl; exact absurd htab (by decide)
     exact ⟨hp_p.two_le, fun hle => sq9_adm_small (by omega) hp_p hmod h23 h47⟩
   have h_le : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) ≤
       ((3 : ℚ) / ((3 : ℚ) - 1)) * ∏ p ∈ sq9Set, ((p : ℚ) / ((p : ℚ) - 1)) := by
@@ -116,11 +118,13 @@ private lemma div7_17_q67_bound_lt_two :
     ((3 : ℚ) / 2) * ((7 : ℚ) / 6) * ((67 : ℚ) / 66) * ((17 : ℚ) / 16) *
       ∏ p ∈ ({41, 71, 89, 167} : Finset ℕ), ((p : ℚ) / ((p : ℚ) - 1)) < 2 := by norm_num
 
-private lemma q_ge_23_of_v4_ne7 {N q : ℕ} (h_qpn : IsQuasiperfect N) (h5 : ¬(5 ∣ N))
+private lemma q_ge_23_of_v4_ne7
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N q : ℕ} (h_qpn : IsQuasiperfect N) (h5 : ¬(5 ∣ N))
     (hq : q ∈ N.primeFactors) (hq3 : q ≠ 3) (hq7 : q ≠ 7) (hv : N.factorization q = 4) : 23 ≤ q := by
   have hqp : q.Prime := Nat.prime_of_mem_primeFactors hq
   have hmod8 := qpn_v4_mod8_3_or_7 h_qpn hq hv
-  have htab := isTableExcludedV4_false_of_val_eq_4 h_qpn hq hv
+  have htab := isTableExcludedV4_false_of_val_eq_4 h_floor h_qpn hq hv
   have hne5 : q ≠ 5 := fun h => h5 (h ▸ Nat.dvd_of_mem_primeFactors hq)
   by_contra hlt
   have hcases : q = 11 ∨ q = 15 ∨ q = 19 := by omega
@@ -135,6 +139,7 @@ private lemma q_ge_23_of_v4_ne7 {N q : ℕ} (h_qpn : IsQuasiperfect N) (h5 : ¬(
     `h_cert : checkDiv3Omega22 .full = true` (instantiated unconditionally in
     `QuasiperfectCerts/Div3Omega22Cert.lean`). -/
 theorem qpn_div3_not_div5_omega8_bigOmega22_refuted_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
     (h_cert : checkDiv3Omega22 .full = true) {N q1 q2 : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N))
     (hcard : N.primeFactors.card = 8) (hv3 : N.factorization 3 = 4)
@@ -154,7 +159,7 @@ theorem qpn_div3_not_div5_omega8_bigOmega22_refuted_of_cert
   have hR_adm : ∀ p ∈ R, p.Prime ∧ (p % 24 = 17 ∨ p % 24 = 23) ∧ isTableExcluded p = false := by
     intro p hp
     have hp_e3 : p ∈ N.primeFactors.erase 3 := Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hp)
-    exact qpn_admissible_of_val_eq_2 h_qpn h3 (Finset.mem_erase.mp hp_e3).2 (Finset.mem_erase.mp hp_e3).1 (hv_rest p hp)
+    exact qpn_admissible_of_val_eq_2 h_floor h_qpn h3 (Finset.mem_erase.mp hp_e3).2 (Finset.mem_erase.mp hp_e3).1 (hv_rest p hp)
   have hprod_split :
       ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) =
         ((3 : ℚ) / 2) * ((q1 : ℚ) / ((q1 : ℚ) - 1)) * ((q2 : ℚ) / ((q2 : ℚ) - 1)) *
@@ -179,7 +184,7 @@ theorem qpn_div3_not_div5_omega8_bigOmega22_refuted_of_cert
       rcases h7_in with rfl | rfl
       · exact ⟨q2, hq2_pf, hq2_ne3, hq12.symm, hvq2, Or.inl ⟨rfl, rfl⟩⟩
       · exact ⟨q1, hq1_pf, hq1_ne3, hq12, hvq1, Or.inr ⟨rfl, rfl⟩⟩
-    have hq_ge23 : 23 ≤ q := q_ge_23_of_v4_ne7 h_qpn h5 hq_pf hq_ne3 hq_ne7 hvq
+    have hq_ge23 : 23 ≤ q := q_ge_23_of_v4_ne7 h_floor h_qpn h5 hq_pf hq_ne3 hq_ne7 hvq
     have hq12_prod : ((q1 : ℚ) / ((q1 : ℚ) - 1)) * ((q2 : ℚ) / ((q2 : ℚ) - 1)) =
         ((7 : ℚ) / 6) * ((q : ℚ) / ((q : ℚ) - 1)) := by
       rcases hq_split with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> (norm_num; try ring)
@@ -412,8 +417,8 @@ theorem qpn_div3_not_div5_omega8_bigOmega22_refuted_of_cert
         rw [h1]; gcongr
       linarith [div7_no17_bound_lt_two]
   · -- Subcase 1: 7 ∉ N.primeFactors
-    have hq1_ge23 : 23 ≤ q1 := q_ge_23_of_v4_ne7 h_qpn h5 hq1_pf hq1_ne3 (fun h => h7 (h ▸ hq1_pf)) hvq1
-    have hq2_ge23 : 23 ≤ q2 := q_ge_23_of_v4_ne7 h_qpn h5 hq2_pf hq2_ne3 (fun h => h7 (h ▸ hq2_pf)) hvq2
+    have hq1_ge23 : 23 ≤ q1 := q_ge_23_of_v4_ne7 h_floor h_qpn h5 hq1_pf hq1_ne3 (fun h => h7 (h ▸ hq1_pf)) hvq1
+    have hq2_ge23 : 23 ≤ q2 := q_ge_23_of_v4_ne7 h_floor h_qpn h5 hq2_pf hq2_ne3 (fun h => h7 (h ▸ hq2_pf)) hvq2
     have hR_le : ∏ p ∈ R, ((p : ℚ) / ((p : ℚ) - 1)) ≤ ∏ p ∈ sq5Set, ((p : ℚ) / ((p : ℚ) - 1)) := by
       apply euler_prod_le_of_top (M := 167) (by rw [hR_card]; decide) (by decide) (by decide)
       intro p hp

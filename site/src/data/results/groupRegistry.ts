@@ -51,6 +51,8 @@ export const RESULT_GROUP_REGISTRY: readonly ResultGroupRegistration[] = [
 export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>> = {
   'Quasiperfect/ABCBridge.lean':
     'Thin root aggregator re-exporting Quasiperfect/ABCBridge/{Core,CattaneoPrimorial,Composition,KFullAndCore}.lean.',
+  'Quasiperfect/AnalyticalLowerBound.lean':
+    'Shared analytical odd-square lower-bound lemmas represented via companion QuasiperfectCerts/AnalyticalLowerBoundCert.lean theorems.',
   'Quasiperfect/Basic.lean': 'Core IsQuasiperfect and sigma definitions (no standalone headline theorems).',
   'Quasiperfect/Constants.lean': 'Manifest parameter constants exported to manifest.json (no standalone theorems).',
   'Quasiperfect/Fixed64.lean': 'Internal 64-bit fixed-point arithmetic helper used by reflective verifiers.',
@@ -61,15 +63,7 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
   'Quasiperfect/ComponentBounds.lean':
     'Internal component-count helper bounds feeding PrasadSunitha and AnalyticalLowerBound.',
   'Quasiperfect/HagisCohen.lean':
-    'Shared Hagis-Cohen verifier framework represented via companion certificate modules (Coprime3Omega10Cert, Coprime15Omega16Cert, Coprime21Omega12Cert, Coprime105Omega28Cert, Coprime1155Omega42Cert).',
-  'Quasiperfect/HagisCohenCert.lean':
-    'Legacy 7-factor Hagis-Cohen certificate represented via PrasadSunitha.qpn_hagis1982_omega_bound.',
-  'Quasiperfect/Coprime3Omega8Cert.lean':
-    'Intermediate coprime-to-3 (omega >= 8) stepping-stone certificate superseded by Coprime3Omega10Cert.',
-  'Quasiperfect/Coprime3Omega9Cert.lean':
-    'Intermediate coprime-to-3 (omega >= 9) stepping-stone certificate superseded by Coprime3Omega10Cert.',
-  'Quasiperfect/Coprime3Omega10CertAssembly.lean':
-    'Internal shard-assembly helper combining Coprime3Omega10CertShard0..11 for Coprime3Omega10Cert.',
+    'Shared Hagis-Cohen verifier framework represented via companion QuasiperfectCerts certificate modules (Coprime3Omega10Cert, Coprime15Omega16Cert, Coprime21Omega12Cert, Coprime105Omega28Cert, Coprime1155Omega42Cert).',
   'Quasiperfect/LargestPrimeFactor.lean':
     'Shared largest-prime-factor definitions represented via companion QuasiperfectCerts theorems (largestPrimeFactor_ge_103, secondLargestPrimeFactor_ge_71, thirdLargestPrimeFactor_ge_41, fourthLargestPrimeFactor_ge_29).',
   'Quasiperfect/SmoothnessBound.lean':
@@ -80,8 +74,12 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
     'Internal B = 331 prime-minFac reduction helper feeding SmoothnessBHVLjunggren331.',
   'Quasiperfect/LagrangianMultiplicity.lean':
     'Internal exact-rational Lagrangian multiplicity framework feeding MultiplicityBounds.',
+  'Quasiperfect/MultiplicityBounds.lean':
+    'Shared multiplicity and divisor lower-bound lemmas represented via companion QuasiperfectCerts/MultiplicityBoundsCert.lean theorems.',
   'Quasiperfect/MultiplicityBoundsLifted.lean':
     'Companion lifted multiplicity helper lemmas feeding MultiplicityBounds.',
+  'Quasiperfect/PrasadSunitha.lean':
+    'Shared Prasad-Sunitha omega-bound framework represented via companion QuasiperfectCerts/PrasadSunithaCert.lean theorems.',
   'Quasiperfect/SieveSoundness.lean':
     'Internal modular raycast sieve soundness helpers supporting the search engine and TouchardBridge.',
   'Quasiperfect/SmallestPrimeBound.lean':
@@ -92,6 +90,4 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
     'Internal q-adic valuation conservation helpers supporting modular obstructions and certificate pruning.',
   'Quasiperfect/ValuationObstruction.lean':
     'Internal prime-power modular survival helpers bridging Valuation to TouchardBridge and PeriodicValuation.',
-  'Quasiperfect/ValuationOrderCert.lean':
-    'Internal 70-prime certified valuation floor table feeding Coprime105Omega28Cert, Coprime1155Omega42Cert, and AnalyticalLowerBound.',
 };

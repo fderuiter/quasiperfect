@@ -1,5 +1,7 @@
 import Quasiperfect.MultiplicityBounds
 import Quasiperfect.MultiplicityBoundsLifted
+import QuasiperfectCerts.Coprime105Omega28Cert
+import QuasiperfectCerts.Coprime1155Omega42Cert
 import QuasiperfectCerts.Div3Omega8Cert
 import QuasiperfectCerts.Div3Omega22Cert
 import QuasiperfectCerts.Div15ConfigBCert
@@ -9,7 +11,9 @@ import QuasiperfectCerts.Div15ConfigCCert
 import QuasiperfectCerts.Div15ConfigFCert
 import QuasiperfectCerts.Div15Omega22Cert
 import QuasiperfectCerts.EllipticTailCert
+import QuasiperfectCerts.PrasadSunithaCert
 import QuasiperfectCerts.QuadFormNeg2BottleneckCert
+import QuasiperfectCerts.ValuationOrderCert
 /-!
 # Certified Multiplicity and Divisor-Count Lower Bounds
 
@@ -57,7 +61,166 @@ open UALBF.QPN.Div15ConfigC
 open UALBF.QPN.Div15ConfigF
 open UALBF.QPN.Div15Omega22
 open UALBF.QPN.PrasadSunitha
+open UALBF.QPN.ValuationOrderCert
 open UALBF.Certificate.QuadFormNeg2BottleneckCerts
+
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_7 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    7 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  qpn_two_mul_add_one_bigOmega_ge_7_of_cert omegaBoundsHyp h_qpn
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_10_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) : 10 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  qpn_two_mul_add_one_bigOmega_ge_10_coprime_3_of_cert omegaBoundsHyp h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_9_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) : 9 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_two_mul_add_one_bigOmega_ge_10_coprime_3 h_qpn h_coprime)
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_8_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) : 8 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_two_mul_add_one_bigOmega_ge_9_coprime_3 h_qpn h_coprime)
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_16_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) : 16 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  qpn_two_mul_add_one_bigOmega_ge_16_coprime_15_of_cert omegaBoundsHyp h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_15_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) : 15 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_two_mul_add_one_bigOmega_ge_16_coprime_15 h_qpn h_coprime)
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_12_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 21 = 1) : 12 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  qpn_two_mul_add_one_bigOmega_ge_12_coprime_21_of_cert omegaBoundsHyp h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_28_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) : 28 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (UALBF.QPN.HagisCohen.qpn_coprime_105_omega_ge_28 h_qpn h_coprime)
+    (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_27_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) : 27 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_two_mul_add_one_bigOmega_ge_28_coprime_105 h_qpn h_coprime)
+@[ualbf_core_theorem]
+theorem qpn_two_mul_add_one_bigOmega_ge_42_coprime_1155 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 1155 = 1) : 42 ≤ (2 * N + 1).factorization.sum (fun _ k => k) :=
+  le_trans (UALBF.QPN.HagisCohen.qpn_coprime_1155_omega_ge_42 h_qpn h_coprime)
+    (qpn_omega_le_two_mul_add_one_bigOmega h_qpn)
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_16_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
+    16 ≤ N.factorization.sum (fun _ k => k) :=
+  qpn_bigOmega_ge_16_div_3_of_cert omegaBoundsHyp h_qpn h3
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_36_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) : 36 ≤ N.factorization.sum (fun _ k => k) :=
+  qpn_bigOmega_ge_36_div_5_coprime_3_of_cert improvedPrimeFloorTable_valid h_qpn h_coprime h5
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_20_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) : 20 ≤ N.factorization.sum (fun _ k => k) :=
+  qpn_bigOmega_ge_20_coprime_3_of_cert omegaBoundsHyp h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_24_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) : 24 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_36_div_5_coprime_3 h_qpn h_coprime h5)
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_22_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) : 22 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_24_div_5_coprime_3 h_qpn h_coprime h5)
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_20_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) : 20 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_22_div_5_coprime_3 h_qpn h_coprime h5)
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_84_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) : 84 ≤ N.factorization.sum (fun _ k => k) :=
+  qpn_bigOmega_ge_84_coprime_15_of_cert improvedPrimeFloorTable_valid h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_32_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) : 32 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_84_coprime_15 h_qpn h_coprime)
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_30_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) : 30 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_32_coprime_15 h_qpn h_coprime)
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem qpn_bigOmega_ge_36_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 21 = 1) : 36 ≤ N.factorization.sum (fun _ k => k) :=
+  qpn_bigOmega_ge_36_coprime_21_of_cert improvedPrimeFloorTable_valid h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_24_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 21 = 1) : 24 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_36_coprime_21 h_qpn h_coprime)
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem qpn_bigOmega_ge_84_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) : 84 ≤ N.factorization.sum (fun _ k => k) :=
+  qpn_bigOmega_ge_84_coprime_105_of_cert improvedPrimeFloorTable_valid h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_bigOmega_ge_54_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) : 54 ≤ N.factorization.sum (fun _ k => k) :=
+  le_trans (by omega) (qpn_bigOmega_ge_84_coprime_105 h_qpn h_coprime)
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem qpn_bigOmega_ge_84_coprime_1155 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 1155 = 1) : 84 ≤ N.factorization.sum (fun _ k => k) :=
+  qpn_bigOmega_ge_84_coprime_1155_of_cert
+    (fun hq hc => UALBF.QPN.HagisCohen.qpn_coprime_1155_omega_ge_42 hq hc) h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_3645_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
+    3645 ≤ N.divisors.card :=
+  qpn_tau_ge_3645_div_3_of_cert omegaBoundsHyp h_qpn h3
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_126413_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) : 126413 ≤ N.divisors.card :=
+  qpn_tau_ge_126413_div_5_coprime_3_of_cert improvedPrimeFloorTable_valid h_qpn h_coprime h5
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_59049_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) : 59049 ≤ N.divisors.card :=
+  qpn_tau_ge_59049_coprime_3_of_cert omegaBoundsHyp h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_137781_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) : 137781 ≤ N.divisors.card :=
+  qpn_tau_ge_137781_div_5_coprime_3_of_cert omegaBoundsHyp h_qpn h_coprime h5
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_45927_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) : 45927 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_137781_div_5_coprime_3 h_qpn h_coprime h5)
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_15309_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) (h5 : 5 ∣ N) : 15309 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_45927_div_5_coprime_3 h_qpn h_coprime h5)
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_342566866811_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) : 342566866811 ≤ N.divisors.card :=
+  qpn_tau_ge_342566866811_coprime_15_of_cert improvedPrimeFloorTable_valid h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_43046721_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) : 43046721 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_342566866811_coprime_15 h_qpn h_coprime)
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_14348907_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 15 = 1) : 14348907 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_43046721_coprime_15 h_qpn h_coprime)
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem qpn_tau_ge_1240029_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 21 = 1) : 1240029 ≤ N.divisors.card :=
+  qpn_tau_ge_1240029_coprime_21_of_cert omegaBoundsHyp improvedPrimeFloorTable_valid h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_531441_coprime_21 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 21 = 1) : 531441 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_1240029_coprime_21 h_qpn h_coprime)
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem qpn_tau_ge_22876792454961_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) : 22876792454961 ≤ N.divisors.card :=
+  qpn_tau_ge_22876792454961_coprime_105_of_cert
+    (fun hq hc => UALBF.QPN.HagisCohen.qpn_coprime_105_omega_ge_28 hq hc) h_qpn h_coprime
+@[ualbf_core_theorem]
+theorem qpn_tau_ge_7625597484987_coprime_105 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 105 = 1) : 7625597484987 ≤ N.divisors.card :=
+  le_trans (by omega) (qpn_tau_ge_22876792454961_coprime_105 h_qpn h_coprime)
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem qpn_tau_ge_109418989131512359209_coprime_1155 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 1155 = 1) : 109418989131512359209 ≤ N.divisors.card :=
+  qpn_tau_ge_109418989131512359209_coprime_1155_of_cert
+    (fun hq hc => UALBF.QPN.HagisCohen.qpn_coprime_1155_omega_ge_42 hq hc) h_qpn h_coprime
 
 /-- Unconditional small-prime valuation bump for obstructed `q ∈ {7, 11, 13, 19, 23, 29, 31, 37, 43}`
     dividing a quasiperfect number `N` with `15 ∣ N`. -/
@@ -79,14 +242,15 @@ theorem qpn_bigOmega_ge_22_div_15_of_small_prime {N q : ℕ} (h_qpn : IsQuasiper
     (hq_mem : q = 7 ∨ q = 11 ∨ q = 13 ∨ q = 19 ∨ q = 23 ∨ q = 29 ∨ q = 31 ∨ q = 37 ∨
       q = 42 + 1) :
     22 ≤ N.factorization.sum (fun _ k => k) :=
-  qpn_bigOmega_ge_22_div_15_of_small_prime_of_cert quadFormNeg2_obstructed_primes_refuted
+  qpn_bigOmega_ge_22_div_15_of_small_prime_of_cert omegaBoundsHyp
+    quadFormNeg2_obstructed_primes_refuted
     h_qpn h15 hq_dvd hq_mem
 
 /-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 24`. -/
 @[ualbf_core_theorem]
 theorem qpn_bigOmega_ge_24_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
     24 ≤ N.factorization.sum (fun _ k => k) :=
-  qpn_bigOmega_ge_24_div_15_of_refuted h_qpn h15
+  qpn_bigOmega_ge_24_div_15_of_refuted omegaBoundsHyp h_qpn h15
     qpn_div15_omega20_refuted qpn_div15_config_b_refuted qpn_div15_omega22_refuted
 
 /-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `Ω(N) ≥ 22`
@@ -115,7 +279,7 @@ theorem qpn_two_mul_add_one_bigOmega_ge_8_not_div_15 {N : ℕ}
 theorem qpn_bigOmega_ge_24_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
     24 ≤ N.factorization.sum (fun _ k => k) :=
-  qpn_bigOmega_ge_24_div_3_not_div_5_of_omega h_qpn h3 h5
+  qpn_bigOmega_ge_24_div_3_not_div_5_of_omega improvedPrimeFloorTable_valid h_qpn h3 h5
     (qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5)
     qpn_div3_not_div5_omega8_bigOmega22_refuted
 
@@ -175,7 +339,7 @@ theorem qpn_bigOmega_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) :
 @[ualbf_core_theorem]
 theorem qpn_tau_ge_25515_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
     25515 ≤ N.divisors.card :=
-  qpn_tau_ge_25515_div_15_of_refuted h_qpn h15
+  qpn_tau_ge_25515_div_15_of_refuted omegaBoundsHyp h_qpn h15
     qpn_div15_omega20_refuted qpn_div15_config_b_refuted qpn_div15_config_c_refuted
     qpn_div15_config_d_refuted qpn_div15_config_e_refuted qpn_div15_config_f_refuted
 
@@ -190,7 +354,7 @@ theorem qpn_tau_ge_19845_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 �
 @[ualbf_core_theorem]
 theorem qpn_tau_ge_14175_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 ∣ N) :
     14175 ≤ N.divisors.card :=
-  qpn_tau_ge_14175_div_15_of_refuted h_qpn h15 qpn_div15_omega20_refuted
+  qpn_tau_ge_14175_div_15_of_refuted omegaBoundsHyp h_qpn h15 qpn_div15_omega20_refuted
 
 /-- Branch `15 ∣ N` (`3 ∣ N ∧ 5 ∣ N`): `τ(N) ≥ 8505 = 5 * 7 * 3^5`
     (backward-compatible corollary of `qpn_tau_ge_14175_div_15`). -/
@@ -204,7 +368,7 @@ theorem qpn_tau_ge_8505_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 �
 theorem qpn_tau_ge_30375_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
     30375 ≤ N.divisors.card :=
-  qpn_tau_ge_30375_div_3_not_div_5_of_omega h_qpn h3 h5
+  qpn_tau_ge_30375_div_3_not_div_5_of_omega improvedPrimeFloorTable_valid h_qpn h3 h5
     (qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5)
 
 /-- Unconditional lower bound: `τ(N) ≥ 25515` for every quasiperfect number `N`,

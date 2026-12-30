@@ -46,7 +46,9 @@ private lemma swap_pos3 {N S a b c d na nb nc nd : ℕ}
 /-- Master refutation of `15 ∣ N` Config B (`3^4 * 5^6 * q^4 * p_1^2 * p_2^2 * p_3^2 * p_4^2`),
     parameterized by `h_cert : checkDiv15ConfigB .full = true` (instantiated unconditionally in
     `QuasiperfectCerts/Div15ConfigBCert.lean`). -/
-theorem qpn_div15_config_b_refuted_of_cert (h_cert : checkDiv15ConfigB .full = true) {N q : ℕ}
+theorem qpn_div15_config_b_refuted_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    (h_cert : checkDiv15ConfigB .full = true) {N q : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hcard : N.primeFactors.card = 7)
     (hv3 : N.factorization 3 = 4) (hv5 : N.factorization 5 = 6)
@@ -73,7 +75,7 @@ theorem qpn_div15_config_b_refuted_of_cert (h_cert : checkDiv15ConfigB .full = t
     intro p hp
     have hp_e5 := Finset.mem_of_mem_erase hp
     have hp_e3 := Finset.mem_of_mem_erase hp_e5
-    exact qpn_admissible_of_val_eq_2 h_qpn h3 (Finset.mem_erase.mp hp_e3).2
+    exact qpn_admissible_of_val_eq_2 h_floor h_qpn h3 (Finset.mem_erase.mp hp_e3).2
       (Finset.mem_erase.mp hp_e3).1 (hv_rest p hp)
   set L := R.sort (· ≤ ·)
   have hL_len : L.length = 4 := by rw [Finset.length_sort, hR_card]
@@ -177,7 +179,7 @@ theorem qpn_div15_config_b_refuted_of_cert (h_cert : checkDiv15ConfigB .full = t
     · subst ha1_17
       have hq_mod5 := qpn_v4_mod5_ne_1 h_qpn h5 hq_pf hvq
       have hq_ne167 : q ≠ 167 := fun h => qpn_not_val4_167 h_qpn (h ▸ hq_pf) (h ▸ hvq)
-      have hq_tab := isTableExcludedV4_false_of_val_eq_4 h_qpn hq_pf hvq
+      have hq_tab := isTableExcludedV4_false_of_val_eq_4 h_floor h_qpn hq_pf hvq
       have hN3_eq : N3 = 3 ^ 4 * 5 ^ 6 * 17 ^ 2 := by decide
       have hS3_eq : S3 = 121 * 19531 * (17 * 17 + 17 + 1) := by decide
       have hbase :
@@ -197,7 +199,7 @@ theorem qpn_div15_config_b_refuted_of_cert (h_cert : checkDiv15ConfigB .full = t
           h12 h23 (lt_of_le_of_ne (not_lt.mp h1) hq_ne3'.symm) h2 (swap_pos2 hbase)
       · exact config_b_with17_pos3_refuted h_pos3 ha2_p ha3_p hmod2 hmod3 hmod4 htab2 htab3
           h12 h23 h34 (lt_of_le_of_ne (not_lt.mp h2) hq_ne4.symm) (swap_pos3 hbase)
-    · exact config_b_no17_refuted h_no17 h_qpn h3 h5 hset (by omega) ⟨hq_ne1, hq_ne2, hq_ne3', hq_ne4⟩
+    · exact config_b_no17_refuted h_floor h_no17 h_qpn h3 h5 hset (by omega) ⟨hq_ne1, hq_ne2, hq_ne3', hq_ne4⟩
         (by omega) h12 h23 h34 hv3 hv5 hvq
         (hv_rest a1 ha1_R) (hv_rest a2 ha2_R) (hv_rest a3 ha3_R) (hv_rest a4 ha4_R)
         hq_mod24 hN_eq hsig_eq

@@ -28,6 +28,7 @@ open NumberTheory.ReflectivePrimitives hiding cond_eq_ite
     `v_5(N) = 6`, and `v_p(N) = 2` for all five remaining prime factors. -/
 @[ualbf_core_theorem]
 theorem qpn_div15_omega20_refuted_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
     (hcert : checkDiv15Omega20 .full = true)
     {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∈ N.primeFactors) (h5 : 5 ∈ N.primeFactors)
@@ -44,7 +45,7 @@ theorem qpn_div15_omega20_refuted_of_cert
     pair_167_449_chunk7⟩, pair_167_449_chunk8⟩ := hcert
   have h3_dvd : 3 ∣ N := Nat.dvd_of_mem_primeFactors h3
   have h17_mem_R : 17 ∈ (N.primeFactors.erase 3).erase 5 :=
-    div15_omega20_has_17 h_qpn h3 h5 hcard hv_rest
+    div15_omega20_has_17 h_floor h_qpn h3 h5 hcard hv_rest
   have h5_mem_e3 : 5 ∈ N.primeFactors.erase 3 := Finset.mem_erase.mpr ⟨by decide, h5⟩
   set Q := ((N.primeFactors.erase 3).erase 5).erase 17
   have hQ_card : Q.card = 4 := by
@@ -110,11 +111,11 @@ theorem qpn_div15_omega20_refuted_of_cert
     have hp2_ne17 : p2 ≠ 17 :=
       (Finset.mem_erase.mp (hQ_eq.symm ▸ (by simp : p2 ∈ ({p2, p3, p4, p5} : Finset ℕ)))).1
     obtain ⟨hp2_prime, hmod2, htab2⟩ :=
-      qpn_admissible_of_val_eq_2 h_qpn h3_dvd hp2_pf hp2_ne3 (hv_rest p2 hp2_R)
+      qpn_admissible_of_val_eq_2 h_floor h_qpn h3_dvd hp2_pf hp2_ne3 (hv_rest p2 hp2_R)
     obtain ⟨hp3_prime, hmod3, htab3⟩ :=
-      qpn_admissible_of_val_eq_2 h_qpn h3_dvd hp3_pf hp3_ne3 (hv_rest p3 hp3_R)
+      qpn_admissible_of_val_eq_2 h_floor h_qpn h3_dvd hp3_pf hp3_ne3 (hv_rest p3 hp3_R)
     obtain ⟨_, hmod4, _⟩ :=
-      qpn_admissible_of_val_eq_2 h_qpn h3_dvd hp4_pf hp4_ne3 (hv_rest p4 hp4_R)
+      qpn_admissible_of_val_eq_2 h_floor h_qpn h3_dvd hp4_pf hp4_ne3 (hv_rest p4 hp4_R)
     have h17_2 : 17 < p2 := by omega
     obtain ⟨hN_eq, hsig_eq⟩ := div15_omega20_exact_decomp h_qpn hset h17_2 h23 h34 h45
       hv3 hv5 (hv_rest 17 h17_mem_R) (hv_rest p2 hp2_R) (hv_rest p3 hp3_R)

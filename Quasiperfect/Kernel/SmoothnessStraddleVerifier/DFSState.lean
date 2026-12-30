@@ -213,7 +213,9 @@ private lemma coprime_of_not_mem_rest_chosen {N q : ℕ} {rest chosen : List ℕ
 
 /-- Shared pruning contradiction helper used by both `checkSmoothnessDFS_sound` and
     `checkSmoothnessSkeletonAux_sound`. -/
-lemma dfs_pruning_contra {N : ℕ}
+lemma dfs_pruning_contra
+    (h_omega : OmegaBoundsHyp)
+    {N : ℕ}
     {rest : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
     {has3 has5 v3Fixed4 v7Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen : ℕ}
@@ -289,7 +291,8 @@ lemma dfs_pruning_contra {N : ℕ}
       rw [h3b, cond_true] at homega
       simp only [Nat.blt_eq, nat_add_eq, hv.count_eq, hv.remLen_eq,
         UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND] at homega
-      have h7 := qpn_div_3_omega_bound h_qpn (h3_dvd h3b)
+      have h7 := h_omega.div3_ge7 h_qpn (h3_dvd h3b)
+      simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS] at h7
       omega
     | false =>
       rw [h3b, cond_false] at homega
@@ -316,13 +319,13 @@ lemma dfs_pruning_contra {N : ℕ}
             coprime_of_not_mem_rest_chosen h_qpn (by decide) hv.cov h5_not_c h5_not_r
           have hcop15 : N.gcd 15 = 1 :=
             (Nat.Coprime.mul_right (Nat.coprime_iff_gcd_eq_one.mpr hcop3) h5c).gcd_eq_one
-          have h15 := qpn_coprime_15_omega_bound h_qpn hcop15
+          have h15 := qpn_coprime_15_omega_bound_of_cert h_omega h_qpn hcop15
           omega
         | false =>
           rw [hn5, cond_false] at homega
           simp only [Nat.blt_eq, nat_add_eq, hv.count_eq, hv.remLen_eq,
             UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at homega
-          have h10 := qpn_coprime_3_omega_ge_10 h_qpn hcop3
+          have h10 := h_omega.cop3_ge10 h_qpn hcop3
           omega
   · -- 4. Early lower-bound overflow
     exact early_overflow_contra h_qpn hv.chosen_pf hv.lDen_le hv.l_bound hovf

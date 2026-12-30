@@ -109,15 +109,16 @@ theorem qpn_abc_kfull_sigma_not_exists_of_K_le
 
 /-- Conditional Layer 2 non-existence of quasiperfect numbers with `gcd(N, 15) = 1` and
     3-full `σ(N)` under `ABCConjectureStatement (1 / 10) K` for all `0 < K ≤ 5944787848`,
-    composing `qpn_lower_bound_coprime_15` (`N ≥ 9.4494 × 10^118`). -/
-@[ualbf_conjectural_theorem]
-theorem qpn_abc_coprime_15_three_full_sigma_not_exists_eps_1_10
+    parameterized on `improvedPrimeFloorTable`; instantiated unconditionally in
+    `QuasiperfectCerts/ABCBridgeCert.lean`. -/
+theorem qpn_abc_coprime_15_three_full_sigma_not_exists_eps_1_10_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
     {N : ℕ} (h_qpn : IsQuasiperfect N) (h_cop15 : N.gcd 15 = 1)
     (h_3full : IsKFull 3 (sigma N))
     {K : ℚ} (h_abc : ABCConjectureStatement (1 / 10) K)
     (hK_pos : 0 < K) (hK_le : K ≤ 5944787848) :
     False := by
-  have h_lb := qpn_lower_bound_coprime_15 h_qpn h_cop15
+  have h_lb := qpn_lower_bound_coprime_15_of_cert h_floor h_qpn h_cop15
   have hnum : (1 + (1 / 10 : ℚ)).num.natAbs = 11 := by norm_num
   have hden : (1 + (1 / 10 : ℚ)).den = 10 := by norm_num
   apply qpn_abc_kfull_sigma_not_exists_of_K_le

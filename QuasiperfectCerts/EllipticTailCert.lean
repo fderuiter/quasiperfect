@@ -20,6 +20,8 @@ import QuasiperfectCerts.EllipticTailCertShard91125B
 import QuasiperfectCerts.EllipticTailCertShard91125C
 import QuasiperfectCerts.EllipticTailCertShard91125D
 import QuasiperfectCerts.EllipticTailCertShard91125TwoPrime
+import QuasiperfectCerts.PrasadSunithaCert
+import QuasiperfectCerts.ValuationOrderCert
 
 /-!
 # Certified Pure-Kernel Elliptic Infinite-Tail Closure (`QuasiperfectCerts`)
@@ -235,7 +237,8 @@ theorem qpn_two_prime_tail_closed_441 :
     ∀ p a q b : ℕ, p.Prime → q.Prime → p ≠ q → 1 ≤ a → 1 ≤ b →
       Nat.Coprime 441 p → Nat.Coprime 441 q →
       ¬ IsQuasiperfect (441 ^ 2 * p ^ (2 * a) * q ^ (2 * b)) :=
-  checkEllipticTailCert_twoPrimeFull_sound ellipticTail_441_twoPrime_ok
+  checkEllipticTailCert_twoPrimeFull_sound
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_441_twoPrime_ok
 
 /-- Unconditional full two-prime infinite-tail closure for `m₀ = 7497` (`3^4 * 7^4 * 17^2`). -/
 @[ualbf_core_theorem]
@@ -243,7 +246,8 @@ theorem qpn_two_prime_tail_closed_7497 :
     ∀ p a q b : ℕ, p.Prime → q.Prime → p ≠ q → 1 ≤ a → 1 ≤ b →
       Nat.Coprime 7497 p → Nat.Coprime 7497 q →
       ¬ IsQuasiperfect (7497 ^ 2 * p ^ (2 * a) * q ^ (2 * b)) :=
-  checkEllipticTailCert_twoPrimeFull_sound ellipticTail_7497_twoPrime_ok
+  checkEllipticTailCert_twoPrimeFull_sound
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_7497_twoPrime_ok
 
 /-- Unconditional full two-prime infinite-tail closure for `m₀ = 1125` (`3^4 * 5^6`). -/
 @[ualbf_core_theorem]
@@ -251,7 +255,8 @@ theorem qpn_two_prime_tail_closed_1125 :
     ∀ p a q b : ℕ, p.Prime → q.Prime → p ≠ q → 1 ≤ a → 1 ≤ b →
       Nat.Coprime 1125 p → Nat.Coprime 1125 q →
       ¬ IsQuasiperfect (1125 ^ 2 * p ^ (2 * a) * q ^ (2 * b)) :=
-  checkEllipticTailCert_twoPrimeFull_sound ellipticTail_1125_twoPrime_ok
+  checkEllipticTailCert_twoPrimeFull_sound
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_1125_twoPrime_ok
 
 /-- Unconditional full two-prime infinite-tail closure for `m₀ = 46125` (`3^4 * 5^6 * 41^2`). -/
 @[ualbf_core_theorem]
@@ -259,7 +264,8 @@ theorem qpn_two_prime_tail_closed_46125 :
     ∀ p a q b : ℕ, p.Prime → q.Prime → p ≠ q → 1 ≤ a → 1 ≤ b →
       Nat.Coprime 46125 p → Nat.Coprime 46125 q →
       ¬ IsQuasiperfect (46125 ^ 2 * p ^ (2 * a) * q ^ (2 * b)) :=
-  checkEllipticTailCert_twoPrimeFull_sound ellipticTail_46125_twoPrime_ok
+  checkEllipticTailCert_twoPrimeFull_sound
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_46125_twoPrime_ok
 
 /-- Unconditional full two-prime infinite-tail closure for `m₀ = 91125` (`3^12 * 5^6`). -/
 @[ualbf_core_theorem]
@@ -267,7 +273,8 @@ theorem qpn_two_prime_tail_closed_91125 :
     ∀ p a q b : ℕ, p.Prime → q.Prime → p ≠ q → 1 ≤ a → 1 ≤ b →
       Nat.Coprime 91125 p → Nat.Coprime 91125 q →
       ¬ IsQuasiperfect (91125 ^ 2 * p ^ (2 * a) * q ^ (2 * b)) :=
-  checkEllipticTailCert_twoPrimeFull_sound ellipticTail_91125_twoPrime_ok
+  checkEllipticTailCert_twoPrimeFull_sound
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_91125_twoPrime_ok
 
 /-- Unconditional full two-prime infinite-tail closure for `m₀ = 19125` (`3^4 * 5^6 * 17^2`),
     assembled from zero-Mathlib sharded pure-kernel `decide` certificates (`5,379` checks). -/
@@ -296,19 +303,24 @@ theorem qpn_two_prime_tail_closed_19125 :
     rw [hD_eq] at hpb
     have hp_lt : p < 245 := by omega
     by_cases h1 : p < 67
-    · exact checkEllipticTailCert_twoPrimePRange_sound ellipticTail_19125_tp_sup0_ok
+    · exact checkEllipticTailCert_twoPrimePRange_sound
+        UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_19125_tp_sup0_ok
         p a q b hp hq hpq hp_ge3 (by omega) ha hb hcop_p hcop_q h_qpn
     · by_cases h2 : p < 99
-      · exact checkEllipticTailCert_twoPrimePRange_sound ellipticTail_19125_tp_sup1_ok
+      · exact checkEllipticTailCert_twoPrimePRange_sound
+          UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_19125_tp_sup1_ok
           p a q b hp hq hpq (by omega) (by omega) ha hb hcop_p hcop_q h_qpn
       · by_cases h3 : p < 115
-        · exact checkEllipticTailCert_twoPrimePRange_sound ellipticTail_19125_tp_sup2_ok
+        · exact checkEllipticTailCert_twoPrimePRange_sound
+            UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_19125_tp_sup2_ok
             p a q b hp hq hpq (by omega) (by omega) ha hb hcop_p hcop_q h_qpn
         · by_cases h4 : p < 123
-          · exact checkEllipticTailCert_twoPrimePRange_sound ellipticTail_19125_tp_sup3_ok
+          · exact checkEllipticTailCert_twoPrimePRange_sound
+              UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_19125_tp_sup3_ok
               p a q b hp hq hpq (by omega) (by omega) ha hb hcop_p hcop_q h_qpn
           · by_cases h5 : p < 127
-            · exact checkEllipticTailCert_twoPrimePRange_sound ellipticTail_19125_tp_sup4_ok
+            · exact checkEllipticTailCert_twoPrimePRange_sound
+                UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_19125_tp_sup4_ok
                 p a q b hp hq hpq (by omega) (by omega) ha hb hcop_p hcop_q h_qpn
             · by_cases h127 : p = 127
               · subst h127
@@ -347,12 +359,15 @@ theorem qpn_two_prime_tail_closed_19125 :
                     have h129 : p ≠ 129 := fun h => by subst h; exact absurd hp (by decide)
                     omega
                   by_cases h6 : p < 149
-                  · exact checkEllipticTailCert_twoPrimePRange_sound ellipticTail_19125_tp_p133_149_ok
+                  · exact checkEllipticTailCert_twoPrimePRange_sound
+                      UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_19125_tp_p133_149_ok
                       p a q b hp hq hpq hp_ge133 (by omega) ha hb hcop_p hcop_q h_qpn
                   · by_cases h7 : p < 181
-                    · exact checkEllipticTailCert_twoPrimePRange_sound ellipticTail_19125_tp_p149_181_ok
+                    · exact checkEllipticTailCert_twoPrimePRange_sound
+                        UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_19125_tp_p149_181_ok
                         p a q b hp hq hpq (by omega) (by omega) ha hb hcop_p hcop_q h_qpn
-                    · exact checkEllipticTailCert_twoPrimePRange_sound ellipticTail_19125_tp_p181_245_ok
+                    · exact checkEllipticTailCert_twoPrimePRange_sound
+                        UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid ellipticTail_19125_tp_p181_245_ok
                         p a q b hp hq hpq (by omega) (by omega) ha hb hcop_p hcop_q h_qpn
   intro p a q b hp hq hpq ha hb hcop_p hcop_q h_qpn
   rcases lt_or_gt_of_ne hpq with hlt | hgt
@@ -474,6 +489,9 @@ theorem branchRefutationTree441_ok :
 @[ualbf_core_theorem]
 theorem no_qpn_le_200000_via_ellipticTail_branch_tree :
     ∀ N ≤ 200000, ¬ IsQuasiperfect N :=
-  checkEllipticTailBranchTree_sound branchRefutationTree441 200000 branchRefutationTree441_ok
+  checkEllipticTailBranchTree_sound
+    UALBF.QPN.PrasadSunitha.omegaBoundsHyp
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid
+    branchRefutationTree441 200000 branchRefutationTree441_ok
 
 end UALBF.QPN.EllipticTailCert

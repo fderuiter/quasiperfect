@@ -7,9 +7,7 @@ import NumberTheory.Cyclotomic
 import NumberTheory.EulerProduct
 import Mathlib.Data.Nat.Factorization.Basic
 import Quasiperfect.Constants
-import Quasiperfect.HagisCohenCert
-import Quasiperfect.Coprime3Omega8Cert
-import Quasiperfect.Coprime15Omega16Cert
+import Quasiperfect.HagisCohen
 namespace UALBF.QPN.PrasadSunitha
 
 open UALBF
@@ -19,6 +17,17 @@ open NumberTheory.Zsigmondy
 open UALBF.QPN.Obstruction
 open NumberTheory.RationalBounds
 open NumberTheory.Cyclotomic
+
+/-- Bundled certificate hypotheses for omega lower bounds proved in Layer 3 `QuasiperfectCerts/`. -/
+structure OmegaBoundsHyp : Prop where
+  div3_ge7 : ∀ {N : ℕ}, IsQuasiperfect N → 3 ∣ N →
+    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ N.primeFactors.card
+  cop3_ge10 : ∀ {N : ℕ}, IsQuasiperfect N → N.gcd 3 = 1 →
+    10 ≤ N.primeFactors.card
+  cop15_ge16 : ∀ {N : ℕ}, IsQuasiperfect N → N.gcd 15 = 1 →
+    UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card
+  cop21_ge12 : ∀ {N : ℕ}, IsQuasiperfect N → N.gcd 21 = 1 →
+    12 ≤ N.primeFactors.card
 
 
 theorem qpn_coprime_15_primes_ge_7 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_coprime : N.Coprime 15) : ∀ p ∈ N.primeFactors, p ≥ 7 := by
@@ -126,13 +135,12 @@ lemma not_in_p14_ge_split_aux (T : ℕ) (hT : T = (60 + 1)) : ∀ p ∈ Finset.I
   decide
 
 
-/-- Proved purely by Lean 4 kernel reduction (`UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16`):
-    a quasiperfect number `N` coprime to 15 has at least `PRASAD_SUNITHA_PROOF_BOUND` (= 16)
-    distinct prime factors, with zero custom axioms, zero `sorry`, and zero `native_decide`. -/
-@[ualbf_core_theorem]
-theorem qpn_coprime_15_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
+/-- Parameterized coprime-to-15 omega lower bound (instantiated unconditionally in
+    `QuasiperfectCerts/PrasadSunithaCert.lean`). -/
+theorem qpn_coprime_15_omega_bound_of_cert (h_omega : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card :=
-  UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16 h_qpn h_coprime
+  h_omega.cop15_ge16 h_qpn h_coprime
 
 
 /-- A prime factor `p` of `N` is a *special factor* (Prasad & Sunitha 2017) if
@@ -436,42 +444,37 @@ lemma qpn_prod_ratio_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
   rw [← h_N_phi]
   exact lt_of_lt_of_le h_abund_gt_2 h_abund_le
 
-/-- Unconditional Hagis & Cohen (1982) 7-factor lower bound: every quasiperfect number
-    has at least `BASELINE_MIN_PRIME_FACTORS` (= 7) distinct prime factors, whether or not
-    it is divisible by 3. Combines the 3-divisible kernel-checked certificate proof
-    (`UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) with the coprime-to-3 8-factor
-    kernel-checked certificate proof (`UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8`). -/
-@[ualbf_core_theorem]
-theorem qpn_hagis1982_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
+/-- Parameterized Hagis & Cohen (1982) 7-factor lower bound (instantiated unconditionally in
+    `QuasiperfectCerts/PrasadSunithaCert.lean`). -/
+theorem qpn_hagis1982_omega_bound_of_cert (h_omega : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N) :
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ N.primeFactors.card := by
   by_cases h3 : 3 ∣ N
-  · exact UALBF.QPN.HagisCohen.qpn_div_3_omega_bound h_qpn h3
+  · exact h_omega.div3_ge7 h_qpn h3
   · have h_coprime : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
-    have h8 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 h_qpn h_coprime
+    have h10 := h_omega.cop3_ge10 h_qpn h_coprime
     simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS]
     omega
 
-/-- Unconditional lower bound on the number of distinct prime factors of any
+/-- Parameterized lower bound on the number of distinct prime factors of any
     quasiperfect number (`BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND` = 7). -/
-@[ualbf_core_theorem]
-theorem qpn_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
+theorem qpn_omega_bound_of_cert (h_omega : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N) :
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ N.primeFactors.card :=
-  qpn_hagis1982_omega_bound h_qpn
+  qpn_hagis1982_omega_bound_of_cert h_omega h_qpn
 
-/-- Any quasiperfect number `N` with `ω(N) = 7` is divisible by 3 and has smallest
-    prime factor `p₁(N) = N.minFac = 3`. Combines `qpn_coprime_3_omega_ge_8`
-    (which forces `ω(N) ≥ 8` when `3 ∤ N`) with `qpn_is_odd_square` (which excludes
-    `2 ∣ N`). -/
-@[ualbf_core_theorem]
-theorem qpn_omega7_minFac_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+/-- Parameterized `ω(N) = 7 → 3 ∣ N ∧ N.minFac = 3` (instantiated unconditionally in
+    `QuasiperfectCerts/PrasadSunithaCert.lean`). -/
+theorem qpn_omega7_minFac_eq_3_of_cert (h_omega_hyp : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
     3 ∣ N ∧ N.minFac = 3 := by
   have h3 : 3 ∣ N := by
     by_contra h_not_dvd
     have h_coprime : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h_not_dvd).symm
-    have h8 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 h_qpn h_coprime
+    have h10 := h_omega_hyp.cop3_ge10 h_qpn h_coprime
     omega
   have h_le : N.minFac ≤ 3 := Nat.minFac_le_of_dvd (by decide : 2 ≤ 3) h3
   have hN_ne_1 : N ≠ 1 := by
@@ -487,17 +490,11 @@ theorem qpn_omega7_minFac_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     omega
   exact ⟨h3, by omega⟩
 
-/-- Upper bound `p₁(N) ≤ 3` on the smallest prime factor of any quasiperfect number `N`
-    with `ω(N) = 7`. -/
-@[ualbf_core_theorem]
-theorem qpn_omega7_p1_le_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+/-- Parameterized upper bound `p₁(N) ≤ 3` for `ω(N) = 7`. -/
+theorem qpn_omega7_p1_le_3_of_cert (h_omega_hyp : OmegaBoundsHyp)
+    {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_omega : N.primeFactors.card = 7) :
     N.minFac ≤ 3 :=
-  le_of_eq (qpn_omega7_minFac_eq_3 h_qpn h_omega).2
-
-@[ualbf_core_theorem]
-theorem verify_prasad_sunitha {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card :=
-  qpn_coprime_15_omega_bound h_qpn h_coprime
+  le_of_eq (qpn_omega7_minFac_eq_3_of_cert h_omega_hyp h_qpn h_omega).2
 
 end UALBF.QPN.PrasadSunitha

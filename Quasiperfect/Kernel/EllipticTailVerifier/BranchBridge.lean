@@ -29,6 +29,8 @@ open UALBF.Certificate.Soundness (CtxHolds checkLeaf_sound)
 open UALBF.Kernel
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.CofactorIdentity
+open UALBF.QPN.ValuationOrder
+open UALBF.QPN.ValuationOrderCert
 
 /-! ### Helper Decomposition Lemmas for Odd-Square Cofactors -/
 
@@ -261,14 +263,17 @@ private lemma oddSqProd_three_le_of_card_ge_three {ctx : BranchCtx} {m0 N : ℕ}
     `.ellipticTailOverflow`, `.ellipticTailOnePrime`, or `.ellipticTailTwoPrime`)
     refutes any quasiperfect number `N ≤ bound` satisfying `CtxHolds ctx N`. -/
 @[ualbf_core_theorem]
-theorem checkEllipticTailBranchLeaf_sound (leaf : EllipticTailBranchLeaf)
+theorem checkEllipticTailBranchLeaf_sound
+    (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (leaf : EllipticTailBranchLeaf)
     (ctx : BranchCtx) (bound N : ℕ)
     (h : checkEllipticTailBranchLeaf leaf ctx bound = true)
     (hctx : CtxHolds ctx N) (hN_le : N ≤ bound) (h_qpn : IsQuasiperfect N) :
     False := by
   cases leaf with
   | core reason =>
-    exact checkLeaf_sound h hctx hN_le h_qpn
+    exact checkLeaf_sound h_omega h hctx hN_le h_qpn
   | ellipticTailOverflow cert =>
     cases cert with
     | onePrimeOverflow m0 D m0Cert =>
@@ -372,7 +377,7 @@ theorem checkEllipticTailBranchLeaf_sound (leaf : EllipticTailBranchLeaf)
             exact checkEllipticTailCert_onePrimeFull_sound hcert1 p a hp ha hcop_p (hN ▸ h_qpn)
           · by_cases hc2 : c = 2
             · obtain ⟨p, a, q, b, hp, hq, hpq, ha, hb, hcop_p, hcop_q, hN⟩ := hdec.2.2 hc2
-              exact checkEllipticTailCert_twoPrimeFull_sound hcert2 p a q b hp hq hpq ha hb
+              exact checkEllipticTailCert_twoPrimeFull_sound h_floor hcert2 p a q b hp hq hpq ha hb
                 hcop_p hcop_q (hN ▸ h_qpn)
             · have hge3 : 3 ≤ c := by omega
               have hle := oddSqProd_three_le_of_card_ge_three h_qpn hctx hpfx_eq hhi_empty hge3
@@ -382,19 +387,27 @@ theorem checkEllipticTailBranchLeaf_sound (leaf : EllipticTailBranchLeaf)
 
 /-- **Monolithic `EllipticTailBranchTree` Soundness** via `checkRefutationTree_sound`. -/
 @[ualbf_core_theorem]
-theorem checkEllipticTailBranchTree_sound (tree : EllipticTailBranchTree) (bound : ℕ)
+theorem checkEllipticTailBranchTree_sound
+    (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (tree : EllipticTailBranchTree) (bound : ℕ)
     (h : checkRefutationTree checkEllipticTailBranchLeaf tree bound = true) :
     ∀ N ≤ bound, ¬ IsQuasiperfect N :=
-  checkRefutationTree_sound checkEllipticTailBranchLeaf checkEllipticTailBranchLeaf_sound
+  checkRefutationTree_sound checkEllipticTailBranchLeaf
+    (checkEllipticTailBranchLeaf_sound h_omega h_floor)
     tree bound h
 
 /-- **Sharded `EllipticTailBranchTree` Soundness** via `checkShardedRefutationTree_sound`. -/
 @[ualbf_core_theorem]
-theorem checkShardedEllipticTailBranchTree_sound (root : EllipticTailBranchTree) (bound : ℕ)
+theorem checkShardedEllipticTailBranchTree_sound
+    (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (root : EllipticTailBranchTree) (bound : ℕ)
     (specs : List ShardSpec) (shards : String → Option EllipticTailBranchTree)
     (h : checkShardedRefutationTree checkEllipticTailBranchLeaf root bound specs shards = true) :
     ∀ N ≤ bound, ¬ IsQuasiperfect N :=
-  checkShardedRefutationTree_sound checkEllipticTailBranchLeaf checkEllipticTailBranchLeaf_sound
+  checkShardedRefutationTree_sound checkEllipticTailBranchLeaf
+    (checkEllipticTailBranchLeaf_sound h_omega h_floor)
     root bound specs shards h
 
 end UALBF.Certificate.EllipticTailCert

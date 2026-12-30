@@ -2,13 +2,11 @@ import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.Kernel.ReflectiveCertSoundness
 import Quasiperfect.Kernel.SmoothnessStraddleCore
 import Quasiperfect.AbundancyBound
-import Quasiperfect.Coprime3Omega10Cert
 import Quasiperfect.HagisCohen
-import Quasiperfect.HagisCohenCert
 import Quasiperfect.Obstruction
 import Quasiperfect.PrasadSunitha
 import Quasiperfect.Valuation
-import Quasiperfect.ValuationOrderCert
+import Quasiperfect.Kernel.ValuationOrderVerifier
 /-!
 # Soundness Proof for the Pure-Kernel Smoothness-Straddle Verifier
 
@@ -233,7 +231,9 @@ private lemma lookupImprovedFloorAux_spec (p : ℕ) :
         · exact Or.inl htwo
         · exact Or.inr ⟨e', List.mem_cons_of_mem e hmem, hep, hef⟩
 
-private lemma lookupImprovedFloor_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
+private lemma lookupImprovedFloor_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) :
     lookupImprovedFloor p ≤ N.factorization p ∧ 2 ∣ lookupImprovedFloor p := by
   unfold lookupImprovedFloor
@@ -243,18 +243,20 @@ private lemma lookupImprovedFloor_sound {N p : ℕ} (h_qpn : IsQuasiperfect N)
   · rw [← hef]
     have hle : e.floor ≤ N.factorization p := by
       rw [← hep]
-      exact improvedPrimeFloorTable_sound e hmem h_qpn (hep.symm ▸ hp)
+      exact checkFloorTable_sound improvedPrimeFloorTable h_floor e hmem h_qpn (hep.symm ▸ hp)
     have hev : 2 ∣ e.floor :=
-      checkPrimeFloor_even (checkFloorTable_mem improvedPrimeFloorTable_valid e hmem)
+      checkPrimeFloor_even (checkFloorTable_mem h_floor e hmem)
     exact ⟨hle, hev⟩
 
-lemma minExpFor_sound {N p : ℕ} {has3 : Bool}
+lemma minExpFor_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N p : ℕ} {has3 : Bool}
     (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors)
     (h3 : has3 = true → 3 ∣ N) :
     minExpFor has3 p ≤ N.factorization p ∧ 2 ∣ minExpFor has3 p := by
   unfold minExpFor
-  obtain ⟨hf0_le, hf0_ev⟩ := lookupImprovedFloor_sound h_qpn hp
+  obtain ⟨hf0_le, hf0_ev⟩ := lookupImprovedFloor_sound h_floor h_qpn hp
   have hge2 : 2 ≤ N.factorization p := qpn_factorization_ge_two h_qpn hp
   obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
   dsimp only

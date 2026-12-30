@@ -32,8 +32,9 @@ def sampleValidTree100 : CertTree :=
 theorem sampleValidTree100_passes : checkCert sampleValidTree100 100 = true := by
   decide
 
-theorem no_qpn_le_100 : ∀ N ≤ 100, ¬ IsQuasiperfect N :=
-  checkCert_sound sampleValidTree100 100 sampleValidTree100_passes
+theorem no_qpn_le_100 (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp) :
+    ∀ N ≤ 100, ¬ IsQuasiperfect N :=
+  checkCert_sound_of_omega h_omega sampleValidTree100 100 sampleValidTree100_passes
 
 /-- Positive kernel check: `N ≤ 1000` ruled out using `splitMinPrime` and `abundancyTailBound`. -/
 private def sampleSplitMinPrimeTree1000 : CertTree :=
@@ -62,8 +63,9 @@ theorem sampleSplitMinPrimeTree1000_passes :
     checkCert sampleSplitMinPrimeTree1000 1000 = true := by
   decide
 
-theorem no_qpn_le_1000 : ∀ N ≤ 1000, ¬ IsQuasiperfect N :=
-  checkCert_sound sampleSplitMinPrimeTree1000 1000 sampleSplitMinPrimeTree1000_passes
+theorem no_qpn_le_1000 (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp) :
+    ∀ N ≤ 1000, ¬ IsQuasiperfect N :=
+  checkCert_sound_of_omega h_omega sampleSplitMinPrimeTree1000 1000 sampleSplitMinPrimeTree1000_passes
 
 /-- Positive kernel check: `singlePrimeQuadratic` reduces directly via `decide` using pure `natSqrt`. -/
 theorem sampleSinglePrimeQuadratic_passes :
@@ -272,8 +274,9 @@ theorem sampleSharded100_passes :
   decide
 
 /-- Positive kernel theorem derived directly from `checkShardedCert_sound`. -/
-theorem no_qpn_le_100_sharded : ∀ N ≤ 100, ¬ IsQuasiperfect N :=
-  checkShardedCert_sound sampleShardedSkeleton100 100 sampleShardSpecs100 sampleShardMap100
+theorem no_qpn_le_100_sharded (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp) :
+    ∀ N ≤ 100, ¬ IsQuasiperfect N :=
+  checkShardedCert_sound_of_omega h_omega sampleShardedSkeleton100 100 sampleShardSpecs100 sampleShardMap100
     sampleSharded100_passes
 
 /-- Negative test: monolithic `checkCert` unconditionally rejects `.shardRef`. -/

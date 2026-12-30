@@ -47,7 +47,9 @@ private lemma prod_mod8_of_prime_mod8 :
       rw [← hmul, Nat.mul_mod]
       rcases hr8 with h | h <;> rcases hdiv8 with h' | h' <;> rw [h, h'] <;> decide
 
-private lemma v4_mod_constraints {N q : ℕ} (h_qpn : IsQuasiperfect N) (h5 : 5 ∣ N)
+private lemma v4_mod_constraints
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N q : ℕ} (h_qpn : IsQuasiperfect N) (h5 : 5 ∣ N)
     (hq_pf : q ∈ N.primeFactors) (hq_gt5 : 5 < q) (hvq : N.factorization q = 4) :
     q % 4 = 3 ∧ q % 5 ≠ 1 ∧ isAdmissibleV4 q = true := by
   have hq_p : q.Prime := Nat.prime_of_mem_primeFactors hq_pf
@@ -103,7 +105,7 @@ private lemma v4_mod_constraints {N q : ℕ} (h_qpn : IsQuasiperfect N) (h5 : 5 
     obtain ⟨a, ha⟩ := h5
     obtain ⟨b, hb⟩ := h5_sig
     omega
-  have htab : isTableExcludedV4 q = false := isTableExcludedV4_false_of_val_eq_4 h_qpn hq_pf hvq
+  have htab : isTableExcludedV4 q = false := isTableExcludedV4_false_of_val_eq_4 h_floor h_qpn hq_pf hvq
   have hcat : isCattaneoBadV4 q = false := isCattaneoBadV4_false_of_val_eq_4 h_qpn hq_pf hvq
   have hpr : isPrimeBool q = true := isPrimeBool_complete hq_p
   refine ⟨hq4, hq5, ?_⟩
@@ -151,6 +153,7 @@ private lemma q1_mod3_eq_q2_mod3 {q1 q2 a1 a2 a3 : ℕ}
   · omega
 
 private theorem qpn_div15_config_f_refuted_ordered
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
     (hcert : checkDiv15ConfigF .full = true) {N q1 q2 : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hcard : N.primeFactors.card = 7)
@@ -189,8 +192,8 @@ private theorem qpn_div15_config_f_refuted_ordered
     have := hq1_p.two_le; have := hodd_q q1 hq1_pf
     rcases hq1_p.eq_two_or_odd with h | h <;> omega
   have hq2_gt5 : 5 < q2 := by omega
-  obtain ⟨hq1_4, hq1_5, hadm_q1⟩ := v4_mod_constraints h_qpn h5 hq1_pf hq1_gt5 hvq1
-  obtain ⟨hq2_4, hq2_5, hadm_q2⟩ := v4_mod_constraints h_qpn h5 hq2_pf hq2_gt5 hvq2
+  obtain ⟨hq1_4, hq1_5, hadm_q1⟩ := v4_mod_constraints h_floor h_qpn h5 hq1_pf hq1_gt5 hvq1
+  obtain ⟨hq2_4, hq2_5, hadm_q2⟩ := v4_mod_constraints h_floor h_qpn h5 hq2_pf hq2_gt5 hvq2
   have hq1_3 : q1 % 3 ≠ 0 := by
     intro h0; have : 3 ∣ q1 := Nat.dvd_of_mod_eq_zero h0
     rcases hq1_p.eq_one_or_self_of_dvd 3 this with h | h <;> omega
@@ -228,9 +231,9 @@ private theorem qpn_div15_config_f_refuted_ordered
       have hx3 := Finset.mem_of_mem_erase hx5
       have hpf := (Finset.mem_erase.mp hx3).2
       have hne3 := (Finset.mem_erase.mp hx3).1
-      obtain ⟨hp, hm, ht⟩ := qpn_admissible_of_val_eq_2 h_qpn h3 hpf hne3 (hv_rest x hx)
+      obtain ⟨hp, hm, ht⟩ := qpn_admissible_of_val_eq_2 h_floor h_qpn h3 hpf hne3 (hv_rest x hx)
       exact ⟨hp, hm, ht, isCattaneoBadV2_false_of_val_eq_2 h_qpn hpf (hv_rest x hx),
-        isAdmissibleV2_of_qpn h_qpn h3 hpf hne3 (hv_rest x hx)⟩
+        isAdmissibleV2_of_qpn h_floor h_qpn h3 hpf hne3 (hv_rest x hx)⟩
     obtain ⟨ha1_p, hm1, ht1, _, hadm1⟩ := get_info a1 (hp_mem a1 (by simp))
     obtain ⟨ha2_p, hm2, ht2, hcat2, hadm2⟩ := get_info a2 (hp_mem a2 (by simp))
     obtain ⟨ha3_p, hm3, ht3, _, hadm3⟩ := get_info a3 (hp_mem a3 (by simp))
@@ -331,6 +334,7 @@ private theorem qpn_div15_config_f_refuted_ordered
   | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => simp at hL_len
 
 theorem qpn_div15_config_f_refuted_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
     (hcert : checkDiv15ConfigF .full = true) {N q1 q2 : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hcard : N.primeFactors.card = 7)
@@ -343,9 +347,9 @@ theorem qpn_div15_config_f_refuted_of_cert
       N.factorization p = 2) :
     False := by
   rcases lt_or_gt_of_ne hq12 with hlt | hgt
-  · exact qpn_div15_config_f_refuted_ordered hcert h_qpn h3 h5 hcard hv3 hv5 hq1 hq2 hlt
+  · exact qpn_div15_config_f_refuted_ordered h_floor hcert h_qpn h3 h5 hcard hv3 hv5 hq1 hq2 hlt
       hvq1 hvq2 hv_rest
-  · exact qpn_div15_config_f_refuted_ordered hcert h_qpn h3 h5 hcard hv3 hv5 hq2 hq1 hgt
+  · exact qpn_div15_config_f_refuted_ordered h_floor hcert h_qpn h3 h5 hcard hv3 hv5 hq2 hq1 hgt
       hvq2 hvq1 (fun p hp => hv_rest p (by rw [Finset.erase_right_comm] at hp; exact hp))
 
 end UALBF.QPN.Div15ConfigF

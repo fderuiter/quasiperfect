@@ -443,6 +443,7 @@ _AUXILIARY_MANIFEST_MODULES: frozenset[str] = frozenset(
         "Quasiperfect/Kernel/ThreePrimeCore.lean",
         "Quasiperfect/Kernel/TouchardCRTCore.lean",
         "Quasiperfect/Kernel/ValuationOrderCore.lean",
+        "Quasiperfect/Kernel/ValuationOrderVerifier.lean",
     }
 )
 
@@ -478,12 +479,6 @@ _AUXILIARY_MANIFEST_PREFIXES: tuple[str, ...] = (
 def _is_auxiliary_manifest_module(mod_file: str) -> bool:
     """Return True for machine-generated certificate shards and internal helper modules."""
     if mod_file.startswith(_AUXILIARY_MANIFEST_PREFIXES):
-        return True
-    if re.fullmatch(r"Quasiperfect/HagisCohenCert\d+\.lean", mod_file):
-        return True
-    if re.fullmatch(
-        r"Quasiperfect/Coprime3Omega10Cert(?:Assembly|Shard\d+)\.lean", mod_file
-    ):
         return True
     return mod_file in _AUXILIARY_MANIFEST_MODULES
 

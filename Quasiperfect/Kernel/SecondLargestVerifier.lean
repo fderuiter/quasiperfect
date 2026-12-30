@@ -6,12 +6,13 @@ open UALBF
 open NumberTheory.ReflectivePrimitives hiding cond_eq_ite BTree prodList prodPredList lookupBTree memNat
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BasicProperties
-open UALBF.QPN.HagisCohen hiding BTree prodList prodPredList lookupBTree Entry ValidEntries updateEntry lDenOf lNumOf uDenOf uNumOf
+open UALBF.QPN.HagisCohen
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
 open UALBF.QPN.ReflectiveCertSoundness hiding ValidEntries
 open UALBF.QPN.SmoothnessStraddle
 open UALBF.QPN.Valuation
+open UALBF.QPN.ValuationOrder
 
 private lemma memNat_eq_true_iff (x : ℕ) :
     ∀ l : List ℕ, SmoothnessStraddle.memNat x l = true ↔ x ∈ l
@@ -63,6 +64,8 @@ private lemma validMPState_memNat_eq {N : ℕ} {stripped : Finset ℕ}
         rw [h] at this; cases this
 
 private lemma checkMultiPrimeSkeletonAux_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {N strippedCount p1Min starveNum starveDen fuel depth : ℕ} {useDiv3No5Omega8 : Bool}
     {stripped : Finset ℕ} {specs : List SmoothnessShardSpec}
     {shardCerts : ℕ → BTree SecondLargestSubsetCert}
@@ -107,7 +110,7 @@ private lemma checkMultiPrimeSkeletonAux_sound
     dsimp only at hskel
     cases rest with
     | nil =>
-      have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_ge
+      have hcontra := mp_dfs_pruning_contra h_omega h_qpn hstripped_sub hstripped_card hstripped_ge
         hstarve hovf_trap hdiv3no5 hv
       dsimp only at hcontra
       cases h1 : isEulerCeilingExceeded5 has3
@@ -145,10 +148,10 @@ private lemma checkMultiPrimeSkeletonAux_sound
               dsimp only at hsh
               obtain ⟨hm7, hm11, hm19⟩ := validMPState_memNat_eq hv
               rw [← hv.sufNum_eq, ← hv.sufDen_eq, ← hv.remLen_eq, hm7, hm11, hm19] at hsh
-              exact checkMultiPrimeDFS_sound h_qpn hstripped_sub hstripped_card hstripped_ge
+              exact checkMultiPrimeDFS_sound h_omega h_floor h_qpn hstripped_sub hstripped_card hstripped_ge
                 hstarve hovf_trap hdiv3no5 (hleaf (shardId := sp.shardId)) hv hsh
     | cons p ps =>
-      have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_ge
+      have hcontra := mp_dfs_pruning_contra h_omega h_qpn hstripped_sub hstripped_card hstripped_ge
         hstarve hovf_trap hdiv3no5 hv
       dsimp only at hcontra
       cases h1 : isEulerCeilingExceeded5 has3
@@ -186,14 +189,14 @@ private lemma checkMultiPrimeSkeletonAux_sound
               dsimp only at hsh
               obtain ⟨hm7, hm11, hm19⟩ := validMPState_memNat_eq hv
               rw [← hv.sufNum_eq, ← hv.sufDen_eq, ← hv.remLen_eq, hm7, hm11, hm19] at hsh
-              exact checkMultiPrimeDFS_sound h_qpn hstripped_sub hstripped_card hstripped_ge
+              exact checkMultiPrimeDFS_sound h_omega h_floor h_qpn hstripped_sub hstripped_card hstripped_ge
                 hstarve hovf_trap hdiv3no5 (hleaf (shardId := sp.shardId)) hv hsh
   | succ d ih =>
     unfold checkMultiPrimeSkeletonAux at hskel
     dsimp only at hskel
     cases rest with
     | nil =>
-      have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_ge
+      have hcontra := mp_dfs_pruning_contra h_omega h_qpn hstripped_sub hstripped_card hstripped_ge
         hstarve hovf_trap hdiv3no5 hv
       dsimp only at hcontra
       cases h1 : isEulerCeilingExceeded5 has3
@@ -226,7 +229,7 @@ private lemma checkMultiPrimeSkeletonAux_sound
               rw [h4, cond_false] at hskel
               cases hskel
     | cons p ps =>
-      have hcontra := mp_dfs_pruning_contra h_qpn hstripped_sub hstripped_card hstripped_ge
+      have hcontra := mp_dfs_pruning_contra h_omega h_qpn hstripped_sub hstripped_card hstripped_ge
         hstarve hovf_trap hdiv3no5 hv
       dsimp only at hcontra
       cases h1 : isEulerCeilingExceeded5 has3
@@ -257,7 +260,7 @@ private lemma checkMultiPrimeSkeletonAux_sound
             | true => exact hcontra (Or.inr (Or.inr (Or.inr h4)))
             | false =>
               rw [h4, cond_false] at hskel
-              exact mp_dfs_branch_step h_qpn hv
+              exact mp_dfs_branch_step h_floor h_qpn hv
                 (checkMultiPrimeSkeletonAux strippedCount p1Min starveNum starveDen useDiv3No5Omega8 specs d)
                 hskel (fun hv' hrec => ih hv' hrec)
 
@@ -309,7 +312,10 @@ private lemma validMPState_root {N B : ℕ} {stripped : Finset ℕ} {primes : Li
     of cardinality `strippedCount` (all `≥ p1Min`) whose cofactor satisfies the `(starveNum/starveDen, 2)`
     abundancy trap has a cofactor prime `p ∈ N.primeFactors \ stripped` with `B ≤ p`. -/
 @[ualbf_core_theorem]
-theorem verifyMultiPrimeBound_sound (B strippedCount p1Min starveNum starveDen : ℕ)
+theorem verifyMultiPrimeBound_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (B strippedCount p1Min starveNum starveDen : ℕ)
     (useDiv3No5Omega8 : Bool) (primes : List ℕ) (fuel : ℕ)
     (hpool : checkOddPrimePool B primes = true)
     (hdfs : checkMultiPrimeBound strippedCount p1Min starveNum starveDen useDiv3No5Omega8
@@ -329,14 +335,17 @@ theorem verifyMultiPrimeBound_sound (B strippedCount p1Min starveNum starveDen :
   intro N stripped h_qpn hsub hcard hge hstarve hovf
   by_contra h_no
   push Not at h_no
-  exact checkMultiPrimeDFS_sound h_qpn hsub hcard hge hstarve hovf
+  exact checkMultiPrimeDFS_sound h_omega h_floor h_qpn hsub hcard hge hstarve hovf
     (fun h => hdiv3no5 h N h_qpn)
     (fun hlu => by simp [NumberTheory.ReflectivePrimitives.lookupBTree] at hlu)
     (validMPState_root h_qpn hpool h_no) hdfs
 
 /-- Pure-kernel soundness theorem for prefix-sharded multi-prime cofactor verification. -/
 @[ualbf_core_theorem]
-theorem verifyMultiPrimeBoundSharded_sound (B strippedCount p1Min starveNum starveDen : ℕ)
+theorem verifyMultiPrimeBoundSharded_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (B strippedCount p1Min starveNum starveDen : ℕ)
     (useDiv3No5Omega8 : Bool) (primes : List ℕ) (fuel splitDepth : ℕ)
     (specs : List SmoothnessShardSpec)
     (shardCerts : ℕ → BTree SecondLargestSubsetCert)
@@ -370,7 +379,7 @@ theorem verifyMultiPrimeBoundSharded_sound (B strippedCount p1Min starveNum star
   intro N stripped h_qpn hsub hcard hge hstarve hovf hleaf
   by_contra h_no
   push Not at h_no
-  exact checkMultiPrimeSkeletonAux_sound h_qpn hsub hcard hge hstarve hovf
+  exact checkMultiPrimeSkeletonAux_sound h_omega h_floor h_qpn hsub hcard hge hstarve hovf
     (fun h => hdiv3no5 h N h_qpn) hshards hleaf
     (validMPState_root h_qpn hpool h_no) hskel
 
@@ -382,7 +391,10 @@ theorem verifyMultiPrimeBoundSharded_sound (B strippedCount p1Min starveNum star
     then every quasiperfect number `N` with a prime factor `P ≥ p1Min` has another prime
     factor `p ∈ N.primeFactors.erase P` satisfying `B ≤ p`. -/
 @[ualbf_core_theorem]
-theorem verifySecondLargestBoundSharded_sound (B p1Min starveNum starveDen : ℕ)
+theorem verifySecondLargestBoundSharded_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (B p1Min starveNum starveDen : ℕ)
     (primes : List ℕ) (fuel splitDepth : ℕ)
     (specs : List SmoothnessShardSpec)
     (shardCerts : ℕ → BTree SecondLargestSubsetCert)
@@ -404,13 +416,13 @@ theorem verifySecondLargestBoundSharded_sound (B p1Min starveNum starveDen : ℕ
   have hge : ∀ q ∈ ({P} : Finset ℕ), p1Min ≤ q := fun q hq => by
     rw [Finset.mem_singleton.mp hq]; exact hP_ge
   obtain ⟨p, hp_mem, hp_ge⟩ :=
-    verifyMultiPrimeBoundSharded_sound B 1 p1Min starveNum starveDen true primes fuel splitDepth
+    verifyMultiPrimeBoundSharded_sound h_omega h_floor B 1 p1Min starveNum starveDen true primes fuel splitDepth
       specs shardCerts hpool hskel hshards (fun _ => hdiv3no5) N {P} h_qpn hsub
       (Finset.card_singleton P) hge (hsdiff.symm ▸ htrap.1) (hsdiff.symm ▸ htrap.2)
       (fun _ h3 hch hv hfull htree => by
         rw [hsdiff] at hch hfull
         unfold checkMultiPrimeTree at htree
-        exact checkSecondLargestTree_sound h_qpn hP hp1Min hP_ge hstarveDen hstarve_ratio
+        exact checkSecondLargestTree_sound h_floor h_qpn hP hp1Min hP_ge hstarveDen hstarve_ratio
           h3 hch hv hfull htree)
   rw [hsdiff] at hp_mem
   exact ⟨p, hp_mem, hp_ge⟩
@@ -418,7 +430,10 @@ theorem verifySecondLargestBoundSharded_sound (B p1Min starveNum starveDen : ℕ
 /-- Pure-kernel soundness theorem for unsharded two-prime cofactor verification with
     `.p2Interval` pair-trapping leaf certificates (`stripped = {P1, P2}` with `P2 < P1`). -/
 @[ualbf_core_theorem]
-theorem verifyTwoPrimeBound_sound (B p2Min starveNum starveDen : ℕ)
+theorem verifyTwoPrimeBound_sound
+    (h_omega : OmegaBoundsHyp)
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    (B p2Min starveNum starveDen : ℕ)
     (useDiv3No5Omega8 : Bool) (primes : List ℕ) (fuel : ℕ)
     (certs : BTree SecondLargestSubsetCert)
     (hpool : checkOddPrimePool B primes = true)
@@ -450,10 +465,10 @@ theorem verifyTwoPrimeBound_sound (B p2Min starveNum starveDen : ℕ)
     rcases hq with rfl | rfl <;> omega
   by_contra h_no
   push Not at h_no
-  exact checkMultiPrimeDFS_sound h_qpn hsub hcard hge hstarve hovf
+  exact checkMultiPrimeDFS_sound h_omega h_floor h_qpn hsub hcard hge hstarve hovf
     (fun h => hdiv3no5 h N h_qpn)
     (fun _ h3 hch hv hfull htree =>
-      checkTwoPrimeTree_sound h_qpn hP1 hP2 hlt hp2Min hstarve hovf h3 hch hv hfull htree)
+      checkTwoPrimeTree_sound h_floor h_qpn hP1 hP2 hlt hp2Min hstarve hovf h3 hch hv hfull htree)
     (validMPState_root h_qpn hpool h_no) hdfs
 
 end UALBF.QPN.SecondLargest

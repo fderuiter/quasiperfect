@@ -1,8 +1,9 @@
 import Quasiperfect.Kernel.HagisCohenVerifier
 import Quasiperfect.AbundancyBound
 import Quasiperfect.CoprimePartitionOmega
-import Quasiperfect.Coprime3Omega9Cert
-import Quasiperfect.Coprime3Omega10CertAssembly
+import QuasiperfectCerts.Coprime15Omega16Cert
+import QuasiperfectCerts.Coprime3Omega9Cert
+import QuasiperfectCerts.Coprime3Omega10CertAssembly
 import Quasiperfect.Constants
 /-!
 # Pure-Kernel 10-Factor Bound for Quasiperfect Numbers Coprime to 3
@@ -111,8 +112,7 @@ theorem qpn_coprime_3_omega_ge_10 {N : ℕ} (h_qpn : IsQuasiperfect N)
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 5)).mpr h5_not).symm
     have h_cop3 : N.Coprime 3 := h_coprime
     have h_cop15 : N.gcd 15 = 1 := h_cop3.mul_right h_cop5
-    have h15 := UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound h_qpn h_cop15
-    simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h15
+    have h15 := qpn_coprime_15_omega_ge_16 h_qpn h_cop15
     omega
   have h7 : 7 ∣ N := by
     by_contra h7_not

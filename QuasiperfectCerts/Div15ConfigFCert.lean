@@ -1,5 +1,6 @@
 import Quasiperfect.Kernel.Div15ConfigFVerifier
 import QuasiperfectCerts.Div15ConfigFCertAssembly
+import QuasiperfectCerts.ValuationOrderCert
 /-!
 # Pure-Kernel Refutation Certificate for `15 ∣ N` Config F (`(4, 6, 4, 4, 2^3)`)
 
@@ -27,7 +28,9 @@ theorem qpn_div15_config_f_refuted {N q1 q2 : ℕ}
     (hv_rest : ∀ p ∈ (((N.primeFactors.erase 3).erase 5).erase q1).erase q2,
       N.factorization p = 2) :
     False :=
-  qpn_div15_config_f_refuted_of_cert div15ConfigF_full_ok h_qpn h3 h5 hcard hv3 hv5
+  qpn_div15_config_f_refuted_of_cert
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid
+    div15ConfigF_full_ok h_qpn h3 h5 hcard hv3 hv5
     hq1 hq2 hq12 hvq1 hvq2 hv_rest
 
 end UALBF.QPN.Div15ConfigF

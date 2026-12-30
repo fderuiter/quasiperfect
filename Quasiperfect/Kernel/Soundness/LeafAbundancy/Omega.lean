@@ -4,7 +4,8 @@ namespace UALBF.Certificate.Soundness
 open UALBF UALBF.Certificate UALBF.QPN.BasicProperties UALBF.QPN.AbundancyBound
 open UALBF.QPN.ComponentBounds
 
-theorem checkLeaf_prasadSunitha_sound {primeLimit : Nat} {components : List Nat} {ctx : BranchCtx} {bound N : Nat}
+theorem checkLeaf_prasadSunitha_sound (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    {primeLimit : Nat} {components : List Nat} {ctx : BranchCtx} {bound N : Nat}
     (hleaf : checkLeaf (.prasadSunitha primeLimit components) ctx bound = true)
     (hctx : CtxHolds ctx N)
     (hN_le : N ≤ bound)
@@ -102,7 +103,7 @@ theorem checkLeaf_prasadSunitha_sound {primeLimit : Nat} {components : List Nat}
         List.any_eq_true, beq_iff_eq] at hmem_c
       rcases hmem_c with ⟨c, hcmem, rfl⟩
       exact hcmem
-  have hps := prasad_sunitha_component_bound_qpn h_qpn hcop15 hsub
+  have hps := prasad_sunitha_component_bound_qpn_of_omega h_omega h_qpn hcop15 hsub
   have hcard_le : components.toFinset.card ≤ components.length := List.toFinset_card_le components
   omega
 
@@ -288,7 +289,8 @@ theorem checkLeaf_eulerCeiling_sound {ctx : BranchCtx} {bound N : Nat}
 
 
 /-- Soundness of the `coprime3Omega8` leaf rule. -/
-theorem checkLeaf_coprime3Omega8_sound {primeLimit : Nat} {components : List Nat} {ctx : BranchCtx} {bound N : Nat}
+theorem checkLeaf_coprime3Omega8_sound (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    {primeLimit : Nat} {components : List Nat} {ctx : BranchCtx} {bound N : Nat}
     (hleaf : checkLeaf (.coprime3Omega8 primeLimit components) ctx bound = true)
     (hctx : CtxHolds ctx N)
     (hN_le : N ≤ bound)
@@ -370,13 +372,14 @@ theorem checkLeaf_coprime3Omega8_sound {primeLimit : Nat} {components : List Nat
         List.any_eq_true, beq_iff_eq] at hmem_c
       rcases hmem_c with ⟨c, hcmem, rfl⟩
       exact hcmem
-  have hps := coprime_3_component_bound_qpn h_qpn hcop3 hsub
+  have hps := coprime_3_component_bound_qpn_of_omega h_omega h_qpn hcop3 hsub
   have hcard_le : components.toFinset.card ≤ components.length := List.toFinset_card_le components
   omega
 
 
 /-- Soundness of the `div3Omega7` leaf rule. -/
-theorem checkLeaf_div3Omega7_sound {primeLimit : Nat} {components : List Nat} {ctx : BranchCtx} {bound N : Nat}
+theorem checkLeaf_div3Omega7_sound (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    {primeLimit : Nat} {components : List Nat} {ctx : BranchCtx} {bound N : Nat}
     (hleaf : checkLeaf (.div3Omega7 primeLimit components) ctx bound = true)
     (hctx : CtxHolds ctx N)
     (hN_le : N ≤ bound)
@@ -450,7 +453,7 @@ theorem checkLeaf_div3Omega7_sound {primeLimit : Nat} {components : List Nat} {c
         List.any_eq_true, beq_iff_eq] at hmem_c
       rcases hmem_c with ⟨c, hcmem, rfl⟩
       exact hcmem
-  have hps := baseline_component_bound_qpn h_qpn hsub
+  have hps := baseline_component_bound_qpn_of_omega h_omega h_qpn hsub
   have hcard_le : components.toFinset.card ≤ components.length := List.toFinset_card_le components
   omega
 

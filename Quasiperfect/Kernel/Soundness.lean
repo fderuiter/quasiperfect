@@ -22,26 +22,24 @@ namespace UALBF.Certificate.Soundness
 open UALBF UALBF.Certificate
 
 /--
-  Global Soundness Theorem for the UALBF Proof-Tree Certificate Checker.
-  If `checkCert tree bound = true`, then no quasiperfect number `N ≤ bound` exists.
+  Parameterized Global Soundness Theorem for the UALBF Proof-Tree Certificate Checker
+  (instantiated unconditionally in `QuasiperfectCerts/PrasadSunithaCert.lean`).
 -/
-@[ualbf_core_theorem]
-theorem checkCert_sound (tree : CertTree) (bound : Nat)
+theorem checkCert_sound_of_omega (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (tree : CertTree) (bound : Nat)
     (h : checkCert tree bound = true) :
     ∀ N ≤ bound, ¬ IsQuasiperfect N :=
-  Tree.checkCert_sound tree bound h
+  Tree.checkCert_sound_of_omega h_omega tree bound h
 
 /--
-  Global Compositional Soundness Theorem for Sharded Proof-Tree Certificate Bundles
-  (covering witness-checked primality/divisor-sum evaluation and multi-level adaptive skeletons).
-  If `checkShardedCert root bound specs shards = true`, then no quasiperfect
-  number `N ≤ bound` exists.
+  Parameterized Global Compositional Soundness Theorem for Sharded Proof-Tree Certificate Bundles
+  (instantiated unconditionally in `QuasiperfectCerts/PrasadSunithaCert.lean`).
 -/
-@[ualbf_core_theorem]
-theorem checkShardedCert_sound (root : CertTree) (bound : Nat)
+theorem checkShardedCert_sound_of_omega (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (root : CertTree) (bound : Nat)
     (specs : List ShardSpec) (shards : String → Option CertTree)
     (h : checkShardedCert root bound specs shards = true) :
     ∀ N ≤ bound, ¬ IsQuasiperfect N :=
-  Tree.checkShardedCert_sound root bound specs shards h
+  Tree.checkShardedCert_sound_of_omega h_omega root bound specs shards h
 
 end UALBF.Certificate.Soundness

@@ -170,7 +170,8 @@ theorem checkNode_eq_checkSkeletonNode_nil (tree : CertTree) (ctx : BranchCtx) (
   simp [sortShardSpecs, mergeSortShardSpecsAux, findShardSpecSorted, findShardSpecSortedAux]
 
 /-- Generalized skeleton soundness theorem parameterized by a shard-refutation oracle `href`. -/
-theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
+theorem checkSkeletonNode_sound_of (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
     (specs : List ShardSpec)
     (hskel : checkSkeletonNode tree ctx bound specs = true)
     (href : ∀ spec ∈ specs, CtxHolds spec.expectedCtx N → False)
@@ -180,7 +181,7 @@ theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N 
     False := by
   unfold checkSkeletonNode checkSkeletonNodeSorted checkRefutationSkeletonSorted at hskel
   refine checkRefutationTreeWith_sound_of checkLeaf _ tree ctx bound N
-    hskel (fun p c hp hc hle hq => checkLeaf_sound hp hc hle hq)
+    hskel (fun p c hp hc hle hq => checkLeaf_sound h_omega hp hc hle hq)
     ?_ hctx hN_le h_qpn
   intro shardId ctx' hon hctx'
   cases hfind : findShardSpecSorted (sortShardSpecs specs) shardId with
@@ -194,17 +195,19 @@ theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N 
     exact href spec hmem (by rw [hctx_eq]; exact hctx')
 
 /-- Structural soundness of `checkNode` for any valid `BranchCtx`. -/
-theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
+theorem checkNode_sound (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
     (hcheck : checkNode tree ctx bound = true)
     (hctx : CtxHolds ctx N)
     (hN_le : N ≤ bound)
     (h_qpn : IsQuasiperfect N) :
     False := by
   rw [checkNode_eq_checkSkeletonNode_nil] at hcheck
-  exact checkSkeletonNode_sound_of tree ctx bound N [] hcheck (by simp) hctx hN_le h_qpn
+  exact checkSkeletonNode_sound_of h_omega tree ctx bound N [] hcheck (by simp) hctx hN_le h_qpn
 
 /-- Multi-level adaptive sharded soundness for `checkShardTreeWithSpecs`. -/
-theorem checkShardTreeWithSpecs_sound (maxLevel : Nat) (bound N : Nat)
+theorem checkShardTreeWithSpecs_sound (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (maxLevel : Nat) (bound N : Nat)
     (specs : Array ShardSpec) (shards : String → Option CertTree)
     (hshards : ∀ spec ∈ specs.toList, ∃ shardTree, shards spec.shardId = some shardTree ∧
       checkShardTreeWithSpecs shardTree spec.expectedCtx bound specs spec.level = true)
@@ -212,11 +215,12 @@ theorem checkShardTreeWithSpecs_sound (maxLevel : Nat) (bound N : Nat)
     (h_qpn : IsQuasiperfect N) :
     ∀ spec ∈ specs.toList, spec.level ≤ maxLevel → CtxHolds spec.expectedCtx N → False :=
   checkRefutationShardWithSpecs_sound checkLeaf maxLevel bound N specs shards
-    (fun _ _ hp hc hle hq => checkLeaf_sound hp hc hle hq)
+    (fun _ _ hp hc hle hq => checkLeaf_sound h_omega hp hc hle hq)
     hshards hN_le h_qpn
 
 /-- Structural compositional soundness of `checkSkeletonNodeSorted`. -/
-theorem checkSkeletonNodeSorted_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
+theorem checkSkeletonNodeSorted_sound (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
     (specs : Array ShardSpec) (shards : String → Option CertTree)
     (hskel : checkSkeletonNodeSorted tree ctx bound specs = true)
     (hshards : ∀ spec ∈ specs.toList, ∃ shardTree, shards spec.shardId = some shardTree ∧
@@ -226,11 +230,12 @@ theorem checkSkeletonNodeSorted_sound (tree : CertTree) (ctx : BranchCtx) (bound
     (h_qpn : IsQuasiperfect N) :
     False :=
   checkRefutationSkeletonSorted_sound checkLeaf tree ctx bound N specs shards hskel
-    (fun _ _ hp hc hle hq => checkLeaf_sound hp hc hle hq)
+    (fun _ _ hp hc hle hq => checkLeaf_sound h_omega hp hc hle hq)
     hshards hctx hN_le h_qpn
 
 /-- Structural compositional soundness of `checkSkeletonNode`. -/
-theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
+theorem checkSkeletonNode_sound (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
     (specs : List ShardSpec) (shards : String → Option CertTree)
     (hskel : checkSkeletonNode tree ctx bound specs = true)
     (hshards : ∀ spec ∈ specs, ∃ shardTree, shards spec.shardId = some shardTree ∧
@@ -239,25 +244,27 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
     (hN_le : N ≤ bound)
     (h_qpn : IsQuasiperfect N) :
     False :=
-  checkSkeletonNodeSorted_sound tree ctx bound N (sortShardSpecs specs) shards hskel
+  checkSkeletonNodeSorted_sound h_omega tree ctx bound N (sortShardSpecs specs) shards hskel
     (fun spec hmem => hshards spec (sortShardSpecs_mem hmem)) hctx hN_le h_qpn
 
 namespace Tree
 
-/-- Global soundness corollary for monolithic `checkCert`. -/
-theorem checkCert_sound (tree : CertTree) (bound : Nat)
+/-- Global soundness corollary for monolithic `checkCert`, parameterized by `OmegaBoundsHyp`. -/
+theorem checkCert_sound_of_omega (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (tree : CertTree) (bound : Nat)
     (h : checkCert tree bound = true) :
     ∀ N ≤ bound, ¬ IsQuasiperfect N :=
   checkRefutationTree_sound_gen checkLeaf
-    (fun _ _ _ _ hp hc hle hq => checkLeaf_sound hp hc hle hq) tree bound h
+    (fun _ _ _ _ hp hc hle hq => checkLeaf_sound h_omega hp hc hle hq) tree bound h
 
-/-- Global compositional soundness corollary for sharded `checkShardedCert`. -/
-theorem checkShardedCert_sound (root : CertTree) (bound : Nat)
+/-- Global compositional soundness corollary for sharded `checkShardedCert`, parameterized by `OmegaBoundsHyp`. -/
+theorem checkShardedCert_sound_of_omega (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (root : CertTree) (bound : Nat)
     (specs : List ShardSpec) (shards : String → Option CertTree)
     (h : checkShardedCert root bound specs shards = true) :
     ∀ N ≤ bound, ¬ IsQuasiperfect N :=
   checkShardedRefutationTree_sound_gen checkLeaf
-    (fun _ _ _ _ hp hc hle hq => checkLeaf_sound hp hc hle hq) root bound specs shards h
+    (fun _ _ _ _ hp hc hle hq => checkLeaf_sound h_omega hp hc hle hq) root bound specs shards h
 
 end Tree
 

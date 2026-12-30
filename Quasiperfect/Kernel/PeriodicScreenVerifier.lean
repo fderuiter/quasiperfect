@@ -280,37 +280,40 @@ theorem checkShardedRefutationTree_periodicScreen_sound
   checkShardedRefutationTree_sound checkPeriodicScreenLeaf checkPeriodicScreenLeaf_sound
     root bound specs shards h
 
-/-- Pure-kernel soundness for `CombinedScreenLeaf`, combining legacy `LeafReason`,
-    all 10 lifted `TouchardCRTLeaf` rules, and `PeriodicScreenLeaf` rules. -/
-@[ualbf_core_theorem]
-theorem checkCombinedScreenLeaf_sound (leaf : CombinedScreenLeaf) (ctx : BranchCtx) (bound N : ℕ)
+/-- Parameterized pure-kernel soundness for `CombinedScreenLeaf`, combining legacy `LeafReason`,
+    all 10 lifted `TouchardCRTLeaf` rules, and `PeriodicScreenLeaf` rules.
+    Instantiated unconditionally in `QuasiperfectCerts/PrasadSunithaCert.lean`. -/
+theorem checkCombinedScreenLeaf_sound_of_cert
+    (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
+    (leaf : CombinedScreenLeaf) (ctx : BranchCtx) (bound N : ℕ)
     (hleaf : checkCombinedScreenLeaf leaf ctx bound = true)
     (hctx : CtxHolds ctx N) (hN_le : N ≤ bound) (h_qpn : IsQuasiperfect N) :
     False := by
   cases leaf with
   | legacy reason =>
-    exact checkLeaf_sound hleaf hctx hN_le h_qpn
+    exact checkLeaf_sound h_omega hleaf hctx hN_le h_qpn
   | touchardCRT t =>
     exact checkTouchardCRTLeaf_sound t ctx bound N hleaf hctx hN_le h_qpn
   | periodicScreen s =>
     exact checkPeriodicScreenLeaf_sound s ctx bound N hleaf hctx hN_le h_qpn
 
-/-- Unified monolithic `RefutationTree` soundness for `CombinedScreenLeaf`. -/
-@[ualbf_core_theorem]
-theorem checkRefutationTree_combinedScreen_sound
+/-- Parameterized unified monolithic `RefutationTree` soundness for `CombinedScreenLeaf`. -/
+theorem checkRefutationTree_combinedScreen_sound_of_cert
+    (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
     (tree : RefutationTree CombinedScreenLeaf) (bound : ℕ)
     (h : checkRefutationTree checkCombinedScreenLeaf tree bound = true) :
     ∀ N ≤ bound, ¬ IsQuasiperfect N :=
-  checkRefutationTree_sound checkCombinedScreenLeaf checkCombinedScreenLeaf_sound tree bound h
+  checkRefutationTree_sound checkCombinedScreenLeaf
+    (checkCombinedScreenLeaf_sound_of_cert h_omega) tree bound h
 
-/-- Unified sharded `RefutationTree` soundness for `CombinedScreenLeaf`. -/
-@[ualbf_core_theorem]
-theorem checkShardedRefutationTree_combinedScreen_sound
+/-- Parameterized unified sharded `RefutationTree` soundness for `CombinedScreenLeaf`. -/
+theorem checkShardedRefutationTree_combinedScreen_sound_of_cert
+    (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
     (root : RefutationTree CombinedScreenLeaf) (bound : ℕ)
     (specs : List ShardSpec) (shards : String → Option (RefutationTree CombinedScreenLeaf))
     (h : checkShardedRefutationTree checkCombinedScreenLeaf root bound specs shards = true) :
     ∀ N ≤ bound, ¬ IsQuasiperfect N :=
-  checkShardedRefutationTree_sound checkCombinedScreenLeaf checkCombinedScreenLeaf_sound
-    root bound specs shards h
+  checkShardedRefutationTree_sound checkCombinedScreenLeaf
+    (checkCombinedScreenLeaf_sound_of_cert h_omega) root bound specs shards h
 
 end UALBF.Kernel.PeriodicScreen

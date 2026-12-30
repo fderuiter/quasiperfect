@@ -8,7 +8,7 @@ import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
 import Quasiperfect.Valuation
-import Quasiperfect.ValuationOrderCert
+import Quasiperfect.Kernel.ValuationOrderVerifier
 import Quasiperfect.Kernel.Div15Omega20Core
 import Quasiperfect.Kernel.Div15ConfigBCore
 /-!
@@ -39,9 +39,7 @@ open UALBF.QPN.Div15Omega20
 
 lemma sigma_pp_eq_sum {p k : ℕ} (hp : p.Prime) :
     sigma (p ^ k) = ∑ i ∈ Finset.range (k + 1), p ^ i := by
-  unfold sigma
-  rw [Nat.divisors_prime_pow hp, Finset.sum_map]
-  simp only [Function.Embedding.coeFn_mk]
+  unfold sigma; rw [Nat.divisors_prime_pow hp, Finset.sum_map]; simp only [Function.Embedding.coeFn_mk]
 
 lemma sigma_prime_sq {p : ℕ} (hp : p.Prime) : sigma (p ^ 2) = p * p + p + 1 := by
   rw [sigma_pp_eq_sum hp, Finset.sum_range_succ, Finset.sum_range_succ,
@@ -49,14 +47,12 @@ lemma sigma_prime_sq {p : ℕ} (hp : p.Prime) : sigma (p ^ 2) = p * p + p + 1 :=
 
 lemma sigma_prime_pow4 {p : ℕ} (hp : p.Prime) : sigma (p ^ 4) = p ^ 4 + p ^ 3 + p ^ 2 + p + 1 := by
   rw [sigma_pp_eq_sum hp, Finset.sum_range_succ, Finset.sum_range_succ,
-      Finset.sum_range_succ, Finset.sum_range_succ, Finset.sum_range_succ, Finset.sum_range_zero]
-  ring
+      Finset.sum_range_succ, Finset.sum_range_succ, Finset.sum_range_succ, Finset.sum_range_zero]; ring
 
 lemma sigma4_eq {q : ℕ} : sigma4 q = q ^ 4 + q ^ 3 + q ^ 2 + q + 1 := by
   unfold sigma4; simp only [nat_mul_eq, nat_add_eq]; ring
 
-lemma pow4_eq {q : ℕ} : pow4 q = q ^ 4 := by
-  unfold pow4; simp only [nat_mul_eq]; ring
+lemma pow4_eq {q : ℕ} : pow4 q = q ^ 4 := by unfold pow4; simp only [nat_mul_eq]; ring
 
 lemma sigma_3_pow_4 : sigma (3 ^ 4) = 121 := by rw [sigma_pp_eq_sum (by norm_num)]; norm_num
 lemma sigma_5_pow_6 : sigma (5 ^ 6) = 19531 := by rw [sigma_pp_eq_sum (by norm_num)]; norm_num
@@ -68,22 +64,18 @@ lemma sigma_43_pow_4 : sigma (43 ^ 4) = 3500201 := by rw [sigma_pp_eq_sum (by no
 lemma quad_ratio_decreasing {x y : ℕ} (hxy : x ≤ y) :
     (y * y + y + 1) * (x * x) ≤ (x * x + x + 1) * (y * y) := by
   have h1 : x * x ≤ y * y := Nat.mul_le_mul hxy hxy
-  have h2 : y * x * x ≤ x * y * y := by
-    have := Nat.mul_le_mul_left (x * y) hxy; linarith
+  have h2 : y * x * x ≤ x * y * y := by have := Nat.mul_le_mul_left (x * y) hxy; linarith
   nlinarith
 
 lemma euler_ratio_sq {u p : ℕ} (hu : 2 ≤ u) (hup : u ≤ p) :
     (p * p + p + 1) * (u - 1) ≤ u * (p * p) := by
-  have h2 : (p * p + p + 1) * (p - 1) ≤ p * (p * p) := by
-    have : p - 1 + 1 = p := by omega
-    nlinarith
+  have h2 : (p * p + p + 1) * (p - 1) ≤ p * (p * p) := by have : p - 1 + 1 = p := (by omega); nlinarith
   have h3 : p * (u - 1) ≤ u * (p - 1) := by
     have : u - 1 + 1 = u := by omega
     have : p - 1 + 1 = p := by omega
     nlinarith
   have h4 : (p * p + p + 1) * (u - 1) * (p - 1) ≤ u * (p * p) * (p - 1) := by
-    calc (p * p + p + 1) * (u - 1) * (p - 1)
-        = ((p * p + p + 1) * (p - 1)) * (u - 1) := by ring
+    calc (p * p + p + 1) * (u - 1) * (p - 1) = ((p * p + p + 1) * (p - 1)) * (u - 1) := by ring
       _ ≤ (p * (p * p)) * (u - 1) := Nat.mul_le_mul_right _ h2
       _ = (p * (u - 1)) * (p * p) := by ring
       _ ≤ (u * (p - 1)) * (p * p) := Nat.mul_le_mul_right _ h3
@@ -138,25 +130,31 @@ lemma hasFloorGe6_sound {q : ℕ} :
     · obtain ⟨e, hmem, hep, hef⟩ := hasFloorGe6_sound tl h
       exact ⟨e, by simp [hmem], hep, hef⟩
 
-lemma isTableExcluded_false_of_val_eq_2 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+lemma isTableExcluded_false_of_val_eq_2
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (hv : N.factorization p = 2) :
     isTableExcluded p = false := by
   by_contra h
   have ht : isTableExcluded p = true := by cases hval : isTableExcluded p <;> simp_all
   obtain ⟨e, hmem, hep, hfl⟩ := hasFloorGe4_sound improvedPrimeFloorTable ht
-  have hge := improvedPrimeFloorTable_sound e hmem h_qpn (hep.symm ▸ hp)
+  have hge := checkFloorTable_sound improvedPrimeFloorTable h_floor e hmem h_qpn (hep.symm ▸ hp)
   rw [hep, hv] at hge; omega
 
-lemma isTableExcludedV4_false_of_val_eq_4 {N q : ℕ} (h_qpn : IsQuasiperfect N)
+lemma isTableExcludedV4_false_of_val_eq_4
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N q : ℕ} (h_qpn : IsQuasiperfect N)
     (hq : q ∈ N.primeFactors) (hv : N.factorization q = 4) :
     isTableExcludedV4 q = false := by
   by_contra h
   have ht : isTableExcludedV4 q = true := by cases hval : isTableExcludedV4 q <;> simp_all
   obtain ⟨e, hmem, heq, hfl⟩ := hasFloorGe6_sound improvedPrimeFloorTable ht
-  have hge := improvedPrimeFloorTable_sound e hmem h_qpn (heq.symm ▸ hq)
+  have hge := checkFloorTable_sound improvedPrimeFloorTable h_floor e hmem h_qpn (heq.symm ▸ hq)
   rw [heq, hv] at hge; omega
 
-lemma qpn_admissible_of_val_eq_2 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+lemma qpn_admissible_of_val_eq_2
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (hp : p ∈ N.primeFactors) (hp3 : p ≠ 3) (hv : N.factorization p = 2) :
     p.Prime ∧ (p % 24 = 17 ∨ p % 24 = 23) ∧ isTableExcluded p = false := by
   have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp
@@ -172,7 +170,7 @@ lemma qpn_admissible_of_val_eq_2 {N p : ℕ} (h_qpn : IsQuasiperfect N)
     have h3dvd : 3 ∣ p := Nat.dvd_of_mod_eq_zero h0
     have := (Nat.prime_dvd_prime_iff_eq (by decide : Nat.Prime 3) hp_prime).mp h3dvd
     exact hp3 this.symm
-  exact ⟨hp_prime, by omega, isTableExcluded_false_of_val_eq_2 h_qpn hp hv⟩
+  exact ⟨hp_prime, by omega, isTableExcluded_false_of_val_eq_2 h_floor h_qpn hp hv⟩
 
 lemma qpn_not_val4_17 {N : ℕ} (h_qpn : IsQuasiperfect N) (h17 : 17 ∈ N.primeFactors) :
     N.factorization 17 ≠ 4 := by

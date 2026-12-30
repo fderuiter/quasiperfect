@@ -207,15 +207,14 @@ theorem qpn_abc_four_full_squarefull_sigma_not_exists_of_K_le
 /-! ### Part 3: Concrete Coprime-15 Conditional Smoothness Frontier (`P^+(2N+1) ≥ 313`) -/
 
 /-- Conditional Layer 2 smoothness frontier for `gcd(N, 15) = 1`:
-    composing `qpn_lower_bound_coprime_15` (`N ≥ 9.4494 × 10^118`) with the Cattaneo
-    mod-8 primorial `cattaneoPrimorialBool 312` under `ABCConjectureStatement (1 / 100) 1`
-    proves `313 ≤ largestPrimeFactor (2 * N + 1)`. -/
-@[ualbf_conjectural_theorem]
-theorem qpn_abc_coprime_15_largestPrimeFactor_sigma_ge_313
+    parameterized on `improvedPrimeFloorTable`; instantiated unconditionally in
+    `QuasiperfectCerts/ABCBridgeCert.lean`. -/
+theorem qpn_abc_coprime_15_largestPrimeFactor_sigma_ge_313_of_cert
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
     {N : ℕ} (h_qpn : IsQuasiperfect N) (h_cop15 : N.gcd 15 = 1)
     (h_abc : ABCConjectureStatement (1 / 100) 1) :
     313 ≤ largestPrimeFactor (2 * N + 1) := by
-  have h_lb := qpn_lower_bound_coprime_15 h_qpn h_cop15
+  have h_lb := qpn_lower_bound_coprime_15_of_cert h_floor h_qpn h_cop15
   have hnum : (1 + (1 / 100 : ℚ)).num.natAbs = 101 := by norm_num
   have hden : (1 + (1 / 100 : ℚ)).den = 100 := by norm_num
   have h_gt : 312 < largestPrimeFactor (2 * N + 1) := by

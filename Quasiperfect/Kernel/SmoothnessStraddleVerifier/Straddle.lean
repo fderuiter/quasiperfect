@@ -226,7 +226,9 @@ lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List ℕ}
             exact ih hv_hi hfull_hi hcheck.2
     | _ => simp [checkStraddle] at hcheck
 
-lemma buildInitEntries_sound {N : ℕ} {has3 v3Fixed4 v7Fixed2 : Bool}
+lemma buildInitEntries_sound
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N : ℕ} {has3 v3Fixed4 v7Fixed2 : Bool}
     {split17 v17Fixed2 : Bool}
     {primesInS ps : List ℕ} {initExps : List (ℕ × List ExpWitness)} {entries : List Entry}
     (h_qpn : IsQuasiperfect N)
@@ -398,7 +400,7 @@ lemma buildInitEntries_sound {N : ℕ} {has3 v3Fixed4 v7Fixed2 : Bool}
                     rw [hc, cond_true, Option.some.injEq] at hentOpt
                     subst hentOpt
                     simp only [Bool.and_eq_true] at hc
-                    obtain ⟨hbase_le, hbase_ev⟩ := minExpFor_sound h_qpn hp_pf h3
+                    obtain ⟨hbase_le, hbase_ev⟩ := minExpFor_sound h_floor h_qpn hp_pf h3
                     obtain ⟨hle, hev⟩ :=
                       checkExpGap_sound h_qpn hp_pf hbase_ev hbase_le h3 hS hc.2
                     exact ⟨rfl, hle, hev, fun h => by cases h⟩

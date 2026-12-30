@@ -8,7 +8,7 @@ import Quasiperfect.CoprimePartitionOmega
 import Quasiperfect.BaselineLowerBound
 import Quasiperfect.ValuationConservation
 import Quasiperfect.Kernel.ValuationOrderCore
-import Quasiperfect.ValuationOrderCert
+import Quasiperfect.Kernel.ValuationOrderVerifier
 import Quasiperfect.Constants
 import Mathlib.Data.Rat.Defs
 import Mathlib.Data.Nat.Totient
@@ -935,6 +935,166 @@ private lemma nat_mul_div_lt_nat_div {a b c d e f : ℕ}
   rw [hmul, div_lt_div_iff₀ hbd hf']
   exact_mod_cast h
 
+/-- Elementary Layer 2 lower bound `2000000 < N` for every quasiperfect number `N`,
+    proved directly from `qpn_is_odd_square`, `val_3_ge_4`, `val_5_ge_6`, and
+    `qpn_prod_ratio_gt_two` without importing any Layer 3 certificate. -/
+private lemma qpn_gt_two_million {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    2000000 < N := by
+  have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
+  have hN_gt1 := qpn_gt_one h_qpn
+  have h_gt2 := qpn_prod_ratio_gt_two h_qpn
+  have h_ratio_le : ∀ {p a : ℕ}, 2 ≤ a → a ≤ p →
+      ((p : ℚ) / ((p : ℚ) - 1)) ≤ ((a : ℚ) / ((a : ℚ) - 1)) := by
+    intro p a ha hap
+    have ha_q : (2 : ℚ) ≤ (a : ℚ) := by exact_mod_cast ha
+    have hap_q : (a : ℚ) ≤ (p : ℚ) := by exact_mod_cast hap
+    rw [div_le_div_iff₀ (by linarith) (by linarith)]
+    nlinarith
+  by_cases h3 : 3 ∣ N
+  · by_cases h5 : 5 ∣ N
+    · have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
+      have h5_mem : 5 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
+      have hv3 : 4 ≤ N.factorization 3 := UALBF.QPN.Valuation.val_3_ge_4 h_qpn h3_mem
+      have hv5 : 6 ≤ N.factorization 5 := UALBF.QPN.Valuation.val_5_ge_6 h_qpn h5_mem
+      have h34 : 3 ^ 4 ∣ N := dvd_trans (Nat.pow_dvd_pow 3 hv3) (Nat.ordProj_dvd N 3)
+      have h56 : 5 ^ 6 ∣ N := dvd_trans (Nat.pow_dvd_pow 5 hv5) (Nat.ordProj_dvd N 5)
+      have hdvd : 3 ^ 4 * 5 ^ 6 ∣ N :=
+        (by decide : Nat.Coprime (3 ^ 4) (5 ^ 6)).mul_dvd_of_dvd_of_dvd h34 h56
+      rcases hdvd with ⟨k, hk⟩
+      have hk_ne0 : k ≠ 0 := by intro h0; rw [h0, mul_zero] at hk; exact hN_ne hk
+      have hk_ne1 : k ≠ 1 := by
+        intro h1
+        rw [h1, mul_one] at hk
+        have hsig := h_qpn.2
+        rw [hk] at hsig
+        have hval : sigma (3 ^ 4 * 5 ^ 6) = 2363251 := by
+          have hsig_eq : sigma (3 ^ 4 * 5 ^ 6) = ArithmeticFunction.sigma 1 (3 ^ 4 * 5 ^ 6) := by
+            simp [sigma, ArithmeticFunction.sigma_apply]
+          rw [hsig_eq,
+            ArithmeticFunction.isMultiplicative_sigma.map_mul_of_coprime
+              (by decide : Nat.Coprime (3 ^ 4) (5 ^ 6)),
+            ArithmeticFunction.sigma_one_apply_prime_pow (by decide : Nat.Prime 3),
+            ArithmeticFunction.sigma_one_apply_prime_pow (by decide : Nat.Prime 5)]
+          norm_num [Finset.sum_range_succ]
+        have hprod : 3 ^ 4 * 5 ^ 6 = 1265625 := by norm_num
+        rw [hval, hprod] at hsig
+        linarith
+      have hprod : 3 ^ 4 * 5 ^ 6 = 1265625 := by norm_num
+      rw [hprod] at hk
+      have hk2 : 2 ≤ k :=
+        Nat.succ_le_of_lt (Nat.lt_of_le_of_ne (Nat.pos_of_ne_zero hk_ne0) hk_ne1.symm)
+      nlinarith
+    · have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
+      have h_ge7_erase : ∀ p ∈ N.primeFactors.erase 3, 7 ≤ p := by
+        intro p hp
+        have ⟨hp_ne3, hp_mem⟩ := Finset.mem_erase.mp hp
+        have hp_prime := Nat.prime_of_mem_primeFactors hp_mem
+        have hp_odd := qpn_prime_odd h_qpn hp_mem
+        have hp_ne5 : p ≠ 5 := fun h => h5 (h ▸ Nat.dvd_of_mem_primeFactors hp_mem)
+        have hp2 := hp_prime.two_le
+        have : p ≠ 2 := by omega
+        have : p ≠ 4 := by intro h; subst h; exact absurd hp_prime (by decide)
+        have : p ≠ 6 := by intro h; subst h; exact absurd hp_prime (by decide)
+        omega
+      have h_card : 4 ≤ N.primeFactors.card := by
+        by_contra hlt
+        have hS_le : (N.primeFactors.erase 3).card ≤ 2 := by
+          have := Finset.card_erase_of_mem h3_mem
+          omega
+        have hsplit : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) =
+            ((3 : ℚ) / 2) * ∏ p ∈ N.primeFactors.erase 3, ((p : ℚ) / ((p : ℚ) - 1)) := by
+          rw [← Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h3_mem]
+          norm_num
+        rw [hsplit] at h_gt2
+        set S := N.primeFactors.erase 3
+        interval_cases hSc : S.card
+        · have h_emp : S = ∅ := Finset.card_eq_zero.mp hSc
+          rw [h_emp, Finset.prod_empty] at h_gt2; norm_num at h_gt2
+        · obtain ⟨p, hpS⟩ := Finset.card_eq_one.mp hSc
+          have hp7 : 7 ≤ p := h_ge7_erase p (by rw [hpS]; simp)
+          have hle := h_ratio_le (by decide : 2 ≤ 7) hp7
+          rw [hpS, Finset.prod_singleton] at h_gt2
+          nlinarith
+        · obtain ⟨p, q, hne, hpqS⟩ := Finset.card_eq_two.mp hSc
+          have hp7 : 7 ≤ p := h_ge7_erase p (by rw [hpqS]; simp)
+          have hq7 : 7 ≤ q := h_ge7_erase q (by rw [hpqS]; simp)
+          have hp_memS : p ∈ N.primeFactors.erase 3 := by change p ∈ S; rw [hpqS]; simp
+          have hq_memS : q ∈ N.primeFactors.erase 3 := by change q ∈ S; rw [hpqS]; simp
+          have hp_pr := Nat.prime_of_mem_primeFactors (Finset.mem_of_mem_erase hp_memS)
+          have hq_pr := Nat.prime_of_mem_primeFactors (Finset.mem_of_mem_erase hq_memS)
+          have hmax11 : 11 ≤ max p q := by
+            by_contra hlt11
+            have hp_lt : p < 11 := by omega
+            have hq_lt : q < 11 := by omega
+            have hp_eq : p = 7 := by
+              interval_cases p <;> first | rfl | exact absurd hp_pr (by decide)
+            have hq_eq : q = 7 := by
+              interval_cases q <;> first | rfl | exact absurd hq_pr (by decide)
+            omega
+          rw [hpqS, Finset.prod_pair hne] at h_gt2
+          have hpos_p : (0 : ℚ) ≤ (p : ℚ) / ((p : ℚ) - 1) := by
+            have : (7 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp7
+            exact div_nonneg (by linarith) (by linarith)
+          have hpos_q : (0 : ℚ) ≤ (q : ℚ) / ((q : ℚ) - 1) := by
+            have : (7 : ℚ) ≤ (q : ℚ) := by exact_mod_cast hq7
+            exact div_nonneg (by linarith) (by linarith)
+          rcases le_total p q with hpq | hqp
+          · have hq11 : 11 ≤ q := by omega
+            have h1 := h_ratio_le (by decide : 2 ≤ 7) hp7
+            have h2 := h_ratio_le (by decide : 2 ≤ 11) hq11
+            nlinarith [mul_le_mul h1 h2 hpos_q (by norm_num : (0 : ℚ) ≤ 7 / (7 - 1))]
+          · have hp11 : 11 ≤ p := by omega
+            have h1 := h_ratio_le (by decide : 2 ≤ 11) hp11
+            have h2 := h_ratio_le (by decide : 2 ≤ 7) hq7
+            nlinarith [mul_le_mul h1 h2 hpos_q (by norm_num : (0 : ℚ) ≤ 11 / (11 - 1))]
+      have h_ge3 : ∀ p ∈ N.primeFactors, 3 ≤ p := fun p hp => by
+        have hp_pr := Nat.prime_of_mem_primeFactors hp
+        have hp_odd := qpn_prime_odd h_qpn hp
+        have := hp_pr.two_le; omega
+      have h_prod_ge : ([3, 7, 11, 13].map (· ^ 2)).prod ≤ ∏ p ∈ N.primeFactors, p ^ 2 := by
+        have h_erase_card : 3 ≤ (N.primeFactors.erase 3).card := by
+          have := Finset.card_erase_of_mem h3_mem; omega
+        have h_erase_prod := UALBF.QPN.AnalyticalLowerBound.finset_prod_sq_ge_of_prime_chain
+          (S := N.primeFactors.erase 3) (lb := 7) [7, 11, 13] (by decide)
+          (by simpa using h_erase_card)
+          (fun p hp => Nat.prime_of_mem_primeFactors (Finset.mem_of_mem_erase hp))
+          h_ge7_erase
+        have hsplit_sq : ∏ p ∈ N.primeFactors, p ^ 2 =
+            3 ^ 2 * ∏ p ∈ N.primeFactors.erase 3, p ^ 2 :=
+          (Finset.mul_prod_erase N.primeFactors (fun p => p ^ 2) h3_mem).symm
+        rw [hsplit_sq]
+        simpa [List.map_cons, List.prod_cons] using Nat.mul_le_mul_left (3 ^ 2) h_erase_prod
+      have hN_ge := le_trans h_prod_ge (UALBF.QPN.AnalyticalLowerBound.qpn_prod_primeFactors_sq_le h_qpn)
+      have hval : 2000000 < ([3, 7, 11, 13].map (· ^ 2)).prod := by decide
+      omega
+  · have h_ge5 : ∀ p ∈ N.primeFactors, 5 ≤ p := fun p hp => by
+      have hp_pr := Nat.prime_of_mem_primeFactors hp
+      have hp_odd := qpn_prime_odd h_qpn hp
+      have hp_ne3 : p ≠ 3 := fun h => h3 (h ▸ Nat.dvd_of_mem_primeFactors hp)
+      have := hp_pr.two_le; omega
+    have h_card : 4 ≤ N.primeFactors.card := by
+      by_contra hlt
+      have hle_pow : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) ≤
+          ((5 : ℚ) / 4) ^ N.primeFactors.card := by
+        calc ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1))
+            ≤ ∏ _p ∈ N.primeFactors, ((5 : ℚ) / 4) := by
+              apply Finset.prod_le_prod
+              · intro p hp
+                have : (5 : ℚ) ≤ (p : ℚ) := by exact_mod_cast h_ge5 p hp
+                exact div_nonneg (by linarith) (by linarith)
+              · intro p hp
+                have h := h_ratio_le (by decide : 2 ≤ 5) (h_ge5 p hp)
+                linarith
+          _ = ((5 : ℚ) / 4) ^ N.primeFactors.card := by rw [Finset.prod_const]
+      have hpow_le : ((5 : ℚ) / 4) ^ N.primeFactors.card ≤ ((5 : ℚ) / 4) ^ 3 :=
+        pow_le_pow_right₀ (by norm_num) (by omega)
+      have hlt2 : ((5 : ℚ) / 4) ^ 3 < 2 := by norm_num
+      linarith
+    have h_prod_ge := UALBF.QPN.AnalyticalLowerBound.qpn_prod_sq_ge_of_prime_chain
+      h_qpn [5, 7, 11, 13] (by decide) (by simpa using h_card) h_ge5
+    have hval : 2000000 < ([5, 7, 11, 13].map (· ^ 2)).prod := by decide
+    omega
+
 /-- For QPNs with gcd(N, 15) = 1,
     the Euler ceiling N/φ(N) < EULER_CEILING_NUM / EULER_CEILING_DEN (= 2.0067).
 
@@ -951,14 +1111,7 @@ theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_corr := correction_factor_bound h_qpn h_coprime
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
   have hN_gt : (2000000 : ℚ) < (N : ℚ) := by
-    have h_bound : 15285071557677427358507559514565648611799881 ≤ N :=
-      qpn_lower_bound_coprime_15_sq h_qpn h_coprime
-    have h_cast :
-        (15285071557677427358507559514565648611799881 : ℚ) ≤ (N : ℚ) := by
-      exact_mod_cast h_bound
-    calc (2000000 : ℚ)
-        < (15285071557677427358507559514565648611799881 : ℚ) := by norm_num
-      _ ≤ (N : ℚ) := h_cast
+    exact_mod_cast qpn_gt_two_million h_qpn
   have h_abund_bound : abundancy_index N < (4000001 : ℚ) / 2000000 := by
     rw [h_abund]
     have h_inv : 1 / (N : ℚ) < 1 / (2000000 : ℚ) := by
@@ -991,12 +1144,7 @@ theorem qpn_totient_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_corr := correction_factor_bound_div_5_coprime_3 h_qpn h_coprime_3 h_div_5
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
   have h_N_ge : (2000000 : ℚ) < (N : ℚ) := by
-    have h_bound : 23520996524025 ≤ N :=
-      qpn_lower_bound_unconditional_sq h_qpn
-    have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
-    calc (2000000 : ℚ)
-        < (23520996524025 : ℚ) := by norm_num
-      _ ≤ (N : ℚ) := h_cast
+    exact_mod_cast qpn_gt_two_million h_qpn
   have h_abund_bound : abundancy_index N < (4000001 : ℚ) / 2000000 := by
     rw [h_abund]
     have h_inv : 1 / (N : ℚ) < 1 / (2000000 : ℚ) := by
@@ -1053,12 +1201,7 @@ theorem qpn_totient_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_corr := correction_factor_bound_div_3 h_qpn h_div_3
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
   have h_N_ge : (2000000 : ℚ) < (N : ℚ) := by
-    have h_bound : 23520996524025 ≤ N :=
-      qpn_lower_bound_unconditional_sq h_qpn
-    have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
-    calc (2000000 : ℚ)
-        < (23520996524025 : ℚ) := by norm_num
-      _ ≤ (N : ℚ) := h_cast
+    exact_mod_cast qpn_gt_two_million h_qpn
   have h_abund_bound : abundancy_index N < (4000001 : ℚ) / 2000000 := by
     rw [h_abund]
     have h_inv : 1 / (N : ℚ) < 1 / (2000000 : ℚ) := by
@@ -1108,11 +1251,7 @@ private lemma qpn_abundancy_lt_two_plus_inv_million {N : ℕ} (h_qpn : IsQuasipe
   have hN_gt1 := qpn_gt_one h_qpn
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
   have h_N_ge : (2000000 : ℚ) < (N : ℚ) := by
-    have h_bound : 23520996524025 ≤ N := qpn_lower_bound_unconditional_sq h_qpn
-    have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
-    calc (2000000 : ℚ)
-        < (23520996524025 : ℚ) := by norm_num
-      _ ≤ (N : ℚ) := h_cast
+    exact_mod_cast qpn_gt_two_million h_qpn
   rw [qpn_abundancy_target h_qpn]
   have h_inv : 1 / (N : ℚ) < 1 / (2000000 : ℚ) := by
     rw [div_lt_div_iff₀ hN_pos (by norm_num)]
@@ -3437,13 +3576,13 @@ theorem head_product_bound_mod_nine_one_or_seven_ge7_251 {N : ℕ}
         mul_lt_mul_of_pos_left h3 (by norm_num)
     _ < 100041550 / 100000000 := by norm_num
 
-/-- **Mod-9 (`N % 9 ∈ {1, 7}`) 1-exempt-prime head-product ceiling (`7 ≤ p ≤ 251`, certified floors)**:
-    combines `qpn_mod_nine_one_or_seven_unique_prime` with the 70-prime certified floor table
-    `improvedPrimeFloorTable_sound`. Whenever `7 ∈ S → 4 ≤ v_7(N)` (covering `p₀ ≠ 7`, `7 ∤ N`,
-    and `19 ∣ N` via `val_7_ge_4_of_div_19`), the `7 ≤ p ≤ 251` excess drops from `3,288.83 ppm`
-    to `315.871 ppm` (`< 1000315871 / 1000000000`). -/
-@[ualbf_core_theorem, ualbf_manifest_bound]
-theorem head_product_bound_mod_nine_one_or_seven_cert_ge7_251 {N : ℕ}
+/-- Parameterized mod-9 (`N % 9 ∈ {1, 7}`) 1-exempt-prime head-product ceiling
+    (`7 ≤ p ≤ 251`, certified floors), instantiated unconditionally in
+    `QuasiperfectCerts/PrasadSunithaCert.lean`. -/
+theorem head_product_bound_mod_nine_one_or_seven_cert_ge7_251_of_floor
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable
+      UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N : ℕ}
     (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7)
     (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
     (hS_range : ∀ p ∈ S, 7 ≤ p ∧ p ≤ 251)
@@ -3462,7 +3601,9 @@ theorem head_product_bound_mod_nine_one_or_seven_cert_ge7_251 {N : ℕ}
     intro p hp
     exact headCertFloorAux_le_factorization h_qpn hp
       UALBF.QPN.ValuationOrder.improvedPrimeFloorTable
-      (fun e he hmem => UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_sound e he h_qpn hmem)
+      (fun e he hmem =>
+        UALBF.QPN.ValuationOrderCert.checkFloorTable_sound
+          UALBF.QPN.ValuationOrder.improvedPrimeFloorTable h_floor e he h_qpn hmem)
   have h1 :
       ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) ≤
         (954305 / 954273 : ℚ) * ∏ p ∈ S, headFactorCert true p := by
@@ -3515,28 +3656,30 @@ theorem head_product_bound_mod_nine_one_or_seven_cert_ge7_251 {N : ℕ}
         mul_lt_mul_of_pos_left h3 (by norm_num)
     _ < 1000315871 / 1000000000 := by norm_num
 
-/-- Corollary for `N % 9 ∈ {1, 7}` and `7 ∤ N` (so `p₀ ≠ 7`): the `7 ≤ p ≤ 251` head-product
-    excess is `< 415.50 ppm` (base) and `< 315.871 ppm` (certified floors). -/
-@[ualbf_core_theorem, ualbf_manifest_bound]
-theorem head_product_bound_mod_nine_not_div_7_ge7_251 {N : ℕ}
+/-- Parameterized corollary for `N % 9 ∈ {1, 7}` and `7 ∤ N`. -/
+theorem head_product_bound_mod_nine_not_div_7_ge7_251_of_floor
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable
+      UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N : ℕ}
     (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7) (h7 : ¬ (7 ∣ N))
     (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
     (hS_range : ∀ p ∈ S, 7 ≤ p ∧ p ≤ 251) :
     ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
       1000315871 / 1000000000 :=
-  head_product_bound_mod_nine_one_or_seven_cert_ge7_251 h_qpn hmod S hS_sub hS_range
+  head_product_bound_mod_nine_one_or_seven_cert_ge7_251_of_floor h_floor h_qpn hmod S hS_sub hS_range
     (fun h7S => False.elim (h7 (Nat.dvd_of_mem_primeFactors (hS_sub h7S))))
 
-/-- Corollary for `N % 9 ∈ {1, 7}` and `19 ∣ N` (lifting `v_7(N) ≥ 4` via `val_7_ge_4_of_div_19`):
-    the `7 ≤ p ≤ 251` head-product excess is `< 315.871 ppm` (certified floors). -/
-@[ualbf_core_theorem, ualbf_manifest_bound]
-theorem head_product_bound_mod_nine_div_19_ge7_251 {N : ℕ}
+/-- Parameterized corollary for `N % 9 ∈ {1, 7}` and `19 ∣ N`. -/
+theorem head_product_bound_mod_nine_div_19_ge7_251_of_floor
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable
+      UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    {N : ℕ}
     (h_qpn : IsQuasiperfect N) (hmod : N % 9 = 1 ∨ N % 9 = 7) (h19 : 19 ∣ N)
     (S : Finset ℕ) (hS_sub : S ⊆ N.primeFactors)
     (hS_range : ∀ p ∈ S, 7 ≤ p ∧ p ≤ 251) :
     ∏ p ∈ S, ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) <
       1000315871 / 1000000000 :=
-  head_product_bound_mod_nine_one_or_seven_cert_ge7_251 h_qpn hmod S hS_sub hS_range
+  head_product_bound_mod_nine_one_or_seven_cert_ge7_251_of_floor h_floor h_qpn hmod S hS_sub hS_range
     (fun h7S => val_7_ge_4_of_div_19 h_qpn (Nat.dvd_of_mem_primeFactors (hS_sub h7S)) h19)
 
 end UALBF.QPN.AbundancyBound

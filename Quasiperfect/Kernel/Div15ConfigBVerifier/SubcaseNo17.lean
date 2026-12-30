@@ -179,7 +179,9 @@ private lemma checkN23P1UB_sound {p1 p2 p3 p4 hi : ℕ}
 
 /-! ### Part 3: Main Subcase `17 ∤ N` Refutation -/
 
-theorem config_b_no17_refuted (h_cert : checkNo17Full = true) {N q p1 p2 p3 p4 : ℕ}
+theorem config_b_no17_refuted
+    (h_floor : UALBF.QPN.ValuationOrder.checkFloorTable UALBF.QPN.ValuationOrder.improvedPrimeFloorTable = true)
+    (h_cert : checkNo17Full = true) {N q p1 p2 p3 p4 : ℕ}
     (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : 5 ∣ N)
     (hset : N.primeFactors = {3, 5, q, p1, p2, p3, p4})
@@ -200,10 +202,10 @@ theorem config_b_no17_refuted (h_cert : checkNo17Full = true) {N q p1 p2 p3 p4 :
   have hp3_pf : p3 ∈ N.primeFactors := by rw [hset]; simp
   have hp4_pf : p4 ∈ N.primeFactors := by rw [hset]; simp
   have hq_p : q.Prime := Nat.prime_of_mem_primeFactors hq_pf
-  obtain ⟨hp1_p, hmod1, htab1⟩ := qpn_admissible_of_val_eq_2 h_qpn h3 hp1_pf (by omega) hv1
-  obtain ⟨hp2_p, hmod2, htab2⟩ := qpn_admissible_of_val_eq_2 h_qpn h3 hp2_pf (by omega) hv2
-  obtain ⟨hp3_p, hmod3, htab3⟩ := qpn_admissible_of_val_eq_2 h_qpn h3 hp3_pf (by omega) hv3'
-  obtain ⟨hp4_p, hmod4, htab4⟩ := qpn_admissible_of_val_eq_2 h_qpn h3 hp4_pf (by omega) hv4
+  obtain ⟨hp1_p, hmod1, htab1⟩ := qpn_admissible_of_val_eq_2 h_floor h_qpn h3 hp1_pf (by omega) hv1
+  obtain ⟨hp2_p, hmod2, htab2⟩ := qpn_admissible_of_val_eq_2 h_floor h_qpn h3 hp2_pf (by omega) hv2
+  obtain ⟨hp3_p, hmod3, htab3⟩ := qpn_admissible_of_val_eq_2 h_floor h_qpn h3 hp3_pf (by omega) hv3'
+  obtain ⟨hp4_p, hmod4, htab4⟩ := qpn_admissible_of_val_eq_2 h_floor h_qpn h3 hp4_pf (by omega) hv4
   -- Step 1: Prove q ≤ 80 via Euler bound
   have hq_le_80 : q ≤ 80 := by
     by_contra hgt
@@ -291,7 +293,7 @@ theorem config_b_no17_refuted (h_cert : checkNo17Full = true) {N q p1 p2 p3 p4 :
     linarith [no17_q_ge_81_bound_lt_two]
   -- Step 2: Force q = 23
   have hq_mod5 := qpn_v4_mod5_ne_1 h_qpn h5 hq_pf hvq
-  have hq_tab := isTableExcludedV4_false_of_val_eq_4 h_qpn hq_pf hvq
+  have hq_tab := isTableExcludedV4_false_of_val_eq_4 h_floor h_qpn hq_pf hvq
   have hq_eq_23 : q = 23 := by
     have hcases : q = 11 ∨ q = 23 ∨ q = 35 ∨ q = 47 ∨ q = 59 ∨ q = 71 := by omega
     rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl

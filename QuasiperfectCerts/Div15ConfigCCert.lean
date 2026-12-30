@@ -1,5 +1,6 @@
 import Quasiperfect.Kernel.Div15ConfigCVerifier
 import QuasiperfectCerts.Div15ConfigCCertAssembly
+import QuasiperfectCerts.ValuationOrderCert
 /-!
 # Certified Pure-Kernel Refutation of `15 ∣ N` Config C (`(4, 6, 6, 2^4)`)
 
@@ -22,6 +23,8 @@ theorem qpn_div15_config_c_refuted {N q : ℕ}
     (hq : q ∈ (N.primeFactors.erase 3).erase 5) (hvq : N.factorization q = 6)
     (hv_rest : ∀ p ∈ ((N.primeFactors.erase 3).erase 5).erase q, N.factorization p = 2) :
     False :=
-  qpn_div15_config_c_refuted_of_cert div15ConfigC_full_ok h_qpn h3 h5 hcard hv3 hv5 hq hvq hv_rest
+  qpn_div15_config_c_refuted_of_cert
+    UALBF.QPN.ValuationOrderCert.improvedPrimeFloorTable_valid
+    div15ConfigC_full_ok h_qpn h3 h5 hcard hv3 hv5 hq hvq hv_rest
 
 end UALBF.QPN.Div15ConfigC
