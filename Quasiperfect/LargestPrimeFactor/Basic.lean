@@ -50,8 +50,7 @@ open NumberTheory.Arithmetic
 open NumberTheory.DiophantinePower
 open NumberTheory.RationalBounds
 open NumberTheory.Zsigmondy
-open UALBF.Pure.DivisorSum hiding largestPrimeFactor secondLargestPrimeFactor
-  thirdLargestPrimeFactor fourthLargestPrimeFactor
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.AbundancyBound
 open UALBF.QPN.BHVBridge
 open UALBF.QPN.BasicProperties
@@ -63,23 +62,11 @@ open UALBF.QPN.Valuation
 
 /-! ### Part 1: Largest Prime Factor Definition and Basic Lemmas -/
 
-/-- Compatibility alias for `UALBF.Pure.DivisorSum.largestPrimeFactor`. -/
-abbrev largestPrimeFactor (n : ℕ) : ℕ :=
-  UALBF.Pure.DivisorSum.largestPrimeFactor n
-
-/-- Compatibility alias for `UALBF.Pure.DivisorSum.secondLargestPrimeFactor`. -/
-abbrev secondLargestPrimeFactor (n : ℕ) : ℕ :=
-  UALBF.Pure.DivisorSum.secondLargestPrimeFactor n
-
-/-- Compatibility alias for `UALBF.Pure.DivisorSum.thirdLargestPrimeFactor`. -/
-abbrev thirdLargestPrimeFactor (n : ℕ) : ℕ :=
-  UALBF.Pure.DivisorSum.thirdLargestPrimeFactor n
-
-/-- Compatibility alias for `UALBF.Pure.DivisorSum.fourthLargestPrimeFactor`. -/
-abbrev fourthLargestPrimeFactor (n : ℕ) : ℕ :=
-  UALBF.Pure.DivisorSum.fourthLargestPrimeFactor n
-
 export UALBF.Pure.DivisorSum (
+  largestPrimeFactor
+  secondLargestPrimeFactor
+  thirdLargestPrimeFactor
+  fourthLargestPrimeFactor
   largestPrimeFactor_ge_of_mem
   largestPrimeFactor_ge_of_dvd
   exists_mem_primeFactors_eq_largestPrimeFactor
