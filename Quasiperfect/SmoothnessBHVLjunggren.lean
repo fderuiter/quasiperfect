@@ -9,6 +9,7 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Push
 import Mathlib.Tactic.Ring
 import NumberTheory.Attributes
+import NumberTheory.DivisorSum
 import NumberTheory.QAdicConservation
 import NumberTheory.RationalBounds.GeometricRankinNonSquare
 import NumberTheory.RationalBounds.Weierstrass
@@ -86,45 +87,7 @@ theorem prime_exponent_bhv_reduction {N p B : ℕ}
 
 /-! ### Part 2: Local Abundancy & Per-Fiber Weierstrass Helpers -/
 
-private lemma sigma_pp_eq_geom' {p e : ℕ} (hp : p.Prime) :
-    sigma (p ^ e) = ∑ k ∈ Finset.range (e + 1), p ^ k := by
-  unfold sigma
-  rw [Nat.divisors_prime_pow hp, Finset.sum_map]
-  rfl
-
-private lemma sigma_pp_div_le_one_add_inv_pred {p e : ℕ} (hp : p.Prime) :
-    (sigma (p ^ e) : ℚ) / (p ^ e : ℚ) ≤ 1 + (1 : ℚ) / ((p : ℚ) - 1) := by
-  have hp1 : 1 ≤ p := hp.one_lt.le
-  have hp_gt1 : (1 : ℚ) < (p : ℚ) := by exact_mod_cast hp.one_lt
-  have hsub_pos : (0 : ℚ) < (p : ℚ) - 1 := by linarith
-  have hpow_pos : (0 : ℚ) < (p : ℚ) ^ e := by positivity
-  have hgeom : (sigma (p ^ e) : ℚ) * ((p : ℚ) - 1) = (p : ℚ) ^ (e + 1) - 1 := by
-    rw [sigma_pp_eq_geom' hp]
-    push_cast
-    exact geom_sum_mul (p : ℚ) (e + 1)
-  have h1 : (sigma (p ^ e) : ℚ) * ((p : ℚ) - 1) ≤ (p : ℚ) ^ e * (p : ℚ) := by
-    rw [hgeom, pow_succ]
-    linarith
-  have h2 : (sigma (p ^ e) : ℚ) / (p ^ e : ℚ) ≤ (p : ℚ) / ((p : ℚ) - 1) := by
-    rw [div_le_div_iff₀ hpow_pos hsub_pos]
-    linarith
-  have h3 : (p : ℚ) / ((p : ℚ) - 1) = 1 + (1 : ℚ) / ((p : ℚ) - 1) := by
-    field_simp
-    ring
-  linarith
-
-private lemma abundancy_index_eq_prod_primeFactors {N : ℕ} (hN : N ≠ 0) :
-    abundancy_index N =
-      ∏ p ∈ N.primeFactors, ((sigma (p ^ N.factorization p) : ℚ) / (p ^ N.factorization p : ℚ)) := by
-  unfold abundancy_index
-  have hN_eq : N = ∏ p ∈ N.primeFactors, p ^ N.factorization p := by
-    simpa [Finsupp.prod, Nat.support_factorization] using (Nat.prod_factorization_pow_eq_self hN).symm
-  have hsig_eq : sigma N = ∏ p ∈ N.primeFactors, sigma (p ^ N.factorization p) :=
-    NumberTheory.QAdicConservation.sigma_eq_prod_primeFactors hN
-  rw [Finset.prod_div_distrib, hsig_eq]
-  conv_lhs => arg 2; rw [hN_eq]
-  push_cast
-  rfl
+open UALBF.Pure.DivisorSum
 
 private lemma fiber_prod_le_inv_weierstrass {N : ℕ} {S : Finset ℕ} {B : ℚ}
     (hS_sub : S ⊆ N.primeFactors)
@@ -403,14 +366,14 @@ theorem qpn_abundancy_280_smooth_div3_le
     rcases hpair with ⟨rfl, hr3⟩ | ⟨rfl, _⟩
     · have hsig_dvd : sigma (7 ^ 2) ∣ sigma N := by simpa [hr3] using hred.2.2.2.1
       have h3_dvd_57 : 3 ∣ sigma (7 ^ 2) := by
-        rw [sigma_pp_eq_geom' (by decide : Nat.Prime 7)]
+        rw [sigma_pp_eq_geom (by decide : Nat.Prime 7)]
         decide
       exact h3_ndvd_sig (dvd_trans h3_dvd_57 hsig_dvd)
     · exact hp_ne_3 rfl
   have hprod_T_le : ∏ p ∈ T, fAb p ≤ 1271 / 1000 :=
     (tail_prod_weierstrass_281_non_square_le h_qpn h_smooth T hT_sub hT_ge).1 h3_dvd
   have hf3_le : fAb 3 ≤ 3 / 2 := by
-    have h := sigma_pp_div_le_one_add_inv_pred (e := N.factorization 3) Nat.prime_three
+    have h := sigma_pp_div_le_one_add_inv_pred (v := N.factorization 3) Nat.prime_three
     dsimp only [fAb]
     linarith
   rw [abundancy_index_eq_prod_primeFactors hN_ne0, ← Finset.mul_prod_erase _ fAb h3_mem]
@@ -473,7 +436,7 @@ theorem qpn_sigma_not_280_smooth_bhv_ljunggren
       by_cases h7 : 7 ∈ N.primeFactors
       · rw [← Finset.mul_prod_erase _ fAb h7]
         have hf7_le : fAb 7 ≤ 7 / 6 := by
-          have h := sigma_pp_div_le_one_add_inv_pred (e := N.factorization 7)
+          have h := sigma_pp_div_le_one_add_inv_pred (v := N.factorization 7)
             (by decide : Nat.Prime 7)
           dsimp only [fAb]
           linarith

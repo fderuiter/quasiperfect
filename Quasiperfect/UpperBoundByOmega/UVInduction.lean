@@ -10,7 +10,7 @@ Proves `qpn_uv_upper_bound`: for any disjoint `U, V ⊆ N.primeFactors` with
 
 namespace UALBF.QPN.UpperBoundByOmega
 
-open UALBF NumberTheory.Arithmetic NumberTheory.EulerProduct
+open UALBF NumberTheory.Arithmetic NumberTheory.EulerProduct UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties UALBF.QPN.CofactorIdentity
 open Finset
 

@@ -3,6 +3,7 @@ import Quasiperfect.Obstruction
 import Quasiperfect.Valuation
 import Quasiperfect.SieveSoundness
 import NumberTheory.Cyclotomic
+import NumberTheory.DivisorSum
 import NumberTheory.ReflectivePrimitivesSoundness
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
@@ -29,6 +30,7 @@ distinct prime factors (`7 ≤ N.primeFactors.card`), using:
 namespace UALBF.QPN.HagisCohen
 
 open UALBF
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.Valuation
@@ -46,61 +48,8 @@ lemma qpn_gt_one {N : ℕ} (h_qpn : IsQuasiperfect N) : 1 < N := by
   · have h_eq : sigma 1 = 2 * 1 + 1 := h_qpn.2
     revert h_eq; decide
 
-lemma sigma_pp_mul_sub_one {p e : ℕ} (hp : p.Prime) :
-    sigma (p ^ e) * (p - 1) = p ^ (e + 1) - 1 := by
-  rw [sigma_pp_eq_geom hp]
-  have hp1 : 1 ≤ p := hp.one_lt.le
-  have hpow : 1 ≤ p ^ (e + 1) := Nat.one_le_pow _ _ hp1
-  zify [hp1, hpow]
-  have h := geom_sum_mul (p : ℤ) (e + 1)
-  linarith
-
-lemma sigma_pp_lt_euler {p e : ℕ} (hp : p.Prime) :
-    sigma (p ^ e) * (p - 1) < p ^ e * p := by
-  rw [sigma_pp_mul_sub_one hp, pow_succ]
-  have hp_pos : 0 < p ^ e * p := Nat.mul_pos (Nat.pow_pos hp.pos) hp.pos
-  omega
-
-lemma sigma_pp_mono {p e1 e2 : ℕ} (hp : p.Prime) (hle : e1 ≤ e2) :
-    sigma (p ^ e1) * p ^ e2 ≤ p ^ e1 * sigma (p ^ e2) := by
-  have hp_sub : 0 < p - 1 := by have := hp.two_le; omega
-  suffices h : sigma (p ^ e1) * p ^ e2 * (p - 1) ≤ p ^ e1 * sigma (p ^ e2) * (p - 1) by
-    exact Nat.le_of_mul_le_mul_right h hp_sub
-  have h1 : sigma (p ^ e1) * p ^ e2 * (p - 1) = (p ^ (e1 + 1) - 1) * p ^ e2 := by
-    calc sigma (p ^ e1) * p ^ e2 * (p - 1)
-        = (sigma (p ^ e1) * (p - 1)) * p ^ e2 := by ring
-      _ = (p ^ (e1 + 1) - 1) * p ^ e2 := by rw [sigma_pp_mul_sub_one hp]
-  have h2 : p ^ e1 * sigma (p ^ e2) * (p - 1) = p ^ e1 * (p ^ (e2 + 1) - 1) := by
-    calc p ^ e1 * sigma (p ^ e2) * (p - 1)
-        = p ^ e1 * (sigma (p ^ e2) * (p - 1)) := by ring
-      _ = p ^ e1 * (p ^ (e2 + 1) - 1) := by rw [sigma_pp_mul_sub_one hp]
-  rw [h1, h2]
-  have hpow1 : 1 ≤ p ^ (e1 + 1) := Nat.one_le_pow _ _ hp.one_lt.le
-  have hpow2 : 1 ≤ p ^ (e2 + 1) := Nat.one_le_pow _ _ hp.one_lt.le
-  have h_pe_le : p ^ e1 ≤ p ^ e2 := Nat.pow_le_pow_right hp.pos hle
-  zify [hpow1, hpow2]
-  have h_eq : (p : ℤ) ^ (e1 + 1) * (p : ℤ) ^ e2 = (p : ℤ) ^ e1 * (p : ℤ) ^ (e2 + 1) := by
-    rw [pow_succ, pow_succ]; ring
-  have h_pe_le_z : (p : ℤ) ^ e1 ≤ (p : ℤ) ^ e2 := by exact_mod_cast h_pe_le
-  linarith
-
-lemma sigma_pp_eq_two {p : ℕ} (hp : p.Prime) :
-    sigma (p ^ 2) = p * p + p + 1 := by
-  rw [sigma_pp_eq_geom hp]
-  simp [Finset.sum_range_succ]
-  ring
-
-lemma sigma_pp_eq_four {p : ℕ} (hp : p.Prime) :
-    sigma (p ^ 4) = p ^ 4 + p ^ 3 + p ^ 2 + p + 1 := by
-  rw [sigma_pp_eq_geom hp]
-  simp [Finset.sum_range_succ]
-  ring
-
-lemma sigma_pp_div {p e : ℕ} (hp : p.Prime) :
-    sigma (p ^ e) = (p ^ (e + 1) - 1) / (p - 1) := by
-  have hp_sub : 0 < p - 1 := by have := hp.two_le; omega
-  have h := sigma_pp_mul_sub_one (e := e) hp
-  rw [← h, Nat.mul_div_cancel _ hp_sub]
+export UALBF.Pure.DivisorSum (sigma_pp_mul_sub_one sigma_pp_lt_euler sigma_pp_mono
+  sigma_pp_eq_two sigma_pp_eq_four sigma_pp_div)
 
 /-! ### Part 2: Exponent Exclusion Helpers -/
 
@@ -130,77 +79,8 @@ lemma qpn_exp_ne_of_coprime {N p e q : ℕ} (h_qpn : IsQuasiperfect N)
 
 /-! ### Part 3: Unitary Product Decomposition Over Prime Factor Subsets -/
 
-noncomputable def prodPow (N : ℕ) (T : Finset ℕ) : ℕ :=
-  ∏ p ∈ T, p ^ (N.factorization p)
-
-noncomputable def prodSigma (N : ℕ) (T : Finset ℕ) : ℕ :=
-  ∏ p ∈ T, sigma (p ^ (N.factorization p))
-
-lemma prodPow_pos {N : ℕ} (T : Finset ℕ) (hT : T ⊆ N.primeFactors) :
-    0 < prodPow N T := by
-  unfold prodPow
-  apply Finset.prod_pos
-  intro p hp
-  exact Nat.pow_pos (Nat.prime_of_mem_primeFactors (hT hp)).pos
-
-lemma prodPow_coprime {N : ℕ} {A B : Finset ℕ}
-    (hA : A ⊆ N.primeFactors) (hB : B ⊆ N.primeFactors) (hdisj : Disjoint A B) :
-    Nat.Coprime (prodPow N A) (prodPow N B) := by
-  unfold prodPow
-  apply Nat.Coprime.prod_left
-  intro p hp
-  apply Nat.Coprime.prod_right
-  intro q hq
-  apply Nat.Coprime.pow
-  have hp' := Nat.prime_of_mem_primeFactors (hA hp)
-  have hq' := Nat.prime_of_mem_primeFactors (hB hq)
-  have hne : p ≠ q := by
-    intro h_eq
-    subst h_eq
-    exact Finset.disjoint_left.mp hdisj hp hq
-  exact (Nat.coprime_primes hp' hq').mpr hne
-
-lemma sigma_prodPow {N : ℕ} {T : Finset ℕ} (hT : T ⊆ N.primeFactors) :
-    sigma (prodPow N T) = prodSigma N T := by
-  classical
-  induction T using Finset.induction with
-  | empty =>
-    simp [prodPow, prodSigma, sigma]
-  | @insert p s hps ih =>
-    have hp : p ∈ N.primeFactors := hT (Finset.mem_insert_self p s)
-    have hs : s ⊆ N.primeFactors := fun x hx => hT (Finset.mem_insert_of_mem hx)
-    have hcop : Nat.Coprime (p ^ (N.factorization p)) (prodPow N s) := by
-      have h := prodPow_coprime (N := N) (A := {p}) (B := s)
-        (Finset.singleton_subset_iff.mpr hp) hs (Finset.disjoint_singleton_left.mpr hps)
-      simpa [prodPow] using h
-    rw [prodPow, Finset.prod_insert hps, prodSigma, Finset.prod_insert hps]
-    change sigma (p ^ (N.factorization p) * prodPow N s) =
-      sigma (p ^ (N.factorization p)) * prodSigma N s
-    rw [← ih hs]
-    unfold sigma
-    exact Nat.Coprime.sum_divisors_mul hcop
-
-lemma prodPow_full {N : ℕ} (hN : N ≠ 0) :
-    prodPow N N.primeFactors = N := by
-  unfold prodPow
-  exact Nat.prod_factorization_pow_eq_self hN
-
-lemma prodPow_split {N : ℕ} (hN : N ≠ 0) {T : Finset ℕ} (hT : T ⊆ N.primeFactors) :
-    N = prodPow N T * prodPow N (N.primeFactors \ T) := by
-  have h := Finset.prod_sdiff (f := fun p => p ^ (N.factorization p)) hT
-  rw [mul_comm] at h
-  change prodPow N T * prodPow N (N.primeFactors \ T) = prodPow N N.primeFactors at h
-  rw [prodPow_full hN] at h
-  exact h.symm
-
-lemma sigma_split {N : ℕ} (hN : N ≠ 0) {T : Finset ℕ} (hT : T ⊆ N.primeFactors) :
-    sigma N = prodSigma N T * prodSigma N (N.primeFactors \ T) := by
-  have h_eq := prodPow_split hN hT
-  have hcop := prodPow_coprime (N := N) hT Finset.sdiff_subset disjoint_sdiff_self_right
-  conv_lhs => rw [h_eq]
-  rw [← sigma_prodPow hT, ← sigma_prodPow Finset.sdiff_subset]
-  unfold sigma
-  exact Nat.Coprime.sum_divisors_mul hcop
+export UALBF.Pure.DivisorSum (prodPow prodSigma prodPow_pos prodPow_coprime sigma_prodPow
+  prodPow_full prodPow_split sigma_split)
 
 lemma qpn_prodSigma_le {N : ℕ} (h_qpn : IsQuasiperfect N)
     {T : Finset ℕ} (hT : T ⊆ N.primeFactors) :

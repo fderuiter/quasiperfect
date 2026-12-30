@@ -6,6 +6,8 @@ import Quasiperfect.SmoothnessBound.Smooth18
 
 namespace UALBF.QPN.SmoothnessBound
 
+open UALBF.Pure.DivisorSum
+
 open UALBF
 open NumberTheory.RationalBounds
 open NumberTheory.Zsigmondy
@@ -81,124 +83,7 @@ lemma mem_DForR_of_Q139 {q r : ℕ} (hq : q ∈ Q139) (hr : r ∈ R139)
   have hdec : ∀ x ∈ Q139, ∀ y ∈ R139, (x = y ∨ y ∣ x - 1) → x ∈ DForR y := by decide
   exact hdec q hq r hr hrel
 
-lemma one_add_pow_of_sq_zero {R : Type*} [CommRing R] {x : R} (hx : x ^ 2 = 0) :
-    ∀ j : ℕ, (1 + x) ^ j = 1 + (j : R) * x
-  | 0 => by simp
-  | j + 1 => by
-    rw [pow_succ, one_add_pow_of_sq_zero hx j]
-    push_cast
-    have hx2 : x * x = 0 := by simpa [pow_two] using hx
-    calc (1 + (j : R) * x) * (1 + x)
-        = 1 + ((j : R) + 1) * x + (j : R) * (x * x) := by ring
-      _ = 1 + ((j : R) + 1) * x := by rw [hx2, mul_zero, add_zero]
-
-/-- For any prime `p` and odd prime `r ≥ 3`, `v_r(σ(p^(r - 1))) ≤ 1`. -/
-lemma sigma_pp_factorization_r_le_one {p r : ℕ} (hp : p.Prime) (hr : r.Prime) (hr3 : 3 ≤ r) :
-    (sigma (p ^ (r - 1))).factorization r ≤ 1 := by
-  by_contra hgt
-  push Not at hgt
-  have hsig_ne0 : sigma (p ^ (r - 1)) ≠ 0 := by
-    rw [sigma_pp_eq_geom hp]
-    have hpos : 0 < ∑ k ∈ Finset.range (r - 1 + 1), p ^ k :=
-      Finset.sum_pos (fun k _ => pow_pos hp.pos k) ⟨0, Finset.mem_range.mpr (by omega)⟩
-    omega
-  have hr2_dvd : r ^ 2 ∣ sigma (p ^ (r - 1)) :=
-    dvd_trans (Nat.pow_dvd_pow r hgt) (Nat.ordProj_dvd (sigma (p ^ (r - 1))) r)
-  have hr_dvd_sig : r ∣ sigma (p ^ (r - 1)) :=
-    dvd_trans (dvd_pow_self r (by decide : 2 ≠ 0)) hr2_dvd
-  -- First show r ∣ p - 1
-  have hr_dvd_sub : r ∣ p - 1 := by
-    by_contra hndvd
-    haveI : Fact r.Prime := ⟨hr⟩
-    have hr_dvd_pow : r ∣ p ^ r - 1 := by
-      have hmul := sigma_pp_mul_sub_one' (e := r - 1) hp
-      rw [Nat.sub_add_cancel (by omega : 1 ≤ r)] at hmul
-      rw [← hmul]
-      exact dvd_mul_of_dvd_left hr_dvd_sig (p - 1)
-    have hp_pow_zmod : (p : ZMod r) ^ r = 1 := by
-      have h1 : ((p ^ r - 1 : ℕ) : ZMod r) = 0 :=
-        (ZMod.natCast_eq_zero_iff (p ^ r - 1) r).mpr hr_dvd_pow
-      have hpow1 : 1 ≤ p ^ r := Nat.one_le_pow _ _ hp.one_lt.le
-      rw [Nat.cast_sub hpow1, Nat.cast_pow, Nat.cast_one] at h1
-      exact sub_eq_zero.mp h1
-    have hp_ne_zero : (p : ZMod r) ≠ 0 := by
-      intro hz
-      rw [hz, zero_pow (by omega : r ≠ 0)] at hp_pow_zmod
-      exact zero_ne_one hp_pow_zmod
-    have hp_fermat : (p : ZMod r) ^ (r - 1) = 1 := ZMod.pow_card_sub_one_eq_one hp_ne_zero
-    set d := orderOf (p : ZMod r)
-    have hd_dvd_r : d ∣ r := orderOf_dvd_of_pow_eq_one hp_pow_zmod
-    have hd_dvd_r1 : d ∣ r - 1 := orderOf_dvd_of_pow_eq_one hp_fermat
-    have hd_ne_one : d ≠ 1 := by
-      intro h1
-      have hp1 : (p : ZMod r) = 1 := by simpa [d] using orderOf_eq_one_iff.mp h1
-      have hsub0 : ((p - 1 : ℕ) : ZMod r) = 0 := by
-        rw [Nat.cast_sub hp.one_lt.le, Nat.cast_one, hp1, sub_self]
-      exact hndvd ((ZMod.natCast_eq_zero_iff (p - 1) r).mp hsub0)
-    have hd_eq_r : d = r := (hr.eq_one_or_self_of_dvd d hd_dvd_r).resolve_left hd_ne_one
-    rw [hd_eq_r] at hd_dvd_r1
-    have hle : r ≤ r - 1 := Nat.le_of_dvd (by omega) hd_dvd_r1
-    omega
-  -- Write p = 1 + k * r and expand σ(p^(r - 1)) in ZMod (r^2)
-  obtain ⟨k, hk⟩ := hr_dvd_sub
-  have hp_eq : p = 1 + k * r := by
-    have hp1 : 1 ≤ p := hp.one_lt.le
-    rw [mul_comm] at hk
-    omega
-  set x : ZMod (r ^ 2) := (k : ZMod (r ^ 2)) * (r : ZMod (r ^ 2))
-  have hr2_z : (r : ZMod (r ^ 2)) ^ 2 = 0 := by
-    rw [← Nat.cast_pow]
-    exact ZMod.natCast_self (r ^ 2)
-  have hx2 : x ^ 2 = 0 := by
-    dsimp only [x]
-    calc ((k : ZMod (r ^ 2)) * (r : ZMod (r ^ 2))) ^ 2
-        = (k : ZMod (r ^ 2)) ^ 2 * (r : ZMod (r ^ 2)) ^ 2 := by ring
-      _ = 0 := by rw [hr2_z, mul_zero]
-  have hp_zmod : (p : ZMod (r ^ 2)) = 1 + x := by
-    rw [hp_eq]
-    push_cast
-    rfl
-  have hsig_zmod : (sigma (p ^ (r - 1)) : ZMod (r ^ 2)) = (r : ZMod (r ^ 2)) := by
-    rw [sigma_pp_eq_geom hp, Nat.sub_add_cancel (by omega : 1 ≤ r)]
-    push_cast
-    have hterm : ∀ j ∈ Finset.range r, (p : ZMod (r ^ 2)) ^ j = 1 + (j : ZMod (r ^ 2)) * x := by
-      intro j _
-      rw [hp_zmod]
-      exact one_add_pow_of_sq_zero hx2 j
-    rw [Finset.sum_congr rfl hterm, Finset.sum_add_distrib, Finset.sum_const,
-      Finset.card_range, nsmul_eq_mul, mul_one, ← Finset.sum_mul]
-    have hsum_nat : ∑ j ∈ Finset.range r, j = r * ((r - 1) / 2) := by
-      have h2 := Finset.sum_range_id_mul_two r
-      have hr_odd : Odd r := hr.odd_of_ne_two (by omega)
-      obtain ⟨t, ht⟩ := hr_odd
-      have hdiv : (r - 1) / 2 = t := by omega
-      have hmul : r * (r - 1) = (r * t) * 2 := by
-        have hsub : r - 1 = 2 * t := by omega
-        rw [hsub]
-        ring
-      rw [hdiv]
-      omega
-    have hsum_cast : (∑ j ∈ Finset.range r, (j : ZMod (r ^ 2))) =
-        ((r * ((r - 1) / 2) : ℕ) : ZMod (r ^ 2)) := by
-      rw [← hsum_nat, Nat.cast_sum]
-    rw [hsum_cast]
-    dsimp only [x]
-    push_cast
-    have hzero :
-        (r : ZMod (r ^ 2)) * (((r - 1) / 2 : ℕ) : ZMod (r ^ 2)) *
-          ((k : ZMod (r ^ 2)) * (r : ZMod (r ^ 2))) = 0 := by
-      calc (r : ZMod (r ^ 2)) * (((r - 1) / 2 : ℕ) : ZMod (r ^ 2)) *
-              ((k : ZMod (r ^ 2)) * (r : ZMod (r ^ 2)))
-          = (((r - 1) / 2 : ℕ) : ZMod (r ^ 2)) * (k : ZMod (r ^ 2)) *
-              (r : ZMod (r ^ 2)) ^ 2 := by ring
-        _ = 0 := by rw [hr2_z, mul_zero]
-    rw [hzero, add_zero]
-  have hsig_zero : (sigma (p ^ (r - 1)) : ZMod (r ^ 2)) = 0 :=
-    (ZMod.natCast_eq_zero_iff _ _).mpr hr2_dvd
-  rw [hsig_zmod] at hsig_zero
-  have hr2_dvd_r : r ^ 2 ∣ r := (ZMod.natCast_eq_zero_iff r (r ^ 2)).mp hsig_zero
-  have hle : r ^ 2 ≤ r := Nat.le_of_dvd (by omega) hr2_dvd_r
-  nlinarith
+export UALBF.Pure.DivisorSum (one_add_pow_of_sq_zero sigma_pp_factorization_r_le_one)
 
 /-- Prime-`minFac` reduction for 138-smooth `σ(N)`:
     for every `p ∈ N.primeFactors`, letting `r = (N.factorization p + 1).minFac`,
@@ -293,7 +178,7 @@ theorem prime_minFac_reduction_139 {N p : ℕ} (h_qpn : IsQuasiperfect N)
         exact (hr_prime.eq_one_or_self_of_dvd q hq_dvd_r).resolve_left hq_prime.ne_one
       · right
         have hq_dvd_pow : q ∣ p ^ r - 1 := by
-          have hmul := sigma_pp_mul_sub_one' (e := r - 1) hp_prime
+          have hmul := sigma_pp_mul_sub_one (e := r - 1) hp_prime
           rw [Nat.sub_add_cancel (by omega : 1 ≤ r)] at hmul
           rw [← hmul]
           exact dvd_mul_of_dvd_left hq_dvd_sig (p - 1)

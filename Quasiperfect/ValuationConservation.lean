@@ -1,4 +1,5 @@
 import NumberTheory.Cyclotomic
+import NumberTheory.DivisorSum
 import NumberTheory.MultiplicativeOrder
 import NumberTheory.QAdicConservation
 import Quasiperfect.BasicProperties
@@ -6,7 +7,6 @@ import Quasiperfect.Valuation
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Tactic.Push
-
 /-!
 # Global `q`-adic Valuation Conservation and `3 ∤ N` Mod-9 Dichotomy for QPNs
 

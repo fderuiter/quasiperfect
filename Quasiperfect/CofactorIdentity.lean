@@ -1,3 +1,4 @@
+import NumberTheory.DivisorSum
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
 import Mathlib.Data.Real.Sqrt
@@ -28,59 +29,9 @@ For every quasiperfect number `N` (`σ(N) = 2N + 1`) and every prime power
 
 namespace UALBF.QPN.CofactorIdentity
 
-open UALBF UALBF.QPN.BasicProperties
+open UALBF UALBF.Pure.DivisorSum UALBF.QPN.BasicProperties
 
-/-! ### Auxiliary Arithmetic Lemmas -/
-
-/-- Exact geometric-series identity `(p - 1) * σ(p^k) + 1 = p^(k + 1)` for prime `p`. -/
-lemma pred_mul_sigma_prime_pow_add_one {p : ℕ} (hp : p.Prime) (k : ℕ) :
-    (p - 1) * sigma (p ^ k) + 1 = p ^ (k + 1) := by
-  have hp2 : 2 ≤ p := hp.two_le
-  have hsum : sigma (p ^ k) = ∑ x ∈ Finset.range (k + 1), p ^ x := by
-    unfold sigma
-    exact Nat.sum_divisors_prime_pow hp
-  rw [hsum]
-  clear hsum
-  induction k with
-  | zero =>
-    simp
-    omega
-  | succ k' ih =>
-    rw [Finset.sum_range_succ, Nat.mul_add]
-    have hstep : (p - 1) * p ^ (k' + 1) + p ^ (k' + 1) = p * p ^ (k' + 1) := by
-      calc (p - 1) * p ^ (k' + 1) + p ^ (k' + 1)
-          = ((p - 1) + 1) * p ^ (k' + 1) := by ring
-        _ = p * p ^ (k' + 1) := by rw [Nat.sub_add_cancel (by omega)]
-    calc (p - 1) * (∑ x ∈ Finset.range (k' + 1), p ^ x) + (p - 1) * p ^ (k' + 1) + 1
-        = ((p - 1) * (∑ x ∈ Finset.range (k' + 1), p ^ x) + 1) + (p - 1) * p ^ (k' + 1) := by
-            ring
-      _ = p ^ (k' + 1) + (p - 1) * p ^ (k' + 1) := by rw [ih]
-      _ = (p - 1) * p ^ (k' + 1) + p ^ (k' + 1) := by ring
-      _ = p * p ^ (k' + 1) := hstep
-      _ = p ^ (k' + 1 + 1) := by rw [pow_succ]; ring
-
-/-- For every `n > 1`, `n + 1 ≤ σ(n)` since `1` and `n` are distinct divisors of `n`. -/
-lemma add_one_le_sigma {n : ℕ} (hn : 1 < n) : n + 1 ≤ sigma n := by
-  unfold sigma
-  have h1 : 1 ∈ n.divisors := Nat.one_mem_divisors.mpr (by omega)
-  have hn_mem : n ∈ n.divisors := Nat.mem_divisors_self n (by omega)
-  have hne : (1 : ℕ) ≠ n := by omega
-  have hsub : ({1, n} : Finset ℕ) ⊆ n.divisors := by
-    intro x hx
-    simp only [Finset.mem_insert, Finset.mem_singleton] at hx
-    rcases hx with rfl | rfl
-    · exact h1
-    · exact hn_mem
-  have hsum : ∑ d ∈ ({1, n} : Finset ℕ), d ≤ ∑ d ∈ n.divisors, d :=
-    Finset.sum_le_sum_of_subset hsub
-  rw [Finset.sum_pair hne] at hsum
-  omega
-
-/-- Every positive integer `n` satisfies `1 ≤ σ(n)` since `1 ∣ n`. -/
-lemma one_le_sigma {n : ℕ} (hn : 0 < n) : 1 ≤ sigma n := by
-  unfold sigma
-  have h1 : 1 ∈ n.divisors := Nat.one_mem_divisors.mpr (by omega)
-  exact Finset.single_le_sum (f := fun d => d) (fun _ _ => Nat.zero_le _) h1
+export UALBF.Pure.DivisorSum (pred_mul_sigma_prime_pow_add_one add_one_le_sigma one_le_sigma)
 
 /-- For any proper unitary factorization `N = d * r` of a quasiperfect number `N`
     with `d > 0`, `r > 1`, and `Nat.Coprime d r`, the divisor `d` is strictly

@@ -1,4 +1,5 @@
 import Quasiperfect.Basic
+import NumberTheory.DivisorSum
 import NumberTheory.EulerProduct
 import NumberTheory.RationalBounds
 import Quasiperfect.Fixed64
@@ -69,71 +70,8 @@ theorem qpn_abundancy_target {N : ℕ} (h : IsQuasiperfect N) :
 
 /-! ### Correction Factor Helpers -/
 
-/-- Each correction factor p^{v+1}/(p^{v+1}-1) is positive for prime p. -/
-lemma correction_factor_pos {p v : ℕ} (hp : Nat.Prime p) :
-    (0 : ℚ) < (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) := by
-  have hp_pos : (0 : ℚ) < (p : ℚ) := by exact_mod_cast hp.pos
-  have hp_ge1 : (1 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp.one_le
-  have h_pow_pos : (0 : ℚ) < (p : ℚ) ^ (v + 1) := pow_pos hp_pos _
-  have h_pow_gt1 : (1 : ℚ) < (p : ℚ) ^ (v + 1) := by
-    calc (1 : ℚ) < (p : ℚ) := by exact_mod_cast hp.one_lt
-      _ = (p : ℚ) ^ 1 := (pow_one _).symm
-      _ ≤ (p : ℚ) ^ (v + 1) := pow_le_pow_right₀ hp_ge1 (by omega)
-  exact div_pos h_pow_pos (by linarith)
-
-/-- For p ≥ 7 and v ≥ 2: p^{v+1}/(p^{v+1}-1) ≤ p³/(p³-1),
-    since v+1 ≥ 3 implies p^{v+1} ≥ p³ and x/(x-1) is anti-monotone. -/
-lemma correction_factor_le_cube_factor {p v : ℕ} (hp : p ≥ 7) (hv : v ≥ 2) :
-    (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) ≤ (p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1) := by
-  have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
-    calc (1 : ℚ) < (7 : ℚ) ^ 3 := by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
-      _ ≤ (p : ℚ) ^ 3 := by
-        apply pow_le_pow_left₀ (by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN] : (0 : ℚ) ≤ 7)
-        exact_mod_cast hp
-  have h_le : (p : ℚ) ^ 3 ≤ (p : ℚ) ^ (v + 1) := by
-    apply pow_le_pow_right₀
-    · exact_mod_cast (show 1 ≤ p by omega)
-    · omega
-  exact div_pred_antitone hp3_gt1 h_le
-
-/-- p³/(p³-1) is positive for prime p. -/
-lemma cube_factor_pos (p : ℕ) (hp : Nat.Prime p) :
-    (0 : ℚ) < (p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1) := by
-  have hp_pos : (0 : ℚ) < (p : ℚ) := by exact_mod_cast hp.pos
-  have hp3 : (0 : ℚ) < (p : ℚ) ^ 3 := pow_pos hp_pos 3
-  have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
-    calc (1 : ℚ) < 2 ^ 3 := by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
-      _ ≤ (p : ℚ) ^ 3 := by
-        apply pow_le_pow_left₀ (by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN] : (0 : ℚ) ≤ 2)
-        exact_mod_cast hp.two_le
-  exact div_pos hp3 (by linarith)
-
-/-- p³/(p³-1) ≥ 1 for prime p. -/
-lemma cube_factor_ge_one (p : ℕ) (hp : Nat.Prime p) :
-    (1 : ℚ) ≤ (p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1) := by
-  have hp_pos : (0 : ℚ) < (p : ℚ) := by exact_mod_cast hp.pos
-  have hp3 : (0 : ℚ) < (p : ℚ) ^ 3 := pow_pos hp_pos 3
-  have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
-    calc (1 : ℚ) < 2 ^ 3 := by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
-      _ ≤ (p : ℚ) ^ 3 := by
-        apply pow_le_pow_left₀ (by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN] : (0 : ℚ) ≤ 2)
-        exact_mod_cast hp.two_le
-  rw [le_div_iff₀ (by linarith)]
-  linarith
-
-/-- General monotonicity bound for a single prime correction factor:
-    if `v ≥ k` and `p` is prime, then `p^(v+1)/(p^(v+1)-1) ≤ p^(k+1)/(p^(k+1)-1)`. -/
-lemma correction_factor_le_pow_factor {p v k : ℕ} (hp : Nat.Prime p) (hv : v ≥ k) :
-    (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) ≤
-      (p : ℚ) ^ (k + 1) / ((p : ℚ) ^ (k + 1) - 1) := by
-  have hp_ge2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp.two_le
-  have h_gt1 : (1 : ℚ) < (p : ℚ) ^ (k + 1) := by
-    calc (1 : ℚ) < (p : ℚ) := by linarith
-      _ = (p : ℚ) ^ 1 := (pow_one _).symm
-      _ ≤ (p : ℚ) ^ (k + 1) := pow_le_pow_right₀ (by linarith) (by omega)
-  have h_le : (p : ℚ) ^ (k + 1) ≤ (p : ℚ) ^ (v + 1) :=
-    pow_le_pow_right₀ (by linarith) (by omega)
-  exact div_pred_antitone h_gt1 h_le
+export NumberTheory.EulerProduct (correction_factor_pos correction_factor_le_cube_factor
+  cube_factor_pos cube_factor_ge_one correction_factor_le_pow_factor)
 
 /-- Proven valuation floor `k(p) ≤ v_p(N)` for head primes `7 ≤ p ≤ 61`:
     - `p ≡ 5 (mod 8)` → `v_p ≥ 6` (`val_ge_6_of_mod8_5`)

@@ -1,8 +1,10 @@
 import NumberTheory.Basic
+import NumberTheory.DivisorSum
 import Mathlib.Data.Rat.Defs
 import Mathlib.Data.Nat.Totient
 import Mathlib.Algebra.BigOperators.Ring.Nat
 import Mathlib.Algebra.Field.GeomSum
+import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -20,6 +22,7 @@ namespace NumberTheory.EulerProduct
 
 open Nat
 open Finset
+open UALBF.Pure.DivisorSum
 
 /--
   Local prime-power identity: p/(p-1) = sigma(p^v)/p^v * p^{v+1}/(p^{v+1}-1).
@@ -101,14 +104,9 @@ lemma totient_ratio_decomp {N : ℕ} (hN : N > 1) :
   have h_supp : N.factorization.support = N.primeFactors := rfl
   have h_sigma : sigma N = (∏ p ∈ N.primeFactors,
       ∑ k ∈ Finset.range (N.factorization p + 1), p ^ k) := by
-    unfold sigma
-    have hs := Nat.sum_divisors hN_ne
-    calc ∑ d ∈ N.divisors, d
-        = N.factorization.prod (fun p e => ∑ k ∈ Finset.range (e + 1), p ^ k) := hs
-      _ = ∏ p ∈ N.factorization.support,
-            ∑ k ∈ Finset.range (N.factorization p + 1), p ^ k := rfl
-      _ = ∏ p ∈ N.primeFactors,
-            ∑ k ∈ Finset.range (N.factorization p + 1), p ^ k := by rw [h_supp]
+    rw [sigma_eq_prod_primeFactors hN_ne]
+    exact Finset.prod_congr rfl fun p hp =>
+      sigma_pp_eq_geom (Nat.prime_of_mem_primeFactors hp)
   have H_N_eq : N = (∏ p ∈ N.primeFactors, p ^ N.factorization p) := by
     have h_prod := Nat.prod_factorization_pow_eq_self hN_ne
     calc N = N.factorization.prod (fun p e => p ^ e) := h_prod.symm
@@ -303,5 +301,102 @@ lemma euler_prod_le_of_top {S T : Finset ℕ} {M : ℕ}
   rw [← Finset.prod_sdiff hI_S, ← Finset.prod_sdiff hI_T]
   exact mul_le_mul_of_nonneg_right
     (le_trans (le_trans h_S_out (pow_le_pow_right₀ h_piv h_card)) h_T_rem) h_I_nn
+
+/-! ### Pure Correction Factor & Abundancy Index Euler-Product Bounds -/
+
+/-- Each correction factor `p^(v+1) / (p^(v+1) - 1)` is positive for prime `p`. -/
+lemma correction_factor_pos {p v : ℕ} (hp : Nat.Prime p) :
+    (0 : ℚ) < (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) := by
+  have hp_pos : (0 : ℚ) < (p : ℚ) := by exact_mod_cast hp.pos
+  have hp_ge1 : (1 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp.one_le
+  have h_pow_pos : (0 : ℚ) < (p : ℚ) ^ (v + 1) := pow_pos hp_pos _
+  have h_pow_gt1 : (1 : ℚ) < (p : ℚ) ^ (v + 1) := by
+    calc (1 : ℚ) < (p : ℚ) := by exact_mod_cast hp.one_lt
+      _ = (p : ℚ) ^ 1 := (pow_one _).symm
+      _ ≤ (p : ℚ) ^ (v + 1) := pow_le_pow_right₀ hp_ge1 (by omega)
+  exact div_pos h_pow_pos (by linarith)
+
+/-- General monotonicity bound for a single prime correction factor:
+    if `v ≥ k` and `p` is prime, then `p^(v+1)/(p^(v+1)-1) ≤ p^(k+1)/(p^(k+1)-1)`. -/
+lemma correction_factor_le_pow_factor {p v k : ℕ} (hp : Nat.Prime p) (hv : v ≥ k) :
+    (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) ≤
+      (p : ℚ) ^ (k + 1) / ((p : ℚ) ^ (k + 1) - 1) := by
+  have hp_ge2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp.two_le
+  have h_gt1 : (1 : ℚ) < (p : ℚ) ^ (k + 1) := by
+    calc (1 : ℚ) < (p : ℚ) := by linarith
+      _ = (p : ℚ) ^ 1 := (pow_one _).symm
+      _ ≤ (p : ℚ) ^ (k + 1) := pow_le_pow_right₀ (by linarith) (by omega)
+  have h_le : (p : ℚ) ^ (k + 1) ≤ (p : ℚ) ^ (v + 1) :=
+    pow_le_pow_right₀ (by linarith) (by omega)
+  rw [div_le_div_iff₀ (by linarith) (by linarith)]
+  nlinarith
+
+/-- For `p ≥ 7` and `v ≥ 2`: `p^(v+1)/(p^(v+1)-1) ≤ p^3/(p^3-1)`. -/
+lemma correction_factor_le_cube_factor {p v : ℕ} (hp : p ≥ 7) (hv : v ≥ 2) :
+    (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) ≤ (p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1) := by
+  have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
+    calc (1 : ℚ) < (7 : ℚ) ^ 3 := by norm_num
+      _ ≤ (p : ℚ) ^ 3 := pow_le_pow_left₀ (by norm_num) (by exact_mod_cast hp) 3
+  have h_le : (p : ℚ) ^ 3 ≤ (p : ℚ) ^ (v + 1) :=
+    pow_le_pow_right₀ (by exact_mod_cast (show 1 ≤ p by omega)) (by omega)
+  rw [div_le_div_iff₀ (by linarith) (by linarith)]
+  nlinarith
+
+/-- `p^3 / (p^3 - 1)` is positive for prime `p`. -/
+lemma cube_factor_pos (p : ℕ) (hp : Nat.Prime p) :
+    (0 : ℚ) < (p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1) := by
+  have hp_pos : (0 : ℚ) < (p : ℚ) := by exact_mod_cast hp.pos
+  have hp3 : (0 : ℚ) < (p : ℚ) ^ 3 := pow_pos hp_pos 3
+  have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
+    calc (1 : ℚ) < (2 : ℚ) ^ 3 := by norm_num
+      _ ≤ (p : ℚ) ^ 3 := pow_le_pow_left₀ (by norm_num) (by exact_mod_cast hp.two_le) 3
+  exact div_pos hp3 (by linarith)
+
+/-- `p^3 / (p^3 - 1) ≥ 1` for prime `p`. -/
+lemma cube_factor_ge_one (p : ℕ) (hp : Nat.Prime p) :
+    (1 : ℚ) ≤ (p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1) := by
+  have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
+    calc (1 : ℚ) < (2 : ℚ) ^ 3 := by norm_num
+      _ ≤ (p : ℚ) ^ 3 := pow_le_pow_left₀ (by norm_num) (by exact_mod_cast hp.two_le) 3
+  rw [le_div_iff₀ (by linarith)]
+  linarith
+
+/-- For any positive integer `N`, `abundancy_index N ≤ ∏ p ∈ N.primeFactors, p / (p - 1)`. -/
+theorem abundancy_index_le_euler_prod {N : ℕ} (hN : N > 0) :
+    abundancy_index N ≤ ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
+  by_cases h1 : N = 1
+  · subst h1
+    simp [abundancy_index, sigma]
+  · have hN_gt1 : N > 1 := by omega
+    have h_decomp := totient_ratio_decomp hN_gt1
+    have h_tot_eq : (N : ℚ) / (N.totient : ℚ) =
+        ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) :=
+      totient_ratio_eq_prod_primeFactors hN
+    have h_corr_ge1 : (1 : ℚ) ≤ ∏ p ∈ N.primeFactors,
+        ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) := by
+      have h_one : (1 : ℚ) = ∏ _p ∈ N.primeFactors, (1 : ℚ) := Finset.prod_const_one.symm
+      rw [h_one]
+      apply Finset.prod_le_prod
+      · intro _ _; norm_num
+      · intro p hp
+        have hp_prime := (Nat.mem_primeFactors.mp hp).1
+        have hp_ge2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast hp_prime.two_le
+        have h_pow_gt1 : (1 : ℚ) < (p : ℚ) ^ (N.factorization p + 1) := by
+          calc (1 : ℚ) < (p : ℚ) := by linarith
+            _ = (p : ℚ) ^ 1 := (pow_one _).symm
+            _ ≤ (p : ℚ) ^ (N.factorization p + 1) :=
+              pow_le_pow_right₀ (by linarith) (by omega)
+        rw [le_div_iff₀ (by linarith)]
+        linarith
+    have h_ab_nn : (0 : ℚ) ≤ abundancy_index N := by
+      unfold abundancy_index
+      exact div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
+    calc abundancy_index N
+        = abundancy_index N * 1 := (mul_one _).symm
+      _ ≤ abundancy_index N * ∏ p ∈ N.primeFactors,
+            ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1)) :=
+          mul_le_mul_of_nonneg_left h_corr_ge1 h_ab_nn
+      _ = (N : ℚ) / (N.totient : ℚ) := h_decomp.symm
+      _ = ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := h_tot_eq
 
 end NumberTheory.EulerProduct

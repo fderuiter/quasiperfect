@@ -7,6 +7,7 @@ import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Push
 import Mathlib.Tactic.Ring
+import NumberTheory.DivisorSum
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
 import Quasiperfect.Valuation
@@ -148,10 +149,7 @@ lemma qpn_bigOmega_even {N : ℕ} (h_qpn : IsQuasiperfect N) :
   unfold Finsupp.sum
   exact Finset.dvd_sum fun p _ => qpn_factorization_even h_qpn p
 
-/-- Divisor-count product formula: for `N ≠ 0`, `τ(N) = ∏_{p ∈ N.primeFactors} (v_p(N) + 1)`. -/
-lemma card_divisors_eq_prod_primeFactors {N : ℕ} (hN : N ≠ 0) :
-    N.divisors.card = ∏ p ∈ N.primeFactors, (N.factorization p + 1) := by
-  rw [Nat.card_divisors hN]
+export UALBF.Pure.DivisorSum (card_divisors_eq_prod_primeFactors)
 
 /-! ### Part 3: Core Multiplicative Rational Lagrangian Bound -/
 

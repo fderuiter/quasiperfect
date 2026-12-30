@@ -106,10 +106,10 @@ def verifyAllBounds (auditedRecords : Std.HashMap String TheoremRecord)
     target := .selfN, includeLog10 := true }
 
   -- 3. Prime factor bounds (including PR #1024 P_3^+, P_4^+, 4-prime product & PR #1025 omega=7 upper bounds)
-  let cP1 := `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor
-  let cP2 := `UALBF.QPN.LargestPrimeFactor.secondLargestPrimeFactor
-  let cP3 := `UALBF.QPN.LargestPrimeFactor.thirdLargestPrimeFactor
-  let cP4 := `UALBF.QPN.LargestPrimeFactor.fourthLargestPrimeFactor
+  let cP1 := `UALBF.Pure.DivisorSum.largestPrimeFactor
+  let cP2 := `UALBF.Pure.DivisorSum.secondLargestPrimeFactor
+  let cP3 := `UALBF.Pure.DivisorSum.thirdLargestPrimeFactor
+  let cP4 := `UALBF.Pure.DivisorSum.fourthLargestPrimeFactor
   let lpfN ← discover {
     slotId := "lpf.p1", branch := .unconditional, target := .unaryFn cP1 }
   let secondLpfN ← discover {

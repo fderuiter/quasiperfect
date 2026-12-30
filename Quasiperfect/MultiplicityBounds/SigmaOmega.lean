@@ -6,6 +6,7 @@ import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.NormNum.Prime
 import Mathlib.Tactic.Push
 import Quasiperfect.Basic
+import NumberTheory.DivisorSum
 import NumberTheory.EulerProduct
 import NumberTheory.Zsigmondy
 import Quasiperfect.BasicProperties
@@ -109,103 +110,10 @@ lemma qpn_prime_ge_3 {N p : ℕ} (h_qpn : IsQuasiperfect N)
     omega
   omega
 
-/-- Multiplicativity of `σ` over the prime-power factorization of any nonzero `N`. -/
-lemma sigma_eq_prod_primeFactors {N : ℕ} (hN : N ≠ 0) :
-    sigma N = ∏ p ∈ N.primeFactors, sigma (p ^ (N.factorization p)) := by
-  classical
-  have h_sub : ∀ T : Finset ℕ, T ⊆ N.primeFactors →
-      sigma (∏ p ∈ T, p ^ (N.factorization p)) =
-        ∏ p ∈ T, sigma (p ^ (N.factorization p)) := by
-    intro T
-    induction T using Finset.induction with
-    | empty =>
-      intro _
-      simp [sigma]
-    | @insert p s hps ih =>
-      intro hs_sub
-      have hp_mem : p ∈ N.primeFactors := hs_sub (Finset.mem_insert_self p s)
-      have hs_mem : s ⊆ N.primeFactors := fun x hx => hs_sub (Finset.mem_insert_of_mem hx)
-      have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp_mem
-      have hcop : Nat.Coprime (p ^ (N.factorization p))
-          (∏ q ∈ s, q ^ (N.factorization q)) := by
-        apply Nat.Coprime.prod_right
-        intro q hq
-        apply Nat.Coprime.pow
-        have hq_prime : q.Prime := Nat.prime_of_mem_primeFactors (hs_mem hq)
-        have hne : p ≠ q := fun heq => hps (heq ▸ hq)
-        exact (Nat.coprime_primes hp_prime hq_prime).mpr hne
-      rw [Finset.prod_insert hps, Finset.prod_insert hps, ← ih hs_mem]
-      unfold sigma
-      exact Nat.Coprime.sum_divisors_mul hcop
-  have h_prod := Nat.prod_factorization_pow_eq_self hN
-  conv_lhs => rw [← h_prod]
-  exact h_sub N.primeFactors (Subset.refl _)
+open UALBF.Pure.DivisorSum
 
-/-- Additivity of `Ω(n) = n.factorization.sum (fun _ k => k)` over finite products
-    of nonzero natural numbers. -/
-lemma bigOmega_prod {ι : Type*} (s : Finset ι) (f : ι → ℕ)
-    (hf : ∀ i ∈ s, f i ≠ 0) :
-    (∏ i ∈ s, f i).factorization.sum (fun _ k => k) =
-      ∑ i ∈ s, (f i).factorization.sum (fun _ k => k) := by
-  classical
-  induction s using Finset.induction with
-  | empty =>
-    simp
-  | @insert a s ha ih =>
-    have ha_ne : f a ≠ 0 := hf a (Finset.mem_insert_self a s)
-    have hs_ne : ∀ i ∈ s, f i ≠ 0 := fun i hi => hf i (Finset.mem_insert_of_mem hi)
-    have hprod_ne : (∏ i ∈ s, f i) ≠ 0 := Finset.prod_ne_zero_iff.mpr hs_ne
-    rw [Finset.prod_insert ha, Finset.sum_insert ha,
-        Nat.factorization_mul ha_ne hprod_ne,
-        Finsupp.sum_add_index' (fun _ => rfl) (fun _ _ _ => rfl),
-        ih hs_ne]
-
-/-- Any natural number `m ≥ 2` has `Ω(m) ≥ 1`. -/
-lemma one_le_bigOmega_of_two_le {m : ℕ} (hm : 2 ≤ m) :
-    1 ≤ m.factorization.sum (fun _ k => k) := by
-  have hm_ne : m ≠ 0 := by omega
-  have hm_ne1 : m ≠ 1 := by omega
-  obtain ⟨q, hq_prime, hq_dvd⟩ := Nat.exists_prime_and_dvd hm_ne1
-  have hq_mem : q ∈ m.factorization.support :=
-    Nat.mem_primeFactors.mpr ⟨hq_prime, hq_dvd, hm_ne⟩
-  have hq_pos : 1 ≤ m.factorization q :=
-    Nat.one_le_iff_ne_zero.mpr (Finsupp.mem_support_iff.mp hq_mem)
-  calc 1 ≤ m.factorization q := hq_pos
-    _ ≤ m.factorization.sum (fun _ k => k) := by
-        unfold Finsupp.sum
-        exact Finset.single_le_sum (fun _ _ => Nat.zero_le _) hq_mem
-
-/-- For any nonzero `N`, `N.divisors.card = ∏ p ∈ N.primeFactors, (N.factorization p + 1)`. -/
-lemma card_divisors_eq_prod_primeFactors {N : ℕ} (hN : N ≠ 0) :
-    N.divisors.card = ∏ p ∈ N.primeFactors, (N.factorization p + 1) := by
-  classical
-  have h_sub : ∀ T : Finset ℕ, T ⊆ N.primeFactors →
-      (∏ p ∈ T, p ^ (N.factorization p)).divisors.card =
-        ∏ p ∈ T, (N.factorization p + 1) := by
-    intro T
-    induction T using Finset.induction with
-    | empty =>
-      intro _
-      simp
-    | @insert p s hps ih =>
-      intro hs_sub
-      have hp_mem : p ∈ N.primeFactors := hs_sub (Finset.mem_insert_self p s)
-      have hs_mem : s ⊆ N.primeFactors := fun x hx => hs_sub (Finset.mem_insert_of_mem hx)
-      have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors hp_mem
-      have hcop : Nat.Coprime (p ^ (N.factorization p))
-          (∏ q ∈ s, q ^ (N.factorization q)) := by
-        apply Nat.Coprime.prod_right
-        intro q hq
-        apply Nat.Coprime.pow
-        have hq_prime : q.Prime := Nat.prime_of_mem_primeFactors (hs_mem hq)
-        have hne : p ≠ q := fun heq => hps (heq ▸ hq)
-        exact (Nat.coprime_primes hp_prime hq_prime).mpr hne
-      rw [Finset.prod_insert hps, Finset.prod_insert hps,
-          hcop.card_divisors_mul, ih hs_mem, Nat.divisors_prime_pow hp_prime,
-          Finset.card_map, Finset.card_range]
-  have h_prod := Nat.prod_factorization_pow_eq_self hN
-  conv_lhs => rw [← h_prod]
-  exact h_sub N.primeFactors (Subset.refl _)
+export UALBF.Pure.DivisorSum (bigOmega_prod one_le_bigOmega_of_two_le
+  card_divisors_eq_prod_primeFactors)
 
 /-! ### Part 1: Valuation-Driven `ω(2N + 1)` Bound -/
 

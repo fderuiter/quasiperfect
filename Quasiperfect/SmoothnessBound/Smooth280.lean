@@ -9,6 +9,7 @@ namespace UALBF.QPN.SmoothnessBound
 open UALBF
 open NumberTheory.RationalBounds
 open NumberTheory.Zsigmondy
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.TouchardQPN
@@ -35,7 +36,7 @@ private lemma fiber_prod_le_inv_weierstrass {N : ℕ} {S : Finset ℕ} {B : ℚ}
         ∏ p ∈ S, (1 + (1 : ℚ) / ((p : ℚ) - 1)) := by
     apply Finset.prod_le_prod hf_nn
     intro p hp
-    exact sigma_pp_div_le_one_add_inv_pred' (Nat.prime_of_mem_primeFactors (hS_sub hp))
+    exact sigma_pp_div_le_one_add_inv_pred (Nat.prime_of_mem_primeFactors (hS_sub hp))
   have hweier := prod_one_plus_le_inv S (fun p => (1 : ℚ) / ((p : ℚ) - 1)) hinv_nn (by linarith)
   have hden_pos : (0 : ℚ) < 1 - B := by linarith
   have hinv_le : 1 / (1 - ∑ p ∈ S, (1 : ℚ) / ((p : ℚ) - 1)) ≤ 1 / (1 - B) :=
@@ -294,11 +295,11 @@ theorem qpn_sigma_not_280_smooth_of_small_primes
     have hprod_T_le : ∏ p ∈ T, fAb p ≤ 1313 / 1000 :=
       (tail_prod_weierstrass_281_le h_qpn h_smooth T hT_sub hT_ge).1 h3_dvd
     have hf3_le : fAb 3 ≤ 3 / 2 := by
-      have h := sigma_pp_div_le_one_add_inv_pred' (e := N.factorization 3) Nat.prime_three
+      have h := sigma_pp_div_le_one_add_inv_pred (v := N.factorization 3) Nat.prime_three
       dsimp only [fAb]
       linarith
     have habund_le : abundancy_index N ≤ 197 / 100 := by
-      rw [abundancy_index_eq_prod_primeFactors' hN_ne0, ← Finset.mul_prod_erase _ fAb h3_mem]
+      rw [abundancy_index_eq_prod_primeFactors hN_ne0, ← Finset.mul_prod_erase _ fAb h3_mem]
       have hT_nn : (0 : ℚ) ≤ ∏ p ∈ T, fAb p := Finset.prod_nonneg (fun p _ => hfAb_nn p)
       calc fAb 3 * ∏ p ∈ T, fAb p
           ≤ (3 / 2 : ℚ) * (1313 / 1000) := mul_le_mul hf3_le hprod_T_le hT_nn (by norm_num)
@@ -331,11 +332,11 @@ theorem qpn_sigma_not_280_smooth_of_small_primes
       (tail_prod_weierstrass_281_le h_qpn h_smooth T hT_sub hT_ge).2 h3_dvd
     have hT_nn : (0 : ℚ) ≤ ∏ p ∈ T, fAb p := Finset.prod_nonneg (fun p _ => hfAb_nn p)
     have habund_le : abundancy_index N ≤ 160 / 100 := by
-      rw [abundancy_index_eq_prod_primeFactors' hN_ne0]
+      rw [abundancy_index_eq_prod_primeFactors hN_ne0]
       by_cases h7 : 7 ∈ N.primeFactors
       · rw [← Finset.mul_prod_erase _ fAb h7]
         have hf7_le : fAb 7 ≤ 7 / 6 := by
-          have h := sigma_pp_div_le_one_add_inv_pred' (e := N.factorization 7)
+          have h := sigma_pp_div_le_one_add_inv_pred (v := N.factorization 7)
             (by decide : Nat.Prime 7)
           dsimp only [fAb]
           linarith

@@ -9,6 +9,7 @@ namespace UALBF.QPN.SmoothnessBound
 open UALBF
 open NumberTheory.RationalBounds
 open NumberTheory.Zsigmondy
+open UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.QPN.TouchardQPN
@@ -240,18 +241,18 @@ theorem qpn_sigma_not_138_smooth_of_small_primes
       have hstep1 : ∏ p ∈ T, fAb p ≤ ∏ p ∈ T, (1 + (1 : ℚ) / ((p : ℚ) - 1)) := by
         apply Finset.prod_le_prod (fun p _ => hfAb_nn p)
         intro p hp
-        exact sigma_pp_div_le_one_add_inv_pred' (Nat.prime_of_mem_primeFactors (hT_sub hp))
+        exact sigma_pp_div_le_one_add_inv_pred (Nat.prime_of_mem_primeFactors (hT_sub hp))
       have hweier := prod_one_plus_le_inv T (fun p => (1 : ℚ) / ((p : ℚ) - 1)) hinv_nn (by linarith)
       have hden_pos : (0 : ℚ) < 1 - 4 / 25 := by norm_num
       have hinv_le : 1 / (1 - ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1)) ≤ 1 / (1 - 4 / 25) :=
         div_le_div_of_nonneg_left one_pos.le hden_pos (by linarith)
       exact le_trans hstep1 (le_trans hweier hinv_le)
     have hf3_le : fAb 3 ≤ 3 / 2 := by
-      have h := sigma_pp_div_le_one_add_inv_pred' (e := N.factorization 3) Nat.prime_three
+      have h := sigma_pp_div_le_one_add_inv_pred (v := N.factorization 3) Nat.prime_three
       dsimp only [fAb]
       linarith
     have habund_le : abundancy_index N ≤ 25 / 14 := by
-      rw [abundancy_index_eq_prod_primeFactors' hN_ne0, ← Finset.mul_prod_erase _ fAb h3_mem]
+      rw [abundancy_index_eq_prod_primeFactors hN_ne0, ← Finset.mul_prod_erase _ fAb h3_mem]
       have hT_nn : (0 : ℚ) ≤ ∏ p ∈ T, fAb p := Finset.prod_nonneg (fun p _ => hfAb_nn p)
       calc fAb 3 * ∏ p ∈ T, fAb p
           ≤ (3 / 2 : ℚ) * (1 / (1 - 4 / 25)) :=
@@ -306,7 +307,7 @@ theorem qpn_sigma_not_138_smooth_of_small_primes
       have hstep1 : ∏ p ∈ T, fAb p ≤ ∏ p ∈ T, (1 + (1 : ℚ) / ((p : ℚ) - 1)) := by
         apply Finset.prod_le_prod (fun p _ => hfAb_nn p)
         intro p hp
-        exact sigma_pp_div_le_one_add_inv_pred' (Nat.prime_of_mem_primeFactors (hT_sub hp))
+        exact sigma_pp_div_le_one_add_inv_pred (Nat.prime_of_mem_primeFactors (hT_sub hp))
       have hweier := prod_one_plus_le_inv T (fun p => (1 : ℚ) / ((p : ℚ) - 1)) hinv_nn (by linarith)
       have hden_pos : (0 : ℚ) < 1 - 37 / 200 := by norm_num
       have hinv_le : 1 / (1 - ∑ p ∈ T, (1 : ℚ) / ((p : ℚ) - 1)) ≤ 1 / (1 - 37 / 200) :=
@@ -314,11 +315,11 @@ theorem qpn_sigma_not_138_smooth_of_small_primes
       exact le_trans hstep1 (le_trans hweier hinv_le)
     have hT_nn : (0 : ℚ) ≤ ∏ p ∈ T, fAb p := Finset.prod_nonneg (fun p _ => hfAb_nn p)
     have habund_le : abundancy_index N ≤ 1400 / 978 := by
-      rw [abundancy_index_eq_prod_primeFactors' hN_ne0]
+      rw [abundancy_index_eq_prod_primeFactors hN_ne0]
       by_cases h7 : 7 ∈ N.primeFactors
       · rw [← Finset.mul_prod_erase _ fAb h7]
         have hf7_le : fAb 7 ≤ 7 / 6 := by
-          have h := sigma_pp_div_le_one_add_inv_pred' (e := N.factorization 7)
+          have h := sigma_pp_div_le_one_add_inv_pred (v := N.factorization 7)
             (by decide : Nat.Prime 7)
           dsimp only [fAb]
           linarith

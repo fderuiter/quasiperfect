@@ -10,7 +10,7 @@ Provides pure `ℕ`/`ℚ` exponent inequalities, sorted-prefix finset helpers
 
 namespace UALBF.QPN.UpperBoundByOmega
 
-open UALBF NumberTheory.Arithmetic NumberTheory.EulerProduct
+open UALBF NumberTheory.Arithmetic NumberTheory.EulerProduct UALBF.Pure.DivisorSum
 open UALBF.QPN.BasicProperties UALBF.QPN.CofactorIdentity
 open Finset
 
