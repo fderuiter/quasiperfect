@@ -12,7 +12,7 @@ export const primeFactorSmoothnessBoundsGroup: NarrativeGroup = {
       id: 'omega-lower-bounds',
       title: 'Distinct Prime-Factor Bounds on omega(N)',
       whatItSays:
-        'Every quasiperfect number has omega(N) >= {{bound:omega_hagis1982}} unconditionally, omega(N) >= {{bound:omega_not_div_15}} when 15 does not divide N, omega(N) >= {{bound:omega_div_5_coprime_3}} when 3 does not divide N, and omega(N) >= {{bound:omega_prasad_sunitha}} when gcd(N, 15) = 1. Moreover, any quasiperfect number with omega(N) = {{bound:omega_hagis1982}} must have smallest prime factor p_1(N) = 3.',
+        'Every quasiperfect number has omega(N) >= {{bound:omega_hagis1982}} unconditionally, omega(N) >= {{bound:omega_not_div_15}} when 15 does not divide N, omega(N) >= {{bound:omega_div_5_coprime_3}} when 3 does not divide N, and omega(N) >= {{bound:omega_prasad_sunitha}} when gcd(N, 15) = 1. Moreover, any quasiperfect number with omega(N) = {{bound:omega_hagis1982}} must satisfy 15 | N (p_1(N) = 3, p_2(N) = 5) and 17 <= p_3(N) <= {{bound:omega_eq_7_third_prime_upper}}.',
       proofIntuition:
         'Because sigma(N)/N > 2 and each odd prime p contributes at most p/(p-1) to abundancy, too few distinct primes cannot reach 2. Pure-kernel reflective trees (Cert.liftExp) exhaustively close every low-omega prime-prefix configuration that approaches 2 from below.',
       whyItMatters:
@@ -23,6 +23,8 @@ export const primeFactorSmoothnessBoundsGroup: NarrativeGroup = {
         'UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound',
         'UALBF.QPN.PrasadSunitha.qpn_not_div_15_omega_ge_8',
         'UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3',
+        'UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_7_dvd_15',
+        'UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_7_thirdPrime_ge_17',
         'UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_10',
         'UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16',
       ],

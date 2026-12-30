@@ -24,6 +24,7 @@ export interface TheoremEntry {
 export interface ProofFileEntry {
   file: string;
   checksum: string;
+  module_role?: string;
 }
 
 export interface TcbFileEntry {

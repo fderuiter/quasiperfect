@@ -253,6 +253,11 @@ async function main() {
     interpolateBounds,
   });
 
+  const coverageSummary =
+    `${stats.coveredModules} cited + ${stats.allowlistedModules} allowlisted modules ` +
+    `(Quasiperfect/: ${stats.quasiperfectCoveredModules} cited + ${stats.quasiperfectAllowlistedModules} allowlisted; ` +
+    `QuasiperfectCerts/: ${stats.quasiperfectCertsCoveredModules} cited + ${stats.quasiperfectCertsAllowlistedModules} allowlisted)`;
+
   if (checkOnly) {
     if (!fs.existsSync(outputPath)) {
       console.error(`Results narrative LaTeX sync check failed: ${outputPath} does not exist.`);
@@ -265,16 +270,14 @@ async function main() {
       );
       process.exit(1);
     }
-    console.log(
-      `Results narrative LaTeX sync check passed (${groups.length} groups, ${stats.coveredModules} cited + ${stats.allowlistedModules} allowlisted Quasiperfect/*.lean modules).`,
-    );
+    console.log(`Results narrative LaTeX sync check passed (${groups.length} groups, ${coverageSummary}).`);
     return;
   }
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, tex, 'utf-8');
   console.log(
-    `Exported verified results narrative LaTeX to ${outputPath} (${groups.length} groups, ${stats.coveredModules} cited + ${stats.allowlistedModules} allowlisted Quasiperfect/*.lean modules).`,
+    `Exported verified results narrative LaTeX to ${outputPath} (${groups.length} groups, ${coverageSummary}).`,
   );
 }
 

@@ -1,18 +1,31 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const TOP_LEVEL_QUASIPERFECT_MODULE_RE = /^Quasiperfect\/[^/]+\.lean$/;
-const SHARD_OR_NUMBERED_CERT_RE = /(?:Shard\d+|Cert\d+)\.lean$/;
+export const VALID_MODULE_ROLES = new Set([
+  'root_aggregator',
+  'top_level_module',
+  'certificate_module',
+  'shard',
+  'assembly',
+  'internal_submodule',
+  'support_module',
+]);
+
+export const COVERAGE_REQUIRED_MODULE_ROLES = new Set(['top_level_module', 'certificate_module']);
 
 /**
- * Return true iff `filePath` is a top-level non-shard `Quasiperfect/*.lean`
- * module subject to the narrative module-coverage gate.
+ * Return true iff `entry` is a manifest `proof_files` entry whose Lean-emitted
+ * `module_role` requires narrative coverage (`top_level_module` in `Quasiperfect/`
+ * or `certificate_module` in `QuasiperfectCerts/`).
  */
-export function isTopLevelNonShardQuasiperfectModule(filePath) {
-  return (
-    typeof filePath === 'string' &&
-    TOP_LEVEL_QUASIPERFECT_MODULE_RE.test(filePath) &&
-    !SHARD_OR_NUMBERED_CERT_RE.test(filePath)
+export function isCoverageRequiredProofFile(entry) {
+  return Boolean(
+    entry &&
+      typeof entry === 'object' &&
+      typeof entry.file === 'string' &&
+      entry.file.trim() &&
+      typeof entry.module_role === 'string' &&
+      COVERAGE_REQUIRED_MODULE_ROLES.has(entry.module_role),
   );
 }
 
@@ -108,6 +121,11 @@ export function validateResultsNarrativeData({
       conjecturalTheoremRefs,
       coveredModules: 0,
       allowlistedModules: 0,
+      requiredModulesCount: 0,
+      quasiperfectCoveredModules: 0,
+      quasiperfectAllowlistedModules: 0,
+      quasiperfectCertsCoveredModules: 0,
+      quasiperfectCertsAllowlistedModules: 0,
     };
   }
 
@@ -295,34 +313,78 @@ export function validateResultsNarrativeData({
     }
   }
 
-  // Deterministic module-coverage gate over all top-level non-shard Quasiperfect/*.lean modules
-  const topLevelModules = new Set();
-  for (const thm of proofManifest.theorems || []) {
-    if (isTopLevelNonShardQuasiperfectModule(thm?.file)) {
-      topLevelModules.add(thm.file);
+  // Deterministic module-coverage gate driven strictly by Lean-emitted
+  // `proof_files[].module_role` metadata across both `Quasiperfect/` and `QuasiperfectCerts/`.
+  const proofFiles = proofManifest?.proof_files;
+  const roleByFile = new Map();
+  const requiredModules = new Map();
+
+  if (!Array.isArray(proofFiles) || proofFiles.length === 0) {
+    fail(
+      'manifest.json is missing a non-empty "proof_files" array with Lean-emitted "module_role" metadata; cannot verify module coverage.',
+    );
+  } else {
+    for (const pf of proofFiles) {
+      if (!pf || typeof pf !== 'object' || typeof pf.file !== 'string' || !pf.file.trim()) {
+        fail('manifest.json proof_files contains a malformed entry missing a non-empty "file" string.');
+        continue;
+      }
+      if (typeof pf.module_role !== 'string' || !VALID_MODULE_ROLES.has(pf.module_role)) {
+        fail(
+          `manifest.json proof_files entry "${pf.file}" is missing a valid Lean-emitted "module_role" (got ${JSON.stringify(pf.module_role)}). Regenerate manifest.json via \`lake exe export-manifest\`.`,
+        );
+        continue;
+      }
+      roleByFile.set(pf.file, pf.module_role);
+      if (COVERAGE_REQUIRED_MODULE_ROLES.has(pf.module_role)) {
+        requiredModules.set(pf.file, pf.module_role);
+      }
     }
   }
-  for (const pf of proofManifest.proof_files || []) {
-    const filePath = typeof pf === 'string' ? pf : pf?.file;
-    if (isTopLevelNonShardQuasiperfectModule(filePath)) {
-      topLevelModules.add(filePath);
+
+  for (const [modPath, rationale] of Object.entries(helperAllowlist || {})) {
+    if (typeof rationale !== 'string' || !rationale.trim()) {
+      fail(`NARRATIVE_HELPER_MODULE_ALLOWLIST entry "${modPath}" must include a non-empty rationale.`);
+    }
+    if (roleByFile.size > 0 && !requiredModules.has(modPath)) {
+      const actualRole = roleByFile.get(modPath) ?? 'missing';
+      fail(
+        `Stale or invalid NARRATIVE_HELPER_MODULE_ALLOWLIST entry "${modPath}": not a coverage-required module in manifest.json proof_files (module_role="${actualRole}").`,
+      );
     }
   }
 
   let coveredModules = 0;
   let allowlistedModules = 0;
-  for (const filePath of Array.from(topLevelModules).sort()) {
+  let quasiperfectCoveredModules = 0;
+  let quasiperfectAllowlistedModules = 0;
+  let quasiperfectCertsCoveredModules = 0;
+  let quasiperfectCertsAllowlistedModules = 0;
+
+  for (const filePath of Array.from(requiredModules.keys()).sort()) {
+    const role = requiredModules.get(filePath);
+    const isCertModule = role === 'certificate_module';
     if (citedFiles.has(filePath)) {
       coveredModules += 1;
+      if (isCertModule) {
+        quasiperfectCertsCoveredModules += 1;
+      } else {
+        quasiperfectCoveredModules += 1;
+      }
       continue;
     }
     const rationale = helperAllowlist?.[filePath];
     if (typeof rationale === 'string' && rationale.trim()) {
       allowlistedModules += 1;
+      if (isCertModule) {
+        quasiperfectCertsAllowlistedModules += 1;
+      } else {
+        quasiperfectAllowlistedModules += 1;
+      }
       continue;
     }
     fail(
-      `Uncovered top-level Lean module "${filePath}" has zero cited theorems in site/src/data/results/groups/ and is absent from NARRATIVE_HELPER_MODULE_ALLOWLIST in site/src/data/results/groupRegistry.ts. Add a manifest-bound narrative entry or document its helper rationale.`,
+      `Uncovered ${role} Lean module "${filePath}" has zero cited theorems in site/src/data/results/groups/ and is absent from NARRATIVE_HELPER_MODULE_ALLOWLIST in site/src/data/results/groupRegistry.ts. Add a manifest-bound narrative entry or document its helper rationale.`,
     );
   }
 
@@ -333,6 +395,11 @@ export function validateResultsNarrativeData({
     conjecturalTheoremRefs,
     coveredModules,
     allowlistedModules,
+    requiredModulesCount: requiredModules.size,
+    quasiperfectCoveredModules,
+    quasiperfectAllowlistedModules,
+    quasiperfectCertsCoveredModules,
+    quasiperfectCertsAllowlistedModules,
   };
 }
 

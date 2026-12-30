@@ -2,6 +2,7 @@ import Lean
 import Quasiperfect.Basic
 import Search.ExportManifest
 import Search.ExportManifest.DiscoveryTests
+import Search.ExportManifest.ModuleRoleTests
 
 /-!
 # MetaM Adversarial Regression Test Suite for `Search.ExportManifest`
@@ -464,6 +465,7 @@ private def runAllTests : MetaM Unit := do
     setEnv savedEnv
     testCoreAuditFailClosed
     Search.ExportManifest.DiscoveryTests.runDiscoveryTests
+    Search.ExportManifest.ModuleRoleTests.runModuleRoleTests
   finally
     setEnv savedEnv
   IO.println "Search.ExportManifest.Tests: ALL MetaM adversarial gate tests passed."
