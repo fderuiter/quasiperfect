@@ -2,6 +2,7 @@ import Lean
 import Quasiperfect.Constants
 import Search.ExportManifest.Types
 import Search.ExportManifest.Sha256
+import Search.ExportManifest.ModuleRole
 
 /-!
 # Manifest JSON Serialization (Schema 2.0)

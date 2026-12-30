@@ -44,9 +44,10 @@ export const RESULT_GROUP_REGISTRY: readonly ResultGroupRegistration[] = [
 ];
 
 /**
- * Curated allowlist of top-level non-shard `Quasiperfect/*.lean` modules that
- * do not require direct theorem citations on `/results/`, with an explicit
- * rationale for every excluded module.
+ * Curated allowlist of coverage-required `Quasiperfect/*.lean` (`top_level_module`)
+ * and `QuasiperfectCerts/*.lean` (`certificate_module`) modules that do not require
+ * direct theorem citations on `/results/`, with an explicit rationale for every
+ * excluded module.
  */
 export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>> = {
   'Quasiperfect/ABCBridge.lean':
@@ -83,11 +84,47 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
   'Quasiperfect/SieveSoundness.lean':
     'Internal modular raycast sieve soundness helpers supporting the search engine and TouchardBridge.',
   'Quasiperfect/SmallestPrimeBound.lean':
-    'Internal smallest-prime and forced-prefix helper bounds supporting PrasadSunitha and Div3Omega8.',
+    'Internal smallest-prime and forced-prefix helper bounds represented via companion QuasiperfectCerts/SmallestPrimeBoundCert.lean theorems.',
   'Quasiperfect/Valuation.lean':
     'Internal Cattaneo prime-power valuation lower-bound helpers feeding MultiplicityBounds, AnalyticalLowerBound, Coprime105Omega28Cert, and Coprime1155Omega42Cert.',
   'Quasiperfect/ValuationConservation.lean':
     'Internal q-adic valuation conservation helpers supporting modular obstructions and certificate pruning.',
   'Quasiperfect/ValuationObstruction.lean':
     'Internal prime-power modular survival helpers bridging Valuation to TouchardBridge and PeriodicValuation.',
+  'QuasiperfectCerts/Coprime3Omega8Cert.lean':
+    'Superseded stepping-stone certificate (coprime-to-3 omega >= 8) strictly strengthened by cited QuasiperfectCerts/Coprime3Omega10Cert.lean.',
+  'QuasiperfectCerts/Coprime3Omega9Cert.lean':
+    'Superseded stepping-stone certificate (coprime-to-3 omega >= 9) strictly strengthened by cited QuasiperfectCerts/Coprime3Omega10Cert.lean.',
+  'QuasiperfectCerts/Div15ConfigBCert.lean':
+    'Internal 15 | N Config B sub-certificate feeding QuasiperfectCerts/Div15Omega20Cert.lean and cited MultiplicityBoundsCert.lean.',
+  'QuasiperfectCerts/Div15ConfigCCert.lean':
+    'Internal 15 | N Config C sub-certificate feeding QuasiperfectCerts/Div15Omega20Cert.lean and cited MultiplicityBoundsCert.lean.',
+  'QuasiperfectCerts/Div15ConfigDECert.lean':
+    'Internal 15 | N Configs D and E sub-certificate feeding QuasiperfectCerts/Div15Omega20Cert.lean and cited MultiplicityBoundsCert.lean.',
+  'QuasiperfectCerts/Div15ConfigFCert.lean':
+    'Internal 15 | N Config F sub-certificate feeding QuasiperfectCerts/Div15Omega20Cert.lean and cited MultiplicityBoundsCert.lean.',
+  'QuasiperfectCerts/Div15Omega20Cert.lean':
+    'Internal 15 | N, Omega(N) = 20 refutation sub-certificate re-exported through cited QuasiperfectCerts/MultiplicityBoundsCert.lean.',
+  'QuasiperfectCerts/Div15Omega22Cert.lean':
+    'Internal 15 | N, 8-prime Omega(N) = 22 refutation sub-certificate feeding cited QuasiperfectCerts/MultiplicityBoundsCert.lean.',
+  'QuasiperfectCerts/Div3Omega22Cert.lean':
+    'Internal 3 | N, 5 not dividing N, Omega(N) = 22 refutation sub-certificate feeding cited QuasiperfectCerts/MultiplicityBoundsCert.lean.',
+  'QuasiperfectCerts/FourthLargest23Cert.lean':
+    'Superseded stepping-stone certificate (P_4(N) >= 23) strictly strengthened by QuasiperfectCerts/FourthLargest29Cert.lean and cited LargestPrimeFactorCert.lean.',
+  'QuasiperfectCerts/FourthLargest29Cert.lean':
+    'Low-level sharded P_4(N) >= 29 certificate wrapped and re-exported by cited QuasiperfectCerts/LargestPrimeFactorCert.lean.',
+  'QuasiperfectCerts/HagisCohenCert.lean':
+    'Internal 3-divisible 7-factor assembly module feeding cited QuasiperfectCerts/PrasadSunithaCert.lean.',
+  'QuasiperfectCerts/SigmaSmoothness281Cert.lean':
+    'Superseded stepping-stone certificate (P^+(sigma(N)) >= 281) strictly strengthened by cited QuasiperfectCerts/SigmaSmoothness331Cert.lean.',
+  'QuasiperfectCerts/SigmaSmoothnessBHVCert.lean':
+    'Zero-Mathlib BHV filter sub-certificate feeding cited QuasiperfectCerts/SigmaSmoothness331Cert.lean.',
+  'QuasiperfectCerts/ThirdLargest29Cert.lean':
+    'Superseded stepping-stone certificate (P_3(N) >= 29) strictly strengthened by QuasiperfectCerts/ThirdLargest41Cert.lean and cited LargestPrimeFactorCert.lean.',
+  'QuasiperfectCerts/ThirdLargest31Cert.lean':
+    'Superseded stepping-stone certificate (P_3(N) >= 31) strictly strengthened by QuasiperfectCerts/ThirdLargest41Cert.lean and cited LargestPrimeFactorCert.lean.',
+  'QuasiperfectCerts/ThirdLargest41Cert.lean':
+    'Low-level sharded P_3(N) >= 41 certificate wrapped and re-exported by cited QuasiperfectCerts/LargestPrimeFactorCert.lean.',
+  'QuasiperfectCerts/ValuationOrderCert.lean':
+    'Certified 70-prime valuation floor table feeding cited MultiplicityBoundsCert.lean, AnalyticalLowerBoundCert.lean, and Coprime105Omega28Cert.lean.',
 };

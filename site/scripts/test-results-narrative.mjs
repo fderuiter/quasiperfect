@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  isTopLevelNonShardQuasiperfectModule,
+  COVERAGE_REQUIRED_MODULE_ROLES,
+  isCoverageRequiredProofFile,
   loadResultsNarrativeData,
+  VALID_MODULE_ROLES,
   validateResultsNarrativeData,
 } from './checks/results-narrative.mjs';
 import { renderResultsNarrativeLatex } from './export-results-latex.mjs';
@@ -134,18 +136,42 @@ function makeGroup(theorems, overrides = {}) {
   ];
 }
 
-function runCheck(groups, theorems, { proofFiles = [], allowlist = {} } = {}) {
+function inferFixtureModuleRole(filePath) {
+  if (filePath.startsWith('Quasiperfect/')) {
+    return filePath.split('/').length === 2 ? 'top_level_module' : 'internal_submodule';
+  }
+  if (filePath.startsWith('QuasiperfectCerts/')) {
+    if (filePath.endsWith('Assembly.lean')) return 'assembly';
+    if (/(?:Shard[A-Za-z0-9]+|Cert\d+)\.lean$/.test(filePath)) return 'shard';
+    return filePath.split('/').length === 2 ? 'certificate_module' : 'internal_submodule';
+  }
+  return 'support_module';
+}
+
+function makeProofFile(file, moduleRole = inferFixtureModuleRole(file)) {
+  return { file, checksum: 'b'.repeat(64), module_role: moduleRole };
+}
+
+function runCheck(groups, theorems, { proofFiles, allowlist = {} } = {}) {
+  const effectiveProofFiles =
+    proofFiles !== undefined
+      ? proofFiles
+      : Array.from(new Set(theorems.map((t) => t.file))).map((file) => makeProofFile(file));
   const errors = [];
-  validateResultsNarrativeData({
+  const stats = validateResultsNarrativeData({
     groups,
-    proofManifest: { theorems, proof_files: proofFiles },
+    proofManifest: { theorems, proof_files: effectiveProofFiles },
     boundsManifest: baseBounds,
     interpolateBounds,
     resolveBoundValue,
     helperAllowlist: allowlist,
     fail: (msg) => errors.push(msg),
   });
-  return errors;
+  return { errors, stats };
+}
+
+function runCheckErrors(groups, theorems, opts = {}) {
+  return runCheck(groups, theorems, opts).errors;
 }
 
 const cleanTheorem = {
@@ -163,11 +189,11 @@ const cleanTheorem = {
 };
 
 // 1. Clean unconditional fixture passes
-assert.deepEqual(runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem]), []);
+assert.deepEqual(runCheckErrors(makeGroup([cleanTheorem.name]), [cleanTheorem]), []);
 
 // 2. Broken theorem ID fails with clear error
 {
-  const errs = runCheck(makeGroup(['UALBF.QPN.Fixture.does_not_exist']), [cleanTheorem], {
+  const errs = runCheckErrors(makeGroup(['UALBF.QPN.Fixture.does_not_exist']), [cleanTheorem], {
     allowlist: { 'Quasiperfect/Fixture.lean': 'Fixture module not cited in broken-ID test.' },
   });
   assert.equal(errs.length, 1);
@@ -177,7 +203,7 @@ assert.deepEqual(runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem]), []);
 // 3. uses_of_reduce_bool: true fails with clear error
 {
   const reduceBoolThm = { ...cleanTheorem, uses_of_reduce_bool: true };
-  const errs = runCheck(makeGroup([reduceBoolThm.name]), [reduceBoolThm]);
+  const errs = runCheckErrors(makeGroup([reduceBoolThm.name]), [reduceBoolThm]);
   assert.ok(
     errs.some((e) => /uses_of_reduce_bool=true/.test(e)),
     `Expected uses_of_reduce_bool error, got: ${errs}`,
@@ -187,7 +213,7 @@ assert.deepEqual(runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem]), []);
 // 4. uses_sorry: true fails with clear error
 {
   const sorryThm = { ...cleanTheorem, uses_sorry: true, pure_kernel: false };
-  const errs = runCheck(makeGroup([sorryThm.name]), [sorryThm]);
+  const errs = runCheckErrors(makeGroup([sorryThm.name]), [sorryThm]);
   assert.ok(
     errs.some((e) => /uses_sorry=true/.test(e)),
     `Expected uses_sorry error, got: ${errs}`,
@@ -201,7 +227,7 @@ assert.deepEqual(runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem]), []);
 // 5. Non-empty custom_axioms fails with clear error
 {
   const customAxThm = { ...cleanTheorem, custom_axioms: ['MyCustomAxiom'] };
-  const errs = runCheck(makeGroup([customAxThm.name]), [customAxThm]);
+  const errs = runCheckErrors(makeGroup([customAxThm.name]), [customAxThm]);
   assert.ok(
     errs.some((e) => /custom_axioms/.test(e)),
     `Expected custom_axioms error, got: ${errs}`,
@@ -211,7 +237,7 @@ assert.deepEqual(runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem]), []);
 // 6. Conjectural theorem inside unconditional group fails with clear error
 {
   const conjThm = { ...cleanTheorem, status: 'conjectural', hypothesis_dependency: 'ABCConjectureStatement' };
-  const errs = runCheck(makeGroup([conjThm.name]), [conjThm]);
+  const errs = runCheckErrors(makeGroup([conjThm.name]), [conjThm]);
   assert.ok(
     errs.some((e) => /non-proven theorem/.test(e)),
     `Expected non-proven error, got: ${errs}`,
@@ -220,7 +246,7 @@ assert.deepEqual(runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem]), []);
 
 // 7. Unknown bound selector fails with clear error
 {
-  const errs = runCheck(makeGroup([cleanTheorem.name], { whatItSays: 'Uses {{bound:nonexistent_bound}}.' }), [
+  const errs = runCheckErrors(makeGroup([cleanTheorem.name], { whatItSays: 'Uses {{bound:nonexistent_bound}}.' }), [
     cleanTheorem,
   ]);
   assert.ok(
@@ -237,7 +263,7 @@ assert.equal(resolveBoundValue('highest_sharded_cert_log10', baseBounds, 'plain'
 // 9. Certificate-vs-analytical bound conflation in sharded soundness entry fails
 {
   const certThm = { ...cleanTheorem, name: 'UALBF.Certificate.Soundness.checkShardedCert_sound' };
-  const errs = runCheck(
+  const errs = runCheckErrors(
     makeGroup([certThm.name], {
       id: 'proof-tree-and-sharded-soundness',
       whatItSays: 'Bound is 10^{{bound:highest_verified_log10}}.',
@@ -257,7 +283,7 @@ assert.equal(resolveBoundValue('highest_sharded_cert_log10', baseBounds, 'plain'
 
 // 10. Raw English token in mathTex outside \text{...} fails
 {
-  const errs = runCheck(
+  const errs = runCheckErrors(
     makeGroup([cleanTheorem.name], {
       mathTex: String.raw`\sigma(N) \equiv 3 or 19 \pmod{24}`,
     }),
@@ -269,53 +295,155 @@ assert.equal(resolveBoundValue('highest_sharded_cert_log10', baseBounds, 'plain'
   );
 }
 
-// 11. Uncovered top-level non-shard Quasiperfect/*.lean module fails coverage gate
+// 11. Uncovered Quasiperfect/ top_level_module AND QuasiperfectCerts/ certificate_module both fail coverage gate
 {
-  const uncoveredThm = {
+  const uncoveredQpThm = {
     ...cleanTheorem,
     name: 'UALBF.QPN.Uncovered.secret_thm',
     module: 'Quasiperfect.Uncovered',
     file: 'Quasiperfect/Uncovered.lean',
   };
-  const errs = runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem, uncoveredThm]);
+  const uncoveredCertThm = {
+    ...cleanTheorem,
+    name: 'UALBF.QPN.FarkasFrontierCert.farkas_coprime15_omega_ge_15',
+    module: 'QuasiperfectCerts.FarkasFrontierCert',
+    target: 'QuasiperfectCerts',
+    file: 'QuasiperfectCerts/FarkasFrontierCert.lean',
+  };
+  const errs = runCheckErrors(makeGroup([cleanTheorem.name]), [cleanTheorem, uncoveredQpThm, uncoveredCertThm]);
   assert.ok(
-    errs.some((e) => /Uncovered top-level Lean module "Quasiperfect\/Uncovered\.lean"/.test(e)),
-    `Expected uncovered module error, got: ${errs}`,
+    errs.some((e) => /Uncovered top_level_module Lean module "Quasiperfect\/Uncovered\.lean"/.test(e)),
+    `Expected uncovered Quasiperfect module error, got: ${errs}`,
+  );
+  assert.ok(
+    errs.some((e) => /Uncovered certificate_module Lean module "QuasiperfectCerts\/FarkasFrontierCert\.lean"/.test(e)),
+    `Expected uncovered QuasiperfectCerts module error, got: ${errs}`,
   );
 }
 
-// 12. Allowlisted helper module and shard/Kernel modules pass module-coverage gate
+// 12. Non-vacuous positive & negative tests for Lean-emitted module_role across Quasiperfect/ and QuasiperfectCerts/
 {
-  const helperThm = {
+  assert.equal(VALID_MODULE_ROLES.has('top_level_module'), true);
+  assert.equal(VALID_MODULE_ROLES.has('certificate_module'), true);
+  assert.equal(COVERAGE_REQUIRED_MODULE_ROLES.has('top_level_module'), true);
+  assert.equal(COVERAGE_REQUIRED_MODULE_ROLES.has('certificate_module'), true);
+  assert.equal(COVERAGE_REQUIRED_MODULE_ROLES.has('shard'), false);
+  assert.equal(COVERAGE_REQUIRED_MODULE_ROLES.has('assembly'), false);
+
+  assert.equal(isCoverageRequiredProofFile(makeProofFile('Quasiperfect/Spoofs.lean', 'top_level_module')), true);
+  assert.equal(
+    isCoverageRequiredProofFile(makeProofFile('QuasiperfectCerts/Bound10Cert.lean', 'certificate_module')),
+    true,
+  );
+  assert.equal(
+    isCoverageRequiredProofFile(makeProofFile('QuasiperfectCerts/Coprime3Omega10CertShard0.lean', 'shard')),
+    false,
+  );
+  assert.equal(
+    isCoverageRequiredProofFile(makeProofFile('QuasiperfectCerts/EllipticTailCertShard19125TwoPrimeA.lean', 'shard')),
+    false,
+  );
+  assert.equal(isCoverageRequiredProofFile(makeProofFile('QuasiperfectCerts/HagisCohenCert1.lean', 'shard')), false);
+  assert.equal(
+    isCoverageRequiredProofFile(makeProofFile('QuasiperfectCerts/Div3Omega8CertAssembly.lean', 'assembly')),
+    false,
+  );
+  assert.equal(
+    isCoverageRequiredProofFile(makeProofFile('Quasiperfect/Kernel/Leaf.lean', 'internal_submodule')),
+    false,
+  );
+
+  const certHeadlineThm = {
     ...cleanTheorem,
-    name: 'UALBF.QPN.Helper.internal_lemma',
-    module: 'Quasiperfect.Helper',
-    file: 'Quasiperfect/Helper.lean',
+    name: 'UALBF.Certificate.Bound10Cert.no_qpn_le_10_10',
+    module: 'QuasiperfectCerts.Bound10Cert',
+    target: 'QuasiperfectCerts',
+    file: 'QuasiperfectCerts/Bound10Cert.lean',
   };
-  const shardThm = {
-    ...cleanTheorem,
-    name: 'UALBF.QPN.Shard.shard_ok',
-    module: 'QuasiperfectCerts.Coprime3Omega10CertShard0',
-    file: 'QuasiperfectCerts/Coprime3Omega10CertShard0.lean',
-  };
-  const kernelThm = {
-    ...cleanTheorem,
-    name: 'UALBF.QPN.Kernel.leaf_ok',
-    module: 'Quasiperfect.Kernel.Leaf',
-    file: 'Quasiperfect/Kernel/Leaf.lean',
-  };
-  assert.equal(isTopLevelNonShardQuasiperfectModule('Quasiperfect/Spoofs.lean'), true);
-  assert.equal(isTopLevelNonShardQuasiperfectModule('QuasiperfectCerts/Coprime3Omega10CertShard0.lean'), false);
-  assert.equal(isTopLevelNonShardQuasiperfectModule('QuasiperfectCerts/HagisCohenCert1.lean'), false);
-  assert.equal(isTopLevelNonShardQuasiperfectModule('Quasiperfect/Kernel/Leaf.lean'), false);
-  const errs = runCheck(makeGroup([cleanTheorem.name]), [cleanTheorem, helperThm, shardThm, kernelThm], {
-    proofFiles: [{ file: 'Quasiperfect/Constants.lean', checksum: 'b'.repeat(64) }],
+  const { errors, stats } = runCheck(
+    makeGroup([cleanTheorem.name, certHeadlineThm.name]),
+    [cleanTheorem, certHeadlineThm],
+    {
+      proofFiles: [
+        makeProofFile('Quasiperfect.lean', 'root_aggregator'),
+        makeProofFile('QuasiperfectCerts.lean', 'root_aggregator'),
+        makeProofFile('Quasiperfect/Fixture.lean', 'top_level_module'),
+        makeProofFile('Quasiperfect/Helper.lean', 'top_level_module'),
+        makeProofFile('Quasiperfect/Kernel/Leaf.lean', 'internal_submodule'),
+        makeProofFile('QuasiperfectCerts/Bound10Cert.lean', 'certificate_module'),
+        makeProofFile('QuasiperfectCerts/Coprime3Omega8Cert.lean', 'certificate_module'),
+        makeProofFile('QuasiperfectCerts/Coprime3Omega10CertShard0.lean', 'shard'),
+        makeProofFile('QuasiperfectCerts/EllipticTailCertShard19125TwoPrimeA.lean', 'shard'),
+        makeProofFile('QuasiperfectCerts/HagisCohenCert1.lean', 'shard'),
+        makeProofFile('QuasiperfectCerts/Div3Omega8CertAssembly.lean', 'assembly'),
+        makeProofFile('NumberTheory/Arithmetic.lean', 'support_module'),
+      ],
+      allowlist: {
+        'Quasiperfect/Helper.lean': 'Internal helper module for fixture.',
+        'QuasiperfectCerts/Coprime3Omega8Cert.lean': 'Superseded stepping stone in fixture.',
+      },
+    },
+  );
+  assert.deepEqual(errors, []);
+  assert.equal(stats.coveredModules, 2);
+  assert.equal(stats.allowlistedModules, 2);
+  assert.equal(stats.quasiperfectCoveredModules, 1);
+  assert.equal(stats.quasiperfectAllowlistedModules, 1);
+  assert.equal(stats.quasiperfectCertsCoveredModules, 1);
+  assert.equal(stats.quasiperfectCertsAllowlistedModules, 1);
+
+  // Stale allowlist keys (nonexistent file, shard, assembly) fail closed
+  const staleErrs = runCheckErrors(makeGroup([cleanTheorem.name]), [cleanTheorem], {
+    proofFiles: [
+      makeProofFile('Quasiperfect/Fixture.lean', 'top_level_module'),
+      makeProofFile('QuasiperfectCerts/EllipticTailCertShard19125TwoPrimeA.lean', 'shard'),
+      makeProofFile('QuasiperfectCerts/Div3Omega8CertAssembly.lean', 'assembly'),
+    ],
     allowlist: {
-      'Quasiperfect/Helper.lean': 'Internal helper module for fixture.',
-      'Quasiperfect/Constants.lean': 'Manifest constants only.',
+      'QuasiperfectCerts/DeletedCert.lean': 'Stale allowlist key no longer on disk.',
+      'QuasiperfectCerts/EllipticTailCertShard19125TwoPrimeA.lean': 'Shards must not be allowlisted.',
+      'QuasiperfectCerts/Div3Omega8CertAssembly.lean': 'Assemblies must not be allowlisted.',
     },
   });
-  assert.deepEqual(errs, []);
+  assert.ok(
+    staleErrs.some((e) =>
+      /Stale or invalid NARRATIVE_HELPER_MODULE_ALLOWLIST entry "QuasiperfectCerts\/DeletedCert\.lean"/.test(e),
+    ),
+    `Expected stale DeletedCert allowlist error, got: ${staleErrs}`,
+  );
+  assert.ok(
+    staleErrs.some((e) => /EllipticTailCertShard19125TwoPrimeA\.lean/.test(e) && /module_role="shard"/.test(e)),
+    `Expected shard allowlist rejection, got: ${staleErrs}`,
+  );
+  assert.ok(
+    staleErrs.some((e) => /Div3Omega8CertAssembly\.lean/.test(e) && /module_role="assembly"/.test(e)),
+    `Expected assembly allowlist rejection, got: ${staleErrs}`,
+  );
+
+  // Missing proof_files array or missing/invalid module_role metadata fails closed
+  const missingArrayErrs = runCheckErrors(makeGroup([cleanTheorem.name]), [cleanTheorem], {
+    proofFiles: [],
+  });
+  assert.ok(
+    missingArrayErrs.some((e) => /missing a non-empty "proof_files" array/.test(e)),
+    `Expected missing proof_files array error, got: ${missingArrayErrs}`,
+  );
+
+  const missingRoleErrs = runCheckErrors(makeGroup([cleanTheorem.name]), [cleanTheorem], {
+    proofFiles: [{ file: 'Quasiperfect/Fixture.lean', checksum: 'b'.repeat(64) }],
+  });
+  assert.ok(
+    missingRoleErrs.some((e) => /missing a valid Lean-emitted "module_role"/.test(e)),
+    `Expected missing module_role error, got: ${missingRoleErrs}`,
+  );
+
+  const badRoleErrs = runCheckErrors(makeGroup([cleanTheorem.name]), [cleanTheorem], {
+    proofFiles: [{ file: 'Quasiperfect/Fixture.lean', checksum: 'b'.repeat(64), module_role: 'mystery_role' }],
+  });
+  assert.ok(
+    badRoleErrs.some((e) => /missing a valid Lean-emitted "module_role"/.test(e) && /mystery_role/.test(e)),
+    `Expected invalid module_role error, got: ${badRoleErrs}`,
+  );
 }
 
 // 13. New MetaM-verified bound selectors resolve cleanly in plain and tex formats
@@ -364,10 +492,17 @@ assert.equal(resolveBoundValue('tau_n_coprime_15015', baseBounds, 'plain'), '381
   }
   assert.equal(liveGroups.length, groupRegistry.length);
 
+  const repoRoot = path.resolve(SITE_DIR, '..');
   for (const [modPath, rationale] of Object.entries(helperAllowlist)) {
+    const isTopLevelTargetFile = /^(?:Quasiperfect|QuasiperfectCerts)\/[^/]+\.lean$/.test(modPath);
+    const isShardOrAssembly = /(?:Shard[A-Za-z0-9]+|Cert\d+|Assembly)\.lean$/.test(modPath);
     assert.ok(
-      isTopLevelNonShardQuasiperfectModule(modPath),
-      `Allowlist entry "${modPath}" must be a top-level non-shard Quasiperfect/*.lean module`,
+      isTopLevelTargetFile && !isShardOrAssembly,
+      `Allowlist entry "${modPath}" must be a top-level non-shard/non-assembly Quasiperfect/*.lean or QuasiperfectCerts/*.lean module`,
+    );
+    assert.ok(
+      fs.existsSync(path.join(repoRoot, modPath)),
+      `Allowlist entry "${modPath}" does not exist on disk (stale allowlist key)`,
     );
     assert.ok(
       typeof rationale === 'string' && rationale.trim().length > 10,

@@ -19,7 +19,11 @@ export const pureKernelCertificatesGroup: NarrativeGroup = {
         'Any bug in an untrusted search generator or certificate emitter can only cause verification to fail; it can never forge a false theorem, keeping the Trusted Computing Base strictly inside Lean 4.',
       mathTex: String.raw`\operatorname{checkShardedCert}(\text{root}, B) = \mathrm{true} \implies \forall N \le B,\; \neg \operatorname{IsQuasiperfect}(N)`,
       mathLabel: 'Soundness of sharded proof-tree certificate verification',
-      theorems: ['UALBF.Certificate.Soundness.checkCert_sound', 'UALBF.Certificate.Soundness.checkShardedCert_sound'],
+      theorems: [
+        'UALBF.Certificate.Soundness.checkCert_sound',
+        'UALBF.Certificate.Soundness.checkShardedCert_sound',
+        'UALBF.Certificate.Bound10Cert.no_qpn_le_10_10',
+      ],
       boundRefs: [{ key: 'highest_sharded_cert_log10', label: 'Highest verified sharded certificate log10 bound' }],
       kind: 'unconditional',
     },
@@ -45,14 +49,17 @@ export const pureKernelCertificatesGroup: NarrativeGroup = {
       id: 'div3-omega8-verifier-soundness',
       title: 'Unconditional 3-Divisible 7-Prime Refutation Verifier',
       whatItSays:
-        'If the pure-kernel verifier checkDiv3Omega8 accepts a root skeleton and all referenced shard trees, then no quasiperfect number N divisible by 3 can have omega(N) = {{bound:omega_hagis1982}}.',
+        'If the pure-kernel verifier checkDiv3Omega8 accepts a root skeleton and all referenced shard trees, then no quasiperfect number N divisible by 3 can have omega(N) = {{bound:omega_hagis1982}}. Instantiating the 79-shard certificate unconditionally proves omega(N) >= {{bound:omega_not_div_15}} whenever 3 | N and 5 does not divide N.',
       proofIntuition:
         'Partition states track chosen prime factors, lower bounds on exponents, and remaining abundancy budgets. Every branch either splits on the next admissible prime or closes via a verified leaf rule (abundancy ceiling, starvation, mod-8 obstruction, or forced minimum exponent).',
       whyItMatters:
         'Provides the machine-checked verification kernel needed to attack the remaining omega(N) = {{bound:omega_hagis1982}} case with sharded certificates audited exclusively under standard Lean axioms.',
       mathTex: String.raw`\operatorname{checkDiv3Omega8}(\text{root}, \text{specs}, \text{shards}) = \mathrm{true} \implies \forall N,\; \operatorname{IsQuasiperfect}(N) \to 3 \mid N \to \omega(N) \ne {{bound:omega_hagis1982}}`,
       mathLabel: 'Soundness of the unconditional 3-divisible 7-prime refutation verifier',
-      theorems: ['UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound'],
+      theorems: [
+        'UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound',
+        'UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_not_div_5_omega_ge_8',
+      ],
       kind: 'unconditional',
     },
     {
@@ -67,6 +74,7 @@ export const pureKernelCertificatesGroup: NarrativeGroup = {
       theorems: [
         'UALBF.Certificate.FarkasLP.qpn_general_farkas_sound',
         'UALBF.QPN.FarkasFrontier.farkas_div3_tail_omega_ge_9',
+        'UALBF.QPN.FarkasFrontierCert.farkas_coprime15_omega_ge_15',
       ],
       kind: 'unconditional',
     },

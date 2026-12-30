@@ -119,7 +119,8 @@ def literalAuditExemptModules : Array Name := #[
   `Search.ExportManifest.LiteralAudit,
   `Search.ExportManifest.ManifestJson,
   `Search.ExportManifest.Tests,
-  `Search.ExportManifest.DiscoveryTests
+  `Search.ExportManifest.DiscoveryTests,
+  `Search.ExportManifest.ModuleRoleTests
 ]
 
 /-- Generated certificate modules are exempt only when rooted directly under

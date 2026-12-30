@@ -6,21 +6,16 @@ import Search.ExportManifest.BoundVerifier
 import Search.ExportManifest.BoundDiscovery
 import Search.ExportManifest.BoundCatalog
 import Search.ExportManifest.LiteralAudit
+import Search.ExportManifest.ModuleRole
 import Search.ExportManifest.ManifestJson
 
 /-!
 # MetaM Manifest Exporter (`lake exe export-manifest`)
 
-Thin CLI orchestrator that:
-1. Fails closed if any library, certificate, root aggregator, or isolated
-   module `.olean` file is missing or absent from `auditedModuleSet`.
-2. Imports each isolated Search module in `isolatedSearchModules` once
-   into an isolated `Environment` (avoiding `_root_.main` collisions and
-   keeping test declarations out of `theorems` / `opaque_declarations`) and
-   reuses it for axiom, TCB, classification, layering, and literal audits.
-3. Verifies all published bounds and certificate milestones directly from
-   compiled Lean 4 `Expr` types via `BoundVerifier`.
-4. Emits a schema `2.0` `manifest.json`.
+Thin CLI orchestrator that fails closed on missing/orphan `.olean` modules,
+audits isolated Search modules once, classifies every audited file's
+deterministic `module_role`, verifies bounds via `BoundVerifier`, and emits
+schema `2.0` `manifest.json`.
 -/
 
 namespace Search.ExportManifest
@@ -388,8 +383,10 @@ def run (args : List String) : IO UInt32 := do
     | .full p | .fromCoreAudit _ p => pure p
 
   records := records.map fun r => { r with checksum := fileChecksums.getD r.file "" }
-  let sortedProofFiles := (fileChecksums.toArray.qsort (fun a b => a.1 < b.1)).map fun (rel, csum) =>
-    Json.mkObj [("file", Json.str rel), ("checksum", Json.str csum)]
+  let certParentImporters := collectCertParentImporters modNames modData
+  let sortedProofFiles ← match buildProofFilesJson sortedAuditedMods fileChecksums certParentImporters with
+    | .ok arr => pure arr
+    | .error msg => IO.eprintln s!"ERROR: Module role classification failed: {msg}"; return 1
 
   let mut auditedRecords : Std.HashMap String TheoremRecord := {}
   for r in records do
