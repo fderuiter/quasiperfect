@@ -1,4 +1,5 @@
-import Mathlib.Tactic
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.Ring
 import NumberTheory.Attributes
 import NumberTheory.FactorCertSoundness
 import NumberTheory.PrimalityCertSoundness

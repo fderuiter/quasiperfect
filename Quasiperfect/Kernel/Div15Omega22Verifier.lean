@@ -1,5 +1,7 @@
 import Mathlib.Data.Finset.Sort
-import Mathlib.Tactic
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.Ring
 import Quasiperfect.Kernel.Div15Omega22Verifier.Helpers
 /-!
 # Master Soundness Verifier for `15 ∣ N` 8-Prime Profile `(4, 6, 2^6)` (`Ω(N) = 22`)

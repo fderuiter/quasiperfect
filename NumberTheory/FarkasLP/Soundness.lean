@@ -1,6 +1,12 @@
 import NumberTheory.Attributes
 import NumberTheory.FarkasLP.Core
-import Mathlib.Tactic
+import Mathlib.Data.Real.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Ring
 
 /-!
 # Soundness of Pure-Kernel Farkas-Dual LP Refutation (Layer 1)

@@ -1,6 +1,5 @@
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
-import Mathlib.Tactic
 import NumberTheory.Attributes
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.Basic

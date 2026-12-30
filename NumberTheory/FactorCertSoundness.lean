@@ -1,5 +1,4 @@
 import Mathlib.Data.Nat.Factorization.Basic
-import Mathlib.Tactic
 import NumberTheory.Basic
 import NumberTheory.PrimalityCert
 import NumberTheory.PrimalityCertSoundness

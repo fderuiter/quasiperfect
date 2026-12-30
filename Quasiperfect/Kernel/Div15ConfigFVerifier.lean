@@ -1,5 +1,6 @@
 import Mathlib.Data.Finset.Sort
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
 import Quasiperfect.Kernel.Div15ConfigFVerifier.No17
 import Quasiperfect.Kernel.Div15ConfigFVerifier.With17
 /-!

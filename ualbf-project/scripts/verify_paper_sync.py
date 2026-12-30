@@ -470,9 +470,22 @@ _AUXILIARY_MANIFEST_PREFIXES: tuple[str, ...] = (
     "Quasiperfect/Kernel/Soundness/",
     "Quasiperfect/Kernel/SoundnessTests/",
     "Quasiperfect/Kernel/ThreePrimeVerifier/",
+    "Quasiperfect/AbundancyBound/",
+    "Quasiperfect/AnalyticalLowerBound/",
+    "Quasiperfect/EllipticClosure/",
+    "Quasiperfect/LagrangianMultiplicity/",
+    "Quasiperfect/LargestPrimeFactor/",
+    "Quasiperfect/MultiplicityBounds/",
+    "Quasiperfect/MultiplicityBoundsLifted/",
     "Quasiperfect/PeriodicValuation/",
+    "Quasiperfect/SieveSoundness/",
+    "Quasiperfect/SigmaDiophantine/",
+    "Quasiperfect/SmallestPrimeBound/",
+    "Quasiperfect/SmoothnessBound/",
     "Quasiperfect/UpperBoundByOmega/",
+    "Quasiperfect/Valuation/",
     "NumberTheory/ProductMinimization/",
+    "Search/ZSqrt2Hunter/",
 )
 
 

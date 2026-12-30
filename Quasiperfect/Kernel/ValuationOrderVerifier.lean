@@ -1,5 +1,4 @@
 import Mathlib.Data.Nat.Prime.Basic
-import Mathlib.Tactic
 import Quasiperfect.Basic
 import NumberTheory.Arithmetic
 import NumberTheory.MultiplicativeOrder

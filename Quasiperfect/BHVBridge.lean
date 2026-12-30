@@ -1,6 +1,8 @@
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Ring
 import NumberTheory.Attributes
 import NumberTheory.BHV.CyclotomicFactor
 import NumberTheory.BHV.Lucas

@@ -1,6 +1,8 @@
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.FinCases
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Positivity
 import NumberTheory.Attributes
 import Quasiperfect.SmoothnessBHVLjunggrenBuckets
 

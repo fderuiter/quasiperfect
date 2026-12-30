@@ -4,7 +4,7 @@ import NumberTheory.Cyclotomic
 import Mathlib.GroupTheory.OrderOfElement
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Data.Nat.Prime.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.NormNum
 
 /-!
 # Pure Multiplicative-Order Divisibility and Exact Valuations of `σ(p^k)`

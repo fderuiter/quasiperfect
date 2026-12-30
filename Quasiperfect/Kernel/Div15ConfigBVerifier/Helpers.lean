@@ -1,6 +1,7 @@
-import Mathlib.Data.Nat.Factorization.Basic
-import Mathlib.Data.Nat.Prime.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.GCongr
+import Mathlib.Tactic.NormNum.BigOperators
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Zify
 import Quasiperfect.Basic
 import NumberTheory.Arithmetic
 import NumberTheory.EulerProduct

@@ -2,7 +2,10 @@ import Mathlib.Algebra.EuclideanDomain.Defs
 import Mathlib.NumberTheory.Zsqrtd.Basic
 import Mathlib.RingTheory.EuclideanDomain
 import Mathlib.RingTheory.UniqueFactorizationDomain.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Zify
 import NumberTheory.Basic
 import NumberTheory.Ljunggren.OddExponent
 import NumberTheory.Ljunggren.EvenExponent

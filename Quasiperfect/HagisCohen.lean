@@ -6,7 +6,12 @@ import NumberTheory.Cyclotomic
 import NumberTheory.ReflectivePrimitivesSoundness
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.NormNum.Prime
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Zify
 
 /-!
 # Hagis & Cohen (1982) 7-Factor Bound for 3-Divisible Quasiperfect Numbers

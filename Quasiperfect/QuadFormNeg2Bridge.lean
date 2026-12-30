@@ -1,6 +1,7 @@
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.NumberTheory.ArithmeticFunction.Misc
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
 import NumberTheory.Attributes
 import NumberTheory.QuadFormNeg2
 import Quasiperfect.Basic

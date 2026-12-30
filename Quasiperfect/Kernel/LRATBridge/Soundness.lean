@@ -1,3 +1,4 @@
+import Mathlib.Tactic.SplitIfs
 import Quasiperfect.Kernel.LRATBridge.RUP
 
 /-!

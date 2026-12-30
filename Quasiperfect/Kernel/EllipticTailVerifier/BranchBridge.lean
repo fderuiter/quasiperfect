@@ -1,4 +1,4 @@
-import Mathlib.Tactic
+import Mathlib.Tactic.Ring
 import NumberTheory.Attributes
 import Quasiperfect.BasicProperties
 import Quasiperfect.CofactorIdentity

@@ -1,4 +1,5 @@
 import NumberTheory.Cyclotomic.Primitivity
+import Mathlib.RingTheory.Polynomial.Cyclotomic.Expand
 
 /-!
 # Iterated Cyclotomic Evaluation & Geometric-Sum Valuation

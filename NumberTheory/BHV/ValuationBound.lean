@@ -1,4 +1,5 @@
 import Mathlib.Data.Nat.Choose.Dvd
+import Mathlib.Tactic.NormNum.Prime
 import NumberTheory.BHV.Primitivity
 
 /-!

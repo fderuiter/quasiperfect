@@ -1,8 +1,10 @@
 import Mathlib.Data.ZMod.Basic
+import Mathlib.FieldTheory.Finite.Basic
 import Mathlib.Data.Finset.Card
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Data.Nat.ModEq
-import Mathlib.Tactic
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Ring
 import NumberTheory.Attributes
 /-!
 # Pure Quadratic-Residue and Prime-Power Survival Cardinality

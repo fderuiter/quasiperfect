@@ -3,7 +3,9 @@ import NumberTheory.Cyclotomic
 import NumberTheory.MultiplicativeOrder
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
-import Mathlib.Tactic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.Ring
 
 /-!
 # Global `q`-adic Valuation Conservation for Divisor Sums

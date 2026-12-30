@@ -1,5 +1,5 @@
 import Quasiperfect.Valuation
-import Mathlib.Tactic
+import Mathlib.Tactic.NormNum
 
 /-!
 # Relational Valuation Floor Theorems

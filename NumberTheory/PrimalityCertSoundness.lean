@@ -1,7 +1,7 @@
-import Mathlib.Data.Nat.Factorization.Basic
-import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Data.Nat.Sqrt
-import Mathlib.Tactic
+import Mathlib.Tactic.IntervalCases
+import Mathlib.Tactic.LinearCombination
+import Mathlib.Tactic.Push
 import NumberTheory.Arithmetic
 import NumberTheory.Attributes
 import NumberTheory.PrimalityCert

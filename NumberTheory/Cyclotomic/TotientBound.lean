@@ -1,4 +1,5 @@
 import NumberTheory.Cyclotomic.ValuationTwo
+import Mathlib.Tactic.Cases
 
 /-!
 # Totient Exponential Lower Bounds & Non-Exceptional Size Criterion
