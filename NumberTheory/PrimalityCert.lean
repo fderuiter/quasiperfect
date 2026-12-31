@@ -266,10 +266,32 @@ def checkFactorCert (fc : FactorCert) : Bool :=
       false)
     false
 
-/-- Compute `σ(m₀²) = ∏ σ(p^(2e))` directly from the prime-power factorization of `m₀`. -/
-def sigmaSqOfFactors : List (Nat × Nat) → Nat
+/-- Compute `σ(n^k) = ∏ σ(p^(k*e))` directly from the prime-power factorization of `n`. -/
+def sigmaPowOfFactors (k : Nat) : List (Nat × Nat) → Nat
   | [] => 1
-  | (p, e) :: rest => Nat.mul (sigmaPP p (Nat.mul 2 e)) (sigmaSqOfFactors rest)
+  | (p, e) :: rest => Nat.mul (sigmaPP p (Nat.mul k e)) (sigmaPowOfFactors k rest)
+
+/-- Compute `σ(n) = ∏ σ(p^e)` directly from the prime-power factorization of `n`. -/
+def sigmaOfFactors : List (Nat × Nat) → Nat :=
+  sigmaPowOfFactors 1
+
+/-- Compute `σ(m₀²) = ∏ σ(p^(2e))` directly from the prime-power factorization of `m₀`. -/
+def sigmaSqOfFactors : List (Nat × Nat) → Nat :=
+  sigmaPowOfFactors 2
+
+/-- Compute Euler's totient `φ(n) = ∏ p^(e-1) * (p - 1)` directly from the prime-power
+    factorization of `n` (contributing `1` for any entry with `e = 0`). -/
+def totientOfFactors : List (Nat × Nat) → Nat
+  | [] => 1
+  | (p, e) :: rest =>
+    let phiPE := cond (Nat.beq e 0) 1 (Nat.mul (Nat.pow p (Nat.sub e 1)) (Nat.sub p 1))
+    Nat.mul phiPE (totientOfFactors rest)
+
+/-- Compute the divisor count `τ(n) = |divisors(n)| = ∏ (e + 1)` directly from the
+    prime-power factorization of `n`. -/
+def tauOfFactors : List (Nat × Nat) → Nat
+  | [] => 1
+  | (_, e) :: rest => Nat.mul (Nat.add e 1) (tauOfFactors rest)
 
 /-! ### Part 3: Arbitrary-Precision Compositeness Witness Schema & Checker -/
 

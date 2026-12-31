@@ -170,62 +170,6 @@ theorem lemma_square_comparison_contradiction (p f n : ℕ) (hp : p * p ≤ n) (
 theorem lemma_f_squared_gt_n_minus_1 (f r_val n : ℕ) (h_eq : n - 1 = f * r_val) (h_gt : r_val < f) : n - 1 < f * f := by
   nlinarith
 
-@[ualbf_core_theorem]
-theorem lemma_pocklington_certificate (n a f r_val : ℕ) (hn : 1 < n) (h_eq : n - 1 = f * r_val) (h_gt : r_val < f)
-    (h_pow : a ^ (n - 1) % n = 1)
-    (h_gcd : ∀ q, q.Prime ∧ q ∣ f → a ^ ((n - 1) / q) % n ≠ 1 ∧ Nat.gcd (a ^ ((n - 1) / q) % n - 1) n = 1) :
-    n.Prime := by
-  by_contra h_not_prime
-  obtain ⟨p, hp_prime, hp_dvd, hp_sq⟩ := lemma_composite_has_prime_factor_le_sqrt n hn h_not_prime
-  have hp_gt1 : 1 < p := hp_prime.one_lt
-  have h_pow_p : a ^ (n - 1) % p = 1 := lemma_modpow_mod_divisibility a (n - 1) n p (by omega) hp_gt1 hp_dvd h_pow
-  have hn1_pos : 0 < n - 1 := by omega
-  obtain ⟨d, hd_pos, hd_pow, hd_least, hd_dvd⟩ := lemma_order_exists a (n - 1) p hp_gt1 hn1_pos h_pow_p
-  rw [h_eq] at hd_dvd
-  have h_not_dvd_q : ∀ q, q.Prime ∧ q ∣ f → ¬ (d ∣ (f * r_val) / q) := by
-    intro q hq hd_dvd_q
-    have h_q_dvd_f : q ∣ f := hq.2
-    have h_div_eq : (n - 1) / q = (f * r_val) / q := by rw [h_eq]
-    have h_pow_div : a ^ ((n - 1) / q) % p = 1 := by
-      rw [h_div_eq]
-      obtain ⟨k, hk⟩ := hd_dvd_q
-      have := lemma_modpow_add_mul a k d 0 p hp_gt1 hd_pow
-      rw [add_zero, Nat.mul_comm k d, ← hk] at this
-      rw [this]
-      exact Nat.mod_eq_of_lt hp_gt1
-    have h_p_dvd_sub : p ∣ a ^ ((n - 1) / q) % n - 1 := by
-      have h_mod_mod : (a ^ ((n - 1) / q) % n) % p = 1 := by
-        have h_div2 : p ∣ n := hp_dvd
-        have := Nat.mod_mod_of_dvd (a ^ ((n - 1) / q)) h_div2
-        rw [this]
-        exact h_pow_div
-      have h_mod_val : a ^ ((n - 1) / q) % n = p * ((a ^ ((n - 1) / q) % n) / p) + 1 := by
-        have := Nat.div_add_mod (a ^ ((n - 1) / q) % n) p
-        rw [h_mod_mod] at this
-        omega
-      use (a ^ ((n - 1) / q) % n) / p
-      omega
-    have h_gcd_spec := (h_gcd q hq).2
-    have h_p_dvd_gcd : p ∣ Nat.gcd (a ^ ((n - 1) / q) % n - 1) n := Nat.dvd_gcd h_p_dvd_sub hp_dvd
-    rw [h_gcd_spec] at h_p_dvd_gcd
-    exact hp_prime.not_dvd_one h_p_dvd_gcd
-  have h_hf_pos : 0 < f := by
-    by_contra h0
-    have : f = 0 := by omega
-    rw [this, zero_mul] at h_eq
-    omega
-  have h_hr_pos : 0 < r_val := by
-    by_contra h0
-    have : r_val = 0 := by omega
-    rw [this, mul_zero] at h_eq
-    omega
-  have h_f_dvd_d : f ∣ d := lemma_order_prime_factor d f r_val p hd_pos h_hf_pos h_hr_pos hd_dvd h_not_dvd_q
-  have h_f_le_d : f ≤ d := lemma_divisibility_bounds f d h_hf_pos hd_pos h_f_dvd_d
-  have h_d_le_p1 : d ≤ p - 1 := lemma_order_le_p_minus_1 a d p hp_prime hd_pos hd_least hd_pow
-  have h_f_lt_p : f < p := by omega
-  have h_f_sq : n - 1 < f * f := lemma_f_squared_gt_n_minus_1 f r_val n h_eq h_gt
-  exact lemma_square_comparison_contradiction p f n hp_sq h_f_sq h_f_lt_p
-
 /-- If `d` is the multiplicative order of `a` modulo a prime `p`, then `d ∣ p - 1`. -/
 theorem lemma_order_dvd_p_minus_1 (a d p : ℕ) (hp : p.Prime) (hd_pos : 0 < d)
     (hd_least : ∀ k, 0 < k ∧ k < d → a ^ k % p ≠ 1) (hd_pow : a ^ d % p = 1) :
@@ -249,6 +193,87 @@ theorem lemma_order_dvd_p_minus_1 (a d p : ℕ) (hp : p.Prime) (hd_pos : 0 < d)
   · exfalso
     exact hd_least rem ⟨Nat.pos_of_ne_zero h0, h_rem_lt⟩ h_pow_rem
 
+/-- Under per-factor multi-witness Pocklington conditions for `n - 1 = f * r_val`,
+    every prime divisor `p ∣ n` satisfies `f ∣ p - 1`. -/
+theorem lemma_pocklington_prime_factor_dvd_multi (n f r_val p : ℕ) (hn : 1 < n)
+    (h_eq : n - 1 = f * r_val) (hp : p.Prime) (hp_dvd : p ∣ n)
+    (h_witness : ∀ q, q.Prime ∧ q ∣ f →
+      ∃ a : ℕ, a ^ (n - 1) % n = 1 ∧
+        a ^ ((n - 1) / q) % n ≠ 1 ∧
+        Nat.gcd (a ^ ((n - 1) / q) % n - 1) n = 1) :
+    f ∣ p - 1 := by
+  have hn1_pos : 0 < n - 1 := by omega
+  have hf_pos : 0 < f := Nat.pos_of_ne_zero (by rintro rfl; simp at h_eq; omega)
+  have hp1_pos : 0 < p - 1 := Nat.sub_pos_of_lt hp.one_lt
+  rw [← Nat.factorization_le_iff_dvd hf_pos.ne' hp1_pos.ne']
+  intro q
+  by_cases hq_dvd_f : q.Prime ∧ q ∣ f
+  · obtain ⟨hq_prime, hqf⟩ := hq_dvd_f
+    obtain ⟨a, h_pow, _, h_gcd⟩ := h_witness q ⟨hq_prime, hqf⟩
+    have hp_gt1 : 1 < p := hp.one_lt
+    have h_pow_p := lemma_modpow_mod_divisibility a (n - 1) n p (by omega) hp_gt1 hp_dvd h_pow
+    obtain ⟨d, hd_pos, hd_pow, hd_least, hd_dvd⟩ :=
+      lemma_order_exists a (n - 1) p hp_gt1 hn1_pos h_pow_p
+    have h_d_dvd_p1 := lemma_order_dvd_p_minus_1 a d p hp hd_pos hd_least hd_pow
+    have h_not_dvd_q : ¬ (d ∣ (n - 1) / q) := by
+      rintro ⟨k, hk⟩
+      have h_pow_div : a ^ ((n - 1) / q) % p = 1 := by
+        have := lemma_modpow_add_mul a k d 0 p hp_gt1 hd_pow
+        rw [add_zero, Nat.mul_comm k d, ← hk] at this
+        rw [this]; exact Nat.mod_eq_of_lt hp_gt1
+      have h_mod_mod : (a ^ ((n - 1) / q) % n) % p = 1 := by
+        rw [Nat.mod_mod_of_dvd _ hp_dvd]; exact h_pow_div
+      have h_p_dvd_sub : p ∣ a ^ ((n - 1) / q) % n - 1 := by
+        have hdm := Nat.div_add_mod (a ^ ((n - 1) / q) % n) p
+        rw [h_mod_mod] at hdm; exact ⟨(a ^ ((n - 1) / q) % n) / p, by omega⟩
+      have h_p_dvd_gcd := Nat.dvd_gcd h_p_dvd_sub hp_dvd
+      rw [h_gcd] at h_p_dvd_gcd; exact hp.not_dvd_one h_p_dvd_gcd
+    have hq_dvd_n1 : q ∣ n - 1 := dvd_trans hqf ⟨r_val, h_eq⟩
+    have hdiv_pos : 0 < (n - 1) / q :=
+      Nat.div_pos (Nat.le_of_dvd hn1_pos hq_dvd_n1) hq_prime.pos
+    have h_n1_le_d : (n - 1).factorization q ≤ d.factorization q := by
+      by_contra hlt
+      have hlt' : d.factorization q < (n - 1).factorization q := Nat.lt_of_not_le hlt
+      apply h_not_dvd_q
+      rw [← Nat.factorization_le_iff_dvd hd_pos.ne' hdiv_pos.ne']
+      intro r
+      have hfac_n1 :
+          (n - 1).factorization r = q.factorization r + ((n - 1) / q).factorization r := by
+        conv_lhs => rw [← Nat.mul_div_cancel' hq_dvd_n1]
+        rw [Nat.factorization_mul hq_prime.ne_zero hdiv_pos.ne', Finsupp.add_apply]
+      have hd_le_n1 := (Nat.factorization_le_iff_dvd hd_pos.ne' hn1_pos.ne').mpr hd_dvd r
+      by_cases hrq : r = q
+      · subst hrq; rw [hq_prime.factorization_self] at hfac_n1; omega
+      · have hq0 : q.factorization r = 0 := by
+          rw [hq_prime.factorization, Finsupp.single_eq_of_ne hrq]
+        rw [hq0, zero_add] at hfac_n1; omega
+    have hf_le_n1 := (Nat.factorization_le_iff_dvd hf_pos.ne' hn1_pos.ne').mpr ⟨r_val, h_eq⟩ q
+    have hd_le_p1 := (Nat.factorization_le_iff_dvd hd_pos.ne' hp1_pos.ne').mpr h_d_dvd_p1 q
+    omega
+  · have hfq0 : f.factorization q = 0 := by
+      by_cases hqp : q.Prime
+      · exact Nat.factorization_eq_zero_of_not_dvd (fun h => hq_dvd_f ⟨hqp, h⟩)
+      · exact Nat.factorization_eq_zero_of_not_prime f hqp
+    omega
+
+/-- Multi-witness Pocklington `F^2 > n - 1` primality certificate theorem allowing a
+    distinct witness base `a_q` for each prime factor `q ∣ f`. -/
+@[ualbf_core_theorem]
+theorem lemma_pocklington_certificate_multi (n f r_val : ℕ) (hn : 1 < n)
+    (h_eq : n - 1 = f * r_val) (h_gt : r_val < f)
+    (h_witness : ∀ q, q.Prime ∧ q ∣ f →
+      ∃ a : ℕ, a ^ (n - 1) % n = 1 ∧
+        a ^ ((n - 1) / q) % n ≠ 1 ∧
+        Nat.gcd (a ^ ((n - 1) / q) % n - 1) n = 1) :
+    n.Prime := by
+  by_contra h_not_prime
+  obtain ⟨p, hp_prime, hp_dvd, hp_sq⟩ := lemma_composite_has_prime_factor_le_sqrt n hn h_not_prime
+  have hf_dvd_p1 :=
+    lemma_pocklington_prime_factor_dvd_multi n f r_val p hn h_eq hp_prime hp_dvd h_witness
+  have hf_le_p1 := Nat.le_of_dvd (Nat.sub_pos_of_lt hp_prime.one_lt) hf_dvd_p1
+  exact lemma_square_comparison_contradiction p f n hp_sq
+    (lemma_f_squared_gt_n_minus_1 f r_val n h_eq h_gt) (by have := hp_prime.one_lt; omega)
+
 /-- Under Pocklington's base conditions for `n - 1 = f * r_val`, every prime divisor `p ∣ n`
     satisfies `f ∣ p - 1`. -/
 theorem lemma_pocklington_prime_factor_dvd (n a f r_val p : ℕ) (hn : 1 < n)
@@ -256,52 +281,16 @@ theorem lemma_pocklington_prime_factor_dvd (n a f r_val p : ℕ) (hn : 1 < n)
     (h_pow : a ^ (n - 1) % n = 1)
     (h_gcd : ∀ q, q.Prime ∧ q ∣ f →
       a ^ ((n - 1) / q) % n ≠ 1 ∧ Nat.gcd (a ^ ((n - 1) / q) % n - 1) n = 1) :
-    f ∣ p - 1 := by
-  have hp_gt1 : 1 < p := hp.one_lt
-  have h_pow_p : a ^ (n - 1) % p = 1 :=
-    lemma_modpow_mod_divisibility a (n - 1) n p (by omega) hp_gt1 hp_dvd h_pow
-  have hn1_pos : 0 < n - 1 := by omega
-  obtain ⟨d, hd_pos, hd_pow, hd_least, hd_dvd⟩ :=
-    lemma_order_exists a (n - 1) p hp_gt1 hn1_pos h_pow_p
-  rw [h_eq] at hd_dvd
-  have h_not_dvd_q : ∀ q, q.Prime ∧ q ∣ f → ¬ (d ∣ (f * r_val) / q) := by
-    intro q hq hd_dvd_q
-    have h_div_eq : (n - 1) / q = (f * r_val) / q := by rw [h_eq]
-    have h_pow_div : a ^ ((n - 1) / q) % p = 1 := by
-      rw [h_div_eq]
-      obtain ⟨k, hk⟩ := hd_dvd_q
-      have := lemma_modpow_add_mul a k d 0 p hp_gt1 hd_pow
-      rw [add_zero, Nat.mul_comm k d, ← hk] at this
-      rw [this]
-      exact Nat.mod_eq_of_lt hp_gt1
-    have h_p_dvd_sub : p ∣ a ^ ((n - 1) / q) % n - 1 := by
-      have h_mod_mod : (a ^ ((n - 1) / q) % n) % p = 1 := by
-        rw [Nat.mod_mod_of_dvd (a ^ ((n - 1) / q)) hp_dvd]
-        exact h_pow_div
-      have h_mod_val : a ^ ((n - 1) / q) % n = p * ((a ^ ((n - 1) / q) % n) / p) + 1 := by
-        have := Nat.div_add_mod (a ^ ((n - 1) / q) % n) p
-        rw [h_mod_mod] at this
-        omega
-      exact ⟨(a ^ ((n - 1) / q) % n) / p, by omega⟩
-    have h_gcd_spec := (h_gcd q hq).2
-    have h_p_dvd_gcd : p ∣ Nat.gcd (a ^ ((n - 1) / q) % n - 1) n :=
-      Nat.dvd_gcd h_p_dvd_sub hp_dvd
-    rw [h_gcd_spec] at h_p_dvd_gcd
-    exact hp.not_dvd_one h_p_dvd_gcd
-  have h_hf_pos : 0 < f := by
-    by_contra h0
-    have : f = 0 := by omega
-    rw [this, zero_mul] at h_eq
-    omega
-  have h_hr_pos : 0 < r_val := by
-    by_contra h0
-    have : r_val = 0 := by omega
-    rw [this, mul_zero] at h_eq
-    omega
-  have h_f_dvd_d : f ∣ d :=
-    lemma_order_prime_factor d f r_val p hd_pos h_hf_pos h_hr_pos hd_dvd h_not_dvd_q
-  have h_d_dvd_p1 : d ∣ p - 1 :=
-    lemma_order_dvd_p_minus_1 a d p hp hd_pos hd_least hd_pow
-  exact dvd_trans h_f_dvd_d h_d_dvd_p1
+    f ∣ p - 1 :=
+  lemma_pocklington_prime_factor_dvd_multi n f r_val p hn h_eq hp hp_dvd
+    (fun q hq => ⟨a, h_pow, (h_gcd q hq).1, (h_gcd q hq).2⟩)
+
+@[ualbf_core_theorem]
+theorem lemma_pocklington_certificate (n a f r_val : ℕ) (hn : 1 < n) (h_eq : n - 1 = f * r_val) (h_gt : r_val < f)
+    (h_pow : a ^ (n - 1) % n = 1)
+    (h_gcd : ∀ q, q.Prime ∧ q ∣ f → a ^ ((n - 1) / q) % n ≠ 1 ∧ Nat.gcd (a ^ ((n - 1) / q) % n - 1) n = 1) :
+    n.Prime :=
+  lemma_pocklington_certificate_multi n f r_val hn h_eq h_gt
+    (fun q hq => ⟨a, h_pow, (h_gcd q hq).1, (h_gcd q hq).2⟩)
 
 end NumberTheory.Arithmetic

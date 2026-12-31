@@ -9,6 +9,113 @@ namespace NumberTheory.Arithmetic
 open Finset
 open Nat
 
+/-- Multi-witness Brillhart–Lehmer–Selfridge (1975) `F^3 > n - 1` primality certificate
+    theorem allowing a distinct witness base `a_q` for each prime factor `q ∣ f`. -/
+@[ualbf_core_theorem]
+theorem lemma_bls_certificate_multi (n f r_val : ℕ) (hn : 1 < n) (h_eq : n - 1 = f * r_val)
+    (hf_even : 2 ∣ f) (hr_odd : r_val % 2 = 1) (h_cube : n - 1 < f * f * f)
+    (h_witness : ∀ q, q.Prime ∧ q ∣ f →
+      ∃ a : ℕ, a ^ (n - 1) % n = 1 ∧
+        a ^ ((n - 1) / q) % n ≠ 1 ∧
+        Nat.gcd (a ^ ((n - 1) / q) % n - 1) n = 1)
+    (h_nosq :
+      let s := r_val / (2 * f)
+      let r := r_val % (2 * f)
+      s = 0 ∨ f < r ∨ r * r < 8 * s ∨ ∀ t : ℕ, t * t ≠ r * r - 8 * s) :
+    n.Prime := by
+  have hf_pos : 0 < f := Nat.pos_of_ne_zero (by rintro rfl; simp at h_eq; omega)
+  by_contra h_not_prime
+  obtain ⟨p₁, hp₁, ⟨m, hm_eq⟩, _⟩ := lemma_composite_has_prime_factor_le_sqrt n hn h_not_prime
+  have hm_gt1 : 1 < m := by
+    by_contra hle; rcases (by omega : m = 0 ∨ m = 1) with rfl | rfl
+    · simp at hm_eq; omega
+    · simp at hm_eq; exact h_not_prime (hm_eq ▸ hp₁)
+  obtain ⟨c₁, hc₁⟩ :=
+    lemma_pocklington_prime_factor_dvd_multi n f r_val p₁ hn h_eq hp₁ ⟨m, hm_eq⟩ h_witness
+  have hp₁_val : p₁ = c₁ * f + 1 := by have := hp₁.one_lt; rw [mul_comm] at hc₁; omega
+  have hc₁_pos : 1 ≤ c₁ :=
+    Nat.pos_of_ne_zero (by rintro rfl; simp at hp₁_val; exact hp₁.ne_one hp₁_val)
+  have hm_prime : m.Prime := by
+    by_contra hm_not_prime
+    obtain ⟨p₂, hp₂, ⟨k, hk_eq⟩, _⟩ :=
+      lemma_composite_has_prime_factor_le_sqrt m hm_gt1 hm_not_prime
+    have hk_gt1 : 1 < k := by
+      by_contra hle; rcases (by omega : k = 0 ∨ k = 1) with rfl | rfl
+      · simp at hk_eq; omega
+      · simp at hk_eq; exact hm_not_prime (hk_eq ▸ hp₂)
+    obtain ⟨p₃, hp₃, hp₃_dvd⟩ := Nat.exists_prime_and_dvd (by omega : k ≠ 1)
+    have hm_n : m ∣ n := ⟨p₁, by rw [hm_eq, mul_comm]⟩
+    have hp₂_mod := lemma_pocklington_prime_factor_dvd_multi n f r_val p₂ hn h_eq hp₂
+      (dvd_trans ⟨k, hk_eq⟩ hm_n) h_witness
+    have hp₃_mod := lemma_pocklington_prime_factor_dvd_multi n f r_val p₃ hn h_eq hp₃
+      (dvd_trans hp₃_dvd (dvd_trans ⟨p₂, by rw [hk_eq, mul_comm]⟩ hm_n)) h_witness
+    have hp₁_ge : f + 1 ≤ p₁ := by
+      have := Nat.le_of_dvd (Nat.sub_pos_of_lt hp₁.one_lt) ⟨c₁, hc₁⟩; omega
+    have hp₂_ge : f + 1 ≤ p₂ := by
+      have := Nat.le_of_dvd (Nat.sub_pos_of_lt hp₂.one_lt) hp₂_mod; omega
+    have hp₃_ge : f + 1 ≤ p₃ := by
+      have := Nat.le_of_dvd (Nat.sub_pos_of_lt hp₃.one_lt) hp₃_mod; omega
+    have hm_ge : (f + 1) * (f + 1) ≤ m := by
+      rw [hk_eq]; exact Nat.mul_le_mul hp₂_ge (le_trans hp₃_ge (Nat.le_of_dvd (by omega) hp₃_dvd))
+    have hn_ge : (f + 1) * (f + 1) * (f + 1) ≤ n := by
+      rw [hm_eq]
+      calc (f + 1) * (f + 1) * (f + 1) = (f + 1) * ((f + 1) * (f + 1)) := by ring
+        _ ≤ p₁ * m := Nat.mul_le_mul hp₁_ge hm_ge
+    have : (f + 1) * (f + 1) * (f + 1) = f * f * f + 3 * f * f + 3 * f + 1 := by ring
+    omega
+  obtain ⟨c₂, hc₂⟩ := lemma_pocklington_prime_factor_dvd_multi n f r_val m hn h_eq hm_prime
+    ⟨p₁, by rw [hm_eq, mul_comm]⟩ h_witness
+  have hm_val : m = c₂ * f + 1 := by have := hm_prime.one_lt; rw [mul_comm] at hc₂; omega
+  have hc₂_pos : 1 ≤ c₂ :=
+    Nat.pos_of_ne_zero (by rintro rfl; simp at hm_val; exact hm_prime.ne_one hm_val)
+  have hr_formula : r_val = c₁ * c₂ * f + (c₁ + c₂) := by
+    have hn_exp : n = f * (c₁ * c₂ * f + (c₁ + c₂)) + 1 := by rw [hm_eq, hp₁_val, hm_val]; ring
+    exact Nat.eq_of_mul_eq_mul_left hf_pos (by omega)
+  have hr_lt_fsq : r_val < f * f := Nat.lt_of_mul_lt_mul_left
+    (by calc f * r_val = n - 1 := h_eq.symm
+          _ < f * f * f := h_cube
+          _ = f * (f * f) := by ring)
+  have hc_prod_lt : c₁ * c₂ < f := by
+    by_contra hge; have := Nat.mul_le_mul_right f (Nat.le_of_not_lt hge); omega
+  have hc_sum_le : c₁ + c₂ ≤ f := by
+    have : c₁ + c₂ ≤ c₁ * c₂ + 1 := by zify [hc₁_pos, hc₂_pos]; nlinarith
+    omega
+  have hc_sum_odd : (c₁ + c₂) % 2 = 1 := by
+    obtain ⟨f', hf'⟩ := hf_even
+    have : r_val = 2 * (c₁ * c₂ * f') + (c₁ + c₂) := by rw [hr_formula, hf']; ring
+    omega
+  obtain ⟨k, hk⟩ : 2 ∣ c₁ * c₂ := by
+    by_cases h1 : c₁ % 2 = 0
+    · exact dvd_mul_of_dvd_left (Nat.dvd_of_mod_eq_zero h1) c₂
+    · exact dvd_mul_of_dvd_right (Nat.dvd_of_mod_eq_zero (by omega)) c₁
+  have hk_pos : 1 ≤ k := by have := Nat.mul_pos hc₁_pos hc₂_pos; omega
+  have hr_decomp : r_val = (2 * f) * k + (c₁ + c₂) := by rw [hr_formula, hk]; ring
+  have hsum_lt_2f : c₁ + c₂ < 2 * f := by omega
+  have hs_eq : r_val / (2 * f) = k := by
+    rw [hr_decomp, Nat.mul_add_div (by omega), Nat.div_eq_of_lt hsum_lt_2f, add_zero]
+  have hrem_eq : r_val % (2 * f) = c₁ + c₂ := by
+    rw [hr_decomp, Nat.mul_add_mod, Nat.mod_eq_of_lt hsum_lt_2f]
+  dsimp only at h_nosq; rw [hs_eq, hrem_eq] at h_nosq
+  have h8k : 8 * k = 4 * (c₁ * c₂) := by omega
+  have hsq_ge : 8 * k ≤ (c₁ + c₂) * (c₁ + c₂) := by
+    have h4 : 4 * (c₁ * c₂) ≤ (c₁ + c₂) * (c₁ + c₂) := by
+      zify; nlinarith [sq_nonneg ((c₁ : ℤ) - c₂)]
+    omega
+  rcases h_nosq with hk0 | hgt_f | hlt_8k | hnot_sq
+  · omega
+  · omega
+  · omega
+  · by_cases hle : c₂ ≤ c₁
+    · apply hnot_sq (c₁ - c₂)
+      zify [hle, hsq_ge]
+      rw [show (8 : ℤ) * k = 4 * ((c₁ : ℤ) * c₂) by exact_mod_cast h8k]
+      ring
+    · have hlt : c₁ < c₂ := Nat.lt_of_not_le hle
+      apply hnot_sq (c₂ - c₁)
+      zify [le_of_lt hlt, hsq_ge]
+      rw [show (8 : ℤ) * k = 4 * ((c₁ : ℤ) * c₂) by exact_mod_cast h8k]
+      ring
+
 /-- Brillhart–Lehmer–Selfridge (1975) `F^3 > n - 1` primality certificate theorem.
     Given `n - 1 = f * r_val` with `2 ∣ f`, `r_val` odd, `n - 1 < f^3`, Pocklington base
     conditions for `a`, and Euclidean quotient/remainder `s = r_val / (2 * f)`,
@@ -23,157 +130,9 @@ theorem lemma_bls_certificate (n a f r_val : ℕ) (hn : 1 < n) (h_eq : n - 1 = f
       let s := r_val / (2 * f)
       let r := r_val % (2 * f)
       s = 0 ∨ f < r ∨ r * r < 8 * s ∨ ∀ t : ℕ, t * t ≠ r * r - 8 * s) :
-    n.Prime := by
-  have hf_pos : 0 < f := by
-    by_contra h0
-    have : f = 0 := by omega
-    rw [this, zero_mul] at h_eq
-    omega
-  by_contra h_not_prime
-  obtain ⟨p₁, hp₁, hp₁_dvd, _⟩ := lemma_composite_has_prime_factor_le_sqrt n hn h_not_prime
-  obtain ⟨m, hm_eq⟩ := hp₁_dvd
-  have hm_gt1 : 1 < m := by
-    by_contra hle
-    have hm1 : m = 0 ∨ m = 1 := by omega
-    rcases hm1 with rfl | rfl
-    · simp at hm_eq; omega
-    · simp at hm_eq; exact h_not_prime (hm_eq ▸ hp₁)
-  have hp₁_mod : f ∣ p₁ - 1 :=
-    lemma_pocklington_prime_factor_dvd n a f r_val p₁ hn h_eq hp₁ ⟨m, hm_eq⟩ h_pow h_gcd
-  obtain ⟨c₁, hc₁⟩ := hp₁_mod
-  have hp₁_val : p₁ = c₁ * f + 1 := by
-    have := hp₁.one_lt
-    rw [mul_comm] at hc₁
-    omega
-  have hc₁_pos : 1 ≤ c₁ := by
-    by_contra h0
-    have : c₁ = 0 := by omega
-    rw [this, zero_mul, zero_add] at hp₁_val
-    exact hp₁.ne_one hp₁_val
-  -- Every prime factor of m also satisfies f ∣ q - 1, so m must be prime (otherwise n ≥ (f+1)^3).
-  have hm_prime : m.Prime := by
-    by_contra hm_not_prime
-    obtain ⟨p₂, hp₂, hp₂_dvd, _⟩ := lemma_composite_has_prime_factor_le_sqrt m hm_gt1 hm_not_prime
-    obtain ⟨k, hk_eq⟩ := hp₂_dvd
-    have hk_gt1 : 1 < k := by
-      by_contra hle
-      have hk1 : k = 0 ∨ k = 1 := by omega
-      rcases hk1 with rfl | rfl
-      · simp at hk_eq; omega
-      · simp at hk_eq; exact hm_not_prime (hk_eq ▸ hp₂)
-    obtain ⟨p₃, hp₃, hp₃_dvd⟩ := Nat.exists_prime_and_dvd (by omega : k ≠ 1)
-    have hm_n : m ∣ n := ⟨p₁, by rw [hm_eq, mul_comm]⟩
-    have hp₂_n : p₂ ∣ n := dvd_trans ⟨k, hk_eq⟩ hm_n
-    have hk_m : k ∣ m := ⟨p₂, by rw [hk_eq, mul_comm]⟩
-    have hp₃_n : p₃ ∣ n := dvd_trans hp₃_dvd (dvd_trans hk_m hm_n)
-    have hp₂_mod : f ∣ p₂ - 1 :=
-      lemma_pocklington_prime_factor_dvd n a f r_val p₂ hn h_eq hp₂ hp₂_n h_pow h_gcd
-    have hp₃_mod : f ∣ p₃ - 1 :=
-      lemma_pocklington_prime_factor_dvd n a f r_val p₃ hn h_eq hp₃ hp₃_n h_pow h_gcd
-    have hp₁_ge : f + 1 ≤ p₁ := by
-      have h1 : f ≤ p₁ - 1 := Nat.le_of_dvd (Nat.sub_pos_of_lt hp₁.one_lt) ⟨c₁, hc₁⟩
-      omega
-    have hp₂_ge : f + 1 ≤ p₂ := by
-      have h2 : f ≤ p₂ - 1 := Nat.le_of_dvd (Nat.sub_pos_of_lt hp₂.one_lt) hp₂_mod
-      omega
-    have hp₃_ge : f + 1 ≤ p₃ := by
-      have h3 : f ≤ p₃ - 1 := Nat.le_of_dvd (Nat.sub_pos_of_lt hp₃.one_lt) hp₃_mod
-      omega
-    have hk_ge : p₃ ≤ k := Nat.le_of_dvd (by omega) hp₃_dvd
-    have hm_ge : (f + 1) * (f + 1) ≤ m := by
-      rw [hk_eq]
-      exact Nat.mul_le_mul hp₂_ge (le_trans hp₃_ge hk_ge)
-    have hn_ge : (f + 1) * (f + 1) * (f + 1) ≤ n := by
-      rw [hm_eq]
-      calc (f + 1) * (f + 1) * (f + 1)
-          = (f + 1) * ((f + 1) * (f + 1)) := by ring
-        _ ≤ p₁ * m := Nat.mul_le_mul hp₁_ge hm_ge
-    have h_exp : (f + 1) * (f + 1) * (f + 1) = f * f * f + 3 * f * f + 3 * f + 1 := by ring
-    omega
-  have hm_mod : f ∣ m - 1 :=
-    lemma_pocklington_prime_factor_dvd n a f r_val m hn h_eq hm_prime ⟨p₁, by rw [hm_eq, mul_comm]⟩ h_pow h_gcd
-  obtain ⟨c₂, hc₂⟩ := hm_mod
-  have hm_val : m = c₂ * f + 1 := by
-    have := hm_prime.one_lt
-    rw [mul_comm] at hc₂
-    omega
-  have hc₂_pos : 1 ≤ c₂ := by
-    by_contra h0
-    have : c₂ = 0 := by omega
-    rw [this, zero_mul, zero_add] at hm_val
-    exact hm_prime.ne_one hm_val
-  -- Substitute n = (c₁ * f + 1) * (c₂ * f + 1) into n - 1 = f * r_val
-  have hr_formula : r_val = c₁ * c₂ * f + (c₁ + c₂) := by
-    have hn_exp : n = f * (c₁ * c₂ * f + (c₁ + c₂)) + 1 := by
-      rw [hm_eq, hp₁_val, hm_val]
-      ring
-    have hfr : f * r_val = f * (c₁ * c₂ * f + (c₁ + c₂)) := by omega
-    exact Nat.eq_of_mul_eq_mul_left hf_pos hfr
-  -- From n - 1 < f^3 and n - 1 = f * r_val, we get r_val < f^2, so c₁ * c₂ < f and c₁ + c₂ ≤ f
-  have hr_lt_fsq : r_val < f * f := by
-    have : f * r_val < f * (f * f) := by
-      calc f * r_val = n - 1 := h_eq.symm
-        _ < f * f * f := h_cube
-        _ = f * (f * f) := by ring
-    exact Nat.lt_of_mul_lt_mul_left this
-  have hc_prod_lt : c₁ * c₂ < f := by
-    by_contra hge
-    have h1 : f ≤ c₁ * c₂ := Nat.le_of_not_lt hge
-    have h2 : f * f ≤ c₁ * c₂ * f := Nat.mul_le_mul_right f h1
-    omega
-  have hc_sum_le : c₁ + c₂ ≤ f := by
-    have h1 : (c₁ - 1) * (c₂ - 1) ≥ 0 := Nat.zero_le _
-    have h2 : c₁ + c₂ ≤ c₁ * c₂ + 1 := by
-      zify [hc₁_pos, hc₂_pos]
-      nlinarith
-    omega
-  -- Since 2 ∣ f and r_val is odd, c₁ + c₂ is odd, so c₁ * c₂ is even
-  obtain ⟨f_half, hf_half⟩ := hf_even
-  have hc_sum_odd : (c₁ + c₂) % 2 = 1 := by
-    have h_even_term : c₁ * c₂ * (2 * f_half) = 2 * (c₁ * c₂ * f_half) := by ring
-    rw [hr_formula, hf_half, h_even_term] at hr_odd
-    omega
-  have hc_prod_even : 2 ∣ c₁ * c₂ := by
-    have hpar : c₁ % 2 = 0 ∨ c₂ % 2 = 0 := by omega
-    rcases hpar with h1 | h2
-    · exact dvd_mul_of_dvd_left (Nat.dvd_of_mod_eq_zero h1) c₂
-    · exact dvd_mul_of_dvd_right (Nat.dvd_of_mod_eq_zero h2) c₁
-  obtain ⟨s', hs'⟩ := hc_prod_even
-  have hs'_pos : 1 ≤ s' := by
-    have : 1 ≤ c₁ * c₂ := Nat.mul_pos hc₁_pos hc₂_pos
-    omega
-  have hr_div_form : r_val = (2 * f) * s' + (c₁ + c₂) := by
-    rw [hr_formula, hs']
-    ring
-  have h2f_pos : 0 < 2 * f := by omega
-  have h_sum_lt_2f : c₁ + c₂ < 2 * f := by omega
-  have hs_eq : r_val / (2 * f) = s' := by
-    rw [hr_div_form, Nat.mul_add_div h2f_pos, Nat.div_eq_of_lt h_sum_lt_2f, add_zero]
-  have hr_eq : r_val % (2 * f) = c₁ + c₂ := by
-    rw [hr_div_form, Nat.mul_add_mod, Nat.mod_eq_of_lt h_sum_lt_2f]
-  dsimp only at h_nosq
-  rw [hs_eq, hr_eq] at h_nosq
-  have h8s : 8 * s' = 4 * (c₁ * c₂) := by omega
-  have hsq_ge : 8 * s' ≤ (c₁ + c₂) * (c₁ + c₂) := by
-    have h4 : 4 * (c₁ * c₂) ≤ (c₁ + c₂) * (c₁ + c₂) := by
-      zify
-      nlinarith [sq_nonneg ((c₁ : ℤ) - c₂)]
-    omega
-  rcases h_nosq with h_s0 | h_rgt | h_lt8 | h_nsq
-  · omega
-  · omega
-  · omega
-  · -- (c₁ + c₂)^2 - 8 * s' = (c₁ - c₂)^2 (or (c₂ - c₁)^2)
-    by_cases hle : c₂ ≤ c₁
-    · apply h_nsq (c₁ - c₂)
-      zify [hle, hsq_ge]
-      rw [show (8 : ℤ) * s' = 4 * ((c₁ : ℤ) * c₂) by exact_mod_cast h8s]
-      ring
-    · have hlt : c₁ < c₂ := Nat.lt_of_not_le hle
-      apply h_nsq (c₂ - c₁)
-      zify [le_of_lt hlt, hsq_ge]
-      rw [show (8 : ℤ) * s' = 4 * ((c₁ : ℤ) * c₂) by exact_mod_cast h8s]
-      ring
+    n.Prime :=
+  lemma_bls_certificate_multi n f r_val hn h_eq hf_even hr_odd h_cube
+    (fun q hq => ⟨a, h_pow, (h_gcd q hq).1, (h_gcd q hq).2⟩) h_nosq
 
 /-- Any nontrivial divisor `1 < d < n` proves `n` is not prime. -/
 @[ualbf_core_theorem]
