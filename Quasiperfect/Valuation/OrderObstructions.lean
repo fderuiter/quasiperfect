@@ -35,13 +35,13 @@ theorem qpn_not_orderOf_dvd_val_succ {N p q : ℕ}
     (hp : p ∈ N.primeFactors)
     (hq : q.Prime)
     (hq_bad : q % 8 = 5 ∨ q % 8 = 7)
-    (hne : q ≠ p)
+    (_hne : q ≠ p)
     (hndvd : ¬ (q ∣ p - 1)) :
     ¬ (orderOf (p : ZMod q) ∣ N.factorization p + 1) := by
   intro hord
   have hp_prime := Nat.prime_of_mem_primeFactors hp
   have hq_dvd_pp : q ∣ sigma (p ^ N.factorization p) :=
-    (prime_dvd_sigma_prime_pow_iff_orderOf_dvd hp_prime hq hne hndvd).mpr hord
+    (prime_dvd_sigma_prime_pow_iff_orderOf_dvd hp_prime hq hndvd).mpr hord
   have hq_dvd_N : q ∣ sigma N := dvd_trans hq_dvd_pp (qpn_sigma_pp_dvd_sigma h_qpn hp)
   have hq_ne2 : q ≠ 2 := by omega
   have hgood := legendre_cattaneo_obstruction h_qpn hq hq_ne2 hq_dvd_N
@@ -61,7 +61,7 @@ theorem qpn_not_prime_dvd_val_succ_of_dvd_sub_one {N p q : ℕ}
   intro hqdvd
   have hp_prime := Nat.prime_of_mem_primeFactors hp
   have hq_dvd_pp : q ∣ sigma (p ^ N.factorization p) :=
-    (prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one hp_prime hq hdvd).mpr hqdvd
+    (prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one hp_prime hdvd).mpr hqdvd
   have hq_dvd_N : q ∣ sigma N := dvd_trans hq_dvd_pp (qpn_sigma_pp_dvd_sigma h_qpn hp)
   have hq_ne2 : q ≠ 2 := by omega
   have hgood := legendre_cattaneo_obstruction h_qpn hq hq_ne2 hq_dvd_N
@@ -76,13 +76,13 @@ theorem qpn_not_orderOf_dvd_val_succ_of_dvd_N {N p q : ℕ}
     (hp : p ∈ N.primeFactors)
     (hq : q.Prime)
     (hq_dvd_N : q ∣ N)
-    (hne : q ≠ p)
+    (_hne : q ≠ p)
     (hndvd : ¬ (q ∣ p - 1)) :
     ¬ (orderOf (p : ZMod q) ∣ N.factorization p + 1) := by
   intro hord
   have hp_prime := Nat.prime_of_mem_primeFactors hp
   have hq_dvd_pp : q ∣ sigma (p ^ N.factorization p) :=
-    (prime_dvd_sigma_prime_pow_iff_orderOf_dvd hp_prime hq hne hndvd).mpr hord
+    (prime_dvd_sigma_prime_pow_iff_orderOf_dvd hp_prime hq hndvd).mpr hord
   exact qpn_dvd_sigma_not_dvd h_qpn hq (dvd_trans hq_dvd_pp (qpn_sigma_pp_dvd_sigma h_qpn hp)) hq_dvd_N
 
 /-- Universal `q ∣ (p - 1)` obstruction for prime divisors `q ∣ N`, generalizing
@@ -98,7 +98,7 @@ theorem qpn_not_prime_dvd_val_succ_of_dvd_sub_one_of_dvd_N {N p q : ℕ}
   intro hqdvd
   have hp_prime := Nat.prime_of_mem_primeFactors hp
   have hq_dvd_pp : q ∣ sigma (p ^ N.factorization p) :=
-    (prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one hp_prime hq hdvd).mpr hqdvd
+    (prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one hp_prime hdvd).mpr hqdvd
   exact qpn_dvd_sigma_not_dvd h_qpn hq (dvd_trans hq_dvd_pp (qpn_sigma_pp_dvd_sigma h_qpn hp)) hq_dvd_N
 
 /-- Parametric periodic order-obstruction helper via a mod-8 forbidden prime witness `q`:

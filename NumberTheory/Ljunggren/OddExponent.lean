@@ -29,26 +29,11 @@ namespace NumberTheory.Ljunggren
 
 open NumberTheory.Arithmetic
 
-/-- Geometric sum `1 + x + x^2 + ... + x^(n - 1) = (x^n - 1) / (x - 1)` for `x ≥ 2`. -/
-def geomSum (x n : ℕ) : ℕ :=
-  ∑ i ∈ Finset.range n, x ^ i
-
-lemma geomSum_mul_sub_one {x : ℕ} (hx : 1 ≤ x) (n : ℕ) :
-    (x - 1) * geomSum x n = x ^ n - 1 := by
-  unfold geomSum
-  have h1 := nat_geom_sum x n hx
-  have h2 : 1 ≤ x ^ n := Nat.one_le_pow n x hx
-  omega
-
-lemma geomSum_eq_div {x : ℕ} (hx : 2 ≤ x) (n : ℕ) :
-    geomSum x n = (x ^ n - 1) / (x - 1) := by
-  have h := geomSum_mul_sub_one (by omega : 1 ≤ x) n
-  rw [← h, Nat.mul_div_cancel_left _ (by omega : 0 < x - 1)]
+export NumberTheory.Arithmetic (geomSum geomSum_mul_sub_one geomSum_eq_div)
 
 lemma sigma_prime_pow_eq_geomSum {p a : ℕ} (hp : p.Prime) :
-    sigma (p ^ (2 * a)) = geomSum p (2 * a + 1) := by
-  unfold sigma geomSum
-  exact Nat.sum_divisors_prime_pow hp
+    sigma (p ^ (2 * a)) = geomSum p (2 * a + 1) :=
+  sigma_prime_pow_eq_geomSum_succ hp
 
 /-! ### Part 1: Lifting Primality from `pellU x k = x ^ a` -/
 
