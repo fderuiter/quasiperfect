@@ -181,43 +181,4 @@ lemma finite_sum_inv_cube_le (S : Finset ℕ) (K : ℕ) (_hK : K ≥ 2)
     _ = 1 / ((K : ℚ) - 1) - 1 / (M : ℚ) := h_step6
     _ ≤ 1 / ((K : ℚ) - 1) := h_step7
 
-/-- For any finite set S of naturals all ≥ K with K ≥ 2, the sum of 1/n^3
-    over S is at most 1 / (2 * (K - 1)^2). Uses `inv_cube_le_half_telescope`
-    and `telescoping_sq_inv_Icc`. -/
-lemma finite_sum_inv_cube_sq_le (S : Finset ℕ) (K : ℕ) (hK : K ≥ 2)
-    (hS : ∀ n ∈ S, n ≥ K) :
-    ∑ n ∈ S, (1 : ℚ) / (n : ℚ) ^ 3 ≤ 1 / (2 * ((K : ℚ) - 1) ^ 2) := by
-  by_cases hS_empty : S = ∅
-  · rw [hS_empty, Finset.sum_empty]
-    positivity
-  have h_step1 : ∑ n ∈ S, (1 : ℚ) / (n : ℚ) ^ 3 ≤
-      ∑ n ∈ S, (1 : ℚ) / 2 * (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) :=
-    Finset.sum_le_sum (fun n hn => inv_cube_le_half_telescope n (le_trans hK (hS n hn)))
-  have h_step2 : ∑ n ∈ S, (1 : ℚ) / 2 * (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) =
-      1 / 2 * ∑ n ∈ S, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) := by
-    rw [← Finset.mul_sum]
-  have hS_nonempty : S.Nonempty := Finset.nonempty_of_ne_empty hS_empty
-  set M := S.max' hS_nonempty with _hM_def
-  have hM_mem : M ∈ S := S.max'_mem hS_nonempty
-  have hM_ge_K : M ≥ K := hS M hM_mem
-  have h_subset : S ⊆ Finset.Icc K M := fun n hn =>
-    Finset.mem_Icc.mpr ⟨hS n hn, S.le_max' n hn⟩
-  have h_step5 : ∑ n ∈ S, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) ≤
-      ∑ n ∈ Finset.Icc K M, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) :=
-    Finset.sum_le_sum_of_subset_of_nonneg h_subset
-      (fun n hn_Icc _ => sq_inv_sub_nonneg n
-        (le_trans hK (Finset.mem_Icc.mp hn_Icc).1))
-  have h_step6 : ∑ n ∈ Finset.Icc K M, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) =
-      1 / ((K : ℚ) - 1) ^ 2 - 1 / (M : ℚ) ^ 2 :=
-    telescoping_sq_inv_Icc K M hK hM_ge_K
-  have h_step7 : 1 / ((K : ℚ) - 1) ^ 2 - 1 / (M : ℚ) ^ 2 ≤ 1 / ((K : ℚ) - 1) ^ 2 := by
-    linarith [div_nonneg (by norm_num : (0 : ℚ) ≤ 1) (sq_nonneg (M : ℚ))]
-  calc ∑ n ∈ S, (1 : ℚ) / (n : ℚ) ^ 3
-      ≤ 1 / 2 * ∑ n ∈ S, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) := by linarith [h_step1, h_step2]
-    _ ≤ 1 / 2 * (1 / ((K : ℚ) - 1) ^ 2) := by
-        apply mul_le_mul_of_nonneg_left _ (by norm_num)
-        linarith [h_step5, h_step6, h_step7]
-    _ = 1 / (2 * ((K : ℚ) - 1) ^ 2) := by rw [one_div_mul_one_div]
-
-
 end NumberTheory.RationalBounds

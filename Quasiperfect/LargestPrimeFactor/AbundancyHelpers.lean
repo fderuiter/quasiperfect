@@ -205,4 +205,20 @@ lemma sum_union_le_of_nonneg {α : Type*} [DecidableEq α] {s₁ s₂ : Finset �
   have hnn : 0 ≤ ∑ x ∈ s₁ ∩ s₂, f x := Finset.sum_nonneg hf
   linarith
 
+/-- Specialized geometric tail bound for `r = 1 / 4` (`1 / (1 - 1/4) = 4 / 3`). -/
+lemma sum_inv_four_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
+    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S) :
+    ∑ i ∈ S, ((1 : ℚ) / 4) ^ (f i) ≤ 4 / 3 := by
+  have h := sum_pow_le_inv_of_injOn S f hf (r := (1 : ℚ) / 4) (by norm_num) (by norm_num)
+  norm_num at h
+  exact h
+
+/-- Specialized geometric tail bound for `r = 1 / 3` (`1 / (1 - 1/3) = 3 / 2`). -/
+lemma sum_inv_three_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
+    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S) :
+    ∑ i ∈ S, ((1 : ℚ) / 3) ^ (f i) ≤ 3 / 2 := by
+  have h := sum_pow_le_inv_of_injOn S f hf (r := (1 : ℚ) / 3) (by norm_num) (by norm_num)
+  norm_num at h
+  exact h
+
 end UALBF.QPN.LargestPrimeFactor

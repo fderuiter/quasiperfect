@@ -245,15 +245,14 @@ theorem tail_correction_bound_mod6 (K : ℕ) (hK : K ≥ 1) (S : Finset ℕ)
     field_simp
   linarith [h_weierstrass, h_final, h_eq]
 
-/-! ### Tail Correction Factor: Primes ≥ 62 -/
+/-! ### Tail Correction Factor: General Prime Threshold -/
 
-/-- The correction factor over any finite set of primes ≥ T + 1 (with `T ≥ 61`)
-    is bounded by `(6 * (6 * K)^2) / (6 * (6 * K)^2 - 1)` where `K = (T - 1) / 6`.
+/-- The correction factor over any finite set of primes `≥ T + 1` (with `T ≥ 7`)
+    is bounded by `(6 * (6 * K)^2) / (6 * (6 * K)^2 - 1)` where `K = (T - 1) / 6 ≥ 1`.
     Uses `tail_correction_bound_mod6`, exploiting the `Nat.Prime` hypothesis since every
-    prime `p ≥ 5` satisfies `p ≡ 1` or `5 (mod 6)`. At `T = 61` (`K = 10`), this gives
-    `21600 / 21599` (tightening the all-integer bound `7442 / 7441`). -/
+    prime `p ≥ 5` satisfies `p ≡ 1` or `5 (mod 6)`. -/
 @[ualbf_core_theorem]
-lemma tail_correction_bound_generic (T : ℕ) (hT : T ≥ 60 + 1) (S : Finset ℕ)
+lemma tail_correction_bound_generic (T : ℕ) (hT : T ≥ 7) (S : Finset ℕ)
     (hS : ∀ p ∈ S, p ≥ T + 1)
     (hS_prime : ∀ p ∈ S, Nat.Prime p) :
     ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) ≤
@@ -264,42 +263,5 @@ lemma tail_correction_bound_generic (T : ℕ) (hT : T ≥ 60 + 1) (S : Finset �
   have hp_ge := hS p hp
   have hp_mod := prime_ge_5_mod6 p (hS_prime p hp) (by omega)
   omega
-
-/--
-  The algebraic typeclass parameterizing the prime split threshold.
--/
-class PrimeSplit (T : ℕ) where
-  hT_ge : T ≥ (60 + 1)
-
-instance (T : ℕ) [Fact (T ≥ (60 + 1))] : PrimeSplit T where
-  hT_ge := Fact.out
-
-/--
-  The decidable typeclass verifying head products at compile-time.
--/
-class VerifyHeadProduct (T : ℕ) : Prop where
-  verified : (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 T), ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1))) < 10048 / (10000 : ℚ)
-
-instance (T : ℕ) [h2 : Fact ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 T), ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1))) < 10048 / (10000 : ℚ))] : VerifyHeadProduct T where
-  verified := h2.out
-
-/-- At `T = 61`, the mod-6 prime tail correction factor over any finite set of primes `≥ 62`
-    is at most `21600 / 21599` (tightened from the all-integer bound `7442 / 7441`). -/
-@[ualbf_core_theorem]
-lemma tail_correction_bound (S : Finset ℕ)
-    (hS : ∀ p ∈ S, p ≥ 62)
-    (hS_prime : ∀ p ∈ S, Nat.Prime p) :
-    ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) ≤ 21600 / 21599 := by
-  have h_generic :=
-    tail_correction_bound_generic 61 (by decide) S hS hS_prime
-  have h_eq : (61 : ℕ) = (60 + 1) := rfl
-  have h_bound_eq :
-      (6 * (6 * ((((60 + 1) - 1) / 6 : ℕ) : ℚ)) ^ 2) /
-        (6 * (6 * ((((60 + 1) - 1) / 6 : ℕ) : ℚ)) ^ 2 - 1) =
-        21600 / 21599 := by norm_num
-  rw [h_eq] at h_generic
-  rw [h_bound_eq] at h_generic
-  exact h_generic
-
 
 end NumberTheory.RationalBounds
