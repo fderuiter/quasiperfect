@@ -23,6 +23,8 @@ PYTHON_QUALITY_ARGS := $(strip $(if $(filter 1,$(SKIP_STATIC_LINTERS)),--skip-st
 #   make check-python         — Run Python style checks, type-checking, and unit tests
 #   make sync-env-reference   — Regenerate ENV_REFERENCE.md from env_manifest.json
 #   make check-env-reference  — Verify env_manifest.json schema and ENV_REFERENCE.md sync
+#   make sync-readme-bounds   — Regenerate README.md Verified Bounds table from manifest.json
+#   make check-readme-bounds  — Verify README.md Verified Bounds table and Lean file citations against manifest.json
 #   make check-paper          — Verify paper unit tests and LaTeX macro synchronization
 #   make site-build           — Build the Astro Islands static research site in ../site
 #   make site-dev             — Run the Astro local development server for ../site
@@ -81,6 +83,14 @@ sync-env-reference: ## Regenerate ENV_REFERENCE.md from env_manifest.json
 .PHONY: check-env-reference
 check-env-reference: ## Verify env_manifest.json schema and ENV_REFERENCE.md sync
 	python3 scripts/sync_env_reference.py --check
+
+.PHONY: sync-readme-bounds
+sync-readme-bounds: ## Regenerate README.md Verified Bounds table from manifest.json
+	python3 scripts/sync_readme_bounds.py
+
+.PHONY: check-readme-bounds
+check-readme-bounds: ## Verify README.md Verified Bounds table and Lean file citations against manifest.json
+	python3 scripts/sync_readme_bounds.py --check
 
 .PHONY: check-paper
 check-paper: ## Verify paper unit tests and LaTeX macro synchronization

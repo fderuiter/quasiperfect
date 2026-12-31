@@ -2,20 +2,289 @@
 import MathFormula from '../components/Math.astro';
 import PrototypeCaveats from '../components/PrototypeCaveats.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { loadBoundsManifest, loadProofManifest, theoremSlug } from '../lib/manifests';
+import {
+  formatBigIntScientific,
+  formatExactBoundValue,
+  loadBoundsManifest,
+  loadProofManifest,
+  theoremSlug,
+  type VerifiedExactBigIntBound,
+  type VerifiedNatBound,
+  type VerifiedNatOrExactBound,
+  type VerifiedTheoremRef,
+} from '../lib/manifests';
 import { withBase } from '../lib/url';
 
 const bounds = loadBoundsManifest();
 const proofs = loadProofManifest();
+
+const proofAnchor = (name: string) => `${withBase('/proofs/')}#${theoremSlug(name)}`;
 
 const omegaRows = Object.entries(bounds.omega_bounds).map(([key, val]) => ({
   key,
   ...val,
 }));
 
-const eulerRatio = (bounds.euler_ceiling.num / bounds.euler_ceiling.den).toFixed(4);
-const eulerDiv3Ratio = (bounds.euler_ceiling.div_3.num / bounds.euler_ceiling.div_3.den).toFixed(4);
-const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold.den).toFixed(6);
+const formatRatio = (r: { num: number; den: number }, digits: number) => (r.num / r.den).toFixed(digits);
+
+const eulerCeilingRows = [
+  {
+    key: 'euler_ceiling',
+    num: bounds.euler_ceiling.num,
+    den: bounds.euler_ceiling.den,
+    decimal: formatRatio(bounds.euler_ceiling, 4),
+    note: `Coprime-to-3 quasiperfect numbers (3 ∤ N; also used for div_5_coprime_3: ${bounds.euler_ceiling.div_5_coprime_3.num} / ${bounds.euler_ceiling.div_5_coprime_3.den}).`,
+  },
+  {
+    key: 'euler_ceiling.div_3',
+    num: bounds.euler_ceiling.div_3.num,
+    den: bounds.euler_ceiling.div_3.den,
+    decimal: formatRatio(bounds.euler_ceiling.div_3, 4),
+    note: '3-divisible quasiperfect numbers (3 | N) and unconditional ceiling.',
+  },
+  {
+    key: 'euler_ceiling.div_33',
+    num: bounds.euler_ceiling.div_33.num,
+    den: bounds.euler_ceiling.div_33.den,
+    decimal: formatRatio(bounds.euler_ceiling.div_33, 5),
+    note: 'Sub-partition Euler ceiling for 33 | N.',
+  },
+  {
+    key: 'euler_ceiling.coprime_105',
+    num: bounds.euler_ceiling.coprime_105.num,
+    den: bounds.euler_ceiling.coprime_105.den,
+    decimal: formatRatio(bounds.euler_ceiling.coprime_105, 5),
+    note: 'Sub-partition Euler ceiling for gcd(N, 105) = 1.',
+  },
+  {
+    key: 'euler_ceiling.coprime_3_div_19',
+    num: bounds.euler_ceiling.coprime_3_div_19.num,
+    den: bounds.euler_ceiling.coprime_3_div_19.den,
+    decimal: formatRatio(bounds.euler_ceiling.coprime_3_div_19, 5),
+    note: 'Sub-partition Euler ceiling for 3 ∤ N and 19 | N.',
+  },
+];
+
+const overflowRatio = formatRatio(bounds.overflow_threshold, 6);
+
+const coprimePartitionRows: { key: string; scope: string; entry: VerifiedNatBound }[] = [
+  { key: 'coprime_21', scope: 'gcd(N, 21) = 1', entry: bounds.coprime_partition_omega_bounds.coprime_21 },
+  { key: 'coprime_105', scope: 'gcd(N, 105) = 1', entry: bounds.coprime_partition_omega_bounds.coprime_105 },
+  { key: 'coprime_1155', scope: 'gcd(N, 1155) = 1', entry: bounds.coprime_partition_omega_bounds.coprime_1155 },
+  { key: 'coprime_15015', scope: 'gcd(N, 15015) = 1', entry: bounds.coprime_partition_omega_bounds.coprime_15015 },
+];
+
+const analyticalLowerBoundRows: { key: string; scope: string; entry: VerifiedExactBigIntBound }[] = [
+  { key: 'unconditional', scope: 'Unconditional (all QPNs)', entry: bounds.analytical_lower_bounds.unconditional },
+  { key: 'div_3', scope: '3 | N', entry: bounds.analytical_lower_bounds.div_3 },
+  { key: 'div_5_coprime_3', scope: '3 ∤ N, 5 | N', entry: bounds.analytical_lower_bounds.div_5_coprime_3 },
+  { key: 'div_3_5_17', scope: '3 | N, 5 | N, 17 | N', entry: bounds.analytical_lower_bounds.div_3_5_17 },
+  { key: 'coprime_3', scope: 'gcd(N, 3) = 1', entry: bounds.analytical_lower_bounds.coprime_3 },
+  { key: 'coprime_15', scope: 'gcd(N, 15) = 1', entry: bounds.analytical_lower_bounds.coprime_15 },
+  { key: 'coprime_21', scope: 'gcd(N, 21) = 1', entry: bounds.analytical_lower_bounds.coprime_21 },
+  { key: 'coprime_105', scope: 'gcd(N, 105) = 1', entry: bounds.analytical_lower_bounds.coprime_105 },
+  { key: 'coprime_1155', scope: 'gcd(N, 1155) = 1', entry: bounds.analytical_lower_bounds.coprime_1155 },
+  { key: 'coprime_15015', scope: 'gcd(N, 15015) = 1', entry: bounds.analytical_lower_bounds.coprime_15015 },
+  {
+    key: 'coprime_15_mod_9_one_or_seven',
+    scope: 'gcd(N, 15) = 1, N ≡ 1, 7 (mod 9)',
+    entry: bounds.analytical_lower_bounds.coprime_15_mod_9_one_or_seven,
+  },
+  {
+    key: 'coprime_15_mod_27_four_or_twentytwo',
+    scope: 'gcd(N, 15) = 1, N ≡ 4, 22 (mod 27)',
+    entry: bounds.analytical_lower_bounds.coprime_15_mod_27_four_or_twentytwo,
+  },
+  {
+    key: 'div_5_coprime_3_mod_9_one_or_seven',
+    scope: '3 ∤ N, 5 | N, N ≡ 1, 7 (mod 9)',
+    entry: bounds.analytical_lower_bounds.div_5_coprime_3_mod_9_one_or_seven,
+  },
+];
+
+const primeFactorRows: {
+  key: string;
+  label: string;
+  relation: string;
+  entry: VerifiedNatBound;
+  equivalentTheorem?: string;
+}[] = [
+  {
+    key: 'largest_prime_factor_n',
+    label: 'Largest prime factor P^+(N)',
+    relation: '>=',
+    entry: bounds.prime_factor_bounds.largest_prime_factor_n,
+  },
+  {
+    key: 'second_largest_prime_factor_n',
+    label: 'Second-largest prime factor P_2^+(N)',
+    relation: '>=',
+    entry: bounds.prime_factor_bounds.second_largest_prime_factor_n,
+  },
+  {
+    key: 'largest_two_prime_factors_product',
+    label: 'Product P^+(N) * P_2^+(N)',
+    relation: '>=',
+    entry: bounds.prime_factor_bounds.largest_two_prime_factors_product,
+  },
+  {
+    key: 'third_largest_prime_factor_n',
+    label: 'Third-largest prime factor P_3^+(N)',
+    relation: '>=',
+    entry: bounds.prime_factor_bounds.third_largest_prime_factor_n,
+  },
+  {
+    key: 'largest_three_prime_factors_product',
+    label: 'Product P^+(N) * P_2^+(N) * P_3^+(N)',
+    relation: '>=',
+    entry: bounds.prime_factor_bounds.largest_three_prime_factors_product,
+  },
+  {
+    key: 'fourth_largest_prime_factor_n',
+    label: 'Fourth-largest prime factor P_4^+(N)',
+    relation: '>=',
+    entry: bounds.prime_factor_bounds.fourth_largest_prime_factor_n,
+  },
+  {
+    key: 'largest_four_prime_factors_product',
+    label: 'Product P^+(N) * P_2^+(N) * P_3^+(N) * P_4^+(N)',
+    relation: '>=',
+    entry: bounds.prime_factor_bounds.largest_four_prime_factors_product,
+  },
+  {
+    key: 'omega_eq_7_second_prime_upper',
+    label: 'Second prime p_2(N) when omega(N) = 7',
+    relation: '<=',
+    entry: bounds.prime_factor_bounds.omega_eq_7_second_prime_upper,
+  },
+  {
+    key: 'omega_eq_7_third_prime_upper',
+    label: 'Third prime p_3(N) when omega(N) = 7',
+    relation: '<=',
+    entry: bounds.prime_factor_bounds.omega_eq_7_third_prime_upper,
+  },
+  {
+    key: 'largest_prime_factor_sigma',
+    label: 'Largest prime factor P^+(sigma(N)) = P^+(2N+1)',
+    relation: '>=',
+    entry: bounds.prime_factor_bounds.largest_prime_factor_sigma,
+    equivalentTheorem: bounds.prime_factor_bounds.largest_prime_factor_sigma.equivalent_theorem,
+  },
+];
+
+const BRANCH_LABELS: Record<string, string> = {
+  div_15: '15 | N',
+  div_3_not_div_5: '3 | N, 5 ∤ N',
+  div_5_coprime_3: '3 ∤ N, 5 | N',
+  not_div_15: '15 ∤ N',
+  coprime_3: 'gcd(N, 3) = 1',
+  coprime_15: 'gcd(N, 15) = 1',
+  coprime_21: 'gcd(N, 21) = 1',
+  coprime_105: 'gcd(N, 105) = 1',
+  coprime_1155: 'gcd(N, 1155) = 1',
+  coprime_15015: 'gcd(N, 15015) = 1',
+};
+
+function expandBranchedRows(
+  metric: string,
+  root: {
+    theorem: string;
+    module: string;
+    pure_kernel: boolean;
+    value: number;
+    branches: Record<string, VerifiedNatOrExactBound>;
+  },
+) {
+  return [
+    {
+      key: `${metric}.unconditional`,
+      scope: 'Unconditional (all QPNs)',
+      valueText: formatExactBoundValue({
+        theorem: root.theorem,
+        module: root.module,
+        pure_kernel: root.pure_kernel,
+        value: root.value,
+      }),
+      theorem: root.theorem,
+      pure_kernel: root.pure_kernel,
+    },
+    ...Object.entries(root.branches).map(([branchKey, entry]) => ({
+      key: `${metric}.${branchKey}`,
+      scope: BRANCH_LABELS[branchKey] ?? branchKey,
+      valueText: formatExactBoundValue(entry),
+      theorem: entry.theorem,
+      pure_kernel: entry.pure_kernel,
+    })),
+  ];
+}
+
+const bigOmegaNRows = expandBranchedRows('big_omega_n', bounds.multiplicity_bounds.big_omega_n);
+const bigOmega2N1Rows = expandBranchedRows(
+  'big_omega_two_n_plus_one',
+  bounds.multiplicity_bounds.big_omega_two_n_plus_one,
+);
+const tauNRows = expandBranchedRows('tau_n', bounds.divisor_count_bounds.tau_n);
+
+const omegaUpperRows: { key: string; description: string; entry: VerifiedTheoremRef }[] = [
+  {
+    key: 'qpn_upper_bound_by_omega',
+    description: 'Strict Nielsen-sharp upper bound N < 2^(4^k) when omega(N) = k.',
+    entry: bounds.omega_upper_bounds.qpn_upper_bound_by_omega,
+  },
+  {
+    key: 'qpn_upper_bound_of_omega_le',
+    description: 'Strict upper bound N < 2^(4^k) when omega(N) <= k.',
+    entry: bounds.omega_upper_bounds.qpn_upper_bound_of_omega_le,
+  },
+  {
+    key: 'qpn_finite_of_omega_le',
+    description: 'Finiteness of {N : IsQuasiperfect N and omega(N) <= k} for every k.',
+    entry: bounds.omega_upper_bounds.qpn_finite_of_omega_le,
+  },
+];
+
+const structuralRows: { group: string; key: string; entry: VerifiedTheoremRef }[] = [
+  {
+    group: 'mod_9_head_product_ceilings',
+    key: 'base_ge7_251',
+    entry: bounds.structural_bounds.mod_9_head_product_ceilings.base_ge7_251,
+  },
+  {
+    group: 'mod_9_head_product_ceilings',
+    key: 'cert_ge7_251',
+    entry: bounds.structural_bounds.mod_9_head_product_ceilings.cert_ge7_251,
+  },
+  {
+    group: 'mod_9_head_product_ceilings',
+    key: 'not_div_7_ge7_251',
+    entry: bounds.structural_bounds.mod_9_head_product_ceilings.not_div_7_ge7_251,
+  },
+  {
+    group: 'mod_9_head_product_ceilings',
+    key: 'div_19_ge7_251',
+    entry: bounds.structural_bounds.mod_9_head_product_ceilings.div_19_ge7_251,
+  },
+  {
+    group: 'bhv_ljunggren_bounds',
+    key: 'sigma_lpf_six_mul_add_seven',
+    entry: bounds.structural_bounds.bhv_ljunggren_bounds.sigma_lpf_six_mul_add_seven,
+  },
+  {
+    group: 'bhv_ljunggren_bounds',
+    key: 'odd_val_cattaneo_components_ge_six',
+    entry: bounds.structural_bounds.bhv_ljunggren_bounds.odd_val_cattaneo_components_ge_six,
+  },
+  {
+    group: 'bhv_ljunggren_bounds',
+    key: 'component_sigma_not_square',
+    entry: bounds.structural_bounds.bhv_ljunggren_bounds.component_sigma_not_square,
+  },
+  {
+    group: 'bhv_ljunggren_bounds',
+    key: 'two_mul_add_one_omega_ge_three_of_tau_ge_four',
+    entry: bounds.structural_bounds.bhv_ljunggren_bounds.two_mul_add_one_omega_ge_three_of_tau_ge_four,
+  },
+];
 ---
 
 <BaseLayout
@@ -27,8 +296,9 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
     <p class="eyebrow">Authoritative Bounds &amp; Search Scope</p>
     <h1 id="bounds-heading">Verified Bounds &amp; Search Status</h1>
     <p class="lead">
-      Every numerical constant below is ingested directly from <code>ualbf-project/bounds_manifest.json</code> (SHA-256:{' '}
-      <span class="hash">{proofs.bounds_manifest_hash.slice(0, 16)}…</span>).
+      Every numerical constant and theorem link below is ingested directly from <code>manifest.json</code> (SHA-256:{' '}
+      <span class="hash">{proofs.bounds_manifest_hash.slice(0, 16)}…</span>). Unconditional pure-kernel bounds are
+      strictly separated from conjectural settings and non-proof search parameters.
     </p>
     <div class="cta-row">
       <a class="btn btn-primary" href={withBase('/main.pdf')}>Download Compiled Paper (main.pdf)</a>
@@ -47,8 +317,8 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
             <th scope="col">Case Key</th>
             <th scope="col">Proof Bound</th>
             <th scope="col">Engine Gap</th>
-            <th scope="col">Axiomatic?</th>
-            <th scope="col">Citation &amp; Justification</th>
+            <th scope="col">Status</th>
+            <th scope="col">Lean 4 Theorem &amp; Citation</th>
           </tr>
         </thead>
         <tbody>
@@ -60,10 +330,15 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
                 <td>{row.engine_justified_gap}</td>
                 <td>
                   <span class={row.is_axiomatic ? 'pill pill-conjectural' : 'pill pill-proven'}>
-                    {row.is_axiomatic ? 'axiomatic' : 'verified'}
+                    {row.is_axiomatic ? 'axiomatic' : row.pure_kernel ? 'pure_kernel' : 'verified'}
                   </span>
                 </td>
                 <td>
+                  {row.theorem && (
+                    <div>
+                      <a href={proofAnchor(row.theorem)}><code>{row.theorem}</code></a>
+                    </div>
+                  )}
                   <div>{row.justification}</div>
                   <div class="hash" style={{ marginTop: '0.25rem' }}>
                     {row.citation.author} ({row.citation.year}), <em>{row.citation.title}</em> — {row.citation.identifier}
@@ -77,8 +352,273 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
     </div>
   </section>
 
+  <section aria-labelledby="coprime-partition-omega-heading">
+    <h2 id="coprime-partition-omega-heading">Higher Coprime-Partition &omega;(N) Bounds (<code>coprime_partition_omega_bounds</code>)</h2>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Partition Key</th>
+            <th scope="col">Scope</th>
+            <th scope="col">Verified Bound</th>
+            <th scope="col">Lean 4 Theorem</th>
+            <th scope="col">Kernel</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            coprimePartitionRows.map((row) => (
+              <tr>
+                <td><code>{row.key}</code></td>
+                <td>{row.scope}</td>
+                <td><strong>&omega;(N) &ge; {row.entry.value}</strong></td>
+                <td style="overflow-wrap: anywhere;">
+                  <a href={proofAnchor(row.entry.theorem)}><code>{row.entry.theorem}</code></a>
+                </td>
+                <td><span class="pill pill-proven">{row.entry.pure_kernel ? 'pure_kernel' : 'verified'}</span></td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="analytical-lower-bounds-heading">
+    <h2 id="analytical-lower-bounds-heading">Analytical Lower Bounds on N (<code>analytical_lower_bounds</code>)</h2>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Branch Key</th>
+            <th scope="col">Scope</th>
+            <th scope="col">Verified Lower Bound</th>
+            <th scope="col">Lean 4 Theorem</th>
+            <th scope="col">Kernel</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            analyticalLowerBoundRows.map((row) => (
+              <tr>
+                <td><code>{row.key}</code></td>
+                <td>{row.scope}</td>
+                <td>
+                  <strong>N &ge; {formatBigIntScientific(row.entry.value_exact)}</strong>
+                  <div class="hash">floor(log<sub>10</sub>) = {row.entry.log10_floor} (N &ge; 10<sup>{row.entry.log10_floor}</sup>)</div>
+                </td>
+                <td style="overflow-wrap: anywhere;">
+                  <a href={proofAnchor(row.entry.theorem)}><code>{row.entry.theorem}</code></a>
+                </td>
+                <td><span class="pill pill-proven">{row.entry.pure_kernel ? 'pure_kernel' : 'verified'}</span></td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="prime-factor-bounds-heading">
+    <h2 id="prime-factor-bounds-heading">Prime-Factor &amp; Smoothness Bounds (<code>prime_factor_bounds</code>)</h2>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Manifest Key</th>
+            <th scope="col">Quantity</th>
+            <th scope="col">Verified Value</th>
+            <th scope="col">Lean 4 Theorem</th>
+            <th scope="col">Kernel</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            primeFactorRows.map((row) => (
+              <tr>
+                <td><code>{row.key}</code></td>
+                <td>{row.label}</td>
+                <td><strong>{row.relation} {formatExactBoundValue(row.entry)}</strong></td>
+                <td style="overflow-wrap: anywhere;">
+                  <a href={proofAnchor(row.entry.theorem)}><code>{row.entry.theorem}</code></a>
+                  {row.equivalentTheorem && (
+                    <div class="hash">
+                      equiv: <a href={proofAnchor(row.equivalentTheorem)}><code>{row.equivalentTheorem}</code></a>
+                    </div>
+                  )}
+                </td>
+                <td><span class="pill pill-proven">{row.entry.pure_kernel ? 'pure_kernel' : 'verified'}</span></td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="multiplicity-bounds-heading">
+    <h2 id="multiplicity-bounds-heading">Prime Multiplicity Bounds (<code>multiplicity_bounds</code>)</h2>
+    <h3>Total Prime Multiplicity &Omega;(N) (<code>big_omega_n</code>)</h3>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Branch Key</th>
+            <th scope="col">Scope</th>
+            <th scope="col">Verified Bound</th>
+            <th scope="col">Lean 4 Theorem</th>
+            <th scope="col">Kernel</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            bigOmegaNRows.map((row) => (
+              <tr>
+                <td><code>{row.key}</code></td>
+                <td>{row.scope}</td>
+                <td><strong>&Omega;(N) &ge; {row.valueText}</strong></td>
+                <td style="overflow-wrap: anywhere;">
+                  <a href={proofAnchor(row.theorem)}><code>{row.theorem}</code></a>
+                </td>
+                <td><span class="pill pill-proven">{row.pure_kernel ? 'pure_kernel' : 'verified'}</span></td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Total Prime Multiplicity &Omega;(2N + 1) (<code>big_omega_two_n_plus_one</code>)</h3>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Branch Key</th>
+            <th scope="col">Scope</th>
+            <th scope="col">Verified Bound</th>
+            <th scope="col">Lean 4 Theorem</th>
+            <th scope="col">Kernel</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            bigOmega2N1Rows.map((row) => (
+              <tr>
+                <td><code>{row.key}</code></td>
+                <td>{row.scope}</td>
+                <td><strong>&Omega;(2N + 1) &ge; {row.valueText}</strong></td>
+                <td style="overflow-wrap: anywhere;">
+                  <a href={proofAnchor(row.theorem)}><code>{row.theorem}</code></a>
+                </td>
+                <td><span class="pill pill-proven">{row.pure_kernel ? 'pure_kernel' : 'verified'}</span></td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="divisor-count-bounds-heading">
+    <h2 id="divisor-count-bounds-heading">Divisor-Count Lower Bounds &tau;(N) (<code>divisor_count_bounds</code>)</h2>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Branch Key</th>
+            <th scope="col">Scope</th>
+            <th scope="col">Verified Bound</th>
+            <th scope="col">Lean 4 Theorem</th>
+            <th scope="col">Kernel</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            tauNRows.map((row) => (
+              <tr>
+                <td><code>{row.key}</code></td>
+                <td>{row.scope}</td>
+                <td><strong>&tau;(N) &ge; {row.valueText}</strong></td>
+                <td style="overflow-wrap: anywhere;">
+                  <a href={proofAnchor(row.theorem)}><code>{row.theorem}</code></a>
+                </td>
+                <td><span class="pill pill-proven">{row.pure_kernel ? 'pure_kernel' : 'verified'}</span></td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="omega-upper-bounds-heading">
+    <h2 id="omega-upper-bounds-heading">Effective Upper Bounds &amp; Finiteness by &omega;(N) (<code>omega_upper_bounds</code>)</h2>
+    <p>
+      For every <MathFormula tex="k \ge 1" />, <MathFormula tex="N < 2^{4^k}" />: <code>k7_decimal_digits</code> ={' '}
+      <strong>{bounds.omega_upper_bounds.k7_decimal_digits.toLocaleString()}</strong> digits at k = 7, and{' '}
+      <code>k8_decimal_digits</code> = <strong>{bounds.omega_upper_bounds.k8_decimal_digits.toLocaleString()}</strong>{' '}
+      digits at k = 8.
+    </p>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Manifest Key</th>
+            <th scope="col">Statement</th>
+            <th scope="col">Lean 4 Theorem</th>
+            <th scope="col">Kernel</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            omegaUpperRows.map((row) => (
+              <tr>
+                <td><code>{row.key}</code></td>
+                <td>{row.description}</td>
+                <td style="overflow-wrap: anywhere;">
+                  <a href={proofAnchor(row.entry.theorem)}><code>{row.entry.theorem}</code></a>
+                </td>
+                <td><span class="pill pill-proven">{row.entry.pure_kernel ? 'pure_kernel' : 'verified'}</span></td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="structural-bounds-heading">
+    <h2 id="structural-bounds-heading">Structural Mod-9 &amp; BHV/Ljunggren Bounds (<code>structural_bounds</code>)</h2>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Group</th>
+            <th scope="col">Manifest Key</th>
+            <th scope="col">Lean 4 Theorem</th>
+            <th scope="col">Kernel</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            structuralRows.map((row) => (
+              <tr>
+                <td><code>{row.group}</code></td>
+                <td><code>{row.key}</code></td>
+                <td style="overflow-wrap: anywhere;">
+                  <a href={proofAnchor(row.entry.theorem)}><code>{row.entry.theorem}</code></a>
+                </td>
+                <td><span class="pill pill-proven">{row.entry.pure_kernel ? 'pure_kernel' : 'verified'}</span></td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <section aria-labelledby="algebraic-bounds-heading">
-    <h2 id="algebraic-bounds-heading">Verified Algebraic &amp; Modular Thresholds</h2>
+    <h2 id="algebraic-bounds-heading">Verified Algebraic, Euler Ceiling &amp; Modular Thresholds</h2>
     <div class="table-wrap" tabindex="0">
       <table>
         <thead>
@@ -90,22 +630,16 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td><code>euler_ceiling</code></td>
-            <td><code>{bounds.euler_ceiling.num} / {bounds.euler_ceiling.den}</code> ({eulerRatio})</td>
-            <td><span class="pill pill-proven">{bounds.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
-            <td>
-              Upper bound on <MathFormula tex={String.raw`N / \varphi(N)`} /> for coprime-to-3 quasiperfect numbers
-              (also used for <code>div_5_coprime_3</code>:{' '}
-              <code>{bounds.euler_ceiling.div_5_coprime_3.num} / {bounds.euler_ceiling.div_5_coprime_3.den}</code>).
-            </td>
-          </tr>
-          <tr>
-            <td><code>euler_ceiling.div_3</code></td>
-            <td><code>{bounds.euler_ceiling.div_3.num} / {bounds.euler_ceiling.div_3.den}</code> ({eulerDiv3Ratio})</td>
-            <td><span class="pill pill-proven">{bounds.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
-            <td>Upper bound on <MathFormula tex={String.raw`N / \varphi(N)`} /> for 3-divisible quasiperfect numbers (<MathFormula tex={String.raw`3 \mid N`} />).</td>
-          </tr>
+          {
+            eulerCeilingRows.map((row) => (
+              <tr>
+                <td><code>{row.key}</code></td>
+                <td><code>{row.num} / {row.den}</code> ({row.decimal})</td>
+                <td><span class="pill pill-proven">{bounds.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+                <td>Upper bound on <MathFormula tex={String.raw`N / \varphi(N)`} />: {row.note}</td>
+              </tr>
+            ))
+          }
           <tr>
             <td><code>overflow_threshold</code></td>
             <td><code>{bounds.overflow_threshold.num} / {bounds.overflow_threshold.den}</code> ({overflowRatio})</td>
@@ -123,16 +657,6 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
             <td><MathFormula tex={String.raw`\sigma(N) \equiv`} /> <code>{bounds.touchard_mod_24.residues.join(' or ')}</code> (mod <code>{bounds.touchard_mod_24.modulus}</code>)</td>
             <td><span class="pill pill-proven">{bounds.touchard_mod_24.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
             <td>{bounds.touchard_mod_24.justification} ({bounds.touchard_mod_24.citation.author}, {bounds.touchard_mod_24.citation.year}).</td>
-          </tr>
-          <tr>
-            <td><code>conjectural_bounds</code></td>
-            <td>{bounds.conjectural_bounds.conjecture_name}: ceiling <MathFormula tex={`10^{${bounds.conjectural_bounds.target_max_log10_ceiling}}`} /></td>
-            <td>
-              <span class={bounds.conjectural_bounds.active ? 'pill pill-conjectural' : 'pill pill-neutral'}>
-                active: {String(bounds.conjectural_bounds.active)}
-              </span>
-            </td>
-            <td>Disabled by default; never used for unconditional claims.</td>
           </tr>
         </tbody>
       </table>
@@ -235,6 +759,38 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
     </div>
   </section>
 
+  <section aria-labelledby="conjectural-bounds-heading">
+    <h2 id="conjectural-bounds-heading">Conjectural Bounds (Strictly Isolated Outside Unconditional TCB)</h2>
+    <p>
+      Conjectural settings in <code>manifest.json</code> are isolated here and never mixed into unconditional theorem
+      claims or TCB proofs.
+    </p>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Manifest Entry</th>
+            <th scope="col">Conjecture &amp; Ceiling</th>
+            <th scope="col">Active?</th>
+            <th scope="col">Isolation Policy</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>conjectural_bounds</code></td>
+            <td>{bounds.conjectural_bounds.conjecture_name}: ceiling <MathFormula tex={`10^{${bounds.conjectural_bounds.target_max_log10_ceiling}}`} /></td>
+            <td>
+              <span class={bounds.conjectural_bounds.active ? 'pill pill-conjectural' : 'pill pill-neutral'}>
+                active: {String(bounds.conjectural_bounds.active)}
+              </span>
+            </td>
+            <td>Disabled by default; never used for unconditional claims.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <section aria-labelledby="engine-config-heading">
     <h2 id="engine-config-heading">Search Configuration Parameters (Not a Proven Lower Bound)</h2>
     <p>
@@ -282,7 +838,7 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
             <td>{bounds.static_suffix_bounds_offset.length} prime offsets &times; {bounds.static_suffix_bounds_offset[0]?.length ?? 0} suffix slots</td>
             <td>
               Offset-indexed Q64.64 suffix abundancy upper-bound table verified by{' '}
-              <a href={`${withBase('/proofs/')}#${theoremSlug('UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional')}`}>
+              <a href={proofAnchor('UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional')}>
                 <code>abundancy_starvation_offset_fixed64_unconditional</code>
               </a>.
             </td>

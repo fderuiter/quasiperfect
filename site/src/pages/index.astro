@@ -2,7 +2,14 @@
 import MathFormula from '../components/Math.astro';
 import PrototypeCaveats from '../components/PrototypeCaveats.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { loadBoundsManifest, loadProofManifest, theoremSlug, theoremSourceUrl } from '../lib/manifests';
+import {
+  formatBigIntScientific,
+  formatExactBoundValue,
+  loadBoundsManifest,
+  loadProofManifest,
+  theoremSlug,
+  theoremSourceUrl,
+} from '../lib/manifests';
 import { withBase } from '../lib/url';
 
 const proofs = loadProofManifest();
@@ -13,8 +20,27 @@ const conjecturalCount = proofs.theorems.filter((t) => t.status === 'conjectural
 const proofFileCount = proofs.proof_files.length;
 const eulerRatio = (bounds.euler_ceiling.num / bounds.euler_ceiling.den).toFixed(4);
 const eulerDiv3Ratio = (bounds.euler_ceiling.div_3.num / bounds.euler_ceiling.div_3.den).toFixed(4);
+const eulerDiv33Ratio = (bounds.euler_ceiling.div_33.num / bounds.euler_ceiling.div_33.den).toFixed(5);
+const eulerCop105Ratio = (bounds.euler_ceiling.coprime_105.num / bounds.euler_ceiling.coprime_105.den).toFixed(5);
+const eulerCop3Div19Ratio = (
+  bounds.euler_ceiling.coprime_3_div_19.num / bounds.euler_ceiling.coprime_3_div_19.den
+).toFixed(5);
+
 const hagisBound = bounds.omega_bounds.hagis1982;
+const div5Cop3Bound = bounds.omega_bounds.div_5_coprime_3;
 const prasadBound = bounds.omega_bounds.prasad_sunitha;
+const cop105Omega = bounds.coprime_partition_omega_bounds.coprime_105;
+
+const lbUncond = bounds.analytical_lower_bounds.unconditional;
+const lbUncondSci = formatBigIntScientific(lbUncond.value_exact);
+const lpfN = bounds.prime_factor_bounds.largest_prime_factor_n;
+const secondLpfN = bounds.prime_factor_bounds.second_largest_prime_factor_n;
+const thirdLpfN = bounds.prime_factor_bounds.third_largest_prime_factor_n;
+const fourthLpfN = bounds.prime_factor_bounds.fourth_largest_prime_factor_n;
+const lpfSigma = bounds.prime_factor_bounds.largest_prime_factor_sigma;
+const bigOmegaN = bounds.multiplicity_bounds.big_omega_n;
+const tauN = bounds.divisor_count_bounds.tau_n;
+const tauNFormatted = formatExactBoundValue(tauN);
 
 const keyClaims = [
   {
@@ -28,35 +54,53 @@ const keyClaims = [
     theorem: 'UALBF.QPN.Obstruction.legendre_cattaneo_obstruction',
   },
   {
-    claim: `Unconditional factor bound (omega(N) >= ${hagisBound.proof_bound})`,
-    statement: `Every quasiperfect number has at least ${hagisBound.proof_bound} distinct prime factors (${hagisBound.citation.author}, ${hagisBound.citation.year}).`,
-    theorem: 'UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound',
+    claim: `Unconditional analytical lower bound (N >= ${lbUncondSci})`,
+    statement: `Every quasiperfect number satisfies N >= ${lbUncondSci} (N >= 10^${lbUncond.log10_floor}) unconditionally in pure-kernel Lean 4.`,
+    theorem: lbUncond.theorem,
   },
   {
-    claim: 'Smallest prime factor for omega(N) = 7 (p_1(N) = 3)',
-    statement:
-      'Any quasiperfect number with exactly 7 distinct prime factors satisfies 3 | N and smallest prime factor p_1(N) = 3.',
+    claim: `Largest prime factors of N (P^+(N) >= ${lpfN.value})`,
+    statement: `Unconditional prime-factor floors: P^+(N) >= ${lpfN.value}, P_2^+(N) >= ${secondLpfN.value}, P_3^+(N) >= ${thirdLpfN.value}, and P_4^+(N) >= ${fourthLpfN.value}.`,
+    theorem: lpfN.theorem,
+  },
+  {
+    claim: `Smoothness lower bound (P^+(2N+1) >= ${lpfSigma.value})`,
+    statement: `Unconditional smoothness exclusion: sigma(N) = 2N + 1 must have a prime factor q >= ${lpfSigma.value}.`,
+    theorem: lpfSigma.equivalent_theorem,
+  },
+  {
+    claim: `Total prime multiplicity (Omega(N) >= ${bigOmegaN.value})`,
+    statement: `Every quasiperfect number has at least Omega(N) >= ${bigOmegaN.value} prime factors counted with multiplicity.`,
+    theorem: bigOmegaN.theorem,
+  },
+  {
+    claim: `Divisor count lower bound (tau(N) >= ${tauNFormatted})`,
+    statement: `Every quasiperfect number has at least tau(N) >= ${tauNFormatted} positive divisors unconditionally.`,
+    theorem: tauN.theorem,
+  },
+  {
+    claim: `Unconditional factor bound (omega(N) >= ${hagisBound.proof_bound})`,
+    statement: `Every quasiperfect number has at least ${hagisBound.proof_bound} distinct prime factors (${hagisBound.citation.author}, ${hagisBound.citation.year}).`,
+    theorem: hagisBound.theorem ?? 'UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound',
+  },
+  {
+    claim: `Smallest prime factor for omega(N) = ${hagisBound.proof_bound} (p_1(N) = 3)`,
+    statement: `Any quasiperfect number with exactly ${hagisBound.proof_bound} distinct prime factors satisfies 3 | N and smallest prime factor p_1(N) = 3.`,
     theorem: 'UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3',
   },
   {
-    claim: `Coprime-to-15 factor bound (omega(N) >= ${prasadBound.proof_bound})`,
-    statement: `Any quasiperfect number with gcd(N, 15) = 1 has at least ${prasadBound.proof_bound} distinct prime factors (${prasadBound.citation.author}, ${prasadBound.citation.year}).`,
-    theorem: 'UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound',
+    claim: `Coprime-to-3 & coprime-to-15 factor bounds (omega(N) >= ${div5Cop3Bound.proof_bound}, >= ${prasadBound.proof_bound})`,
+    statement: `Coprime-to-3 QPNs satisfy omega(N) >= ${div5Cop3Bound.proof_bound}; coprime-to-15 QPNs satisfy omega(N) >= ${prasadBound.proof_bound} (${prasadBound.citation.author}, ${prasadBound.citation.year}).`,
+    theorem: prasadBound.theorem ?? 'UALBF.QPN.HagisCohen.qpn_coprime_15_omega_ge_16',
   },
   {
-    claim: 'Smoothness lower bound (P^+(2N+1) >= 19)',
-    statement:
-      'Unconditional smoothness exclusion: sigma(N) = 2N + 1 cannot be 18-smooth, so 2N + 1 has a prime factor q >= 19.',
-    theorem: 'UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19',
+    claim: `Coprime-to-105 factor bound (omega(N) >= ${cop105Omega.value})`,
+    statement: `Any quasiperfect number with gcd(N, 105) = 1 has at least ${cop105Omega.value} distinct prime factors.`,
+    theorem: cop105Omega.theorem,
   },
   {
-    claim: `Abundancy ceiling (N / phi(N) < ${eulerRatio})`,
-    statement: `Verified head-tail rational bound ${bounds.euler_ceiling.num}/${bounds.euler_ceiling.den} and starvation pruning.`,
-    theorem: 'UALBF.QPN.AbundancyBound.qpn_totient_bound',
-  },
-  {
-    claim: `3-divisible abundancy ceiling (N / phi(N) < ${eulerDiv3Ratio})`,
-    statement: `Partitioned Euler ceiling ${bounds.euler_ceiling.div_3.num}/${bounds.euler_ceiling.div_3.den} (euler_ceiling.div_3) for 3 | N.`,
+    claim: `Abundancy ceilings (N / phi(N) < ${eulerRatio}, 3 | N: < ${eulerDiv3Ratio})`,
+    statement: `Verified head-tail rational ceilings ${bounds.euler_ceiling.num}/${bounds.euler_ceiling.den} (3 ∤ N), ${bounds.euler_ceiling.div_3.num}/${bounds.euler_ceiling.div_3.den} (3 | N), plus sub-partitions 33 | N (< ${eulerDiv33Ratio}), gcd(N, 105) = 1 (< ${eulerCop105Ratio}), and 3 ∤ N, 19 | N (< ${eulerCop3Div19Ratio}).`,
     theorem: 'UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3',
   },
   {
@@ -110,19 +154,19 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
     <div class="metrics-grid">
       <div class="metric-card">
         <div class="metric-value">{provenCount}</div>
-        <div class="metric-label">Proven Lean 4 theorems in <code>proof_manifest.json</code></div>
+        <div class="metric-label">Proven Lean 4 theorems in <code>manifest.json</code></div>
       </div>
       <div class="metric-card">
-        <div class="metric-value">{conjecturalCount}</div>
-        <div class="metric-label">Conjectural theorems ({bounds.conjectural_bounds.conjecture_name}, isolated outside TCB)</div>
+        <div class="metric-value">N &ge; {lbUncondSci}</div>
+        <div class="metric-label">Unconditional pure-kernel lower bound (P^+(N) &ge; {lpfN.value}, P^+(2N+1) &ge; {lpfSigma.value})</div>
       </div>
       <div class="metric-card">
         <div class="metric-value">{proofFileCount}</div>
-        <div class="metric-label">SHA-256 tracked Lean 4 proof modules</div>
+        <div class="metric-label">SHA-256 tracked Lean 4 proof modules ({conjecturalCount} conjectural isolated)</div>
       </div>
       <div class="metric-card">
         <div class="metric-value">&omega;(N) &ge; {prasadBound.proof_bound}</div>
-        <div class="metric-label">Verified bound for gcd(N, 15) = 1 (&ge; {hagisBound.proof_bound} unconditional)</div>
+        <div class="metric-label">Verified bound for gcd(N, 15) = 1 (&ge; {hagisBound.proof_bound} unconditional, &Omega;(N) &ge; {bigOmegaN.value})</div>
       </div>
     </div>
   </section>
@@ -163,9 +207,10 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
       <article class="card">
         <h3><a href={withBase('/bounds/')}>Verified Bounds &amp; Search Status</a></h3>
         <p>
-          Authoritative bounds from <code>bounds_manifest.json</code>—omega bounds, Euler ceiling ({eulerRatio}),
-          CRT mod {bounds.crt_obstruction.modulus_product}, Touchard mod {bounds.touchard_mod_24.modulus}—alongside
-          bounded search scope disclosures.
+          Authoritative bounds from <code>manifest.json</code>—analytical lower bounds, prime-factor and smoothness
+          bounds, multiplicity and divisor-count floors, all 5 Euler ceilings ({eulerRatio} / {eulerDiv3Ratio}), CRT mod{' '}
+          {bounds.crt_obstruction.modulus_product}, and Touchard mod {bounds.touchard_mod_24.modulus}—alongside bounded
+          search scope disclosures.
         </p>
       </article>
     </div>
@@ -174,7 +219,7 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
   <section aria-labelledby="verified-claims-heading">
     <h2 id="verified-claims-heading">Verified Mathematical Claims Traceable to Lean 4</h2>
     <p>
-      Every mathematical claim below traces directly to a machine-checked entry in <code>ualbf-project/proof_manifest.json</code>.
+      Every mathematical claim below traces directly to a machine-checked entry in <code>manifest.json</code>.
       Historical external bounds ({milestoneReferences}) are cited for context and are distinct from uncertified bounded search targets.
     </p>
 

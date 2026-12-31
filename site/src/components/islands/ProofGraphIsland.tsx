@@ -614,7 +614,7 @@ export default function ProofGraphIsland({
         ) : selected.theoremCount === 0 ? (
           <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
             Core definitions module imported across higher proof layers (no standalone theorem rows in{' '}
-            <code>proof_manifest.json</code>).
+            <code>manifest.json</code>).
           </p>
         ) : loadState === 'error' ? (
           <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--danger-text)' }}>

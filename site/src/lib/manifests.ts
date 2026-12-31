@@ -198,6 +198,9 @@ export interface BoundsManifest {
     den: number;
     div_5_coprime_3: { num: number; den: number };
     div_3: { num: number; den: number };
+    div_33: { num: number; den: number };
+    coprime_105: { num: number; den: number };
+    coprime_3_div_19: { num: number; den: number };
     is_axiomatic: boolean;
   };
   overflow_threshold: { num: number; den: number; is_axiomatic: boolean };
@@ -435,8 +438,31 @@ export function loadBoundsManifest(): BoundsManifest {
       'manifest.json bounds is missing required MetaM-verified bound sections (coprime_partition_omega_bounds, analytical_lower_bounds, prime_factor_bounds, multiplicity_bounds, divisor_count_bounds, omega_upper_bounds)',
     );
   }
-  if (!data.search_bounds || !data.euler_ceiling?.div_3 || !data.overflow_threshold) {
-    throw new Error('manifest.json bounds is missing search_bounds, euler_ceiling.div_3, or overflow_threshold');
+  const isPositiveRational = (val: unknown): val is { num: number; den: number } =>
+    Boolean(
+      val &&
+        typeof val === 'object' &&
+        typeof (val as { num?: unknown }).num === 'number' &&
+        Number.isInteger((val as { num: number }).num) &&
+        (val as { num: number }).num >= 1 &&
+        typeof (val as { den?: unknown }).den === 'number' &&
+        Number.isInteger((val as { den: number }).den) &&
+        (val as { den: number }).den >= 1,
+    );
+  if (
+    !data.search_bounds ||
+    !data.euler_ceiling ||
+    !isPositiveRational(data.euler_ceiling) ||
+    !isPositiveRational(data.euler_ceiling.div_5_coprime_3) ||
+    !isPositiveRational(data.euler_ceiling.div_3) ||
+    !isPositiveRational(data.euler_ceiling.div_33) ||
+    !isPositiveRational(data.euler_ceiling.coprime_105) ||
+    !isPositiveRational(data.euler_ceiling.coprime_3_div_19) ||
+    !data.overflow_threshold
+  ) {
+    throw new Error(
+      'manifest.json bounds is missing search_bounds, overflow_threshold, or one of the 5 required euler_ceiling rationals (root, div_5_coprime_3, div_3, div_33, coprime_105, coprime_3_div_19)',
+    );
   }
   if (!data.crt_obstruction || !data.touchard_mod_24 || !data.conjectural_bounds) {
     throw new Error('manifest.json bounds is missing crt_obstruction, touchard_mod_24, or conjectural_bounds');
@@ -482,4 +508,30 @@ export function loadBoundsManifest(): BoundsManifest {
 
 export function getTheoremByName(name: string): TheoremEntry | undefined {
   return loadProofManifest().theorems.find((t) => t.name === name);
+}
+
+/** Format a positive decimal integer string in rounded scientific notation (e.g. "1.19714e32"). */
+export function formatBigIntScientific(valueExact: string, decimals = 5): string {
+  const digits = valueExact.replace(/^0+/, '') || '0';
+  if (digits.length <= 1) return digits;
+  const exp = digits.length - 1;
+  const sigCount = decimals + 1;
+  if (digits.length <= sigCount) {
+    const padded = digits.padEnd(sigCount, '0');
+    return `${padded[0]}.${padded.slice(1)}e${exp}`;
+  }
+  const head = BigInt(digits.slice(0, sigCount));
+  const nextDigit = Number(digits[sigCount]);
+  const rounded = nextDigit >= 5 ? head + 1n : head;
+  const roundedStr = rounded.toString();
+  if (roundedStr.length > sigCount) {
+    return `${roundedStr[0]}.${roundedStr.slice(1, sigCount)}e${exp + 1}`;
+  }
+  return `${roundedStr[0]}.${roundedStr.slice(1)}e${exp}`;
+}
+
+/** Format a VerifiedNatOrExactBound with thousands separators (exact BigInt-safe). */
+export function formatExactBoundValue(bound: VerifiedNatOrExactBound): string {
+  const raw = 'value_exact' in bound ? bound.value_exact : String(bound.value);
+  return raw.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }

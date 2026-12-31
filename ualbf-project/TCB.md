@@ -20,7 +20,7 @@ Every theorem and certified lower bound in this repository is checked directly b
 
 ## 2. Pure-Init Primality and Compositeness Checkers
 
-The verification pipeline does not treat any probabilistic Miller-Rabin sufficiency test as an active, trusted mathematical axiom (`is_axiomatic: false` in `bounds_manifest.json`).
+The verification pipeline does not treat any probabilistic Miller-Rabin sufficiency test as an active, trusted mathematical axiom (`is_axiomatic: false` in `manifest.json`).
 
 - **Pure-Init Witness Checkers & Soundness Theorems (`Quasiperfect/Kernel/WitnessCore.lean`, `Quasiperfect/Kernel/WitnessSoundness.lean`):**
   - `checkPrimalityCert` verifies recursive Pocklington (1914) and Brillhart-Lehmer-Selfridge (BLS 1975, `F^3 > n - 1`) primality certificates down to small-prime base cases, proved sound by `checkPrimalityCert_sound` (`checkPrimalityCert c = true → Nat.Prime (PrimalityCert.target c)`).
