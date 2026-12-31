@@ -135,6 +135,34 @@ lemma nat_geom_sum (p n : ℕ) (hp : 1 ≤ p) :
       exact h_pow_add
     exact h3
 
+/-- Geometric sum `1 + x + x^2 + ... + x^(n - 1) = (x^n - 1) / (x - 1)` for `x ≥ 2`. -/
+def geomSum (x n : ℕ) : ℕ :=
+  ∑ i ∈ Finset.range n, x ^ i
+
+lemma geomSum_mul_sub_one {x : ℕ} (hx : 1 ≤ x) (n : ℕ) :
+    (x - 1) * geomSum x n = x ^ n - 1 := by
+  unfold geomSum
+  have h1 := nat_geom_sum x n hx
+  have h2 : 1 ≤ x ^ n := Nat.one_le_pow n x hx
+  omega
+
+lemma geomSum_eq_div {x : ℕ} (hx : 2 ≤ x) (n : ℕ) :
+    geomSum x n = (x ^ n - 1) / (x - 1) := by
+  have h := geomSum_mul_sub_one (by omega : 1 ≤ x) n
+  rw [← h, Nat.mul_div_cancel_left _ (by omega : 0 < x - 1)]
+
+lemma geomSum_pos {x n : ℕ} (hn : 1 ≤ n) : 0 < geomSum x n := by
+  unfold geomSum
+  have h0 : 0 ∈ Finset.range n := Finset.mem_range.mpr (by omega)
+  have hle : x ^ 0 ≤ ∑ i ∈ Finset.range n, x ^ i :=
+    Finset.single_le_sum (f := fun i => x ^ i) (fun _ _ => Nat.zero_le _) h0
+  simpa using hle
+
+lemma sigma_prime_pow_eq_geomSum_succ {p k : ℕ} (hp : p.Prime) :
+    sigma (p ^ k) = geomSum p (k + 1) := by
+  unfold sigma geomSum
+  exact Nat.sum_divisors_prime_pow hp
+
 /-- Product lower bound: for `x, y ≥ 2`, `x + y ≤ x * y`. -/
 lemma lemma_x_y_ge_x_add_y {x y : ℕ} (hx : 2 ≤ x) (hy : 2 ≤ y) : x + y ≤ x * y := by
   nlinarith

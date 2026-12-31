@@ -126,14 +126,14 @@ theorem qpn_active_primes_card_le_of_factorization_eq {N q k : ℕ}
     `¬ (q ∣ p - 1) ∧ orderOf (p : ZMod q) ∣ v_p(N) + 1`. -/
 @[ualbf_core_theorem]
 theorem qpn_exponent_exclusion_of_factorization_eq_zero {N q : ℕ}
-    (h_qpn : IsQuasiperfect N) (hq : q.Prime) (hq_odd : q ≠ 2)
+    (h_qpn : IsQuasiperfect N) (hq : q.Prime) (_hq_odd : q ≠ 2)
     (hval : (2 * N + 1).factorization q = 0) :
     ∀ p ∈ N.primeFactors,
       (sigma (p ^ N.factorization p)).factorization q = 0 ∧
       (q ∣ p - 1 → ¬ (q ∣ N.factorization p + 1)) ∧
       (¬ (q ∣ p - 1) → ¬ (orderOf (p : ZMod q) ∣ N.factorization p + 1)) := by
   rw [← h_qpn.2] at hval
-  exact sigma_exponent_exclusion_of_factorization_eq_zero h_qpn.1.ne' hq hq_odd hval
+  exact sigma_exponent_exclusion_of_factorization_eq_zero h_qpn.1.ne' hq hval
 
 /-- Modular criterion for zero valuation `v_q(2N + 1) = 0`:
     for any odd prime `q`, if `N % q ≠ q / 2`, then `(2 * N + 1).factorization q = 0`. -/
