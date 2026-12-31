@@ -1,11 +1,13 @@
 import NumberTheory.BHV.Lucas
 import NumberTheory.BHV.HomogCyclotomic
 import NumberTheory.BHV.SplitReal
+import NumberTheory.BHV.SplitRealBounds
 import NumberTheory.BHV.CyclotomicFactor
 import NumberTheory.BHV.Primitivity
 import NumberTheory.BHV.ValuationBound
 import NumberTheory.BHV.RankOfApparition
 import NumberTheory.BHV.CarmichaelBounds
+import NumberTheory.BHV.CarmichaelSpecial
 import NumberTheory.BHV.Carmichael
 import NumberTheory.BHV.DefectiveTable
 import NumberTheory.BHV.Complex

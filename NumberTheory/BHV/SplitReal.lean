@@ -459,7 +459,7 @@ theorem bhv_split_real_primitive_divisor {a b n : ℕ}
     ∃ q : ℕ, IsPrimitivePrimeDivisor (a + b) (a * b) n q ∧ q % n = 1 :=
   zsigmondy_two_base hb (by omega) hcop hn (fun ⟨_, _, hn6⟩ => by obtain ⟨k, hk⟩ := hn_odd; omega)
 
-private lemma lt_of_prime_mod_eq_one {q n : ℕ} (hq : q.Prime) (hmod : q % n = 1) : n < q := by
+lemma lt_of_prime_mod_eq_one {q n : ℕ} (hq : q.Prime) (hmod : q % n = 1) : n < q := by
   by_contra hle
   rcases eq_or_lt_of_le (show q ≤ n by omega) with rfl | hlt
   · rw [Nat.mod_self] at hmod; omega
