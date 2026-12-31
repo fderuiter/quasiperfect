@@ -98,7 +98,7 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, manifestPath, pro
 
   const { leanGraph, shardGrouping, graphNodes } = await loadLeanGraphModule(siteDir, manifestPath, leanProofsDir);
 
-  // a. Every theorem in proof_manifest.json maps to exactly one node in buildLeanProofGraph()
+  // a. Every theorem in manifest.json maps to exactly one node in buildLeanProofGraph()
   const theoremOwners = new Map();
   let totalGraphTheorems = 0;
   for (const node of graphNodes) {
@@ -122,12 +122,12 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, manifestPath, pro
   }
   for (const [thmName, owners] of theoremOwners.entries()) {
     if (!manifestTheoremNames.has(thmName)) {
-      fail(`Graph node(s) ${owners.join(', ')} contain theorem "${thmName}" not present in proof_manifest.json`);
+      fail(`Graph node(s) ${owners.join(', ')} contain theorem "${thmName}" not present in manifest.json`);
     }
   }
   if (totalGraphTheorems !== proofManifest.theorems.length) {
     fail(
-      `buildLeanProofGraph() total theorem count (${totalGraphTheorems}) != proof_manifest.json (${proofManifest.theorems.length})`,
+      `buildLeanProofGraph() total theorem count (${totalGraphTheorems}) != manifest.json (${proofManifest.theorems.length})`,
     );
   }
 

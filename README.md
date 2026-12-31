@@ -64,7 +64,7 @@ A **quasiperfect number** (QPN) is a positive integer $N$ satisfying $\sigma(N) 
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bento-bounds-dark.png">
         <source media="(prefers-color-scheme: light)" srcset="docs/assets/bento-bounds-light.png">
-        <img alt="Verified bounds and sharded certificate status synced from bounds_manifest.json" src="docs/assets/bento-bounds-light.png" width="100%">
+        <img alt="Verified bounds and sharded certificate status synced from manifest.json" src="docs/assets/bento-bounds-light.png" width="100%">
       </picture>
       <h3>Sharded Proof-Tree &amp; Omega Certificates</h3>
       <p>Pure-kernel sharded Lean 4 certificate modules in <code>QuasiperfectCerts/</code> (such as <code>QuasiperfectCerts/Bound10Cert.lean</code>) and omega-bound verifiers in <code>Quasiperfect/Kernel/</code> are checked directly by the Lean 4 kernel with zero Mathlib overhead in shard leaves.</p>
@@ -210,20 +210,29 @@ UALBF keeps the mathematical Trusted Computing Base (TCB) strictly inside **Lean
 
 ## Verified Bounds and Proofs
 
-All numerical bounds below are synchronized with `ualbf-project/bounds_manifest.json` and `ualbf-project/proof_manifest.json`.
+<!-- VERIFIED_BOUNDS_START -->
+All numerical bounds below are synchronized with `manifest.json` (`lake exe export-manifest`).
 
 | Result | Verified Value / Scope | Source / Status |
 | --- | --- | --- |
 | Odd perfect square | Every QPN is an odd square ($N = m^2$, $2 \nmid N$) | Proven in Lean 4 (`Quasiperfect/BasicProperties.lean`) |
 | Modulo-8 obstruction | Odd primes $q \mid \sigma(N)$ satisfy $q \equiv 1, 3 \pmod 8$ | Proven in Lean 4 (`Quasiperfect/Obstruction.lean`) |
-| Coprime-3 Euler ceiling | $N / \varphi(N) < 2.0067$ (20067/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
-| 3-divisible Euler ceiling | $N / \varphi(N) < 2.0092$ (20092/10000) | Proven in Lean 4, synced in `bounds_manifest.json` |
-| Sub-partition Euler ceilings | $33 \mid N: < 2.00171$; $\gcd(N, 105) = 1: < 2.00074$; $3 \nmid N, 19 \mid N: < 2.00088$ | Proven in Lean 4 (`Quasiperfect/AbundancyBound.lean`), synced in `bounds_manifest.json` |
-| Coprime-15 factor bound | $\omega(N) \ge 16$ when $\gcd(N, 15) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction (`Quasiperfect/Coprime15Omega16Cert.lean`, `Quasiperfect/PrasadSunitha.lean`) |
-| Coprime-3 factor bound | $\omega(N) \ge 10$ when $\gcd(N, 3) = 1$ | Proven in Lean 4 by pure-kernel reduction (`Quasiperfect/Coprime3Omega10Cert.lean`) |
+| Unconditional analytical lower bound | $N \ge 1.19714e32$ ($N \ge 10^{32}$) | Proven in Lean 4 (`QuasiperfectCerts/AnalyticalLowerBoundCert.lean`, `qpn_lower_bound_unconditional`) |
+| Largest prime factors of $N$ | $P^+(N) \ge 103$, $P_2^+(N) \ge 71$, $P_3^+(N) \ge 41$, $P_4^+(N) \ge 29$ | Proven in Lean 4 (`QuasiperfectCerts/LargestPrimeFactorCert.lean`) |
+| Smoothness lower bound | $P^+(\sigma(N)) = P^+(2N+1) \ge 331$ | Proven in Lean 4 (`QuasiperfectCerts/SigmaSmoothness331Cert.lean`) |
+| Total prime multiplicity | $\Omega(N) \ge 24$ unconditionally | Proven in Lean 4 (`QuasiperfectCerts/MultiplicityBoundsCert.lean`) |
+| Divisor count lower bound | $\tau(N) \ge 25,515$ unconditionally | Proven in Lean 4 (`QuasiperfectCerts/MultiplicityBoundsCert.lean`) |
 | Hagis-Cohen factor bound | $\omega(N) \ge 7$ unconditionally for all QPNs | Proven in Lean 4 (`qpn_hagis1982_omega_bound`) |
-| Overflow safety threshold | 2000001 / 1000000 | Synced in `bounds_manifest.json` |
-| **Search toward 10⁴⁶** | Target window $10^{37} < N < 10^{46}$ (dynamic sieve_limit = 0 and max_exponent = 0) | Search target in `bounds_manifest.json`, no lower bound claimed |
+| Coprime-3 factor bound | $\omega(N) \ge 10$ when $\gcd(N, 3) = 1$ | Proven in Lean 4 by pure-kernel reduction (`QuasiperfectCerts/Coprime3Omega10Cert.lean`) |
+| Coprime-15 factor bound | $\omega(N) \ge 16$ when $\gcd(N, 15) = 1$ | Proven in Lean 4 by pure-kernel rfl reduction (`QuasiperfectCerts/Coprime15Omega16Cert.lean`, `Quasiperfect/PrasadSunitha.lean`) |
+| Coprime-partition factor bounds | $\gcd(N,21)=1: \ge 12$; $\gcd(N,105)=1: \ge 28$; $\gcd(N,1155)=1: \ge 42$; $\gcd(N,15015)=1: \ge 62$ | Proven in Lean 4 (`QuasiperfectCerts/Coprime105Omega28Cert.lean`) |
+| Coprime-3 Euler ceiling | $N / \varphi(N) < 2.0067$ (20067/10000) | Proven in Lean 4, synced in `manifest.json` |
+| 3-divisible Euler ceiling | $N / \varphi(N) < 2.0092$ (20092/10000) | Proven in Lean 4, synced in `manifest.json` |
+| Sub-partition Euler ceilings | $33 \mid N: < 2.00171$ (200171/100000); $\gcd(N, 105) = 1: < 2.00074$ (200074/100000); $3 \nmid N, 19 \mid N: < 2.00088$ (200088/100000) | Proven in Lean 4 (`Quasiperfect/AbundancyBound.lean`), synced in `manifest.json` |
+| Overflow safety threshold | 2000001 / 1000000 | Synced in `manifest.json` |
+
+**Search Target (Non-Proof):** Target window $10^{37} < N < 10^{46}$ (dynamic `sieve_limit = 0` and `max_exponent = 0` in `manifest.json`; this is a search target only and establishes no lower bound on $N$).
+<!-- VERIFIED_BOUNDS_END -->
 
 ### Historical Context and Literature
 

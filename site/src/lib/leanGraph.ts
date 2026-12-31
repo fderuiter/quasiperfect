@@ -287,14 +287,15 @@ function extractModuleDocstringSummary(source: string | null, fallbackLabel: str
         .replace(/\s+/g, ' ')
         .trim();
       if (joined.length > 0) {
-        if (joined.length <= 220) {
-          return joined;
+        const normalized = joined.replace(/\b(?:bounds_manifest|proof_manifest)\.json\b/g, 'manifest.json');
+        if (normalized.length <= 220) {
+          return normalized;
         }
-        const firstSentence = joined.match(/^.{20,210}?[.!?](?:\s|$)/);
+        const firstSentence = normalized.match(/^.{20,210}?[.!?](?:\s|$)/);
         if (firstSentence) {
           return firstSentence[0].trim();
         }
-        return `${joined.slice(0, 217).replace(/\s+\S*$/, '')}...`;
+        return `${normalized.slice(0, 217).replace(/\s+\S*$/, '')}...`;
       }
     }
   }

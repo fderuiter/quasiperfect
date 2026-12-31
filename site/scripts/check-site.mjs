@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { checkBoundsAndManifestSync } from './checks/bounds-page.mjs';
 import { loadDfsModules, verifyDfsTree } from './checks/dfs-tree.mjs';
 import { checkLeanGraph } from './checks/lean-graph.mjs';
 import { checkRaycastPresets } from './checks/raycast-presets.mjs';
@@ -101,12 +102,12 @@ if (!fs.existsSync(generatedDataPath)) {
     for (const topKey of Object.keys(boundsManifest)) {
       if (!Object.hasOwn(schemaBoundsProps, topKey)) {
         fail(
-          `Top-level key "${topKey}" in bounds_manifest.json is missing from site/schemas/verified-manifests.schema.json (properties.bounds.properties)`,
+          `Top-level key "${topKey}" in manifest.json bounds is missing from site/schemas/verified-manifests.schema.json (properties.bounds.properties)`,
         );
       }
       if (!schemaBoundsRequired.has(topKey)) {
         fail(
-          `Top-level key "${topKey}" in bounds_manifest.json is missing from site/schemas/verified-manifests.schema.json (properties.bounds.required)`,
+          `Top-level key "${topKey}" in manifest.json bounds is missing from site/schemas/verified-manifests.schema.json (properties.bounds.required)`,
         );
       }
     }
@@ -122,16 +123,16 @@ if (!fs.existsSync(generatedDataPath)) {
     fail('verified-manifests.json verified_extension_hash does not match build-time TCB manifest');
   }
   if (generated.hashes?.bounds_manifest_hash !== proofManifest.bounds_manifest_hash) {
-    fail('verified-manifests.json bounds_manifest_hash does not match proof_manifest.json');
+    fail('verified-manifests.json bounds_manifest_hash does not match manifest.json');
   }
   if (generated.proof_files_count !== proofManifest.proof_files.length) {
     fail(
-      `verified-manifests.json proof_files_count (${generated.proof_files_count}) != proof_manifest.json (${proofManifest.proof_files.length})`,
+      `verified-manifests.json proof_files_count (${generated.proof_files_count}) != manifest.json (${proofManifest.proof_files.length})`,
     );
   }
   if (generated.theorems?.length !== proofManifest.theorems.length) {
     fail(
-      `verified-manifests.json theorem count (${generated.theorems?.length}) != proof_manifest.json (${proofManifest.theorems.length})`,
+      `verified-manifests.json theorem count (${generated.theorems?.length}) != manifest.json (${proofManifest.theorems.length})`,
     );
   }
   const generatedTheoremsByName = new Map();
@@ -145,7 +146,7 @@ if (!fs.existsSync(generatedDataPath)) {
   for (const thm of proofManifest.theorems) {
     const genThm = generatedTheoremsByName.get(thm.name);
     if (!genThm) {
-      fail(`Theorem from proof_manifest.json missing from dist/data/verified-manifests.json: ${thm.name}`);
+      fail(`Theorem from manifest.json missing from dist/data/verified-manifests.json: ${thm.name}`);
       continue;
     }
     if (genThm.file !== thm.file) {
@@ -192,7 +193,7 @@ if (!fs.existsSync(generatedDataPath)) {
   }
   if (generated.bounds?.verified_bounds?.milestones?.length !== boundsManifest.verified_bounds.milestones.length) {
     fail(
-      `verified-manifests.json milestones count (${generated.bounds?.verified_bounds?.milestones?.length}) != bounds_manifest.json (${boundsManifest.verified_bounds.milestones.length})`,
+      `verified-manifests.json milestones count (${generated.bounds?.verified_bounds?.milestones?.length}) != manifest.json (${boundsManifest.verified_bounds.milestones.length})`,
     );
   }
   if (
@@ -220,7 +221,7 @@ const firstPageTheorems = proofManifest.theorems.slice(0, SSR_THEOREM_PAGE_SIZE)
 for (const thm of firstPageTheorems) {
   const slug = theoremSlug(thm.name);
   if (!proofsHtml.includes(thm.name)) {
-    fail(`First-page SSR theorem from proof_manifest.json missing from proofs page: ${thm.name}`);
+    fail(`First-page SSR theorem from manifest.json missing from proofs page: ${thm.name}`);
   }
   if (!proofsHtml.includes(`id="${slug}"`)) {
     fail(`First-page SSR theorem row anchor id="${slug}" missing from proofs page: ${thm.name}`);
@@ -259,7 +260,7 @@ const expectedBoundTokens = [
 ];
 for (const token of expectedBoundTokens) {
   if (!boundsHtml.includes(token)) {
-    fail(`Expected bounds_manifest.json value "${token}" missing from bounds/index.html`);
+    fail(`Expected manifest.json bounds value "${token}" missing from bounds/index.html`);
   }
 }
 const escapeHtml = (str) => String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -301,17 +302,14 @@ const indexHtml = pageContents.get('index.html') || '';
 if (/<script\b/i.test(indexHtml)) {
   fail('Homepage index.html must ship zero client JavaScript (<script> tag detected)');
 }
-const expectedIndexMilestones = [
-  'UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19',
-  'UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3',
-  'UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3',
-  'UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound',
-];
-for (const token of expectedIndexMilestones) {
-  if (!indexHtml.includes(token)) {
-    fail(`Expected milestone reference "${token}" missing from index.html`);
-  }
-}
+const { eulerCeilingCount, verifiedBoundEntries } = checkBoundsAndManifestSync({
+  boundsManifest,
+  boundsHtml,
+  indexHtml,
+  pageContents,
+  basePath: BASE_PATH,
+  fail,
+});
 const explainerHtml = pageContents.get('explainer/index.html') || '';
 if (/<script\b/i.test(explainerHtml)) {
   fail('Explainer page explainer/index.html must ship zero client JavaScript (<script> tag detected)');
@@ -560,7 +558,7 @@ const summaryParts = [
   `${resultsGroupCount} results groups / ${resultsEntryCount} narrative entries (${unconditionalTheoremRefs} unconditional + ${conjecturalTheoremRefs} conjectural proof cards; ${resultsCoveredModules} cited + ${resultsAllowlistedModules} allowlisted modules across Quasiperfect/ [${quasiperfectCoveredModules}+${quasiperfectAllowlistedModules}] & QuasiperfectCerts/ [${quasiperfectCertsCoveredModules}+${quasiperfectCertsAllowlistedModules}])`,
   `${concreteCount} concrete + ${schematicCount} schematic DFS nodes verified`,
   `${presetCount} raycast prefix presets verified`,
-  `verified-manifests.json synced (${proofManifest.theorems.length} theorems, ${tcbManifest.tcb_files.length} TCB files, ${boundsManifest.verified_bounds.milestones.length} milestones)`,
+  `verified-manifests.json synced (${proofManifest.theorems.length} theorems, ${tcbManifest.tcb_files.length} TCB files, ${boundsManifest.verified_bounds.milestones.length} milestones, ${eulerCeilingCount} Euler ceilings, ${verifiedBoundEntries} structured MetaM bounds)`,
   'all JS chunks < 30 KB gzipped',
   'zero broken links',
   'zero JS on index.html, results/index.html & explainer/index.html',

@@ -119,7 +119,7 @@ const STEPS = [
     id: 'prefilter',
     label: 'Run non-binding 20-base Miller-Rabin pre-filter',
     summary:
-      'bounds_manifest.json sets miller_rabin_20_base_sufficiency.is_axiomatic = false. Miller-Rabin only rejects composites (emitting an arbitrary-precision witness); passing candidates must obtain a Lean-verified primality certificate.',
+      'manifest.json sets miller_rabin_20_base_sufficiency.is_axiomatic = false. Miller-Rabin only rejects composites (emitting an arbitrary-precision witness); passing candidates must obtain a Lean-verified primality certificate.',
   },
   {
     id: 'certificate',
@@ -248,7 +248,7 @@ export default function RaycastPocklingtonIsland({
     {
       stepIdx: 2,
       stage: '3. 20-Base Miller-Rabin',
-      codeRef: `is_axiomatic = ${String(mr20IsAxiomatic)} (bounds_manifest.json)`,
+      codeRef: `is_axiomatic = ${String(mr20IsAxiomatic)} (manifest.json)`,
       value: mrPasses
         ? 'Passes non-binding pre-filter (Lean 4 kernel witness required)'
         : 'Rejected with arbitrary-precision compositeness witness',

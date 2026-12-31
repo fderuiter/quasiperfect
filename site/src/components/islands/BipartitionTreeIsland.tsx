@@ -214,8 +214,8 @@ export default function BipartitionTreeIsland({
 
       <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
         Expand or collapse DFS prefix branches to inspect exact <code>BigInt</code> rational abundancy checks against{' '}
-        <code>bounds_manifest.json</code> (<code>omega(N) &ge; {prasadSunithaBound}</code> for{' '}
-        <code>gcd(N, 15) = 1</code>, <code>omega(N) &ge; {hagis1982Bound}</code> unconditionally, Euler ceilings{' '}
+        <code>manifest.json</code> (<code>omega(N) &ge; {prasadSunithaBound}</code> for <code>gcd(N, 15) = 1</code>,{' '}
+        <code>omega(N) &ge; {hagis1982Bound}</code> unconditionally, Euler ceilings{' '}
         <code>
           {eulerCeilingNum}/{eulerCeilingDen}
         </code>{' '}
@@ -284,10 +284,10 @@ export default function BipartitionTreeIsland({
         <svg viewBox="0 0 820 314" role="group" aria-labelledby="dfs-svg-title dfs-svg-desc">
           <title id="dfs-svg-title">Phase 2 Prefix DFS Tree with Omega Lower Bounds and Verification Badges</title>
           <desc id="dfs-svg-desc">
-            Interactive prefix tree grounded in bounds_manifest.json showing unconditional omega(N) &gt;={' '}
-            {hagis1982Bound}, coprime-to-15 omega(N) &gt;= {prasadSunithaBound}, Euler ceilings {eulerCeilingNum}/
-            {eulerCeilingDen} (3 ∤ N) and {eulerCeilingDiv3Num}/{eulerCeilingDiv3Den} (3 | N / unconditional), proven
-            overflow/starvation prunes, unverified/removed heuristic rejection, and Phase 4 handoff.
+            Interactive prefix tree grounded in manifest.json showing unconditional omega(N) &gt;= {hagis1982Bound},
+            coprime-to-15 omega(N) &gt;= {prasadSunithaBound}, Euler ceilings {eulerCeilingNum}/{eulerCeilingDen} (3 ∤
+            N) and {eulerCeilingDiv3Num}/{eulerCeilingDiv3Den} (3 | N / unconditional), proven overflow/starvation
+            prunes, unverified/removed heuristic rejection, and Phase 4 handoff.
           </desc>
 
           {/* Edges */}

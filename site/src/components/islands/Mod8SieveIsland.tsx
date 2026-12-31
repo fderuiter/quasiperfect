@@ -128,9 +128,9 @@ export default function Mod8SieveIsland({ primes, theoremName, theoremChecksum, 
         <span class="pill pill-proven">✓ PROVEN · Lean 4</span>
       </div>
       <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
-        Select an odd prime <code>p</code> from <code>bounds_manifest.json</code> and even exponent <code>2e</code>.
-        Exact client-side <code>BigInt</code> arithmetic computes <code>sigma(p^(2e))</code>, factorizes it, and tests
-        whether any odd prime factor <code>q</code> satisfies <code>q ≡ 5 or 7 (mod 8)</code> (
+        Select an odd prime <code>p</code> from <code>manifest.json</code> and even exponent <code>2e</code>. Exact
+        client-side <code>BigInt</code> arithmetic computes <code>sigma(p^(2e))</code>, factorizes it, and tests whether
+        any odd prime factor <code>q</code> satisfies <code>q ≡ 5 or 7 (mod 8)</code> (
         <code>Quasiperfect/Obstruction.lean</code>).
       </p>
 

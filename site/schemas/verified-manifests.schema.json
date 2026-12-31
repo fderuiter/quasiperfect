@@ -296,7 +296,16 @@
         "euler_ceiling": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["num", "den", "is_axiomatic"],
+          "required": [
+            "num",
+            "den",
+            "div_5_coprime_3",
+            "div_3",
+            "div_33",
+            "coprime_105",
+            "coprime_3_div_19",
+            "is_axiomatic"
+          ],
           "properties": {
             "num": {
               "type": "integer",

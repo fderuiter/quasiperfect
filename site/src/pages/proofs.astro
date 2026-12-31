@@ -82,7 +82,7 @@ const checkShardedCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkS
 const primalityCertThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound');
 const compositenessWitnessThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound');
 if (!checkCertThm || !checkShardedCertThm || !primalityCertThm || !compositenessWitnessThm) {
-  throw new Error('Required certificate or witness soundness theorems missing from proof_manifest.json');
+  throw new Error('Required certificate or witness soundness theorems missing from manifest.json');
 }
 const schemaUrl = theoremSourceUrl('UALBF/Certificate/Schema.lean');
 const checkerUrl = theoremSourceUrl('UALBF/Certificate/Checker.lean');
@@ -164,14 +164,14 @@ const compactLayers = PROOF_LAYERS.map((layer) => ({
 
 <BaseLayout
   title="Lean 4 Proofs"
-  description="Interactive Lean 4 module dependency graph, complete theorem registry, and TCB file inventory from ualbf-project/proof_manifest.json."
+  description="Interactive Lean 4 module dependency graph, complete theorem registry, and TCB file inventory from manifest.json."
   currentPath="/proofs/"
 >
   <section class="hero" aria-labelledby="proofs-heading">
     <p class="eyebrow">Lean 4 Formal Verification Registry</p>
     <h1 id="proofs-heading">Machine-Checked Theorems &amp; Proof Architecture</h1>
     <p class="lead">
-      Generated directly at build time from <code>ualbf-project/proof_manifest.json</code> and live TCB source digests.
+      Generated directly at build time from <code>manifest.json</code> and live TCB source digests.
       Every theorem and trusted computing base file below is pinned by its path and SHA-256 checksum. Verified logic
       hash: <span class="hash">{tcbManifest.verified_logic_hash}</span>.
     </p>

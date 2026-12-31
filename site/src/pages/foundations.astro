@@ -15,7 +15,7 @@ const primalityCertThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.ch
 const compositenessWitnessThm = getTheoremByName('UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound');
 
 if (!mod8Thm || !bipartThm || !pocklingtonThm || !primalityCertThm || !compositenessWitnessThm) {
-  throw new Error('Required theorems missing from proof_manifest.json');
+  throw new Error('Required theorems missing from manifest.json');
 }
 
 const witnessCoreUrl = `${REPO_BASE_URL}/blob/main/Quasiperfect/Kernel/WitnessCore.lean`;
@@ -74,7 +74,7 @@ const hagisBound = bounds.omega_bounds.hagis1982.proof_bound;
       Branches are pruned using Lean-verified <MathFormula tex={String.raw`\omega(N)`} /> lower bounds (
       <MathFormula tex={`\\omega(N) \\ge ${prasadBound}`} /> for <MathFormula tex={String.raw`\gcd(N, 15) = 1`} /> and{' '}
       <MathFormula tex={`\\omega(N) \\ge ${hagisBound}`} /> unconditionally) and exact rational abundancy ceilings from{' '}
-      <code>ualbf-project/bounds_manifest.json</code>. Any unverified or removed legacy heuristic (such as the removed CDG
+      <code>manifest.json</code>. Any unverified or removed legacy heuristic (such as the removed CDG
       forced-cascade rule or Rule B) is explicitly flagged via <code>LeafReason.unsound</code> and rejected by{' '}
       <code>checkCert</code>.
     </p>

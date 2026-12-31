@@ -699,6 +699,9 @@ jobs:
           UALBF_MANIFEST_PATH: ${{ github.workspace }}/manifest.json
         run: node scripts/capture-readme-assets.ts --check-svg-only
 
+      - name: Verify README Bounds & Lean Path Sync Against Build-Time Manifest
+        run: python3 -I ualbf-project/scripts/sync_readme_bounds.py --check --manifest manifest.json
+
       - name: Install Site Dependencies
         working-directory: site
         run: npm ci

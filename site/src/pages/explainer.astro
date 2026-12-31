@@ -19,7 +19,7 @@ const tcb = loadTcbManifest();
 function requireTheorem(name: string) {
   const entry = getTheoremByName(name);
   if (!entry) {
-    throw new Error(`Required theorem ${name} missing from proof_manifest.json`);
+    throw new Error(`Required theorem ${name} missing from manifest.json`);
   }
   return entry;
 }
@@ -375,7 +375,7 @@ const stepNav = [
       <ul>
         <li>
           <strong>Manifest-tracked theorems:</strong> Every mathematical rule used by the framework is recorded in{' '}
-          <code>ualbf-project/proof_manifest.json</code>—currently <strong>{provenCount} proven theorems</strong> across{' '}
+          <code>manifest.json</code>—currently <strong>{provenCount} proven theorems</strong> across{' '}
           <strong>{proofFileCount} SHA-256-tracked Lean files</strong> (verified logic hash{' '}
           <span class="hash">{tcb.verified_logic_hash.slice(0, 16)}…</span>). Conjectural statements (
           <strong>{conjecturalCount}</strong> under {bounds.conjectural_bounds.conjecture_name}) are explicitly
@@ -431,7 +431,7 @@ const stepNav = [
       <article class="card">
         <h3><a href={withBase('/bounds/')}>Verified Bounds &amp; Search Status</a></h3>
         <p>
-          Review every authoritative constant from <code>bounds_manifest.json</code>—omega bounds, Euler ceilings (
+          Review every authoritative constant from <code>manifest.json</code>—omega bounds, Euler ceilings (
           {eulerRatio} for <MathFormula tex={String.raw`3 \nmid N`} /> and {eulerDiv3Ratio} for{' '}
           <MathFormula tex={String.raw`3 \mid N`} /> / unconditional), Touchard mod {bounds.touchard_mod_24.modulus},
           and historical milestones.

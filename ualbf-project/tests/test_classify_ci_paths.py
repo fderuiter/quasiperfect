@@ -100,6 +100,7 @@ def test_every_script_in_ualbf_scripts_routes_to_exact_required_flags() -> None:
         "ualbf-project/scripts/check_python_quality.py": PYTHON_ONLY,
         "ualbf-project/scripts/check_readme_humanization.py": PYTHON_ONLY,
         "ualbf-project/scripts/sync_env_reference.py": PYTHON_ONLY,
+        "ualbf-project/scripts/sync_readme_bounds.py": PYTHON_ONLY,
     }
 
     on_disk_scripts = sorted(
