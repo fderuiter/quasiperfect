@@ -1,6 +1,6 @@
-import Mathlib.NumberTheory.LegendreSymbol.QuadraticReciprocity
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Tactic.NormNum.Prime
+import NumberTheory.QuadFormNeg2
 import NumberTheory.QuadraticObstruction
 import Quasiperfect.BasicProperties
 /-!
@@ -75,72 +75,7 @@ theorem legendre_cattaneo_obstruction {n q : ℕ}
       exact h_div
     rw [h_sigma_sq] at h_div_sq
     exact h_div_sq
-
-  have h_mod_0 : ((2 * m ^ 2 + 1 : ℕ) : ZMod q) = 0 := by
-    rcases h_q_div with ⟨c, hc⟩
-    rw [hc, Nat.cast_mul, CharP.cast_eq_zero (ZMod q) q, zero_mul]
-
-  have h_eq_2 : (2 : ZMod q) * (m : ZMod q) ^ 2 + 1 = 0 := by
-    calc (2 : ZMod q) * (m : ZMod q) ^ 2 + 1 = ((2 * m ^ 2 + 1 : ℕ) : ZMod q) := by push_cast; rfl
-         _ = 0 := h_mod_0
-
-  have h_eq_4 : (4 : ZMod q) * (m : ZMod q) ^ 2 + 2 = 0 := by
-    calc (4 : ZMod q) * (m : ZMod q) ^ 2 + 2 = 2 * ((2 : ZMod q) * (m : ZMod q) ^ 2 + 1) := by ring
-         _ = 2 * 0 := by rw [h_eq_2]
-         _ = 0 := mul_zero 2
-
-  have h_sq_neg2 : ((2 * m : ℕ) : ZMod q) ^ 2 = -2 := by
-    calc ((2 * m : ℕ) : ZMod q) ^ 2 = (4 : ZMod q) * (m : ZMod q) ^ 2 := by push_cast; ring
-         _ = (4 : ZMod q) * (m : ZMod q) ^ 2 + 2 - 2 := by ring
-         _ = 0 - 2 := by rw [h_eq_4]
-         _ = -2 := by ring
-
-  have h_is_sq : IsSquare ((-2 : ℤ) : ZMod q) := by
-    use ((2 * m : ℕ) : ZMod q)
-    have h_int_cast : ((-2 : ℤ) : ZMod q) = -2 := by push_cast; rfl
-    rw [h_int_cast]
-    calc -2 = ((2 * m : ℕ) : ZMod q) ^ 2 := h_sq_neg2.symm
-         _ = ((2 * m : ℕ) : ZMod q) * ((2 * m : ℕ) : ZMod q) := by ring
-
-  haveI : Fact q.Prime := ⟨hq_prime⟩
-
-  have h_int_cast : ((-2 : ℤ) : ZMod q) = -2 := by push_cast; rfl
-
-  have hq_n2_ne_zero : ((-2 : ℤ) : ZMod q) ≠ 0 := by
-    rw [h_int_cast]
-    intro h_zero
-    have h_2_zero : (2 : ZMod q) = 0 := by
-      calc (2 : ZMod q) = -(-2 : ZMod q) := by ring
-           _ = -0 := by rw [h_zero]
-           _ = 0 := neg_zero
-    have h_q_dvd_2 : q ∣ 2 := (CharP.cast_eq_zero_iff (ZMod q) q 2).mp h_2_zero
-    have _h_q_le_2 : q ≤ 2 := Nat.le_of_dvd (by decide) h_q_dvd_2
-    have h_q_eq_2 : q = 2 := by
-      have _h_q_ge_2 : q ≥ 2 := Nat.Prime.two_le hq_prime
-      omega
-    exact hq_odd h_q_eq_2
-
-  have h_leg_eq_1 : legendreSym q (-2 : ℤ) = 1 := by
-    rw [legendreSym.eq_one_iff q hq_n2_ne_zero]
-    exact h_is_sq
-
-  have h_leg_eq_chi : legendreSym q (-2 : ℤ) = ZMod.χ₈' (q : ZMod 8) := legendreSym.at_neg_two hq_odd
-
-  have h_chi_1 : ZMod.χ₈' (q : ZMod 8) = 1 := by
-    rw [←h_leg_eq_chi]
-    exact h_leg_eq_1
-
-  have h_decide : ∀ (x : ZMod 8), ZMod.χ₈' x = 1 → x = 1 ∨ x = 3 := by decide
-  have h_or := h_decide (q : ZMod 8) h_chi_1
-  rcases h_or with h1 | h3
-  · left
-    have h_val : (q : ZMod 8).val = (1 : ZMod 8).val := by rw [h1]
-    rw [ZMod.val_natCast] at h_val
-    exact h_val
-  · right
-    have h_val : (q : ZMod 8).val = (3 : ZMod 8).val := by rw [h3]
-    rw [ZMod.val_natCast] at h_val
-    exact h_val
+  exact NumberTheory.QuadFormNeg2.mod_eight_of_dvd_two_mul_sq_add_one hq_prime hq_odd h_q_div
 
 
 @[ualbf_core_theorem]
