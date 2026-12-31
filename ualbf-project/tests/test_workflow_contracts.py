@@ -4082,7 +4082,7 @@ def test_all_workflow_jobs_with_always_guard_against_cancellation() -> None:
 
 
 def test_setup_lean_action_disables_github_cache_by_default() -> None:
-    """Verify setup-lean disables lean-action's inline GitHub cache while keeping Mathlib cache."""
+    """Verify setup-lean caches immutable .lake/packages and disables lean-action's inline GitHub cache."""
     action_path = REPO_ROOT / ".github" / "actions" / "setup-lean" / "action.yml"
     doc = _load_workflow_yaml(action_path)
 
@@ -4096,9 +4096,37 @@ def test_setup_lean_action_disables_github_cache_by_default() -> None:
     assert isinstance(runs, dict)
     steps = runs.get("steps")
     assert isinstance(steps, list)
-    lean_action_steps = [
-        step
-        for step in steps
+
+    packages_cache_indices = [
+        idx
+        for idx, step in enumerate(steps)
+        if isinstance(step, dict)
+        and isinstance(step.get("uses"), str)
+        and re.fullmatch(r"actions/cache@[0-9a-f]{40}", step["uses"])
+    ]
+    assert len(packages_cache_indices) == 1, (
+        "setup-lean: expected exactly one SHA-pinned actions/cache step for .lake/packages"
+    )
+    packages_cache_idx = packages_cache_indices[0]
+    packages_cache_step = steps[packages_cache_idx]
+    packages_cache_id = packages_cache_step.get("id")
+    assert isinstance(packages_cache_id, str) and packages_cache_id, (
+        "setup-lean: .lake/packages cache step must define an id for cache-hit wiring"
+    )
+    packages_with = packages_cache_step.get("with")
+    assert isinstance(packages_with, dict)
+    assert packages_with.get("path") == ".lake/packages"
+    assert packages_with.get("key") == (
+        "lean-packages-v1-${{ runner.os }}-${{ runner.arch }}-"
+        "${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}"
+    )
+    assert "restore-keys" not in packages_with, (
+        "setup-lean: .lake/packages cache must omit restore-keys for strict immutability"
+    )
+
+    lean_action_indices = [
+        idx
+        for idx, step in enumerate(steps)
         if isinstance(step, dict)
         and isinstance(step.get("uses"), str)
         and re.fullmatch(
@@ -4106,16 +4134,24 @@ def test_setup_lean_action_disables_github_cache_by_default() -> None:
             step["uses"],
         )
     ]
-    assert len(lean_action_steps) == 1
-    lean_with = lean_action_steps[0].get("with")
+    assert len(lean_action_indices) == 1
+    lean_action_idx = lean_action_indices[0]
+    assert packages_cache_idx < lean_action_idx, (
+        "setup-lean: .lake/packages cache step must run before leanprover/lean-action"
+    )
+
+    lean_with = steps[lean_action_idx].get("with")
     assert isinstance(lean_with, dict)
     assert lean_with["use-github-cache"] == "${{ inputs.use-github-cache }}"
-    assert lean_with["use-mathlib-cache"] == "${{ inputs.use-mathlib-cache }}"
+    assert lean_with["use-mathlib-cache"] == (
+        f"${{{{ steps.{packages_cache_id}.outputs.cache-hit == 'true' "
+        "&& 'false' || inputs.use-mathlib-cache }}"
+    )
     assert lean_with["build"] == "${{ inputs.build }}"
 
 
 def test_lean_build_cache_step_contract_across_workflows() -> None:
-    """Verify ci.yml two-tier disjoint caching and pages.yml/readme-maintenance.yml .lake/build caching via SHA-pinned actions/cache."""
+    """Verify ci.yml two-tier scoped caching and pages.yml/readme-maintenance.yml .lake/build caching via SHA-pinned actions/cache."""
     toolchain_hash = (
         "${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}"
     )
@@ -4132,6 +4168,13 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
         "${{ hashFiles('QuasiperfectCerts.lean', 'QuasiperfectCerts/**/*.lean') }}"
     )
 
+    expected_full_paths = [".lake/build"]
+    expected_core_paths = [".lake/build/lib/lean", ".lake/build/bin"]
+    expected_certs_paths = [
+        ".lake/build/lib/lean/QuasiperfectCerts*",
+        ".lake/build/ir/QuasiperfectCerts*",
+    ]
+
     expected_full_prefix = (
         f"lean-build-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{toolchain_hash}-"
     )
@@ -4143,7 +4186,7 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
         "'Search.lean', 'Search/**/*.lean') }}"
     )
     expected_core_prefix = (
-        f"lean-core-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{toolchain_hash}-"
+        f"lean-core-v2-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{toolchain_hash}-"
     )
     expected_core_key = expected_core_prefix + core_hash
     expected_certs_toolchain_prefix = (
@@ -4152,19 +4195,32 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
     expected_certs_core_prefix = f"{expected_certs_toolchain_prefix}{certs_core_hash}-"
     expected_certs_key = f"{expected_certs_core_prefix}{certs_hash}"
 
+    def _split_cache_paths(raw_path: object) -> list[str]:
+        assert isinstance(raw_path, str)
+        return [line.strip() for line in raw_path.splitlines() if line.strip()]
+
     single_cache_targets = [
         (
             "ci.yml",
             "lean-core",
             False,
+            expected_core_paths,
             expected_core_key,
             [expected_core_prefix],
         ),
-        ("pages.yml", "build", True, expected_full_key, [expected_full_prefix]),
+        (
+            "pages.yml",
+            "build",
+            True,
+            expected_full_paths,
+            expected_full_key,
+            [expected_full_prefix],
+        ),
         (
             "readme-maintenance.yml",
             "capture-readme-assets",
             True,
+            expected_full_paths,
             expected_full_key,
             [expected_full_prefix],
         ),
@@ -4174,6 +4230,7 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
         workflow_name,
         job_id,
         require_dispatch_gate,
+        expected_paths,
         expected_key,
         expected_restore_keys,
     ) in single_cache_targets:
@@ -4203,10 +4260,10 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
             and isinstance(step.get("uses"), str)
             and step["uses"].startswith("actions/cache@")
             and isinstance(step.get("with"), dict)
-            and step["with"].get("path") == ".lake/build"
+            and _split_cache_paths(step["with"].get("path")) == expected_paths
         ]
         assert len(cache_indices) == 1, (
-            f"{workflow_name}.{job_id}: expected exactly one .lake/build cache step"
+            f"{workflow_name}.{job_id}: expected exactly one cache step for {expected_paths}"
         )
         cache_idx = cache_indices[0]
 
@@ -4223,7 +4280,7 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
         first_build_idx = build_indices[0]
 
         assert setup_idx < cache_idx < first_build_idx, (
-            f"{workflow_name}.{job_id}: .lake/build cache step must run after setup-lean and before lake build"
+            f"{workflow_name}.{job_id}: Lean build cache step must run after setup-lean and before lake build"
         )
 
         cache_step = steps[cache_idx]
@@ -4231,7 +4288,12 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
             f"{workflow_name}.{job_id}: actions/cache must be pinned to a 40-char SHA"
         )
         cache_with = cache_step["with"]
-        assert cache_with["path"] == ".lake/build"
+        actual_paths = _split_cache_paths(cache_with["path"])
+        assert actual_paths == expected_paths
+        if workflow_name == "ci.yml":
+            assert all("/ir" not in p for p in actual_paths), (
+                f"{workflow_name}.{job_id}: lean-core cache must exclude .lake/build/ir"
+            )
         assert cache_with["key"] == expected_key
         restore_keys = cache_with.get("restore-keys")
         assert isinstance(restore_keys, str)
@@ -4245,10 +4307,76 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
                 f"{workflow_name}.{job_id}: .lake/build cache step must be gated on workflow_dispatch"
             )
 
-    # Verify ci.yml lean-certs uses two-tier disjoint caching:
-    # 1) actions/cache/restore for exact lean-core- .lake/build
-    # 2) actions/cache scoped exclusively to QuasiperfectCerts* artifacts
     ci_doc = _load_workflow_yaml(WORKFLOWS_DIR / "ci.yml")
+
+    # Verify ci.yml lean-certs-shards restores scoped lean-core-v2 artifacts before restoring lean-certs artifacts.
+    shards_steps = ci_doc["jobs"]["lean-certs-shards"]["steps"]
+    shards_setup_indices = [
+        idx
+        for idx, step in enumerate(shards_steps)
+        if isinstance(step, dict) and step.get("uses") == "./.github/actions/setup-lean"
+    ]
+    assert len(shards_setup_indices) == 1
+    shards_setup_idx = shards_setup_indices[0]
+
+    shards_restore_indices = [
+        idx
+        for idx, step in enumerate(shards_steps)
+        if isinstance(step, dict)
+        and isinstance(step.get("uses"), str)
+        and step["uses"].startswith("actions/cache/restore@")
+    ]
+    assert len(shards_restore_indices) == 2, (
+        "ci.yml.lean-certs-shards: expected two actions/cache/restore steps (lean-core-v2 and lean-certs)"
+    )
+    shards_core_restore_idx, shards_certs_restore_idx = shards_restore_indices
+
+    shards_build_indices = [
+        idx
+        for idx, step in enumerate(shards_steps)
+        if isinstance(step, dict)
+        and isinstance(step.get("run"), str)
+        and "lake build " in step["run"]
+    ]
+    assert shards_build_indices
+    assert (
+        shards_setup_idx
+        < shards_core_restore_idx
+        < shards_certs_restore_idx
+        < shards_build_indices[0]
+    )
+
+    shards_core_step = shards_steps[shards_core_restore_idx]
+    assert re.fullmatch(
+        r"actions/cache/restore@[0-9a-f]{40}", shards_core_step["uses"]
+    ), "ci.yml.lean-certs-shards: actions/cache/restore must be pinned to a 40-char SHA"
+    shards_core_with = shards_core_step["with"]
+    shards_core_paths = _split_cache_paths(shards_core_with["path"])
+    assert shards_core_paths == expected_core_paths
+    assert all("/ir" not in p for p in shards_core_paths)
+    assert shards_core_with["key"] == expected_core_key
+    assert [
+        line.strip()
+        for line in shards_core_with["restore-keys"].splitlines()
+        if line.strip()
+    ] == [expected_core_prefix]
+
+    shards_certs_step = shards_steps[shards_certs_restore_idx]
+    assert re.fullmatch(
+        r"actions/cache/restore@[0-9a-f]{40}", shards_certs_step["uses"]
+    )
+    shards_certs_with = shards_certs_step["with"]
+    assert _split_cache_paths(shards_certs_with["path"]) == expected_certs_paths
+    assert shards_certs_with["key"] == expected_certs_key
+    assert [
+        line.strip()
+        for line in shards_certs_with["restore-keys"].splitlines()
+        if line.strip()
+    ] == [expected_certs_core_prefix, expected_certs_toolchain_prefix]
+
+    # Verify ci.yml lean-certs uses two-tier disjoint caching:
+    # 1) actions/cache/restore for scoped lean-core-v2 (.lake/build/lib/lean + .lake/build/bin)
+    # 2) actions/cache scoped exclusively to QuasiperfectCerts* artifacts
     lean_certs_steps = ci_doc["jobs"]["lean-certs"]["steps"]
     setup_indices = [
         idx
@@ -4301,7 +4429,9 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
         "ci.yml.lean-certs: actions/cache/restore must be pinned to a 40-char SHA"
     )
     restore_with = restore_step["with"]
-    assert restore_with["path"] == ".lake/build"
+    restore_paths = _split_cache_paths(restore_with["path"])
+    assert restore_paths == expected_core_paths
+    assert all("/ir" not in p for p in restore_paths)
     assert restore_with["key"] == expected_core_key
     assert [
         line.strip()
@@ -4314,13 +4444,8 @@ def test_lean_build_cache_step_contract_across_workflows() -> None:
         "ci.yml.lean-certs: actions/cache must be pinned to a 40-char SHA"
     )
     certs_with = certs_cache_step["with"]
-    certs_paths = [
-        line.strip() for line in certs_with["path"].splitlines() if line.strip()
-    ]
-    assert certs_paths == [
-        ".lake/build/lib/lean/QuasiperfectCerts*",
-        ".lake/build/ir/QuasiperfectCerts*",
-    ]
+    certs_paths = _split_cache_paths(certs_with["path"])
+    assert certs_paths == expected_certs_paths
     assert certs_with["key"] == expected_certs_key
     assert [
         line.strip() for line in certs_with["restore-keys"].splitlines() if line.strip()
