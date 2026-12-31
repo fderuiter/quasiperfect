@@ -19,19 +19,21 @@ async function loadLeanGraphModule(siteDir, manifestPath, leanProofsDir) {
     };
 
     const theoremUtilsJs = transpile(path.join(siteDir, 'src', 'lib', 'theoremUtils.ts'));
+    const shardGroupingJs = transpile(path.join(siteDir, 'src', 'lib', 'shardGrouping.ts'));
     const manifestsJs = transpile(path.join(siteDir, 'src', 'lib', 'manifests.ts')).replace(
       /from\s+['"]\.\/theoremUtils['"]/g,
       "from './theoremUtils.mjs'",
     );
-    const leanGraphJs = transpile(path.join(siteDir, 'src', 'lib', 'leanGraph.ts')).replace(
-      /from\s+['"]\.\/manifests['"]/g,
-      "from './manifests.mjs'",
-    );
+    const leanGraphJs = transpile(path.join(siteDir, 'src', 'lib', 'leanGraph.ts'))
+      .replace(/from\s+['"]\.\/manifests['"]/g, "from './manifests.mjs'")
+      .replace(/from\s+['"]\.\/shardGrouping['"]/g, "from './shardGrouping.mjs'");
 
     const theoremUtilsTmp = path.join(tmpDir, 'theoremUtils.mjs');
+    const shardGroupingTmp = path.join(tmpDir, 'shardGrouping.mjs');
     const manifestsTmp = path.join(tmpDir, 'manifests.mjs');
     const leanGraphTmp = path.join(tmpDir, 'leanGraph.mjs');
     fs.writeFileSync(theoremUtilsTmp, theoremUtilsJs, 'utf-8');
+    fs.writeFileSync(shardGroupingTmp, shardGroupingJs, 'utf-8');
     fs.writeFileSync(manifestsTmp, manifestsJs, 'utf-8');
     fs.writeFileSync(leanGraphTmp, leanGraphJs, 'utf-8');
 
@@ -40,9 +42,10 @@ async function loadLeanGraphModule(siteDir, manifestPath, leanProofsDir) {
     process.env.UALBF_MANIFEST_PATH = manifestPath;
     process.env.UALBF_LEAN_PROOFS_DIR = leanProofsDir;
     try {
+      const shardGrouping = await import(pathToFileURL(shardGroupingTmp).href);
       const leanGraph = await import(pathToFileURL(leanGraphTmp).href);
       const graphNodes = leanGraph.buildLeanProofGraph();
-      return { leanGraph, graphNodes };
+      return { leanGraph, shardGrouping, graphNodes };
     } finally {
       if (prevManifestEnv === undefined) {
         delete process.env.UALBF_MANIFEST_PATH;
@@ -93,7 +96,7 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, manifestPath, pro
     return imports;
   }
 
-  const { leanGraph, graphNodes } = await loadLeanGraphModule(siteDir, manifestPath, leanProofsDir);
+  const { leanGraph, shardGrouping, graphNodes } = await loadLeanGraphModule(siteDir, manifestPath, leanProofsDir);
 
   // a. Every theorem in proof_manifest.json maps to exactly one node in buildLeanProofGraph()
   const theoremOwners = new Map();
@@ -162,6 +165,32 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, manifestPath, pro
       const list = shardsByParentId.get(parentSpec.id) ?? [];
       list.push(shardFile);
       shardsByParentId.set(parentSpec.id, list);
+    }
+  }
+
+  // c. Ensure no certificate shards leak as standalone graph nodes
+  const CERT_PARENT_STEM_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert).+\.lean$/;
+  for (const spec of leanGraph.MODULE_SPECS) {
+    if (!spec.file.startsWith('QuasiperfectCerts/')) continue;
+    if (shardGrouping.CERT_SHARD_RE.test(spec.file)) {
+      fail(
+        `Certificate shard "${spec.file}" leaked as standalone graph node "${spec.id}" instead of grouping under its parent certificate`,
+      );
+      continue;
+    }
+    if (!spec.file.endsWith('Cert.lean')) {
+      const parentStemMatch = spec.file.match(CERT_PARENT_STEM_RE);
+      if (parentStemMatch) {
+        const parentCertFile = `${parentStemMatch[1]}.lean`;
+        if (fs.existsSync(path.join(leanProofsDir, parentCertFile))) {
+          const parentImports = readLeanUalbfImports(parentCertFile);
+          if (parentImports?.has(leanFileToModuleName(spec.file))) {
+            fail(
+              `Certificate module "${spec.file}" leaked as standalone graph node "${spec.id}" despite parent "${parentCertFile}" importing it`,
+            );
+          }
+        }
+      }
     }
   }
 

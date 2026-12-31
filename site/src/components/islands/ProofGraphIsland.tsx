@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LeanModuleNode, ProofLayer, TheoremSummary } from '../../lib/leanGraph';
 import { loadVerifiedTheorems, VERIFIED_MANIFESTS_URL } from '../../lib/proofsDataClient';
+import { resolveGroupedParent } from '../../lib/shardGrouping';
 import { theoremSlug, theoremSourceUrl } from '../../lib/theoremUtils';
 import StepControls, { useReducedMotionPreference } from './StepControls';
 
@@ -28,40 +29,8 @@ interface ParsedGraphNode extends LeanModuleNode {
   hasConjectural: boolean;
 }
 
-const CERT_SHARD_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Shard\d+\.lean$/;
-const CERT_ASSEMBLY_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Assembly\.lean$/;
-const KERNEL_CORE_RE = /^(Quasiperfect\/Kernel\/[A-Za-z0-9_]+)Core\.lean$/;
-const FACADE_SUBMODULE_RE = /^((?:NumberTheory|Quasiperfect\/Kernel|Quasiperfect)\/[^/]+)\/.+\.lean$/;
-
 function resolveGraphNodeId(rawFile: string, fileToNodeId: Map<string, string>): string | undefined {
-  const direct = fileToNodeId.get(rawFile);
-  if (direct) return direct;
-  const assemblyMatch = rawFile.match(CERT_ASSEMBLY_RE);
-  if (assemblyMatch) {
-    return fileToNodeId.get(`${assemblyMatch[1]}.lean`);
-  }
-  const shardMatch = rawFile.match(CERT_SHARD_RE);
-  if (shardMatch) {
-    const stem = shardMatch[1];
-    return fileToNodeId.get(`${stem}.lean`) ?? fileToNodeId.get(`${stem}Assembly.lean`);
-  }
-  const coreMatch = rawFile.match(KERNEL_CORE_RE);
-  if (coreMatch) {
-    return fileToNodeId.get(`${coreMatch[1]}Verifier.lean`);
-  }
-  const submoduleMatch = rawFile.match(FACADE_SUBMODULE_RE);
-  if (submoduleMatch) {
-    const parentBase = submoduleMatch[1];
-    const directParent = fileToNodeId.get(`${parentBase}.lean`);
-    if (directParent) return directParent;
-    if (parentBase.endsWith('Core')) {
-      return fileToNodeId.get(`${parentBase.slice(0, -'Core'.length)}Verifier.lean`);
-    }
-    if (parentBase.endsWith('Verifier')) {
-      return fileToNodeId.get(`${parentBase.slice(0, -'Verifier'.length)}Core.lean`);
-    }
-  }
-  return undefined;
+  return fileToNodeId.get(rawFile) ?? resolveGroupedParent(rawFile, (candidate) => fileToNodeId.get(candidate));
 }
 
 const PROOF_LAYERS_LIST: readonly ProofLayer[] = [
