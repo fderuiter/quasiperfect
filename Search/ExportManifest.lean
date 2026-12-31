@@ -202,10 +202,8 @@ def run (args : List String) : IO UInt32 := do
 
   let modNames := env.header.moduleNames
   let mut auditedModuleSet : Std.HashSet Name := {}
-  let mut targetModules : Std.HashMap String (Array String) := {}
   let mut targetAuditedCounts : Std.HashMap String Nat := {}
   for t in libraryTargets do
-    targetModules := targetModules.insert t #[]
     targetAuditedCounts := targetAuditedCounts.insert t 0
 
   let mut records : Array TheoremRecord := #[]
@@ -226,8 +224,6 @@ def run (args : List String) : IO UInt32 := do
 
   for modName in modNames do
     if let some t := moduleRootTarget modName then
-      let prev := targetModules.getD t #[]
-      targetModules := targetModules.insert t (prev.push modName.toString)
       if verifiedCore?.isNone || t == "QuasiperfectCerts" then
         auditedModuleSet := auditedModuleSet.insert modName
 
@@ -356,6 +352,7 @@ def run (args : List String) : IO UInt32 := do
     | some (_, _, verifiedChecksums) => verifiedChecksums
     | none => {}
   let sortedAuditedMods := auditedModuleSet.toArray.qsort (fun a b => a.toString < b.toString)
+  let targetModules := groupTargetModules sortedAuditedMods
   for modName in sortedAuditedMods do
     let rel := moduleToFile modName
     if !fileChecksums.contains rel then

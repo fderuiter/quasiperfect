@@ -136,11 +136,12 @@ private structure DfsFrame where
 /-- Total (non-`partial`) iterative Tarjan-SCC transitive axiom collector.
     Visits each uncached constant in `privateEnv` at most once per audit pass,
     persists exact sorted transitive axiom arrays for every completed SCC into
-    `AxiomCache`, and produces the exact same sorted axiom set as `Lean.collectAxioms`. -/
-def collectAxiomsMemoized (env : Environment) (cache : AxiomCache) (root : Name) :
-    Array Name × AxiomCache := Id.run do
+    `AxiomCache`, produces the exact same sorted axiom set as `Lean.collectAxioms`,
+    and fails closed with `.error` if `dfsStack` remains non-empty after `maxSteps`. -/
+def collectAxiomsMemoized (env : Environment) (cache : AxiomCache) (root : Name)
+    (maxSteps : Nat := 100000000) : Except String (Array Name × AxiomCache) := Id.run do
   if let some cached := cache.cache.get? root then
-    return (cached, cache)
+    return .ok (cached, cache)
   let privateEnv := env.setExporting false
   let mut memo := cache.cache
   let mut nextDisc : Nat := 0
@@ -162,7 +163,6 @@ def collectAxiomsMemoized (env : Environment) (cache : AxiomCache) (root : Name)
   nextDisc := nextDisc + 1
   let mut rootResult : Array Name := #[]
   -- Total iteration bound: each constant is pushed/popped at most once plus one step per edge.
-  let maxSteps : Nat := 100000000
   for _ in [:maxSteps] do
     if dfsStack.isEmpty then
       break
@@ -219,13 +219,18 @@ def collectAxiomsMemoized (env : Environment) (cache : AxiomCache) (root : Name)
         }
       else
         rootResult := sccResult.getD (frame.axioms.toArray.qsort (fun a b => a.toString < b.toString))
-  return (rootResult, { cache := memo })
+  if !dfsStack.isEmpty then
+    return .error s!"Axiom collection step limit ({maxSteps}) exceeded while auditing '{root}' ({dfsStack.size} unresolved DFS frame(s) remaining)"
+  return .ok (rootResult, { cache := memo })
 
 def collectDeclAxiomsCached (cacheRef : IO.Ref AxiomCache) (declName : Name) :
     CoreM (Array Name × Bool × Bool × Array Name) := do
   let env ← getEnv
   let cache ← cacheRef.get
-  let (axNames, cache') := collectAxiomsMemoized env cache declName
+  let (axNames, cache') ←
+    match collectAxiomsMemoized env cache declName with
+    | .ok res => pure res
+    | .error err => throwError "{err}"
   cacheRef.set cache'
   let usesSorry := axNames.any isSorryAxiom
   let usesReduceBool := axNames.any isOfReduceBoolAxiom

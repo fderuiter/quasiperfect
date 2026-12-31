@@ -57,9 +57,171 @@ structure SlotDiscoveryResult where
   matchedNames : Array Name
   deriving Inhabited
 
+private def isNatLitVal (e : Expr) (k : Nat) : Bool :=
+  let e := e.consumeMData
+  match e with
+  | .lit (.natVal n) => n == k
+  | _ =>
+    if e.isAppOf ``OfNat.ofNat && e.getAppNumArgs ≥ 2 then
+      match (e.getArg! 1).consumeMData with
+      | .lit (.natVal n) => n == k
+      | _ => false
+    else if k == 0 then
+      e.isConstOf ``Nat.zero
+    else if e.isAppOfArity ``Nat.succ 1 then
+      match k with
+      | 1 => (e.getArg! 0).consumeMData.isConstOf ``Nat.zero
+      | 2 =>
+        let inner := (e.getArg! 0).consumeMData
+        inner.isAppOfArity ``Nat.succ 1 && (inner.getArg! 0).consumeMData.isConstOf ``Nat.zero
+      | _ => false
+    else
+      false
+
+private def isTwoMulN (e nFVar : Expr) : Bool :=
+  let e := e.consumeMData
+  let checkPair (lhs rhs : Expr) : Bool :=
+    let lhs := lhs.consumeMData
+    let rhs := rhs.consumeMData
+    (isNatLitVal lhs 2 && rhs == nFVar) || (lhs == nFVar && isNatLitVal rhs 2)
+  if e.isAppOfArity ``HMul.hMul 6 then
+    checkPair (e.getArg! 4) (e.getArg! 5)
+  else if e.isAppOfArity ``Mul.mul 4 then
+    checkPair (e.getArg! 2) (e.getArg! 3)
+  else if e.isAppOfArity ``Nat.mul 2 then
+    checkPair (e.getArg! 0) (e.getArg! 1)
+  else
+    false
+
+private def isTwoMulNPlusOne (e nFVar : Expr) : Bool :=
+  let e := e.consumeMData
+  let checkPair (lhs rhs : Expr) : Bool :=
+    let lhs := lhs.consumeMData
+    let rhs := rhs.consumeMData
+    (isTwoMulN lhs nFVar && isNatLitVal rhs 1) || (isNatLitVal lhs 1 && isTwoMulN rhs nFVar)
+  if e.isAppOfArity ``HAdd.hAdd 6 then
+    checkPair (e.getArg! 4) (e.getArg! 5)
+  else if e.isAppOfArity ``Add.add 4 then
+    checkPair (e.getArg! 2) (e.getArg! 3)
+  else if e.isAppOfArity ``Nat.add 2 then
+    checkPair (e.getArg! 0) (e.getArg! 1)
+  else
+    false
+
+private def isSigmaOfN (e nFVar : Expr) : Bool :=
+  let e := e.consumeMData
+  (e.isAppOfArity `NumberTheory.sigma 1 || e.isAppOfArity `UALBF.sigma 1) &&
+  (e.getArg! 0).consumeMData == nFVar
+
 private def isDirectFactorizationOfN (e nFVar : Expr) : Bool :=
   let e := e.consumeMData
   e.isAppOfArity `Nat.factorization 1 && (e.getArg! 0).consumeMData == nFVar
+
+private def isFactorizationOfTwoNPlusOne (e nFVar : Expr) : Bool :=
+  let e := e.consumeMData
+  e.isAppOfArity `Nat.factorization 1 && isTwoMulNPlusOne (e.getArg! 0) nFVar
+
+private def isMulApp (e : Expr) : Bool :=
+  let e := e.consumeMData
+  e.isAppOfArity ``HMul.hMul 6 || e.isAppOfArity ``Mul.mul 4 || e.isAppOfArity ``Nat.mul 2
+
+private def flattenMulFactorsAux : Nat → Expr → Array Expr
+  | 0, e => #[e.consumeMData]
+  | fuel + 1, e =>
+    let e := e.consumeMData
+    if e.isAppOfArity ``HMul.hMul 6 then
+      flattenMulFactorsAux fuel (e.getArg! 4) ++ flattenMulFactorsAux fuel (e.getArg! 5)
+    else if e.isAppOfArity ``Mul.mul 4 then
+      flattenMulFactorsAux fuel (e.getArg! 2) ++ flattenMulFactorsAux fuel (e.getArg! 3)
+    else if e.isAppOfArity ``Nat.mul 2 then
+      flattenMulFactorsAux fuel (e.getArg! 0) ++ flattenMulFactorsAux fuel (e.getArg! 1)
+    else
+      #[e]
+
+private def matchesMulConsts (e nFVar : Expr) (required forbidden : Array Name) : Bool :=
+  if !isMulApp e then
+    false
+  else
+    let factors := flattenMulFactorsAux 32 e
+    if factors.size != required.size then
+      false
+    else
+      let consts? : Option (Array Name) := factors.foldlM (init := #[]) fun acc f => do
+        let f := f.consumeMData
+        if f.getAppNumArgs == 1 && (f.getArg! 0).consumeMData == nFVar then
+          match f.getAppFn.constName? with
+          | some c => some (acc.push c)
+          | none => none
+        else
+          none
+      match consts? with
+      | none => false
+      | some actual =>
+        let actualSorted := actual.qsort (fun a b => a.toString < b.toString)
+        let reqSorted := required.qsort (fun a b => a.toString < b.toString)
+        actualSorted == reqSorted && forbidden.all (fun c => !actualSorted.contains c)
+
+private def matchesWitness (expr : Expr) (qFVar? : Option Expr) : Bool :=
+  let expr := expr.consumeMData
+  match qFVar? with
+  | some qFVar => expr == qFVar
+  | none => expr.isFVar
+
+private def isPrimeOfWitness (e : Expr) (qFVar? : Option Expr) : Bool :=
+  let e := e.consumeMData
+  e.isAppOfArity `Nat.Prime 1 && matchesWitness (e.getArg! 0) qFVar?
+
+private def isDvdSubject (e : Expr) (qFVar? : Option Expr) (subjectOk : Expr → Bool) : Bool :=
+  let e := e.consumeMData
+  e.isAppOfArity ``Dvd.dvd 4 &&
+  matchesWitness (e.getArg! 2) qFVar? &&
+  subjectOk (e.getArg! 3)
+
+private def isPrimeFactorsMem (e : Expr) (qFVar? : Option Expr) (subjectOk : Expr → Bool) : Bool :=
+  let e := e.consumeMData
+  if e.isAppOfArity ``Membership.mem 5 then
+    let setExpr := (e.getArg! 3).consumeMData
+    let elemExpr := (e.getArg! 4).consumeMData
+    matchesWitness elemExpr qFVar? &&
+    setExpr.isAppOfArity `Nat.primeFactors 1 &&
+    subjectOk (setExpr.getArg! 0)
+  else
+    false
+
+/-- Structurally verify a prime-factor membership predicate for `.existsSigmaPrime`
+    or `.existsTwoNPlusOnePrime`: either `q ∈ (subject).primeFactors` or
+    `Nat.Prime q ∧ q ∣ subject` (in either conjunct order). -/
+def matchesExistsPrimePred (target : BoundTarget) (memExpr : Expr)
+    (qFVar? : Option Expr) (nFVar : Expr) : Bool :=
+  let subjectOk? : Option (Expr → Bool) :=
+    match target with
+    | .existsSigmaPrime => some (fun s => isSigmaOfN s nFVar)
+    | .existsTwoNPlusOnePrime => some (fun s => isTwoMulNPlusOne s nFVar)
+    | _ => none
+  match subjectOk? with
+  | none => false
+  | some subjectOk =>
+    let memExpr := memExpr.consumeMData
+    if isPrimeFactorsMem memExpr qFVar? subjectOk then
+      true
+    else if memExpr.isAppOfArity ``And 2 then
+      let lhs := (memExpr.getArg! 0).consumeMData
+      let rhs := (memExpr.getArg! 1).consumeMData
+      (isPrimeOfWitness lhs qFVar? && isDvdSubject rhs qFVar? subjectOk) ||
+      (isPrimeOfWitness rhs qFVar? && isDvdSubject lhs qFVar? subjectOk)
+    else
+      false
+
+/-- Normalize a `LE.le` or `GE.ge` inequality into `(lhs, rhs)` representing
+    `lhs ≤ rhs` (swapping operands for `GE.ge`). Returns `none` otherwise. -/
+def normalizeLeExpr? (e : Expr) : Option (Expr × Expr) :=
+  let e := e.consumeMData
+  if e.isAppOfArity ``LE.le 4 then
+    some ((e.getArg! 2).consumeMData, (e.getArg! 3).consumeMData)
+  else if e.isAppOfArity ``GE.ge 4 then
+    some ((e.getArg! 3).consumeMData, (e.getArg! 2).consumeMData)
+  else
+    none
 
 def matchesBoundTarget (target : BoundTarget) (e nFVar : Expr) : Bool :=
   let e := e.consumeMData
@@ -74,10 +236,7 @@ def matchesBoundTarget (target : BoundTarget) (e nFVar : Expr) : Bool :=
   | .bigOmegaN =>
     e.isAppOf `Finsupp.sum && e.getAppArgs.any (fun a => isDirectFactorizationOfN a nFVar)
   | .bigOmegaTwoNPlusOne =>
-    e.isAppOf `Finsupp.sum &&
-    e.getUsedConstants.contains `Nat.factorization &&
-    e.containsFVar nFVar.fvarId! &&
-    !(e.getAppArgs.any (fun a => isDirectFactorizationOfN a nFVar))
+    e.isAppOf `Finsupp.sum && e.getAppArgs.any (fun a => isFactorizationOfTwoNPlusOne a nFVar)
   | .tauN =>
     if e.isAppOfArity `Finset.card 2 then
       let inner := (e.getArg! 1).consumeMData
@@ -87,20 +246,11 @@ def matchesBoundTarget (target : BoundTarget) (e nFVar : Expr) : Bool :=
   | .unaryFn constName =>
     e.isAppOf constName && e.getAppNumArgs ≥ 1 && (e.getArg! 0).consumeMData == nFVar
   | .mulConsts required forbidden =>
-    let used := e.getUsedConstants
-    e.isAppOf ``HMul.hMul &&
-    e.containsFVar nFVar.fvarId! &&
-    required.all (fun c => used.contains c) &&
-    forbidden.all (fun c => !used.contains c)
+    matchesMulConsts e nFVar required forbidden
   | .existsSigmaPrime =>
-    let used := e.getUsedConstants
-    (used.contains `NumberTheory.sigma || used.contains `UALBF.sigma) && e.containsFVar nFVar.fvarId!
+    matchesExistsPrimePred .existsSigmaPrime e none nFVar
   | .existsTwoNPlusOnePrime =>
-    let used := e.getUsedConstants
-    !used.contains `NumberTheory.sigma &&
-    !used.contains `UALBF.sigma &&
-    used.contains ``HAdd.hAdd &&
-    e.containsFVar nFVar.fvarId!
+    matchesExistsPrimePred .existsTwoNPlusOnePrime e none nFVar
 
 private def quickMatchesTarget (target : BoundTarget) (used : Array Name) : Bool :=
   if !used.contains isQuasiperfectName then
@@ -116,6 +266,26 @@ private def quickMatchesTarget (target : BoundTarget) (used : Array Name) : Bool
     | .mulConsts required _ => required.all (fun c => used.contains c)
     | .existsSigmaPrime => used.contains `NumberTheory.sigma || used.contains `UALBF.sigma
     | .existsTwoNPlusOnePrime => used.contains ``Exists
+
+private def extractExistsPrimeParts? (inner : Expr) : MetaM (Option (Expr × Expr)) := do
+  let inner := inner.consumeMData
+  if inner.isAppOfArity ``Exists 2 then
+    let memProp := (inner.getArg! 0).consumeMData
+    let ineq ← Meta.lambdaTelescope (inner.getArg! 1) fun _ b2 => pure b2.consumeMData
+    return some (memProp, ineq)
+  else if inner.isAppOfArity ``And 2 then
+    let a := (inner.getArg! 0).consumeMData
+    let b := (inner.getArg! 1).consumeMData
+    if a.isAppOfArity ``And 2 then
+      return some (a, b)
+    else if b.isAppOfArity ``And 2 then
+      let b1 := (b.getArg! 0).consumeMData
+      let b2 := (b.getArg! 1).consumeMData
+      return some (mkApp2 (Expr.const ``And []) a b1, b2)
+    else
+      return some (a, b)
+  else
+    return none
 
 /-- Attempt to match a single pure-kernel declaration against `slot`, returning
     `some VerifiedNatBound` iff the declaration's compiled Lean `Expr` type
@@ -142,27 +312,17 @@ def tryVerifySlotCandidate (auditedRecords : Std.HashMap String TheoremRecord)
         Meta.lambdaTelescope pred fun qVars inner => do
           if qVars.size != 1 then throwError "not single witness"
           let qFVar := qVars[0]!
-          let inner := inner.consumeMData
-          let (memExpr, ineqExpr) ←
-            if inner.isAppOfArity ``And 2 then
-              pure ((inner.getArg! 0).consumeMData, (inner.getArg! 1).consumeMData)
-            else if inner.isAppOfArity ``Exists 2 then
-              let memProp := (inner.getArg! 0).consumeMData
-              let ineq ← Meta.lambdaTelescope (inner.getArg! 1) fun _ b2 => pure b2.consumeMData
-              pure (memProp, ineq)
-            else
-              throwError "not conjunction"
-          if !memExpr.containsFVar qFVar.fvarId! || !matchesBoundTarget slot.target memExpr nFVar then
+          let some (memExpr, ineqExpr) ← extractExistsPrimeParts? inner
+            | throwError "not conjunction"
+          if !matchesExistsPrimePred slot.target memExpr (some qFVar) nFVar then
             throwError "mem mismatch"
-          if !ineqExpr.isAppOfArity ``LE.le 4 then throwError "not LE"
-          if (ineqExpr.getArg! 3).consumeMData != qFVar then throwError "rhs != q"
-          let some n ← extractNatExpr (ineqExpr.getArg! 2) | throwError "no nat"
+          let some (lhs, rhs) := normalizeLeExpr? ineqExpr | throwError "not LE/GE"
+          if rhs != qFVar then throwError "rhs != q"
+          let some n ← extractNatExpr lhs | throwError "no nat"
           return n
       | _ =>
-        if !body.isAppOfArity ``LE.le 4 then
-          throwError "not LE"
-        let lhs := (body.getArg! 2).consumeMData
-        let rhs := (body.getArg! 3).consumeMData
+        let some (lhs, rhs) := normalizeLeExpr? body
+          | throwError "not LE/GE"
         match slot.direction with
         | .lower =>
           if !matchesBoundTarget slot.target rhs nFVar then
