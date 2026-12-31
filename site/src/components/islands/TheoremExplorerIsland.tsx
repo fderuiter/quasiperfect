@@ -6,6 +6,7 @@ import {
   VERIFIED_MANIFESTS_URL,
   type VerifiedManifestTheorem,
 } from '../../lib/proofsDataClient';
+import { resolveGroupedParent } from '../../lib/shardGrouping';
 import { theoremSlug, theoremSourceUrl } from '../../lib/theoremUtils';
 
 export type StatusFilter = 'all' | 'proven' | 'conjectural';
@@ -177,38 +178,8 @@ function buildParsedTheorem(
   };
 }
 
-const CERT_SHARD_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Shard\d+\.lean$/;
-const CERT_ASSEMBLY_RE = /^(QuasiperfectCerts\/[A-Za-z0-9_]+Cert)Assembly\.lean$/;
-const KERNEL_CORE_RE = /^(Quasiperfect\/Kernel\/[A-Za-z0-9_]+)Core\.lean$/;
-const FACADE_SUBMODULE_RE = /^((?:NumberTheory|Quasiperfect\/Kernel|Quasiperfect)\/[^/]+)\/.+\.lean$/;
-
 function resolveParentFileInfo(rawFile: string, fileMap: Map<string, FileModuleInfo>): FileModuleInfo | undefined {
-  const assemblyMatch = rawFile.match(CERT_ASSEMBLY_RE);
-  if (assemblyMatch) {
-    return fileMap.get(`${assemblyMatch[1]}.lean`);
-  }
-  const shardMatch = rawFile.match(CERT_SHARD_RE);
-  if (shardMatch) {
-    const stem = shardMatch[1];
-    return fileMap.get(`${stem}.lean`) ?? fileMap.get(`${stem}Assembly.lean`);
-  }
-  const coreMatch = rawFile.match(KERNEL_CORE_RE);
-  if (coreMatch) {
-    return fileMap.get(`${coreMatch[1]}Verifier.lean`);
-  }
-  const submoduleMatch = rawFile.match(FACADE_SUBMODULE_RE);
-  if (submoduleMatch) {
-    const parentBase = submoduleMatch[1];
-    const directParent = fileMap.get(`${parentBase}.lean`);
-    if (directParent) return directParent;
-    if (parentBase.endsWith('Core')) {
-      return fileMap.get(`${parentBase.slice(0, -'Core'.length)}Verifier.lean`);
-    }
-    if (parentBase.endsWith('Verifier')) {
-      return fileMap.get(`${parentBase.slice(0, -'Verifier'.length)}Core.lean`);
-    }
-  }
-  return undefined;
+  return resolveGroupedParent(rawFile, (candidate) => fileMap.get(candidate));
 }
 
 function mapManifestTheorem(raw: VerifiedManifestTheorem, fileMap: Map<string, FileModuleInfo>): ParsedTheorem {
