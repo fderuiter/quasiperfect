@@ -18,15 +18,15 @@
     "test:narrative": "node scripts/test-results-narrative.mjs"
   },
   "dependencies": {
-    "@astrojs/preact": "^6.1.6",
-    "astro": "^7.4.7",
-    "katex": "^0.18.2",
-    "preact": "^10.26.5"
+    "@astrojs/preact": "^6.1.7",
+    "astro": "^7.5.3",
+    "katex": "^0.19.2",
+    "preact": "^11.3.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@types/katex": "^0.16.7",
-    "@types/node": "^22.20.8",
-    "typescript": "^5.8.3"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   }
 }
