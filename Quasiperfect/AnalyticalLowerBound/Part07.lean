@@ -386,7 +386,7 @@ lemma prod_1aii_om8_hi :
         ∏ p ∈ W_1aii_om8_list.toFinset, minPrimePower true p := by decide
 
 lemma prod_1aii_v5_16_hi :
-    119713742078038346977614370919309 ≤
+    2875229984422060080513468613367977 ≤
       (5 ^ 16) * minPrimePower true 3 * minPrimePower true 23 *
         ∏ p ∈ W_1aii_v3_12_list.toFinset, minPrimePower true p := by decide
 
@@ -398,6 +398,60 @@ lemma small_1aii_89_ge167_2 :
 
 lemma small_1aii_no7189_ge167_3 :
     checkSmallBelowExcl true 42 96721 [167, 239, 311] [71, 89] 312 = true := by decide
+
+lemma ceil_1aii_43_873_nat :
+    UALBF.Manifest.EULER_CEILING_DIV_3_NUM * (([873, 3, 5, 23, p43]).map (fun r => r - 1)).prod ≤
+      UALBF.Manifest.EULER_CEILING_DIV_3_DEN * ([873, 3, 5, 23, p43]).prod := by decide
+
+lemma prod_1aii_43_uncond :
+    2875229984422060080513468613367977 ≤
+      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23 *
+        minPrimePower true p43 * (874 ^ 2) ^ 3 := by decide
+
+lemma ceil_1aii_47_315_nat :
+    UALBF.Manifest.EULER_CEILING_DIV_3_NUM * (([315, 3, 5, 23, 47]).map (fun r => r - 1)).prod ≤
+      UALBF.Manifest.EULER_CEILING_DIV_3_DEN * ([315, 3, 5, 23, 47]).prod := by decide
+
+lemma prod_1aii_47_uncond :
+    2875229984422060080513468613367977 ≤
+      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23 *
+        minPrimePower true 47 * (316 ^ 2) ^ 3 := by decide
+
+lemma small_1aii_v3_12_71_upper :
+    checkUpperLagrangianBelow true 90 200 184188 [167, 239, 311] [] 431 = true := by decide
+
+lemma bound_1aii_v3_12_71_nat :
+    2875229984422060080513468613367977 * 3094168 ^ 200 *
+      (([167, 239, 311] : List ℕ).map (fun p => (p - 1) ^ 200)).prod ≤
+    ((3 ^ 12) * minPrimePower true 5 * minPrimePower true 23 * minPrimePower true 71) *
+      3061875 ^ 200 *
+      (([167, 239, 311] : List ℕ).map (fun p => minPrimePower true p * p ^ 200)).prod := by decide
+
+lemma small_1aii_v3_12_no71_upper :
+    checkUpperLagrangianBelow true 53 320 294529 W_1aii_list [71] 544 = true := by decide
+
+lemma bound_1aii_v3_12_no71_nat :
+    2875229984422060080513468613367977 * 221012 ^ 320 *
+      (W_1aii_list.map (fun p => (p - 1) ^ 320)).prod ≤
+    ((3 ^ 12) * minPrimePower true 5 * minPrimePower true 23) * 215625 ^ 320 *
+      (W_1aii_list.map (fun p => minPrimePower true p * p ^ 320)).prod := by decide
+
+lemma small_1aii_om8_71 :
+    checkSmallBelowExcl true 90 124609 [167, 239, 311, 353] [] 354 = true := by decide
+
+lemma prod_1aii_om8_71 :
+    2875229984422060080513468613367977 ≤
+      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23 *
+        minPrimePower true 71 *
+        ∏ p ∈ ([167, 239, 311, 353] : List ℕ).toFinset, minPrimePower true p := by decide
+
+lemma small_1aii_om8_no71 :
+    checkSmallBelowExcl true 53 124609 [89, 167, 239, 311, 353] [71] 354 = true := by decide
+
+lemma prod_1aii_om8_no71 :
+    2875229984422060080513468613367977 ≤
+      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 23 *
+        ∏ p ∈ ([89, 167, 239, 311, 353] : List ℕ).toFinset, minPrimePower true p := by decide
 
 end WithFloorTable
 

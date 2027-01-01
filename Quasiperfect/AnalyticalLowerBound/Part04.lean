@@ -375,23 +375,23 @@ lemma bound_1ai_v3_4_nat :
   decide
 
 lemma bound_1ai_v3_12_nat :
-    352354842037856266308784350390707 * 160736 ^ 950 *
+    6407037016764874446602445636196628 * 160736 ^ 950 *
       (W_1ai_list.map (fun p => (p - 1) ^ 950)).prod ≤
     ((3 ^ 12) * minPrimePower true 5 * minPrimePower true 17) * 159375 ^ 950 *
       (W_1ai_list.map (fun p => minPrimePower true p * p ^ 950)).prod := by
   decide
 
 lemma bound_1ai_v5_16_nat :
-    352354842037856266308784350390707 * 504152 ^ 950 *
+    6407037016764874446602445636196628 * 504152 ^ 950 *
       (W_1ai_list.map (fun p => (p - 1) ^ 950)).prod ≤
     ((5 ^ 16) * minPrimePower true 3 * minPrimePower true 17) * 500000 ^ 950 *
       (W_1ai_list.map (fun p => minPrimePower true p * p ^ 950)).prod := by
   decide
 
-lemma bound_1ai_v17_4_nat :
-    352354842037856266308784350390707 * 504152 ^ 950 *
+lemma bound_1ai_v17_6_nat :
+    6407037016764874446602445636196628 * 504152 ^ 950 *
       (W_1ai_list.map (fun p => (p - 1) ^ 950)).prod ≤
-    ((17 ^ 4) * minPrimePower true 3 * minPrimePower true 5) * 500000 ^ 950 *
+    ((17 ^ 6) * minPrimePower true 3 * minPrimePower true 5) * 500000 ^ 950 *
       (W_1ai_list.map (fun p => minPrimePower true p * p ^ 950)).prod := by
   decide
 
@@ -403,10 +403,28 @@ lemma W_1ai_om8_le : ∀ p ∈ W_1ai_om8_list.toFinset, minPrimePower true p ≤
 
 lemma small_1ai_om8 : checkSmallBelowExcl true 114 146689 W_1ai_om8_list [377] 384 = true := by decide
 
-lemma prod_1ai_om8 :
-    352354842037856266308784350390707 ≤
-      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17 *
+lemma prod_1ai_v17_4_om8 :
+    6407037016764874446602445636196628 ≤
+      (17 ^ 4) * minPrimePower true 3 * minPrimePower true 5 *
         ∏ p ∈ W_1ai_om8_list.toFinset, minPrimePower true p := by decide
+
+lemma prod_1ai_om9 :
+    6407037016764874446602445636196628 ≤
+      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17 * 114 ^ 2 *
+        ∏ p ∈ W_1ai_om8_list.toFinset, minPrimePower true p := by decide
+
+def W_1ai_4_list : List ℕ := [167, 239, 311, 353]
+
+lemma W_1ai_4_card : W_1ai_4_list.toFinset.card = 4 := by decide
+
+lemma W_1ai_4_le : ∀ p ∈ W_1ai_4_list.toFinset, minPrimePower true p ≤ 124609 := by decide
+
+lemma small_1ai_4 : checkSmallBelowExcl true 114 124609 W_1ai_4_list [] 354 = true := by decide
+
+lemma prod_1ai_om8_bump :
+    6407037016764874446602445636196628 ≤
+      minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17 * 114 ^ 4 *
+        ∏ p ∈ W_1ai_4_list.toFinset, minPrimePower true p := by decide
 
 def W_1ai_3_list : List ℕ := [167, 239, 311]
 
@@ -417,7 +435,7 @@ lemma W_1ai_3_le : ∀ p ∈ W_1ai_3_list.toFinset, minPrimePower true p ≤ 967
 lemma small_1ai_3 : checkSmallBelowExcl true 114 96721 W_1ai_3_list [] 312 = true := by decide
 
 lemma prod_1ai_exp6 :
-    352354842037856266308784350390707 ≤
+    6407037016764874446602445636196628 ≤
       minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17 * 114 ^ 6 *
         ∏ p ∈ W_1ai_3_list.toFinset, minPrimePower true p := by decide
 
@@ -430,9 +448,34 @@ lemma W_1ai_2_le : ∀ p ∈ W_1ai_2_list.toFinset, minPrimePower true p ≤ 571
 lemma small_1ai_2 : checkSmallBelowExcl true 114 57121 W_1ai_2_list [] 240 = true := by decide
 
 lemma prod_1ai_two_exp4 :
-    352354842037856266308784350390707 ≤
+    6407037016764874446602445636196628 ≤
       minPrimePower true 3 * minPrimePower true 5 * minPrimePower true 17 * (114 ^ 4 * 114 ^ 4) *
         ∏ p ∈ W_1ai_2_list.toFinset, minPrimePower true p := by decide
+
+lemma exists_pair_of_card_two {S : Finset ℕ} (hcard : S.card = 2) :
+    ∃ p q : ℕ, p < q ∧ S = {p, q} := by
+  rcases Finset.card_eq_two.mp hcard with ⟨a, b, hne, rfl⟩
+  rcases lt_or_gt_of_ne hne with hlt | hgt
+  · exact ⟨a, b, hlt, rfl⟩
+  · exact ⟨b, a, hgt, Finset.pair_comm a b⟩
+
+lemma exists_triple_of_card_three {S : Finset ℕ} (hcard : S.card = 3) :
+    ∃ a b c : ℕ, a < b ∧ b < c ∧ S = {a, b, c} := by
+  rcases Finset.card_eq_three.mp hcard with ⟨x, y, z, hxy, hxz, hyz, rfl⟩
+  have h1 : x < y ∨ y < x := lt_or_gt_of_ne hxy
+  have h2 : x < z ∨ z < x := lt_or_gt_of_ne hxz
+  have h3 : y < z ∨ z < y := lt_or_gt_of_ne hyz
+  rcases h1 with hxy' | hyx'
+  · rcases h3 with hyz' | hzy'
+    · exact ⟨x, y, z, hxy', hyz', rfl⟩
+    · rcases h2 with hxz' | hzx'
+      · exact ⟨x, z, y, hxz', hzy', by ext w; simp; tauto⟩
+      · exact ⟨z, x, y, hzx', hxy', by ext w; simp; tauto⟩
+  · rcases h2 with hxz' | hzx'
+    · exact ⟨y, x, z, hyx', hxz', by ext w; simp; tauto⟩
+    · rcases h3 with hyz' | hzy'
+      · exact ⟨y, z, x, hyz', hzx', by ext w; simp; tauto⟩
+      · exact ⟨z, y, x, hzy', hyx', by ext w; simp; tauto⟩
 
 end WithFloorTable
 
