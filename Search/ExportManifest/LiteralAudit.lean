@@ -1,6 +1,7 @@
 import Lean
 import Search.ExportManifest.Types
 import Search.ExportManifest.AxiomAudit
+import Search.ExportManifest.ModuleRole
 
 /-!
 # MetaM Hardcoded Manifest Literal Audit
@@ -77,38 +78,36 @@ private def isAsciiDigit (c : Char) : Bool :=
 private def isAsciiAlphaNum (c : Char) : Bool :=
   isAsciiAlpha c || isAsciiDigit c
 
-private def isValidCertSuffix (suffix : String) : Bool :=
-  suffix.isEmpty ||
-  suffix == "Assembly" ||
-  (suffix.startsWith "Shard" &&
-    let shardDigits := (suffix.drop 5).toString
-    !shardDigits.isEmpty && shardDigits.all isAsciiDigit)
-
-/-- Structural detection of generated numeric certificate module leaf names:
-    `<UppercaseAlnumPrefix><Digits>Cert[Assembly|Shard<Digits>]`.
-    Matches all generated numeric certificate families (e.g. `Bound10Cert*`,
-    `Div3Omega8Cert*`, `Div15Omega20Cert*`, `FourthLargest23Cert`) while keeping
-    hand-written summary modules without a trailing numeric bound before `Cert`
-    (`AnalyticalLowerBoundCert`, `LargestPrimeFactorCert`, `MultiplicityBoundsCert`,
-    `SmallestPrimeBoundCert`) strictly audited. -/
-private def isGeneratedCertModuleLeaf (leaf : String) : Bool :=
+private def isNumericCertLeaf (leaf : String) : Bool :=
   match leaf.splitOn "Cert" with
-  | [stem, suffix] =>
-    if !isValidCertSuffix suffix then
-      false
-    else
-      match stem.toList with
-      | [] => false
-      | first :: _ =>
-        let chars := stem.toList
-        if !isAsciiUpper first || !chars.all isAsciiAlphaNum then
-          false
-        else
-          let rev := chars.reverse
-          let trailingDigits := rev.takeWhile isAsciiDigit
-          let prefixPart := rev.dropWhile isAsciiDigit
-          !trailingDigits.isEmpty && !prefixPart.isEmpty
+  | [stem, ""] =>
+    match stem.toList with
+    | [] => false
+    | first :: _ =>
+      let chars := stem.toList
+      if !isAsciiUpper first || !chars.all isAsciiAlphaNum then
+        false
+      else
+        let rev := chars.reverse
+        let trailingDigits := rev.takeWhile isAsciiDigit
+        let prefixPart := rev.dropWhile isAsciiDigit
+        !trailingDigits.isEmpty && !prefixPart.isEmpty
   | _ => false
+
+/-- Shared structural classification of generated certificate module leaf names
+    under `QuasiperfectCerts`:
+    - Any sharded certificate (`ModuleRole.isCertShardLeaf`), including numeric
+      and alphanumeric shards (e.g. `EllipticTailCertShard19125TwoPrimeA`,
+      `Div15ConfigBCertShard0`, `HagisCohenCert1`).
+    - Any sharded certificate assembly (`ModuleRole.isCertAssemblyLeaf`).
+    - Any top-level numeric certificate module (`<UppercaseAlnumPrefix><Digits>Cert`,
+      e.g. `Bound10Cert`, `Div15Omega20Cert`, `FourthLargest23Cert`).
+    Hand-written `QuasiperfectCerts` summary modules without a shard, assembly,
+    or trailing numeric bound before `Cert` (`AnalyticalLowerBoundCert`,
+    `LargestPrimeFactorCert`, `MultiplicityBoundsCert`, `SmallestPrimeBoundCert`)
+    remain strictly audited. -/
+def isGeneratedCertModuleLeaf (leaf : String) : Bool :=
+  isCertShardLeaf leaf || isCertAssemblyLeaf leaf || isNumericCertLeaf leaf
 
 /-- Exact canonical allowlist of modules exempt from hardcoded manifest literal
     auditing (never matched by leaf name, so spoofed modules like

@@ -56,7 +56,22 @@ def declKindOf? : ConstantInfo → Option String
   | .defnInfo _ => some "definition"
   | .opaqueInfo _ => some "opaque"
   | .axiomInfo _ => some "axiom"
-  | _ => none
+  | .inductInfo _ => some "inductive"
+  | .ctorInfo _ => some "constructor"
+  | .recInfo _ => some "recursor"
+  | .quotInfo _ => some "quotient"
+
+/-- Group deterministically sorted audited module names by their `moduleRootTarget`,
+    initializing every target in `libraryTargets` with an empty array. -/
+def groupTargetModules (sortedAuditedMods : Array Name) : Std.HashMap String (Array String) := Id.run do
+  let mut grouped : Std.HashMap String (Array String) := {}
+  for t in libraryTargets do
+    grouped := grouped.insert t #[]
+  for modName in sortedAuditedMods do
+    if let some t := moduleRootTarget modName then
+      let prev := grouped.getD t #[]
+      grouped := grouped.insert t (prev.push modName.toString)
+  return grouped
 
 def natArrayJson (xs : Array Nat) : Json :=
   Json.arr (xs.map toJson)

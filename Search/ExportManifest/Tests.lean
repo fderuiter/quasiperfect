@@ -213,20 +213,36 @@ private def testAxiomGate : MetaM Unit := do
   -- Synthetic public eq_* theorem referencing Lean.ofReduceBool
   let pubEqRbName := `UALBF.QPN.eq_reduce_bool_lemma
   addSyntheticThm pubEqRbName (Expr.const ``True []) privRbVal
+  -- Synthetic unsafe inductive & inductive whose type references sorryAx
+  let unsafeIndName := `Test.UnsafeInd
+  let sorryIndName := `Test.SorryInd
+  let addInd (name : Name) (ty : Expr) (isUnsafe : Bool) : MetaM Unit := do
+    match (← getEnv).addDeclCore 0 (.inductDecl [] 0 [{ name := name, type := ty, ctors := [] }] isUnsafe) none with
+    | .ok e' => setEnv e'
+    | .error err => throwError "addInd failed for {name}: {err.toMessageData {}}"
+  addInd unsafeIndName (Expr.sort Level.zero) true
+  let sorryProp := mkApp2 (Expr.const ``sorryAx [Level.one]) (Expr.sort Level.zero) (Expr.const ``Bool.false [])
+  addInd sorryIndName (Expr.forallE `_ sorryProp (Expr.sort Level.zero) .default) false
 
   let env' ← getEnv
   let csimpState := Compiler.CSimp.ext.getState env'
   let res ← auditSingleModule `Quasiperfect.SyntheticTest "Quasiperfect"
-    #[privName, pubEqName, privReduceName, pubEqRbName] csimpState true
-  assertTrue "auditedCount == 4" (res.auditedCount == 4)
-  assertTrue "axiomViolations.size == 4" (res.axiomViolations.size == 4)
+    #[privName, pubEqName, privReduceName, pubEqRbName, unsafeIndName, sorryIndName] csimpState true
+  assertTrue "auditedCount == 6" (res.auditedCount == 6)
+  assertTrue "axiomViolations.size == 5" (res.axiomViolations.size == 5)
   assertTrue "private sorry flagged" (res.axiomViolations.any fun v => v.name == privName.toString && v.usesSorry)
   assertTrue "public eq_* sorry flagged" (res.axiomViolations.any fun v => v.name == pubEqName.toString && v.usesSorry)
   assertTrue "private ofReduceBool flagged" (res.axiomViolations.any fun v => v.name == privReduceName.toString && v.usesOfReduceBool)
   assertTrue "public eq_* ofReduceBool flagged" (res.axiomViolations.any fun v => v.name == pubEqRbName.toString && v.usesOfReduceBool)
-  -- Private declarations must NOT leak into manifest `records`
+  assertTrue "unsafe inductive emits TcbViolation"
+    (res.tcbViolations.any fun v => v.name == unsafeIndName.toString && v.declKind == "inductive" && v.category == "unsafe")
+  assertTrue "sorry inductive emits AxiomViolation"
+    (res.axiomViolations.any fun v => v.name == sorryIndName.toString && v.declKind == "inductive" && v.usesSorry)
+  -- Private declarations and inductives must NOT leak into manifest `records`
   assertTrue "records contain zero _private.* entries"
     (res.records.all fun r => !containsSubstr r.name "_private.")
+  assertTrue "records exclude inductive entries"
+    (res.records.all fun r => r.name != unsafeIndName.toString && r.name != sorryIndName.toString)
   assertTrue "records include public eq_* entries"
     (res.records.any fun r => r.name == pubEqName.toString)
 
@@ -393,6 +409,10 @@ private def testMemoizedAxiomEquivalence : MetaM Unit := do
   assertTrue "memoized collector detects synthetic sorryAx" (usesSorry && sorryAxs.contains ``sorryAx)
   let (rbAxs, _, usesRb, _) ← collectDeclAxiomsCached cacheRef synthRb
   assertTrue "memoized collector detects synthetic Lean.ofReduceBool" (usesRb && rbAxs.contains ``Lean.ofReduceBool)
+  -- Exhausted step limit must fail closed with .error instead of reporting pureKernel = true
+  match collectAxiomsMemoized env {} ``valid_cert_le_1 1 with
+  | .error _ => pure ()
+  | .ok _ => throwError "TEST FAILED: collectAxiomsMemoized succeeded despite exhausted maxSteps=1"
 
 /-- 9. Fail-closed verification of `CoreAuditArtifact`: accepts exact checksums,
        rejects tampered checksums, missing core modules, and extra core modules. -/

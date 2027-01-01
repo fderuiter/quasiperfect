@@ -114,6 +114,86 @@ private theorem disc_upper_strong {N : ℕ} (_ : UALBF.IsQuasiperfect N)
 private theorem disc_manifest_target {N : ℕ} (h : UALBF.IsQuasiperfect N) : 1 ≤ N :=
   h.1
 
+private def dummyFnA (_N : ℕ) : ℕ := 2
+private def dummyFnB (_N : ℕ) : ℕ := 3
+
+@[ualbf_core_theorem]
+private theorem disc_lb_ge {N : ℕ} (h : UALBF.IsQuasiperfect N) : N ≥ 1 :=
+  h.1
+
+@[ualbf_core_theorem]
+private theorem disc_upper_ge {N : ℕ} (_ : UALBF.IsQuasiperfect N)
+    (_ : N.primeFactors.card = 7) : 11 ≥ dummyUpperFn N :=
+  Nat.zero_le 11
+
+@[ualbf_core_theorem]
+private theorem disc_mul_exact {N : ℕ} (_ : UALBF.IsQuasiperfect N) :
+    6 ≤ dummyFnA N * dummyFnB N :=
+  Nat.le_refl 6
+
+@[ualbf_core_theorem]
+private theorem disc_mul_comm_ge {N : ℕ} (_ : UALBF.IsQuasiperfect N) :
+    dummyFnB N * dummyFnA N ≥ 6 :=
+  Nat.le_refl 6
+
+@[ualbf_core_theorem]
+private theorem disc_mul_extra_factor {N : ℕ} (_ : UALBF.IsQuasiperfect N) :
+    12 ≤ dummyFnA N * dummyFnB N * 2 :=
+  Nat.le_refl 12
+
+@[ualbf_core_theorem]
+private theorem disc_mul_dup_factor {N : ℕ} (_ : UALBF.IsQuasiperfect N) :
+    12 ≤ dummyFnA N * dummyFnB N * dummyFnA N :=
+  Nat.le_refl 12
+
+@[ualbf_core_theorem]
+private theorem disc_mul_plus_one {N : ℕ} (_ : UALBF.IsQuasiperfect N) :
+    8 ≤ dummyFnA N * (dummyFnB N + 1) :=
+  Nat.le_refl 8
+
+@[ualbf_core_theorem]
+private theorem disc_big_omega_2n1_ok {N : ℕ} (_ : UALBF.IsQuasiperfect N) :
+    (2 * N + 1).factorization.sum (fun _ k => k) ≥ 0 :=
+  Nat.zero_le _
+
+@[ualbf_core_theorem]
+private theorem disc_big_omega_n_plus_1_bad {N : ℕ} (_ : UALBF.IsQuasiperfect N) :
+    0 ≤ (N + 1).factorization.sum (fun _ k => k) :=
+  Nat.zero_le _
+
+@[ualbf_core_theorem]
+private theorem disc_exists_sigma_mem_ge {N : ℕ} (h : UALBF.IsQuasiperfect N) :
+    ∃ q ∈ (UALBF.sigma N).primeFactors, q ≥ 2 := by
+  have hge : 3 ≤ 2 * N + 1 := by have := h.1; omega
+  have hne : UALBF.sigma N ≠ 1 := by rw [h.2]; omega
+  obtain ⟨q, hqp, hqd⟩ := Nat.exists_prime_and_dvd hne
+  have hne0 : UALBF.sigma N ≠ 0 := by rw [h.2]; omega
+  exact ⟨q, Nat.mem_primeFactors.mpr ⟨hqp, hqd, hne0⟩, hqp.two_le⟩
+
+@[ualbf_core_theorem]
+private theorem disc_exists_2n1_and_ge {N : ℕ} (h : UALBF.IsQuasiperfect N) :
+    ∃ q : ℕ, q.Prime ∧ q ∣ 2 * N + 1 ∧ q ≥ 2 := by
+  have hge : 3 ≤ 2 * N + 1 := by have := h.1; omega
+  obtain ⟨q, hqp, hqd⟩ := Nat.exists_prime_and_dvd (by omega : 2 * N + 1 ≠ 1)
+  exact ⟨q, hqp, hqd, hqp.two_le⟩
+
+@[ualbf_core_theorem]
+private theorem disc_exists_sigma_malformed {N : ℕ} (_ : UALBF.IsQuasiperfect N) :
+    ∃ q : ℕ, q = UALBF.sigma N + 999 ∧ 999 ≤ q :=
+  ⟨UALBF.sigma N + 999, rfl, Nat.le_add_left 999 (UALBF.sigma N)⟩
+
+@[ualbf_core_theorem]
+private theorem disc_exists_2n1_no_prime {N : ℕ} (_ : UALBF.IsQuasiperfect N) :
+    ∃ q : ℕ, q ∣ 2 * N + 1 ∧ 1 ≤ q :=
+  ⟨1, Nat.one_dvd _, le_refl 1⟩
+
+@[ualbf_core_theorem]
+private theorem disc_exists_wrong_subject {N : ℕ} (h : UALBF.IsQuasiperfect N) :
+    ∃ q : ℕ, q.Prime ∧ q ∣ N + 1 ∧ 2 ≤ q := by
+  have hge : 2 ≤ N + 1 := by have := h.1; omega
+  obtain ⟨q, hqp, hqd⟩ := Nat.exists_prime_and_dvd (by omega : N + 1 ≠ 1)
+  exact ⟨q, hqp, hqd, hqp.two_le⟩
+
 def runDiscoveryTests : MetaM Unit := do
   let savedEnv ← getEnv
   try
@@ -293,6 +373,65 @@ def runDiscoveryTests : MetaM Unit := do
       module := "QuasiperfectCerts.Forged", file := "QuasiperfectCerts/Forged.lean" }
     assertFails "discoverVerifiedCertBounds rejects no_qpn_le_10_45 : True"
       (discoverVerifiedCertBounds emptyRecs #[forgedRec])
+
+    -- 10. Structural BoundDiscovery & GE.ge normalization tests
+    let lbGeRes ← tryVerifySlotCandidate emptyRecs ``disc_lb_ge lbSlot
+    assertTrue "tryVerifySlotCandidate accepts GE.ge lower bound"
+      (lbGeRes.map (·.value) == some 1)
+    let upGeRes ← tryVerifySlotCandidate emptyRecs ``disc_upper_ge upSlot
+    assertTrue "tryVerifySlotCandidate accepts GE.ge upper bound"
+      (upGeRes.map (·.value) == some 11)
+
+    let mulSlot : BoundSlot := {
+      slotId := "test.mul.exact"
+      branch := .unconditional
+      target := .mulConsts #[``dummyFnA, ``dummyFnB] #[]
+      direction := .lower
+    }
+    assertTrue "mulConsts accepts exact product"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_mul_exact mulSlot).map (·.value) == some 6)
+    assertTrue "mulConsts accepts commuted GE.ge product"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_mul_comm_ge mulSlot).map (·.value) == some 6)
+    assertTrue "mulConsts rejects extra constant factor"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_mul_extra_factor mulSlot).isNone)
+    assertTrue "mulConsts rejects duplicate factor"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_mul_dup_factor mulSlot).isNone)
+    assertTrue "mulConsts rejects non-unary factor"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_mul_plus_one mulSlot).isNone)
+
+    let bigOmega2n1Slot : BoundSlot := {
+      slotId := "test.big_omega_2n1"
+      branch := .unconditional
+      target := .bigOmegaTwoNPlusOne
+      direction := .lower
+    }
+    assertTrue "bigOmegaTwoNPlusOne accepts exact (2*N+1).factorization with GE.ge"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_big_omega_2n1_ok bigOmega2n1Slot).map (·.value) == some 0)
+    assertTrue "bigOmegaTwoNPlusOne rejects (N+1).factorization"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_big_omega_n_plus_1_bad bigOmega2n1Slot).isNone)
+
+    let sigmaPrimeSlot : BoundSlot := {
+      slotId := "test.exists_sigma"
+      branch := .unconditional
+      target := .existsSigmaPrime
+      direction := .lower
+    }
+    let twoN1PrimeSlot : BoundSlot := {
+      slotId := "test.exists_2n1"
+      branch := .unconditional
+      target := .existsTwoNPlusOnePrime
+      direction := .lower
+    }
+    assertTrue "existsSigmaPrime accepts primeFactors mem with GE.ge"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_exists_sigma_mem_ge sigmaPrimeSlot).map (·.value) == some 2)
+    assertTrue "existsTwoNPlusOnePrime accepts Prime ∧ dvd with GE.ge"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_exists_2n1_and_ge twoN1PrimeSlot).map (·.value) == some 2)
+    assertTrue "existsSigmaPrime rejects malformed equality predicate"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_exists_sigma_malformed sigmaPrimeSlot).isNone)
+    assertTrue "existsTwoNPlusOnePrime rejects missing Nat.Prime"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_exists_2n1_no_prime twoN1PrimeSlot).isNone)
+    assertTrue "existsTwoNPlusOnePrime rejects wrong subject N+1"
+      ((← tryVerifySlotCandidate emptyRecs ``disc_exists_wrong_subject twoN1PrimeSlot).isNone)
   finally
     setEnv savedEnv
 

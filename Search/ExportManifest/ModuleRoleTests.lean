@@ -1,5 +1,6 @@
 import Lean
 import Search.ExportManifest.ModuleRole
+import Search.ExportManifest.LiteralAudit
 
 /-!
 # Unit Tests for Deterministic Lean 4 Module Coverage Role Classification
@@ -134,6 +135,51 @@ def runModuleRoleTests : MetaM Unit := do
   match buildProofFilesJson mods missingCsums parents with
   | .error _ => pure ()
   | .ok _ => throwError "TEST FAILED: buildProofFilesJson accepted missing checksum entry"
+
+  -- groupTargetModules includes all audited Search modules (including isolated & ExportManifest.*)
+  let auditedWithSearch : Array Name := #[
+    `NumberTheory,
+    `Quasiperfect,
+    `QuasiperfectCerts,
+    `Search,
+    `Search.CertEmitterMain,
+    `Search.ExportManifest,
+    `Search.ExportManifest.AxiomAudit,
+    `Search.ExportManifest.Tests,
+    `Search.ZSqrt2HunterMain
+  ]
+  let grouped := groupTargetModules auditedWithSearch
+  let searchMods := grouped.getD "Search" #[]
+  assertTrue "groupTargetModules includes all 6 Search modules" (searchMods.size == 6)
+  assertTrue "groupTargetModules includes Search.ExportManifest" (searchMods.contains "Search.ExportManifest")
+  assertTrue "groupTargetModules includes Search.ExportManifest.AxiomAudit"
+    (searchMods.contains "Search.ExportManifest.AxiomAudit")
+  assertTrue "groupTargetModules includes Search.ExportManifest.Tests"
+    (searchMods.contains "Search.ExportManifest.Tests")
+  assertTrue "groupTargetModules includes Search.CertEmitterMain" (searchMods.contains "Search.CertEmitterMain")
+  assertTrue "groupTargetModules includes Search.ZSqrt2HunterMain" (searchMods.contains "Search.ZSqrt2HunterMain")
+
+  -- Shared certificate shard/assembly classifier agrees between ModuleRole and LiteralAudit
+  let alphaShards : Array Name := #[
+    `QuasiperfectCerts.EllipticTailCertShard19125TwoPrimeA,
+    `QuasiperfectCerts.EllipticTailCertShard46125A,
+    `QuasiperfectCerts.EllipticTailCertShard91125TwoPrime,
+    `QuasiperfectCerts.Div15ConfigBCertShard0,
+    `QuasiperfectCerts.Div15ConfigBCertAssembly,
+    `QuasiperfectCerts.HagisCohenCert1
+  ]
+  for m in alphaShards do
+    assertTrue s!"LiteralAudit exempts shared shard/assembly {m}" (isGeneratedCertModule m)
+    let leaf := match m with | .str _ s => s | _ => m.toString
+    assertTrue s!"ModuleRole recognizes shard/assembly {m}" (isCertShardLeaf leaf || isCertAssemblyLeaf leaf)
+  for summaryMod in #[
+    `QuasiperfectCerts.AnalyticalLowerBoundCert,
+    `QuasiperfectCerts.LargestPrimeFactorCert,
+    `QuasiperfectCerts.MultiplicityBoundsCert,
+    `QuasiperfectCerts.SmallestPrimeBoundCert
+  ] do
+    assertTrue s!"LiteralAudit keeps summary module {summaryMod} strictly audited"
+      (!isGeneratedCertModule summaryMod)
 
   IO.println "Search.ExportManifest.ModuleRoleTests: ALL module role classification tests passed."
 
