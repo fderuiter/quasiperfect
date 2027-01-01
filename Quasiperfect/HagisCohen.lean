@@ -204,4 +204,27 @@ theorem val_17_ge_8_of_gt_2 {N : ℕ} (h_qpn : IsQuasiperfect N)
       (by rw [sigma_pp_eq_geom (by decide)]; decide)
   omega
 
+/-- Cattaneo obstruction for `p = 7` at exponent `6`: since `σ(7^6) = 137,257 = 29 * 4,733`
+    and `29` is prime with `29 ≡ 5 (mod 8)`, no quasiperfect number `N` can have `7^6 ‖ N`. -/
+@[ualbf_core_theorem]
+theorem val_7_ne_6 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h7 : 7 ∈ N.primeFactors) :
+    N.factorization 7 ≠ 6 :=
+  qpn_exp_ne_of_cattaneo h_qpn h7 (by decide)
+    (by decide : Nat.Prime 29)
+    (by decide) (Or.inl (by decide))
+    (by rw [sigma_pp_eq_geom (by decide)]; decide)
+
+/-- Combined valuation jump for `p = 7`: if `7 ∣ N` with `v_7(N) ≠ 2` and `v_7(N) ≠ 4`,
+    then `v_7(N) ≥ 8` since `v_7(N)` is even and `v_7(N) ≠ 6`. -/
+@[ualbf_core_theorem]
+theorem val_7_ge_8_of_gt_4 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h7 : 7 ∈ N.primeFactors)
+    (hne2 : N.factorization 7 ≠ 2) (hne4 : N.factorization 7 ≠ 4) :
+    8 ≤ N.factorization 7 := by
+  have hge2 := qpn_factorization_ge_two h_qpn h7
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn 7
+  have hne6 := val_7_ne_6 h_qpn h7
+  omega
+
 end UALBF.QPN.HagisCohen

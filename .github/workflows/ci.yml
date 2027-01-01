@@ -513,6 +513,14 @@ jobs:
             targets: "QuasiperfectCerts.ValuationOrderCert QuasiperfectCerts.HagisCohenCert QuasiperfectCerts.Coprime3Omega8Cert QuasiperfectCerts.Coprime3Omega9Cert QuasiperfectCerts.Coprime3Omega10Cert QuasiperfectCerts.Coprime15Omega16Cert QuasiperfectCerts.Coprime21Omega12Cert QuasiperfectCerts.Coprime105Omega28Cert QuasiperfectCerts.Coprime1155Omega42Cert QuasiperfectCerts.PrasadSunithaCert"
           - lane: smoothness-and-order
             targets: "QuasiperfectCerts.Smoothness97CertAssembly QuasiperfectCerts.Smoothness101CertAssembly QuasiperfectCerts.Smoothness103CertAssembly QuasiperfectCerts.SecondLargest53CertAssembly QuasiperfectCerts.SecondLargest67CertAssembly QuasiperfectCerts.SecondLargest71CertAssembly QuasiperfectCerts.FourthLargest29Cert"
+          - lane: smoothness-107-a
+            targets: ""
+          - lane: smoothness-107-b
+            targets: ""
+          - lane: smoothness-107-c
+            targets: ""
+          - lane: smoothness-107-d
+            targets: ""
           - lane: sigma-smoothness
             targets: "QuasiperfectCerts.SigmaSmoothness281Cert QuasiperfectCerts.SigmaSmoothness331Cert QuasiperfectCerts.SigmaSmoothnessBHVCert"
     steps:
@@ -562,6 +570,14 @@ jobs:
             lake build QuasiperfectCerts.Div3Omega8CertShard{0..39}
           elif [ "${LANE}" = "div3-omega8-b" ]; then
             lake build QuasiperfectCerts.Div3Omega8CertShard{40..78}
+          elif [ "${LANE}" = "smoothness-107-a" ]; then
+            lake build QuasiperfectCerts.Smoothness107CertShard{0..75}
+          elif [ "${LANE}" = "smoothness-107-b" ]; then
+            lake build QuasiperfectCerts.Smoothness107CertShard{76..150}
+          elif [ "${LANE}" = "smoothness-107-c" ]; then
+            lake build QuasiperfectCerts.Smoothness107CertShard{151..225}
+          elif [ "${LANE}" = "smoothness-107-d" ]; then
+            lake build QuasiperfectCerts.Smoothness107CertShard{226..301}
           else
             read -r -a target_arr <<< "${TARGETS}"
             lake build "${target_arr[@]}"

@@ -11,6 +11,7 @@ import QuasiperfectCerts.SecondLargest71CertAssembly
 import QuasiperfectCerts.SigmaSmoothness281Cert
 import QuasiperfectCerts.Smoothness101CertAssembly
 import QuasiperfectCerts.Smoothness103CertAssembly
+import QuasiperfectCerts.Smoothness107CertAssembly
 import QuasiperfectCerts.Smoothness97CertAssembly
 import QuasiperfectCerts.ThirdLargest29Cert
 import QuasiperfectCerts.ThirdLargest31Cert
@@ -746,6 +747,68 @@ theorem largestPrimeFactor_mul_second_mul_third_mul_fourth_ge_8695157 {N : ℕ}
       fourthLargestPrimeFactor N :=
   le_trans (by decide : 8695157 ≤ 299833 * 29)
     (Nat.mul_le_mul (largestPrimeFactor_mul_second_mul_third_ge_299833 h_qpn)
+      (fourthLargestPrimeFactor_ge_29 h_qpn))
+
+/-- Unconditional lower bound `107 ≤ P^+(N)` for every quasiperfect number `N`,
+    proved purely by Lean 4 kernel reduction (`rfl`) via the incremental fixed-max-prime
+    verifier with the prime 17 split (`17^2 || N`, `17^8 | N`, `17 ∤ N`) and the prime 7
+    split (`7^2 || N` when `3 ∤ N`, `7^4 || N`, `7^8 | N`, `7 ∤ N`, backed by `val_7_ne_6`)
+    refuting `P^+(N) = 103` given `P^+(N) ≥ 103` and `P_2^+(N) ≥ 71` over 302
+    prefix-sharded certificates (3,829 leaves, zero custom axioms, zero `sorry`,
+    zero `native_decide`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem largestPrimeFactor_ge_107 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    107 ≤ largestPrimeFactor N :=
+  verifyFixedMaxPrimeSharded_sound omegaBoundsHyp improvedPrimeFloorTable_valid 103 107 71
+    Smoothness107Cert.smoothness107Primes 13 8
+    Smoothness107Cert.smoothness107Specs
+    Smoothness107Cert.smoothness107ShardCerts
+    (by decide : 1 ≤ 71)
+    Smoothness107Cert.smoothness107Pool_ok
+    Smoothness107Cert.smoothness107Gap_ok
+    Smoothness107Cert.smoothness107Skel_ok
+    Smoothness107Cert.smoothness107Shards_ok
+    (fun _ hq h3 h5 => UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_not_div_5_omega_ge_8 hq h3 h5)
+    N h_qpn (largestPrimeFactor_ge_103 h_qpn) (secondLargestPrimeFactor_ge_71 h_qpn)
+
+/-- Unconditional existential prime witness for `P^+(N) ≥ 107`:
+    every quasiperfect number `N` has a prime factor `p ∣ N` with `107 ≤ p`. -/
+@[ualbf_core_theorem]
+theorem exists_prime_dvd_ge_107 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ p : ℕ, p.Prime ∧ p ∣ N ∧ 107 ≤ p := by
+  have h107 : 107 ≤ largestPrimeFactor N := largestPrimeFactor_ge_107 h_qpn
+  obtain ⟨p, hp_mem, hp_eq⟩ :=
+    exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 107) h107)
+  exact ⟨p, Nat.prime_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hp_mem, hp_eq.symm ▸ h107⟩
+
+/-- Unconditional product lower bound `7597 ≤ P^+(N) * P_2^+(N)` for every quasiperfect
+    number `N` (`107 * 71 = 7597`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem largestPrimeFactor_mul_secondLargestPrimeFactor_ge_7597 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) :
+    7597 ≤ largestPrimeFactor N * secondLargestPrimeFactor N :=
+  le_trans (by decide : 7597 ≤ 107 * 71)
+    (Nat.mul_le_mul (largestPrimeFactor_ge_107 h_qpn) (secondLargestPrimeFactor_ge_71 h_qpn))
+
+/-- Unconditional three-prime product bound `311477 ≤ P^+(N) * P_2^+(N) * P_3^+(N)`
+    (`107 * 71 * 41 = 311477`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem largestPrimeFactor_mul_second_mul_third_ge_311477 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) :
+    311477 ≤ largestPrimeFactor N * secondLargestPrimeFactor N * thirdLargestPrimeFactor N :=
+  le_trans (by decide : 311477 ≤ 7597 * 41)
+    (Nat.mul_le_mul (largestPrimeFactor_mul_secondLargestPrimeFactor_ge_7597 h_qpn)
+      (thirdLargestPrimeFactor_ge_41 h_qpn))
+
+/-- Unconditional four-prime product bound `9032833 ≤ P^+(N) * P_2^+(N) * P_3^+(N) * P_4^+(N)`
+    (`107 * 71 * 41 * 29 = 9032833`). -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem largestPrimeFactor_mul_second_mul_third_mul_fourth_ge_9032833 {N : ℕ}
+    (h_qpn : IsQuasiperfect N) :
+    9032833 ≤ largestPrimeFactor N * secondLargestPrimeFactor N * thirdLargestPrimeFactor N *
+      fourthLargestPrimeFactor N :=
+  le_trans (by decide : 9032833 ≤ 311477 * 29)
+    (Nat.mul_le_mul (largestPrimeFactor_mul_second_mul_third_ge_311477 h_qpn)
       (fourthLargestPrimeFactor_ge_29 h_qpn))
 
 end UALBF.QPN.LargestPrimeFactor
