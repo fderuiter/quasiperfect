@@ -21,7 +21,7 @@ open UALBF.QPN.AbundancyBound
 open Finset
 
 /-- Subcase 1b: every quasiperfect number with `3 ∣ N` and `5 ∤ N` satisfies
-    `119713742078038346977614370919309 ≤ N` (`> 1.1971 × 10^32`), splitting on
+    `585979996533990387595850443660776 ≤ N` (`> 5.8598 × 10^32`), splitting on
     `7, 13, 17, 23, 31, 43`, `val_3_mod_12`, `val_7_eq_4_or_ge_8`, and `41, 71, 89`, combining
     `qpn_div_3_not_div_5_omega_ge_8` (`ω(N) ≥ 8`), `qpn_tau_ge_30375_div_3_not_div_5`,
     `qpn_bigOmega_ge_24_div_3_not_div_5`, `qpn_two_lt_euler_prod`,
@@ -30,9 +30,9 @@ theorem qpn_lower_bound_div_3_not_div_5_of_omega
     (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) (h_omega : 8 ≤ N.primeFactors.card)
-    (_h_tau : 30375 ≤ N.divisors.card)
+    (h_tau : 30375 ≤ N.divisors.card)
     (h_bigOmega : 24 ≤ N.factorization.sum (fun _ k => k)) :
-    119713742078038346977614370919309 ≤ N := by
+    585979996533990387595850443660776 ≤ N := by
   haveI : FloorTableValid := ⟨h_floor⟩
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h3_mem : 3 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨by decide, h3, hN_ne⟩
@@ -190,28 +190,8 @@ theorem qpn_lower_bound_div_3_not_div_5_of_omega
               have hne43 : p ≠ p43 := fun heq => h43 (heq ▸ hp_dvd)
               exact ⟨hpr, h19, by simp [hne23, hne31, hne43]⟩
             rcases val_3_eq_4_or_ge_12 h_qpn h3_mem with hv3_4 | hv3_ge12
-            · have hcard : W_1b_rem_v3_4_list.toFinset.card ≤ S17.card := by
-                rw [W_1b_rem_v3_4_card, Finset.card_erase_of_mem h17_S7]
-                omega
-              have h_euler_rem :
-                  ((15552 : ℚ) / 14399) ≤ ∏ p ∈ S17, ((p : ℚ) / ((p : ℚ) - 1)) := by
-                have h_lo := abundancy_v3_eq_4_euler_lower h_qpn h3_mem hv3_4
-                have ha := Finset.mul_prod_erase S7 (fun p => (p : ℚ) / ((p : ℚ) - 1)) h17_S7
-                have hb := Finset.mul_prod_erase S (fun p => (p : ℚ) / ((p : ℚ) - 1)) h7_S
-                rw [← ha] at hb
-                dsimp only at hb
-                rw [← hb] at h_lo
-                simp only [Nat.cast_ofNat] at h_lo
-                linarith
-              have h_prod_le :
-                  (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17) *
-                    ∏ p ∈ S17, minPrimePower true p ≤ N := by
-                rw [h_split3717]
-                exact prod_minPrimePower_le h_qpn true (fun _ => h3)
-              exact lower_euler_bound_of_fixed (P₀ := 168) h_prod_le (by decide) (by decide)
-                (by decide) (by decide) W_1b_rem_v3_4_nodup hcard hprime h_euler_rem
-                W_1b_7_17_rem_v3_4_winner_le small_1b_7_17_rem_v3_4_lag
-                cutoff_1b_7_17_rem_v3_4_lag bound_1b_7_17_rem_v3_4_nat
+            · exact subcase_1b_7_17_rem_v3_4 h_qpn h3 h23 h31 h43 h3_mem h7_mem h17_mem
+                hv3_4 h_omega h_tau h_bigOmega hS17_prime19
             · have hcard : W_exp2_list.toFinset.card ≤ S17.card := by
                 rw [W_exp2_card, Finset.card_erase_of_mem h17_S7]
                 omega
@@ -281,18 +261,7 @@ theorem qpn_lower_bound_div_3_not_div_5_of_omega
           rw [← hc] at h_lt
           simp only [Nat.cast_ofNat] at h_lt
           linarith
-        have h_prod_le :
-            (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 13) *
-              ∏ p ∈ S13, minPrimePower true p ≤ N := by
-          calc (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 13) *
-                  ∏ p ∈ S13, minPrimePower true p
-              = ∏ p ∈ N.primeFactors, minPrimePower true p := by
-                rw [mul_assoc (minPrimePower true 3 * minPrimePower true 7),
-                  Finset.mul_prod_erase S7 (minPrimePower true) h13_S7, h_split37]
-            _ ≤ N := prod_minPrimePower_le h_qpn true (fun _ => h3)
-        exact upper_euler_bound_of_fixed (P₀ := 272) h_prod_le (by decide) (by decide)
-          (by decide) (by decide) (by decide) W_1b_7_13_nodup hcard hprime h_euler_rem
-          W_1b_7_13_winner_le small_1b_7_13_upper cutoff_1b_7_13_upper bound_1b_7_13_nat
+        exact subcase_1b_7_13_no17 h_qpn h3 h3_mem h7_mem h13_mem h_omega hprime h_euler_rem
       · have hcard : W_1b_7_no13_no17_list.toFinset.card ≤ S7.card := by
           rw [W_1b_7_no13_no17_card]
           exact hS7_card6
@@ -339,46 +308,49 @@ theorem qpn_lower_bound_div_3_not_div_5_of_omega
       (by decide) (by decide) W_1b_no7_nodup hcard hprime h_euler_S
       W_1b_no7_winner_le small_1b_no7_lag cutoff_1b_no7_lag bound_1b_no7_nat
 
-/-! ### Branch 2: `3 ∤ N` and `5 ∣ N` (`E(N) > 2`, `P^+(N) ≥ 101`, `P_2^+(N) ≥ 67`, `N ≥ 9.508 × 10^42`) -/
+/-! ### Branch 2: `3 ∤ N` and `5 ∣ N` (`E(N) > 2`, `ω(N) ≥ 10`, `P^+(N) ≥ 101`, `P_2^+(N) ≥ 67`, `N ≥ 5.279 × 10^43`) -/
 
-/-- Six sub-unit Lagrangian-optimal prime factors other than `5` when `gcd(N, 3) = 1` and `5 ∣ N`
-    at multiplier `a = 400` and threshold `M = 1`: `[7, 13, 17, 23, 31, 41]`. -/
-def W_div5_sub1_list : List ℕ := [7, 13, 17, 23, 31, 41]
+/-- Seven Lagrangian-optimal prime factors other than `5` when `gcd(N, 3) = 1`, `5 ∣ N`,
+    and `ω(N) ≥ 10` at multiplier `a = 368` and threshold `M = 27`:
+    `[7, 11, 13, 17, 23, 31, 41]`. -/
+def W_div5_sub1_list : List ℕ := [7, 11, 13, 17, 23, 31, 41]
 
-/-- Eight-prime Branch 2 witness set coupling `W_div5_sub1_list` with the two largest prime
+/-- Nine-prime Branch 2 witness set coupling `W_div5_sub1_list` with the two largest prime
     factor witnesses `p_2 ≥ 71` (minimizing `g(p)` over `p ≥ 67`) and `q ≥ 103`
     (minimizing `g(q)` over `q ≥ 101`, since `minPrimeExp false 101 = 30`). -/
-def W_div5_list : List ℕ := [7, 13, 17, 23, 31, 41, 71, 103]
+def W_div5_list : List ℕ := [7, 11, 13, 17, 23, 31, 41, 71, 103]
 
 lemma W_div5_sub1_nodup : W_div5_sub1_list.Nodup := by decide
 
+lemma W_div5_sub1_card : W_div5_sub1_list.toFinset.card = 7 := by decide
+
 lemma W_div5_nodup : W_div5_list.Nodup := by decide
 
-lemma W_div5_sub1_winner_le : checkWinnerLe false 400 1 W_div5_sub1_list = true := by decide
+lemma W_div5_sub1_winner_le : checkWinnerLe false 368 27 W_div5_sub1_list = true := by decide
 
 lemma small_div5_sub1_lag :
-    checkLagrangianBelow false 7 400 1 W_div5_sub1_list 71 = true := by
+    checkLagrangianBelow false 7 368 27 W_div5_sub1_list 71 = true := by
   decide
 
-lemma cutoff_div5_sub1_lag : 1 * 71 ^ 400 ≤ 71 ^ 2 * (71 - 1) ^ 400 := by decide
+lemma cutoff_div5_sub1_lag : 27 * 71 ^ 368 ≤ 71 ^ 2 * (71 - 1) ^ 368 := by decide
 
-lemma p2_71_le_18 : minPrimePower false 71 * (71 - 1) ^ 400 ≤ 18 * 71 ^ 400 := by decide
+lemma p2_71_le_28 : minPrimePower false 71 * (71 - 1) ^ 368 ≤ 28 * 71 ^ 368 := by decide
 
-lemma small_p2_ge_18 : checkLagrangianBelow false 67 400 18 [] 71 = true := by decide
+lemma small_p2_ge_28 : checkLagrangianBelow false 67 368 28 [] 71 = true := by decide
 
-lemma q_103_le_215 :
-    minPrimePower false 103 * (103 - 1) ^ 400 ≤ 215 * 103 ^ 400 := by
+lemma q_103_le_293 :
+    minPrimePower false 103 * (103 - 1) ^ 368 ≤ 293 * 103 ^ 368 := by
   decide
 
-lemma q_101_ge_215 :
-    215 * 101 ^ 400 ≤ minPrimePower false 101 * (101 - 1) ^ 400 := by
+lemma q_101_ge_293 :
+    293 * 101 ^ 368 ≤ minPrimePower false 101 * (101 - 1) ^ 368 := by
   decide
 
 lemma bound_div5_nat :
-    9508200523760651921964618676503453068678419 * 5 ^ 400 *
-      (W_div5_list.map (fun p => p ^ 400)).prod ≤
-    minPrimePower false 5 * 8 ^ 400 *
-      (W_div5_list.map (fun p => minPrimePower false p * (p - 1) ^ 400)).prod := by
+    52793773194670210165164823551526804746745958 * 5 ^ 368 *
+      (W_div5_list.map (fun p => p ^ 368)).prod ≤
+    minPrimePower false 5 * 8 ^ 368 *
+      (W_div5_list.map (fun p => minPrimePower false p * (p - 1) ^ 368)).prod := by
   decide
 
 end UALBF.QPN.AnalyticalLowerBound

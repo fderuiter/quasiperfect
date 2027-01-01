@@ -22,16 +22,17 @@ open Finset
 
 /-- Abundancy-coupled analytical lower bound for quasiperfect numbers with
     `gcd(N, 3) = 1` and `5 ∣ N`:
-    `N ≥ 9508200523760651921964618676503453068678419` (`> 9.5082 × 10^42`),
-    coupling `UALBF.QPN.LargestPrimeFactor.exists_two_primes_dvd_ge_67_101`
+    `N ≥ 52793773194670210165164823551526804746745958` (`> 5.2793 × 10^43`),
+    coupling `ω(N) ≥ 10`, `UALBF.QPN.LargestPrimeFactor.exists_two_primes_dvd_ge_67_101`
     (`67 ≤ p < q`, `101 ≤ q`), all 70 certified floors in `improvedPrimeFloorTable`,
-    and `qpn_two_lt_euler_prod` (`E(N) > 2`) at `a = 400`, `M = 1`. -/
+    and `qpn_two_lt_euler_prod` (`E(N) > 2`) at `a = 368`, `M = 27`. -/
 theorem qpn_lower_bound_div_5_coprime_3_of_two_primes
     (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_cop3 : N.gcd 3 = 1) (h5 : 5 ∣ N)
+    (h_omega : 10 ≤ N.primeFactors.card)
     (h_two : ∃ p q : ℕ, p.Prime ∧ q.Prime ∧ p < q ∧ p ∣ N ∧ q ∣ N ∧ 67 ≤ p ∧ 101 ≤ q) :
-    9508200523760651921964618676503453068678419 ≤ N := by
+    52793773194670210165164823551526804746745958 ≤ N := by
   haveI : FloorTableValid := ⟨h_floor⟩
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h5_mem : 5 ∈ N.primeFactors :=
@@ -45,6 +46,10 @@ theorem qpn_lower_bound_div_5_coprime_3_of_two_primes
   have hp2_Sq : p2 ∈ Sq :=
     Finset.mem_erase.mpr ⟨by omega, Finset.mem_erase.mpr ⟨by omega, hp2_mem⟩⟩
   set S_rem := Sq.erase p2
+  have hS_rem_card : W_div5_sub1_list.toFinset.card ≤ S_rem.card := by
+    rw [W_div5_sub1_card, Finset.card_erase_of_mem hp2_Sq, Finset.card_erase_of_mem hq_S,
+      Finset.card_erase_of_mem h5_mem]
+    omega
   have hS_prime : ∀ p ∈ S, p.Prime ∧ 7 ≤ p := by
     intro p hp
     have hmem := Finset.mem_erase.mp hp
@@ -69,17 +74,17 @@ theorem qpn_lower_bound_div_5_coprime_3_of_two_primes
       Finset.mul_prod_erase N.primeFactors (fun p => (p : ℚ) / ((p : ℚ) - 1)) h5_mem
     rw [← h_split] at h_euler
     linarith
-  let g : ℕ → ℚ := fun p => (minPrimePower false p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 400
-  have hW_sub1_props : ∀ p ∈ W_div5_sub1_list.toFinset, 2 ≤ p ∧ g p ≤ 1 := by
+  let g : ℕ → ℚ := fun p => (minPrimePower false p : ℚ) * (((p : ℚ) - 1) / (p : ℚ)) ^ 368
+  have hW_sub1_props : ∀ p ∈ W_div5_sub1_list.toFinset, 2 ≤ p ∧ g p ≤ (27 : ℚ) := by
     intro p hp
     have ⟨hp2, hle⟩ :=
-      checkWinnerLe_sound false 400 1 W_div5_sub1_list W_div5_sub1_winner_le p
+      checkWinnerLe_sound false 368 27 W_div5_sub1_list W_div5_sub1_winner_le p
         (List.mem_toFinset.mp hp)
     exact ⟨hp2, by simpa [g] using lagrangian_le_of_nat hp2 hle⟩
   have h_S_rem_ge : ∏ p ∈ W_div5_sub1_list.toFinset, g p ≤ ∏ p ∈ S_rem, g p := by
-    apply prod_ge_of_sub_one_set_rat
+    apply prod_ge_of_winner_set_rat (M := (27 : ℚ)) (by norm_num) hS_rem_card
     · intro p hp
-      exact lagrangian_weight_nonneg (minPrimePower false) 400 (hW_sub1_props p hp).1
+      exact lagrangian_weight_nonneg (minPrimePower false) 368 (hW_sub1_props p hp).1
     · intro p hp
       exact (hW_sub1_props p hp).2
     · intro p hpS hpW
@@ -90,40 +95,40 @@ theorem qpn_lower_bound_div_5_coprime_3_of_two_primes
     by_cases hlt103 : q < 103
     · have hq_cases : q = 101 ∨ q = 102 := by omega
       rcases hq_cases with rfl | rfl
-      · exact le_trans (lagrangian_le_of_nat (by decide) q_103_le_215)
-          (lagrangian_ge_of_nat (by decide) q_101_ge_215)
+      · exact le_trans (lagrangian_le_of_nat (by decide) q_103_le_293)
+          (lagrangian_ge_of_nat (by decide) q_101_ge_293)
       · exact absurd hq_pr (by decide)
     · have hge103 : 103 ≤ q := Nat.le_of_not_lt hlt103
       have h103_eq : minPrimePower false 103 = 103 ^ 2 := by decide
-      have hfrac_nonneg : (0 : ℚ) ≤ (((q : ℚ) - 1) / (q : ℚ)) ^ 400 := by
+      have hfrac_nonneg : (0 : ℚ) ≤ (((q : ℚ) - 1) / (q : ℚ)) ^ 368 := by
         have hq2 : (2 : ℚ) ≤ (q : ℚ) := by exact_mod_cast hq_pr.two_le
-        exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 400
+        exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 368
       have hsq_le : ((q ^ 2 : ℕ) : ℚ) ≤ (minPrimePower false q : ℚ) := by
         exact_mod_cast sq_le_minPrimePower false hq_pr.one_le
       calc g 103
-          = ((103 ^ 2 : ℕ) : ℚ) * (((103 : ℚ) - 1) / (103 : ℚ)) ^ 400 := by simp [g, h103_eq]
-        _ ≤ ((q ^ 2 : ℕ) : ℚ) * (((q : ℚ) - 1) / (q : ℚ)) ^ 400 :=
-            sq_mul_pred_div_pow_mono 400 (by decide) hge103
+          = ((103 ^ 2 : ℕ) : ℚ) * (((103 : ℚ) - 1) / (103 : ℚ)) ^ 368 := by simp [g, h103_eq]
+        _ ≤ ((q ^ 2 : ℕ) : ℚ) * (((q : ℚ) - 1) / (q : ℚ)) ^ 368 :=
+            sq_mul_pred_div_pow_mono 368 (by decide) hge103
         _ ≤ g q := mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
   have h_gp2_ge : g 71 ≤ g p2 := by
     by_cases hlt71 : p2 < 71
-    · have h71_le : g 71 ≤ (18 : ℚ) := lagrangian_le_of_nat (by decide) p2_71_le_18
-      have hp2_ge : (18 : ℚ) ≤ g p2 :=
+    · have h71_le : g 71 ≤ (28 : ℚ) := lagrangian_le_of_nat (by decide) p2_71_le_28
+      have hp2_ge : (28 : ℚ) ≤ g p2 :=
         lagrangian_ge_of_nat hp2_pr.two_le
-          (checkLagrangianBelow_sound false 67 400 18 [] 71 small_p2_ge_18 p2 hlt71
+          (checkLagrangianBelow_sound false 67 368 28 [] 71 small_p2_ge_28 p2 hlt71
             (primeCand_of_prime hp2_pr (by omega)) hp2_ge67 (by simp))
       exact le_trans h71_le hp2_ge
     · have hge71 : 71 ≤ p2 := Nat.le_of_not_lt hlt71
       have h71_eq : minPrimePower false 71 = 71 ^ 2 := by decide
-      have hfrac_nonneg : (0 : ℚ) ≤ (((p2 : ℚ) - 1) / (p2 : ℚ)) ^ 400 := by
+      have hfrac_nonneg : (0 : ℚ) ≤ (((p2 : ℚ) - 1) / (p2 : ℚ)) ^ 368 := by
         have hp2_2 : (2 : ℚ) ≤ (p2 : ℚ) := by exact_mod_cast hp2_pr.two_le
-        exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 400
+        exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 368
       have hsq_le : ((p2 ^ 2 : ℕ) : ℚ) ≤ (minPrimePower false p2 : ℚ) := by
         exact_mod_cast sq_le_minPrimePower false hp2_pr.one_le
       calc g 71
-          = ((71 ^ 2 : ℕ) : ℚ) * (((71 : ℚ) - 1) / (71 : ℚ)) ^ 400 := by simp [g, h71_eq]
-        _ ≤ ((p2 ^ 2 : ℕ) : ℚ) * (((p2 : ℚ) - 1) / (p2 : ℚ)) ^ 400 :=
-            sq_mul_pred_div_pow_mono 400 (by decide) hge71
+          = ((71 ^ 2 : ℕ) : ℚ) * (((71 : ℚ) - 1) / (71 : ℚ)) ^ 368 := by simp [g, h71_eq]
+        _ ≤ ((p2 ^ 2 : ℕ) : ℚ) * (((p2 : ℚ) - 1) / (p2 : ℚ)) ^ 368 :=
+            sq_mul_pred_div_pow_mono 368 (by decide) hge71
         _ ≤ g p2 := mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
   have h_prod_W_eq :
       g 103 * (g 71 * ∏ p ∈ W_div5_sub1_list.toFinset, g p) =
@@ -138,53 +143,53 @@ theorem qpn_lower_bound_div_5_coprime_3_of_two_primes
     rw [← h_prod_W_eq, ← h_prod_S_eq]
     have h_Wsub_nn : (0 : ℚ) ≤ ∏ p ∈ W_div5_sub1_list.toFinset, g p :=
       Finset.prod_nonneg fun p hp =>
-        lagrangian_weight_nonneg (minPrimePower false) 400 (hW_sub1_props p hp).1
+        lagrangian_weight_nonneg (minPrimePower false) 368 (hW_sub1_props p hp).1
     have h_g71_nn : (0 : ℚ) ≤ g 71 :=
-      lagrangian_weight_nonneg (minPrimePower false) 400 (by decide)
+      lagrangian_weight_nonneg (minPrimePower false) 368 (by decide)
     have h_gp2_nn : (0 : ℚ) ≤ g p2 :=
-      lagrangian_weight_nonneg (minPrimePower false) 400 hp2_pr.two_le
+      lagrangian_weight_nonneg (minPrimePower false) 368 hp2_pr.two_le
     have h_gq_nn : (0 : ℚ) ≤ g q :=
-      lagrangian_weight_nonneg (minPrimePower false) 400 hq_pr.two_le
+      lagrangian_weight_nonneg (minPrimePower false) 368 hq_pr.two_le
     have h_inner : g 71 * ∏ p ∈ W_div5_sub1_list.toFinset, g p ≤ g p2 * ∏ p ∈ S_rem, g p :=
       mul_le_mul h_gp2_ge h_S_rem_ge h_Wsub_nn h_gp2_nn
     exact mul_le_mul h_gq_ge h_inner (mul_nonneg h_g71_nn h_Wsub_nn) h_gq_nn
   have h_lag :
-      ((8 : ℚ) / (5 : ℚ)) ^ 400 * ∏ p ∈ W_div5_list.toFinset, g p ≤
+      ((8 : ℚ) / (5 : ℚ)) ^ 368 * ∏ p ∈ W_div5_list.toFinset, g p ≤
         ∏ p ∈ S, (minPrimePower false p : ℚ) := by
-    rw [prod_weight_eq_euler_pow_mul_lagrangian (minPrimePower false) 400
+    rw [prod_weight_eq_euler_pow_mul_lagrangian (minPrimePower false) 368
       (fun p hp => (hS_prime p hp).1.two_le)]
-    have hpow : ((8 : ℚ) / 5) ^ 400 ≤ (∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1))) ^ 400 :=
-      pow_le_pow_left₀ (by norm_num) h_euler_S 400
+    have hpow : ((8 : ℚ) / 5) ^ 368 ≤ (∏ p ∈ S, ((p : ℚ) / ((p : ℚ) - 1))) ^ 368 :=
+      pow_le_pow_left₀ (by norm_num) h_euler_S 368
     have hW_nn : (0 : ℚ) ≤ ∏ p ∈ W_div5_list.toFinset, g p := by
       apply Finset.prod_nonneg
       intro p hp
       have hp2 : 2 ≤ p := by
         have h : ∀ x ∈ W_div5_list.toFinset, 2 ≤ x := by decide
         exact h p hp
-      exact lagrangian_weight_nonneg (minPrimePower false) 400 hp2
+      exact lagrangian_weight_nonneg (minPrimePower false) 368 hp2
     exact mul_le_mul hpow h_g_prod_le hW_nn
-      (pow_nonneg (le_trans (by norm_num) h_euler_S) 400)
+      (pow_nonneg (le_trans (by norm_num) h_euler_S) 368)
   have h_nat_finset :
-      9508200523760651921964618676503453068678419 * 5 ^ 400 *
-        (∏ p ∈ W_div5_list.toFinset, p ^ 400) ≤
-      minPrimePower false 5 * 8 ^ 400 *
-        (∏ p ∈ W_div5_list.toFinset, minPrimePower false p * (p - 1) ^ 400) := by
+      52793773194670210165164823551526804746745958 * 5 ^ 368 *
+        (∏ p ∈ W_div5_list.toFinset, p ^ 368) ≤
+      minPrimePower false 5 * 8 ^ 368 *
+        (∏ p ∈ W_div5_list.toFinset, minPrimePower false p * (p - 1) ^ 368) := by
     rw [prod_toFinset_eq_list_map W_div5_nodup, prod_toFinset_eq_list_map W_div5_nodup]
     exact bound_div5_nat
   have h_q_lb :
-      (9508200523760651921964618676503453068678419 : ℚ) ≤
+      (52793773194670210165164823551526804746745958 : ℚ) ≤
         (minPrimePower false 5 : ℚ) *
-          (((8 : ℚ) / (5 : ℚ)) ^ 400 * ∏ p ∈ W_div5_list.toFinset, g p) :=
+          (((8 : ℚ) / (5 : ℚ)) ^ 368 * ∏ p ∈ W_div5_list.toFinset, g p) :=
     nat_le_lagrangian_prod (by decide)
       (fun p hp => (by decide : ∀ x ∈ W_div5_list.toFinset, 2 ≤ x) p hp) h_nat_finset
   have h_prod_split :
       minPrimePower false 5 * ∏ p ∈ S, minPrimePower false p =
         ∏ p ∈ N.primeFactors, minPrimePower false p :=
     Finset.mul_prod_erase N.primeFactors (minPrimePower false) h5_mem
-  have h_q_le_N : (9508200523760651921964618676503453068678419 : ℚ) ≤ (N : ℚ) := by
-    calc (9508200523760651921964618676503453068678419 : ℚ)
+  have h_q_le_N : (52793773194670210165164823551526804746745958 : ℚ) ≤ (N : ℚ) := by
+    calc (52793773194670210165164823551526804746745958 : ℚ)
         ≤ (minPrimePower false 5 : ℚ) *
-            (((8 : ℚ) / (5 : ℚ)) ^ 400 * ∏ p ∈ W_div5_list.toFinset, g p) := h_q_lb
+            (((8 : ℚ) / (5 : ℚ)) ^ 368 * ∏ p ∈ W_div5_list.toFinset, g p) := h_q_lb
       _ ≤ (minPrimePower false 5 : ℚ) * ∏ p ∈ S, (minPrimePower false p : ℚ) :=
           mul_le_mul_of_nonneg_left h_lag (Nat.cast_nonneg _)
       _ = ((minPrimePower false 5 * ∏ p ∈ S, minPrimePower false p : ℕ) : ℚ) := by
