@@ -239,6 +239,8 @@ def p2SpecsC : List (Nat × Nat) := p2SpecsC_head ++ p2SpecsC_tail
 /-- Leaf check type for Config C, instantiating polymorphic `RefutationTree`. -/
 inductive Div15ConfigCCheck where
   | full : Div15ConfigCCheck
+  | omegaCeiling (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem : Nat) : Div15ConfigCCheck
+  | cofactorPowDvd (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem idx : Nat) : Div15ConfigCCheck
   deriving Repr, BEq
 
 /-- Polymorphic `RefutationTree` instantiation for Config C. -/
@@ -257,5 +259,7 @@ def checkDiv15ConfigC : Div15ConfigCCheck → Bool
     checkPos2List p2SpecsC_head &&
     checkPos2List p2SpecsC_tail &&
     checkPos3List p2SpecsC
+  | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
+  | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
 
 end UALBF.QPN.Div15ConfigC

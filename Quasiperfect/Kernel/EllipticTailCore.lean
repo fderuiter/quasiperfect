@@ -2,6 +2,7 @@ import NumberTheory.PrimalityCert
 import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.Core.Leaves
 import Quasiperfect.Kernel.RefutationTree.Core
+import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.ValuationOrderCore
 
 /-!
@@ -258,6 +259,8 @@ inductive EllipticTailCert where
       (m0Cert : FactorCert)
       (pDepth : Nat)
       (qDepth : Nat)
+  | omegaCeiling (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem : Nat)
+  | cofactorPowDvd (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem idx : Nat)
   deriving Repr, BEq, Inhabited
 
 /-- Verify that `m0Cert` certifies `m0 > 0` and `D = σ(m₀²)`. -/
@@ -387,6 +390,8 @@ def checkEllipticTailCert : EllipticTailCert → Bool
           false)
         false)
       false
+  | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
+  | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
 
 /-! ### Part 4: Polymorphic `RefutationTree` Branch Leaf Dispatch -/
 

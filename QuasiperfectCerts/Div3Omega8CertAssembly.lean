@@ -924,4 +924,13 @@ theorem cert_ok :
   rw [rootSkeleton_ok, Bool.true_and]
   exact shards_ok
 
+/-- Pure-kernel assembly of the sharded direct `m = 2` `omegaCeiling` and `cofactorPowDvd`
+    frontier checks from `Div3Omega8CertShard78`. -/
+theorem div3Omega8_frontier_pruning_ok :
+    checkConditionalShardTree (Div3Cert.leaf LeafReason.omegaCeiling)
+      frontierM2OmegaCeilingState = true ∧
+    checkConditionalShardTree (Div3Cert.leaf (LeafReason.cofactorPowDvd 0))
+      frontierCofactorPowDvdState = true :=
+  ⟨frontierM2OmegaCeiling_ok, frontierCofactorPowDvd_ok⟩
+
 end UALBF.QPN.Div3Omega8.Div3Omega8Cert

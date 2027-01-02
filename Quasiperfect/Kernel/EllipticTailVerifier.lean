@@ -8,6 +8,7 @@ import Quasiperfect.BasicProperties
 import Quasiperfect.CofactorIdentity
 import Quasiperfect.EllipticClosure
 import Quasiperfect.Kernel.EllipticTailCore
+import Quasiperfect.Kernel.ReflectiveCertSoundness.OmegaCofactor
 
 /-!
 # Soundness Verifier for `EllipticTailCert`
@@ -349,5 +350,27 @@ theorem one_prime_tail_closure_of_shards
   obtain ⟨lo, depth, hlo_le, hp_lt, hlo_odd, htree⟩ := hcover p hp_ge3 hp_lt_hi hp_odd
   exact checkOnePrimeTree_sound depth lo htree p a hlo_le hp_lt (by omega) ha hcop
     hp_bound hdvd_cof hdvd_norm
+
+/-- Soundness of `EllipticTailCert.omegaCeiling` backed by `qpn_prefix_upper_bound_le`. -/
+@[ualbf_core_theorem]
+theorem checkEllipticTailCert_omegaCeiling_sound
+    {N rem : ℕ} {es : List UALBF.QPN.ReflectiveCertCore.Entry}
+    (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N es)
+    (hrem : (N.primeFactors \ (es.map (·.p)).toFinset).card ≤ rem)
+    (hcheck : checkEllipticTailCert (.omegaCeiling es rem) = true) :
+    False :=
+  UALBF.QPN.ReflectiveCertSoundness.checkOmegaCeilingEntries_sound h_qpn hv hrem hcheck
+
+/-- Soundness of `EllipticTailCert.cofactorPowDvd` backed by `qpn_cofactor_pow_dvd`. -/
+@[ualbf_core_theorem]
+theorem checkEllipticTailCert_cofactorPowDvd_sound
+    {N rem idx : ℕ} {es : List UALBF.QPN.ReflectiveCertCore.Entry}
+    (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N es)
+    (hrem : (N.primeFactors \ (es.map (·.p)).toFinset).card ≤ rem)
+    (hcheck : checkEllipticTailCert (.cofactorPowDvd es rem idx) = true) :
+    False :=
+  UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound h_qpn hv hrem hcheck
 
 end UALBF.Certificate.EllipticTailCert

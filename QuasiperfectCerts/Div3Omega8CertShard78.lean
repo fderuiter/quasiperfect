@@ -55,4 +55,30 @@ noncomputable def subCert_182_p8 : Div3Cert :=
 theorem subCert_182_p8_ok : checkConditionalShardTree subCert_182_p8 subState_182_p8 = true :=
   rfl
 
+/-- Direct `m = 2` frontier branch state (`3^4 * 5^6 ‖ N, 7^42 ∣ N, rem = 1`) closed by
+    `LeafReason.omegaCeiling`. -/
+def frontierM2OmegaCeilingState : PartitionState :=
+  { entries :=
+      [{ p := 7, e := 42, fixed := false }, { p := 5, e := 6, fixed := true },
+       { p := 3, e := 4, fixed := true }]
+    lastP := 7
+    rem := 1 }
+
+theorem frontierM2OmegaCeiling_ok :
+    checkConditionalShardTree (Div3Cert.leaf LeafReason.omegaCeiling)
+      frontierM2OmegaCeilingState = true := by
+  decide
+
+/-- Direct `m = 2` partial-prefix branch state (`5^12 ‖ N, 3^4 ‖ N, rem = 1`) closed by
+    `LeafReason.cofactorPowDvd`. -/
+def frontierCofactorPowDvdState : PartitionState :=
+  { entries := [{ p := 5, e := 12, fixed := true }, { p := 3, e := 4, fixed := true }]
+    lastP := 5
+    rem := 1 }
+
+theorem frontierCofactorPowDvd_ok :
+    checkConditionalShardTree (Div3Cert.leaf (LeafReason.cofactorPowDvd 0))
+      frontierCofactorPowDvdState = true := by
+  decide
+
 end UALBF.QPN.Div3Omega8.Div3Omega8Cert

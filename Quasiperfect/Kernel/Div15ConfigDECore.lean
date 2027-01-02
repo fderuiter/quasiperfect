@@ -153,6 +153,8 @@ def specsE : List (Nat × Nat) := specsE0 ++ specsE1
 inductive Div15ConfigDECheck where
   | configD : Div15ConfigDECheck
   | configE : Div15ConfigDECheck
+  | omegaCeiling (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem : Nat) : Div15ConfigDECheck
+  | cofactorPowDvd (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem idx : Nat) : Div15ConfigDECheck
   deriving Repr, BEq
 
 /-- Polymorphic `RefutationTree` instantiation for Configs D & E. -/
@@ -167,5 +169,7 @@ def checkDiv15ConfigDE : Div15ConfigDECheck → Bool
     checkP2Cover N3_E S3_E 968 specsE &&
     checkP2List N3_E S3_E specsE0 &&
     checkP2List N3_E S3_E specsE1
+  | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
+  | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
 
 end UALBF.QPN.Div15ConfigDE
