@@ -110,7 +110,8 @@ lemma checkCustomMPDFS_sound
                 have h3_dvd : has3 = true → 3 ∣ N := fun h =>
                   Nat.dvd_of_mem_primeFactors (hchosen_pf_full 3 (hv.has3_iff.mp h))
                 obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_floor h_qpn h3_dvd hchosen_pf_full
-                  hv.chosen_nd hchosen_pf_full hv.v3_spec hv.v7_spec (fun h => by cases h) hbuild
+                  hv.chosen_nd hchosen_pf_full hv.v3_spec hv.v7_spec
+                  (fun h => by cases h) (fun h => by cases h) hbuild
                 have hfull : (entries.map (·.p)).toFinset = N.primeFactors \ stripped := by
                   rw [hmap]
                   ext q

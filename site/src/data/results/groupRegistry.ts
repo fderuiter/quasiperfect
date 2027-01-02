@@ -70,7 +70,7 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
   'Quasiperfect/HagisCohen.lean':
     'Shared Hagis-Cohen verifier framework represented via companion QuasiperfectCerts certificate modules (Coprime3Omega10Cert, Coprime15Omega16Cert, Coprime21Omega12Cert, Coprime105Omega28Cert, Coprime1155Omega42Cert).',
   'Quasiperfect/LargestPrimeFactor.lean':
-    'Shared largest-prime-factor definitions represented via companion QuasiperfectCerts theorems (largestPrimeFactor_ge_103, secondLargestPrimeFactor_ge_71, thirdLargestPrimeFactor_ge_41, fourthLargestPrimeFactor_ge_29).',
+    'Shared largest-prime-factor definitions represented via companion QuasiperfectCerts theorems (largestPrimeFactor_ge_107, secondLargestPrimeFactor_ge_71, thirdLargestPrimeFactor_ge_41, fourthLargestPrimeFactor_ge_29).',
   'Quasiperfect/SmoothnessBound.lean':
     'Shared sigma(N) smoothness definitions represented via companion QuasiperfectCerts theorem qpn_sigma_largest_prime_factor_ge_331.',
   'Quasiperfect/SmoothnessBHVLjunggren331Buckets.lean':

@@ -20,16 +20,16 @@ lemma or_beq_iff_mem_cons {a b : ℕ} {l : List ℕ} {flag : Bool}
   exact ⟨fun hx => hx.elim Or.inr (fun he => Or.inl he.symm),
     fun hx => hx.elim (fun he => Or.inr he.symm) Or.inl⟩
 
-lemma validIncDFSState_exclude {N pTarget p2Min p : ℕ} {split17 : Bool}
+lemma validIncDFSState_exclude {N pTarget p2Min p : ℕ} {split17 split7 : Bool}
     {ps : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 : Bool}
+    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v7Fixed4 v17Fixed2 : Bool}
     {count eNum eDen uNum uDen lNum lDen : ℕ}
-    (hv : ValidIncDFSState N pTarget p2Min split17 (p :: ps) sufNum sufDen remLen chosen
-            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
+    (hv : ValidIncDFSState N pTarget p2Min split17 split7 (p :: ps) sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v7Fixed4 v17Fixed2
             count eNum eDen uNum uDen lNum lDen)
     (hp_not : p ∉ N.primeFactors) :
-    ValidIncDFSState N pTarget p2Min split17 ps (Nat.div sufNum p) (Nat.div sufDen (Nat.sub p 1))
-      (Nat.sub remLen 1) chosen has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
+    ValidIncDFSState N pTarget p2Min split17 split7 ps (Nat.div sufNum p) (Nat.div sufDen (Nat.sub p 1))
+      (Nat.sub remLen 1) chosen has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v7Fixed4 v17Fixed2
       count eNum eDen uNum uDen lNum lDen := by
   have hp_pr : p.Prime := hv.rest_pr p List.mem_cons_self
   have hp_pos : 0 < p := hp_pr.pos
@@ -60,9 +60,11 @@ lemma validIncDFSState_exclude {N pTarget p2Min p : ℕ} {split17 : Bool}
     hasP2_iff := hv.hasP2_iff
     v3_spec := hv.v3_spec
     v7_spec := hv.v7_spec
+    v7_spec_s7 := hv.v7_spec_s7
     v17_spec := hv.v17_spec
     v3f_has3 := hv.v3f_has3
     v7f_has7 := hv.v7f_has7
+    v7f4_has7 := hv.v7f4_has7
     v17f_has17 := hv.v17f_has17
     count_eq := hv.count_eq
     eNum_eq := hv.eNum_eq
@@ -80,13 +82,13 @@ lemma validIncDFSState_exclude {N pTarget p2Min p : ℕ} {split17 : Bool}
     l_bound := hv.l_bound
   }
 
-lemma validIncDFSState_include_gen {N pTarget p2Min p uP uQ lP lQ : ℕ} {split17 : Bool}
+lemma validIncDFSState_include_gen {N pTarget p2Min p uP uQ lP lQ : ℕ} {split17 split7 : Bool}
     {ps : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
-    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2 : Bool}
-    {has3' has5' has7' has11' has19' v3Fixed4' v7Fixed2' v17Fixed2' : Bool}
+    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v7Fixed4 v17Fixed2 : Bool}
+    {has3' has5' has7' has11' has19' v3Fixed4' v7Fixed2' v7Fixed4' v17Fixed2' : Bool}
     {count eNum eDen uNum uDen lNum lDen : ℕ}
-    (hv : ValidIncDFSState N pTarget p2Min split17 (p :: ps) sufNum sufDen remLen chosen
-            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v17Fixed2
+    (hv : ValidIncDFSState N pTarget p2Min split17 split7 (p :: ps) sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v7Fixed4 v17Fixed2
             count eNum eDen uNum uDen lNum lDen)
     (hp_in : p ∈ N.primeFactors)
     (hhas3' : has3' = true ↔ 3 ∈ p :: chosen)
@@ -98,18 +100,24 @@ lemma validIncDFSState_include_gen {N pTarget p2Min p uP uQ lP lQ : ℕ} {split1
                               (v3Fixed4' = false → 12 ≤ N.factorization 3))
     (hv7' : 7 ∈ p :: chosen → has3' = false → (v7Fixed2' = true → N.factorization 7 = 2) ∧
                                               (v7Fixed2' = false → 4 ≤ N.factorization 7))
+    (hv7s' : split7 = true → 7 ∈ p :: chosen →
+      (has3' = false → v7Fixed2' = true → N.factorization 7 = 2) ∧
+      (v7Fixed4' = true → N.factorization 7 = 4) ∧
+      ((!has3' && v7Fixed2') = false → v7Fixed4' = false → 8 ≤ N.factorization 7))
     (hv17' : split17 = true → 17 ∈ p :: chosen → (v17Fixed2' = true → N.factorization 17 = 2) ∧
                                                  (v17Fixed2' = false → 8 ≤ N.factorization 17))
     (hv3f' : v3Fixed4' = true → 3 ∈ p :: chosen)
     (hv7f' : v7Fixed2' = true → 7 ∈ p :: chosen ∧ has3' = false)
+    (hv7f4' : v7Fixed4' = true → split7 = true ∧ 7 ∈ p :: chosen)
     (hv17f' : v17Fixed2' = true → split17 = true ∧ 17 ∈ p :: chosen)
     (huQ_pos : 0 < uQ)
     (hu_step : sigma (p ^ N.factorization p) * uQ ≤ p ^ N.factorization p * uP)
     (hlQ_le : lQ ≤ p ^ N.factorization p)
     (hl_step : lP * p ^ N.factorization p ≤ lQ * sigma (p ^ N.factorization p)) :
-    ValidIncDFSState N pTarget p2Min split17 ps (Nat.div sufNum p) (Nat.div sufDen (Nat.sub p 1))
+    ValidIncDFSState N pTarget p2Min split17 split7 ps (Nat.div sufNum p) (Nat.div sufDen (Nat.sub p 1))
       (Nat.sub remLen 1) (p :: chosen)
-      has3' has5' has7' has11' has19' (hasP2 || Nat.ble p2Min p) v3Fixed4' v7Fixed2' v17Fixed2'
+      has3' has5' has7' has11' has19' (hasP2 || Nat.ble p2Min p)
+      v3Fixed4' v7Fixed2' v7Fixed4' v17Fixed2'
       (Nat.add count 1) (Nat.mul eNum p) (Nat.mul eDen (Nat.sub p 1))
       (Nat.mul uNum uP) (Nat.mul uDen uQ) (Nat.mul lNum lP) (Nat.mul lDen lQ) := by
   have hp_pr : p.Prime := hv.rest_pr p List.mem_cons_self
@@ -169,9 +177,11 @@ lemma validIncDFSState_include_gen {N pTarget p2Min p uP uQ lP lQ : ℕ} {split1
         · exact Or.inl ⟨q, hq', hne, hge⟩
     v3_spec := hv3'
     v7_spec := hv7'
+    v7_spec_s7 := hv7s'
     v17_spec := hv17'
     v3f_has3 := hv3f'
     v7f_has7 := hv7f'
+    v7f4_has7 := hv7f4'
     v17f_has17 := hv17f'
     count_eq := by simp [hv.count_eq]
     eNum_eq := by simp only [NumberTheory.ReflectivePrimitives.prodList, nat_mul_eq, hv.eNum_eq, mul_comm]
@@ -207,5 +217,156 @@ lemma validIncDFSState_include_gen {N pTarget p2Min p uP uQ lP lQ : ℕ} {split1
             Nat.mul_le_mul hl_step hv.l_bound
         _ = lDen * lQ * (sigma (p ^ N.factorization p) * prodSigma N chosen.toFinset) := by ring
   }
+
+lemma inc_dfs_branch_step_p7_split7
+    (h_floor : checkFloorTable improvedPrimeFloorTable = true)
+    {N pTarget p2Min : ℕ} {split17 : Bool}
+    {ps : List ℕ} {sufNum sufDen remLen : ℕ} {chosen : List ℕ}
+    {has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v7Fixed4 v17Fixed2 : Bool}
+    {count eNum eDen uNum uDen lNum lDen mask bit : ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hv : ValidIncDFSState N pTarget p2Min split17 true (7 :: ps) sufNum sufDen remLen chosen
+            has3 has5 has7 has11 has19 hasP2 v3Fixed4 v7Fixed2 v7Fixed4 v17Fixed2
+            count eNum eDen uNum uDen lNum lDen)
+    (P : List ℕ → ℕ → ℕ → ℕ → List ℕ →
+         Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool →
+         ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool)
+    (hstep :
+      let nextSufNum := Nat.div sufNum 7
+      let nextSufDen := Nat.div sufDen (Nat.sub 7 1)
+      let nextRemLen := Nat.sub remLen 1
+      let nextBit := Nat.mul bit 2
+      let nextMask := Nat.add mask bit
+      let nextCount := Nat.add count 1
+      let nextENum := Nat.mul eNum 7
+      let nextEDen := Nat.mul eDen (Nat.sub 7 1)
+      let nextHasP2 := hasP2 || Nat.ble p2Min 7
+      (cond (!has3)
+         (P ps nextSufNum nextSufDen nextRemLen (7 :: chosen)
+            false has5 true has11 has19 nextHasP2 v3Fixed4 true false false
+            nextCount nextENum nextEDen
+            (Nat.mul uNum SIGMA_7_2) (Nat.mul uDen POW_7_2)
+            (Nat.mul lNum SIGMA_7_2) (Nat.mul lDen POW_7_2) nextMask nextBit)
+         true &&
+       P ps nextSufNum nextSufDen nextRemLen (7 :: chosen)
+         has3 has5 true has11 has19 nextHasP2 v3Fixed4 false true false
+         nextCount nextENum nextEDen
+         (Nat.mul uNum SIGMA_7_4) (Nat.mul uDen POW_7_4)
+         (Nat.mul lNum SIGMA_7_4) (Nat.mul lDen POW_7_4) nextMask nextBit &&
+       P ps nextSufNum nextSufDen nextRemLen (7 :: chosen)
+         has3 has5 true has11 has19 nextHasP2 v3Fixed4 false false false
+         nextCount nextENum nextEDen
+         (Nat.mul uNum 7) (Nat.mul uDen 6)
+         (Nat.mul lNum SIGMA_7_8) (Nat.mul lDen POW_7_8) nextMask nextBit &&
+       P ps nextSufNum nextSufDen nextRemLen chosen
+         has3 has5 false has11 has19 hasP2 v3Fixed4 false false false
+         count eNum eDen uNum uDen lNum lDen mask nextBit) = true)
+    (hrec : ∀ {sn sd rl ch h3 h5 h7 h11 h19 hp2 v3f v7f v7f4 v17f cnt en ed un ud ln ld m b},
+      ValidIncDFSState N pTarget p2Min split17 true ps sn sd rl ch
+        h3 h5 h7 h11 h19 hp2 v3f v7f v7f4 v17f cnt en ed un ud ln ld →
+      P ps sn sd rl ch h3 h5 h7 h11 h19 hp2 v3f v7f v7f4 v17f cnt en ed un ud ln ld m b = true → False) :
+    False := by
+  dsimp only at hstep
+  simp only [Bool.and_eq_true] at hstep
+  have h7_not_c : 7 ∉ chosen := hv.disj 7 List.mem_cons_self
+  have hhas7_f : has7 = false := by
+    cases h7b : has7 with
+    | false => rfl
+    | true => exact absurd (hv.has7_iff.mp h7b) h7_not_c
+  have hv7f_f : v7Fixed2 = false := by
+    cases h : v7Fixed2 with
+    | false => rfl
+    | true => exact absurd (hv.v7f_has7 h).1 h7_not_c
+  have hv7f4_f : v7Fixed4 = false := by
+    cases h : v7Fixed4 with
+    | false => rfl
+    | true => exact absurd (hv.v7f4_has7 h).2 h7_not_c
+  have h17_not_c : 17 ∉ chosen := fun h17 => by
+    have hlt := hv.chosen_below_lt_rest 17 h17 (by have := hv.pTarget_gt19; omega)
+      7 List.mem_cons_self
+    omega
+  have hv17f_f : v17Fixed2 = false := by
+    cases h : v17Fixed2 with
+    | false => rfl
+    | true => exact absurd (hv.v17f_has17 h).2 h17_not_c
+  have h17_not_7c : 17 ∉ (7 :: chosen) := fun h =>
+    h17_not_c ((List.mem_cons.mp h).resolve_left (by omega))
+  by_cases h7_in : 7 ∈ N.primeFactors
+  · by_cases hv7_eq2 : N.factorization 7 = 2
+    · cases h3b : has3 with
+      | true =>
+        have h3_dvd : 3 ∣ N := Nat.dvd_of_mem_primeFactors (hv.chosen_pf 3 (hv.has3_iff.mp h3b))
+        obtain ⟨hge4, _⟩ := minExpFor_sound h_floor (has3 := true) h_qpn h7_in (fun _ => h3_dvd)
+        have hmin4 : minExpFor true 7 = 4 := rfl
+        rw [hmin4] at hge4; omega
+      | false =>
+        have hstep2 := hstep.1.1.1
+        rw [h3b, Bool.not_false, cond_true] at hstep2
+        have hsig2 : sigma (7 ^ N.factorization 7) = SIGMA_7_2 := by
+          rw [hv7_eq2, sigma_pp_eq_geom (by decide)]; decide
+        have hpow2 : 7 ^ N.factorization 7 = POW_7_2 := by rw [hv7_eq2]; decide
+        have hv' := validIncDFSState_include_gen (uP := SIGMA_7_2) (uQ := POW_7_2)
+          (lP := SIGMA_7_2) (lQ := POW_7_2)
+          (has3' := false) (has5' := has5) (has7' := true) (has11' := has11) (has19' := has19)
+          (v3Fixed4' := v3Fixed4) (v7Fixed2' := true) (v7Fixed4' := false) (v17Fixed2' := false)
+          hv h7_in
+          (by rw [List.mem_cons]; simp [← hv.has3_iff, h3b])
+          (mem_cons_iff_of_ne hv.has5_iff (by decide)) (by simp)
+          (mem_cons_iff_of_ne hv.has11_iff (by decide)) (mem_cons_iff_of_ne hv.has19_iff (by decide))
+          (fun h3m => hv.v3_spec ((List.mem_cons.mp h3m).resolve_left (by omega)))
+          (fun _ _ => ⟨fun _ => hv7_eq2, fun h => (by cases h)⟩)
+          (fun _ _ => ⟨fun _ _ => hv7_eq2, fun h => (by cases h), fun h => (by cases h)⟩)
+          (fun _ h17m => absurd h17m h17_not_7c)
+          (fun h => List.mem_cons_of_mem 7 (hv.v3f_has3 h))
+          (fun _ => ⟨List.mem_cons_self, rfl⟩) (fun h => by cases h) (fun h => by cases h)
+          (by decide) (by rw [hsig2, hpow2]; exact le_refl _) (by rw [hpow2])
+          (by rw [hsig2, hpow2]; exact le_refl _)
+        exact hrec hv' hstep2
+    · by_cases hv7_eq4 : N.factorization 7 = 4
+      · have hsig4 : sigma (7 ^ N.factorization 7) = SIGMA_7_4 := by
+          rw [hv7_eq4, sigma_pp_eq_geom (by decide)]; decide
+        have hpow4 : 7 ^ N.factorization 7 = POW_7_4 := by rw [hv7_eq4]; decide
+        have hv' := validIncDFSState_include_gen (uP := SIGMA_7_4) (uQ := POW_7_4)
+          (lP := SIGMA_7_4) (lQ := POW_7_4)
+          (has3' := has3) (has5' := has5) (has7' := true) (has11' := has11) (has19' := has19)
+          (v3Fixed4' := v3Fixed4) (v7Fixed2' := false) (v7Fixed4' := true) (v17Fixed2' := false)
+          hv h7_in
+          (mem_cons_iff_of_ne hv.has3_iff (by decide))
+          (mem_cons_iff_of_ne hv.has5_iff (by decide)) (by simp)
+          (mem_cons_iff_of_ne hv.has11_iff (by decide)) (mem_cons_iff_of_ne hv.has19_iff (by decide))
+          (fun h3m => hv.v3_spec ((List.mem_cons.mp h3m).resolve_left (by omega)))
+          (fun _ _ => ⟨fun h => (by cases h), fun _ => by omega⟩)
+          (fun _ _ => ⟨fun _ h => (by cases h), fun _ => hv7_eq4, fun _ h => (by cases h)⟩)
+          (fun _ h17m => absurd h17m h17_not_7c)
+          (fun h => List.mem_cons_of_mem 7 (hv.v3f_has3 h))
+          (fun h => by cases h) (fun _ => ⟨rfl, List.mem_cons_self⟩) (fun h => by cases h)
+          (by decide) (by rw [hsig4, hpow4]; exact le_refl _) (by rw [hpow4])
+          (by rw [hsig4, hpow4]; exact le_refl _)
+        exact hrec hv' hstep.1.1.2
+      · have hv7_ge8 : 8 ≤ N.factorization 7 := val_7_ge_8_of_gt_4 h_qpn h7_in hv7_eq2 hv7_eq4
+        have hsig8 : SIGMA_7_8 = sigma (7 ^ 8) := by
+          rw [sigma_pp_eq_geom (by decide)]; decide
+        have hpow8 : POW_7_8 = 7 ^ 8 := by decide
+        have hv' := validIncDFSState_include_gen (uP := 7) (uQ := 6)
+          (lP := SIGMA_7_8) (lQ := POW_7_8)
+          (has3' := has3) (has5' := has5) (has7' := true) (has11' := has11) (has19' := has19)
+          (v3Fixed4' := v3Fixed4) (v7Fixed2' := false) (v7Fixed4' := false) (v17Fixed2' := false)
+          hv h7_in
+          (mem_cons_iff_of_ne hv.has3_iff (by decide))
+          (mem_cons_iff_of_ne hv.has5_iff (by decide)) (by simp)
+          (mem_cons_iff_of_ne hv.has11_iff (by decide)) (mem_cons_iff_of_ne hv.has19_iff (by decide))
+          (fun h3m => hv.v3_spec ((List.mem_cons.mp h3m).resolve_left (by omega)))
+          (fun _ _ => ⟨fun h => (by cases h), fun _ => by omega⟩)
+          (fun _ _ => ⟨fun _ h => (by cases h), fun h => (by cases h), fun _ _ => hv7_ge8⟩)
+          (fun _ h17m => absurd h17m h17_not_7c)
+          (fun h => List.mem_cons_of_mem 7 (hv.v3f_has3 h))
+          (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
+          (by decide) (le_of_lt (sigma_pp_lt_euler (by decide)))
+          (by rw [hpow8]; exact Nat.pow_le_pow_right (by decide) hv7_ge8)
+          (by rw [hsig8, hpow8]; exact sigma_pp_mono (by decide) hv7_ge8)
+        exact hrec hv' hstep.1.2
+  · have hv' := validIncDFSState_exclude hv h7_in
+    rw [hhas7_f, hv7f_f, hv7f4_f, hv17f_f] at hv'
+    exact hrec hv' hstep.2
 
 end UALBF.QPN.SmoothnessStraddle

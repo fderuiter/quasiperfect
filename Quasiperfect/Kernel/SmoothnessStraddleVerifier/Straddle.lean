@@ -229,7 +229,7 @@ lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List ℕ}
 lemma buildInitEntries_sound
     (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {N : ℕ} {has3 v3Fixed4 v7Fixed2 : Bool}
-    {split17 v17Fixed2 : Bool}
+    {split17 v17Fixed2 split7 v7Fixed4 : Bool}
     {primesInS ps : List ℕ} {initExps : List (ℕ × List ExpWitness)} {entries : List Entry}
     (h_qpn : IsQuasiperfect N)
     (h3 : has3 = true → 3 ∣ N)
@@ -242,8 +242,12 @@ lemma buildInitEntries_sound
                                    (v7Fixed2 = false → 4 ≤ N.factorization 7))
     (hv17 : split17 = true → 17 ∈ ps → (v17Fixed2 = true → N.factorization 17 = 2) ∧
                                        (v17Fixed2 = false → 8 ≤ N.factorization 17))
-    (hbuild : buildInitEntries has3 v3Fixed4 v7Fixed2 primesInS ps initExps split17 v17Fixed2 =
-      some entries) :
+    (hv7s : split7 = true → 7 ∈ ps →
+      (has3 = false → v7Fixed2 = true → N.factorization 7 = 2) ∧
+      (v7Fixed4 = true → N.factorization 7 = 4) ∧
+      ((!has3 && v7Fixed2) = false → v7Fixed4 = false → 8 ≤ N.factorization 7))
+    (hbuild : buildInitEntries has3 v3Fixed4 v7Fixed2 primesInS ps initExps
+      split17 v17Fixed2 split7 v7Fixed4 = some entries) :
     ValidEntries N entries ∧ entries.map (·.p) = ps := by
   induction ps generalizing initExps entries with
   | nil =>
@@ -270,26 +274,34 @@ lemma buildInitEntries_sound
               (some { p := 3, e := 4, fixed := true }) none)
             (cond (Nat.ble 12 e0 && checkExpGap has3 primesInS 3 12 e0 wits)
               (some { p := 3, e := e0, fixed := false }) none))
-          (cond (Nat.beq p 7 && !has3)
-            (cond v7Fixed2
-              (cond (Nat.beq e0 2 && wits.isEmpty)
-                (some { p := 7, e := 2, fixed := true }) none)
-              (cond (Nat.ble 4 e0 && checkExpGap has3 primesInS 7 4 e0 wits)
-                (some { p := 7, e := e0, fixed := false }) none))
-            (cond (Nat.beq p 17 && split17)
-              (cond v17Fixed2
+          (cond (Nat.beq p 7 && split7)
+            (cond (!has3 && v7Fixed2)
+              (cond (Nat.beq e0 2 && wits.isEmpty) (some { p := 7, e := 2, fixed := true }) none)
+              (cond v7Fixed4
+                (cond (Nat.beq e0 4 && wits.isEmpty) (some { p := 7, e := 4, fixed := true }) none)
+                (cond (Nat.ble 8 e0 && checkExpGap has3 primesInS 7 8 e0 wits)
+                  (some { p := 7, e := e0, fixed := false }) none)))
+            (cond (Nat.beq p 7 && !has3)
+              (cond v7Fixed2
                 (cond (Nat.beq e0 2 && wits.isEmpty)
-                  (some { p := 17, e := 2, fixed := true }) none)
-                (cond (Nat.ble 8 e0 && checkExpGap has3 primesInS 17 8 e0 wits)
-                  (some { p := 17, e := e0, fixed := false }) none))
-              (let baseE := minExpFor has3 p
-               cond (Nat.ble baseE e0 && checkExpGap has3 primesInS p baseE e0 wits)
-                 (some { p := p, e := e0, fixed := false }) none))) with hentOpt_def
+                  (some { p := 7, e := 2, fixed := true }) none)
+                (cond (Nat.ble 4 e0 && checkExpGap has3 primesInS 7 4 e0 wits)
+                  (some { p := 7, e := e0, fixed := false }) none))
+              (cond (Nat.beq p 17 && split17)
+                (cond v17Fixed2
+                  (cond (Nat.beq e0 2 && wits.isEmpty)
+                    (some { p := 17, e := 2, fixed := true }) none)
+                  (cond (Nat.ble 8 e0 && checkExpGap has3 primesInS 17 8 e0 wits)
+                    (some { p := 17, e := e0, fixed := false }) none))
+                (let baseE := minExpFor has3 p
+                 cond (Nat.ble baseE e0 && checkExpGap has3 primesInS p baseE e0 wits)
+                   (some { p := p, e := e0, fixed := false }) none)))) with hentOpt_def
       cases hentOpt : entryOpt with
       | none => rw [hentOpt] at hbuild; cases hbuild
       | some ent =>
         rw [hentOpt] at hbuild
-        cases hrec : buildInitEntries has3 v3Fixed4 v7Fixed2 primesInS ps ws split17 v17Fixed2 with
+        cases hrec : buildInitEntries has3 v3Fixed4 v7Fixed2 primesInS ps ws
+            split17 v17Fixed2 split7 v7Fixed4 with
         | none => rw [hrec] at hbuild; cases hbuild
         | some rest =>
           rw [hrec] at hbuild
@@ -301,6 +313,7 @@ lemma buildInitEntries_sound
                (fun h3m => hv3 (List.mem_cons_of_mem p h3m))
                (fun h7m => hv7 (List.mem_cons_of_mem p h7m))
                (fun hs17 h17m => hv17 hs17 (List.mem_cons_of_mem p h17m))
+               (fun hs7 h7m => hv7s hs7 (List.mem_cons_of_mem p h7m))
                hrec
           have hent_props : ent.p = p ∧ ent.e ≤ N.factorization p ∧ 2 ∣ ent.e ∧
               (ent.fixed = true → N.factorization p = ent.e) := by
@@ -334,76 +347,115 @@ lemma buildInitEntries_sound
                   exact ⟨rfl, hle, hev, fun h => by cases h⟩
             | false =>
               rw [hp3, cond_false] at hentOpt
-              cases hp7 : (Nat.beq p 7 && !has3) with
+              cases hp7s : (Nat.beq p 7 && split7) with
               | true =>
-                rw [hp7, cond_true] at hentOpt
-                simp only [Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hp7
-                rcases hp7 with ⟨rfl, hno3⟩
-                have hv7_self := hv7 List.mem_cons_self hno3
-                cases hv7f : v7Fixed2 with
+                rw [hp7s, cond_true] at hentOpt
+                simp only [Bool.and_eq_true, Nat.beq_eq] at hp7s
+                rcases hp7s with ⟨rfl, hs7⟩
+                have hv7s_self := hv7s hs7 List.mem_cons_self
+                cases h2b : (!has3 && v7Fixed2) with
                 | true =>
-                  rw [hv7f, cond_true] at hentOpt
+                  rw [h2b, cond_true] at hentOpt
+                  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h2b
                   cases hc : (Nat.beq e0 2 && wits.isEmpty) with
                   | false => rw [hc, cond_false] at hentOpt; cases hentOpt
                   | true =>
-                    rw [hc, cond_true, Option.some.injEq] at hentOpt
-                    subst hentOpt
-                    have h2 := hv7_self.1 hv7f
+                    rw [hc, cond_true, Option.some.injEq] at hentOpt; subst hentOpt
+                    have h2 := hv7s_self.1 h2b.1 h2b.2
                     exact ⟨rfl, by dsimp only; omega, dvd_refl 2, fun _ => h2⟩
                 | false =>
-                  rw [hv7f, cond_false] at hentOpt
-                  cases hc : (Nat.ble 4 e0 && checkExpGap has3 primesInS 7 4 e0 wits) with
-                  | false => rw [hc, cond_false] at hentOpt; cases hentOpt
+                  rw [h2b, cond_false] at hentOpt
+                  cases hv7f4 : v7Fixed4 with
                   | true =>
-                    rw [hc, cond_true, Option.some.injEq] at hentOpt
-                    subst hentOpt
-                    simp only [Bool.and_eq_true] at hc
-                    have h4 := hv7_self.2 hv7f
-                    obtain ⟨hle, hev⟩ := checkExpGap_sound h_qpn hp_pf (by decide) h4 h3 hS hc.2
-                    exact ⟨rfl, hle, hev, fun h => by cases h⟩
+                    rw [hv7f4, cond_true] at hentOpt
+                    cases hc : (Nat.beq e0 4 && wits.isEmpty) with
+                    | false => rw [hc, cond_false] at hentOpt; cases hentOpt
+                    | true =>
+                      rw [hc, cond_true, Option.some.injEq] at hentOpt; subst hentOpt
+                      have h4 := hv7s_self.2.1 hv7f4
+                      exact ⟨rfl, by dsimp only; omega, by decide, fun _ => h4⟩
+                  | false =>
+                    rw [hv7f4, cond_false] at hentOpt
+                    cases hc : (Nat.ble 8 e0 && checkExpGap has3 primesInS 7 8 e0 wits) with
+                    | false => rw [hc, cond_false] at hentOpt; cases hentOpt
+                    | true =>
+                      rw [hc, cond_true, Option.some.injEq] at hentOpt; subst hentOpt
+                      simp only [Bool.and_eq_true] at hc
+                      have h8 := hv7s_self.2.2 h2b hv7f4
+                      obtain ⟨hle, hev⟩ := checkExpGap_sound h_qpn hp_pf (by decide) h8 h3 hS hc.2
+                      exact ⟨rfl, hle, hev, fun h => by cases h⟩
               | false =>
-                rw [hp7, cond_false] at hentOpt
-                cases hp17 : (Nat.beq p 17 && split17) with
+                rw [hp7s, cond_false] at hentOpt
+                cases hp7 : (Nat.beq p 7 && !has3) with
                 | true =>
-                  rw [hp17, cond_true] at hentOpt
-                  simp only [Bool.and_eq_true, Nat.beq_eq] at hp17
-                  rcases hp17 with ⟨rfl, hs17⟩
-                  have hv17_self := hv17 hs17 List.mem_cons_self
-                  cases hv17f : v17Fixed2 with
+                  rw [hp7, cond_true] at hentOpt
+                  simp only [Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hp7
+                  rcases hp7 with ⟨rfl, hno3⟩
+                  have hv7_self := hv7 List.mem_cons_self hno3
+                  cases hv7f : v7Fixed2 with
                   | true =>
-                    rw [hv17f, cond_true] at hentOpt
+                    rw [hv7f, cond_true] at hentOpt
                     cases hc : (Nat.beq e0 2 && wits.isEmpty) with
                     | false => rw [hc, cond_false] at hentOpt; cases hentOpt
                     | true =>
                       rw [hc, cond_true, Option.some.injEq] at hentOpt
                       subst hentOpt
-                      have h2 := hv17_self.1 hv17f
+                      have h2 := hv7_self.1 hv7f
                       exact ⟨rfl, by dsimp only; omega, dvd_refl 2, fun _ => h2⟩
                   | false =>
-                    rw [hv17f, cond_false] at hentOpt
-                    cases hc : (Nat.ble 8 e0 && checkExpGap has3 primesInS 17 8 e0 wits) with
+                    rw [hv7f, cond_false] at hentOpt
+                    cases hc : (Nat.ble 4 e0 && checkExpGap has3 primesInS 7 4 e0 wits) with
                     | false => rw [hc, cond_false] at hentOpt; cases hentOpt
                     | true =>
                       rw [hc, cond_true, Option.some.injEq] at hentOpt
                       subst hentOpt
                       simp only [Bool.and_eq_true] at hc
-                      have h8 := hv17_self.2 hv17f
-                      obtain ⟨hle, hev⟩ := checkExpGap_sound h_qpn hp_pf (by decide) h8 h3 hS hc.2
+                      have h4 := hv7_self.2 hv7f
+                      obtain ⟨hle, hev⟩ := checkExpGap_sound h_qpn hp_pf (by decide) h4 h3 hS hc.2
                       exact ⟨rfl, hle, hev, fun h => by cases h⟩
                 | false =>
-                  rw [hp17, cond_false] at hentOpt
-                  dsimp only at hentOpt
-                  cases hc : (Nat.ble (minExpFor has3 p) e0 &&
-                      checkExpGap has3 primesInS p (minExpFor has3 p) e0 wits) with
-                  | false => rw [hc, cond_false] at hentOpt; cases hentOpt
+                  rw [hp7, cond_false] at hentOpt
+                  cases hp17 : (Nat.beq p 17 && split17) with
                   | true =>
-                    rw [hc, cond_true, Option.some.injEq] at hentOpt
-                    subst hentOpt
-                    simp only [Bool.and_eq_true] at hc
-                    obtain ⟨hbase_le, hbase_ev⟩ := minExpFor_sound h_floor h_qpn hp_pf h3
-                    obtain ⟨hle, hev⟩ :=
-                      checkExpGap_sound h_qpn hp_pf hbase_ev hbase_le h3 hS hc.2
-                    exact ⟨rfl, hle, hev, fun h => by cases h⟩
+                    rw [hp17, cond_true] at hentOpt
+                    simp only [Bool.and_eq_true, Nat.beq_eq] at hp17
+                    rcases hp17 with ⟨rfl, hs17⟩
+                    have hv17_self := hv17 hs17 List.mem_cons_self
+                    cases hv17f : v17Fixed2 with
+                    | true =>
+                      rw [hv17f, cond_true] at hentOpt
+                      cases hc : (Nat.beq e0 2 && wits.isEmpty) with
+                      | false => rw [hc, cond_false] at hentOpt; cases hentOpt
+                      | true =>
+                        rw [hc, cond_true, Option.some.injEq] at hentOpt
+                        subst hentOpt
+                        have h2 := hv17_self.1 hv17f
+                        exact ⟨rfl, by dsimp only; omega, dvd_refl 2, fun _ => h2⟩
+                    | false =>
+                      rw [hv17f, cond_false] at hentOpt
+                      cases hc : (Nat.ble 8 e0 && checkExpGap has3 primesInS 17 8 e0 wits) with
+                      | false => rw [hc, cond_false] at hentOpt; cases hentOpt
+                      | true =>
+                        rw [hc, cond_true, Option.some.injEq] at hentOpt
+                        subst hentOpt
+                        simp only [Bool.and_eq_true] at hc
+                        have h8 := hv17_self.2 hv17f
+                        obtain ⟨hle, hev⟩ := checkExpGap_sound h_qpn hp_pf (by decide) h8 h3 hS hc.2
+                        exact ⟨rfl, hle, hev, fun h => by cases h⟩
+                  | false =>
+                    rw [hp17, cond_false] at hentOpt
+                    dsimp only at hentOpt
+                    cases hc : (Nat.ble (minExpFor has3 p) e0 &&
+                        checkExpGap has3 primesInS p (minExpFor has3 p) e0 wits) with
+                    | false => rw [hc, cond_false] at hentOpt; cases hentOpt
+                    | true =>
+                      rw [hc, cond_true, Option.some.injEq] at hentOpt
+                      subst hentOpt
+                      simp only [Bool.and_eq_true] at hc
+                      obtain ⟨hbase_le, hbase_ev⟩ := minExpFor_sound h_floor h_qpn hp_pf h3
+                      obtain ⟨hle, hev⟩ :=
+                        checkExpGap_sound h_qpn hp_pf hbase_ev hbase_le h3 hS hc.2
+                      exact ⟨rfl, hle, hev, fun h => by cases h⟩
           obtain ⟨hent_p, hent_le, hent_ev, hent_fix⟩ := hent_props
           refine ⟨{
             nodup := by

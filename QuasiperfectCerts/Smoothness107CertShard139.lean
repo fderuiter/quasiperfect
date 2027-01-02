@@ -1,0 +1,53 @@
+import Quasiperfect.Kernel.SmoothnessIncrementalCore
+/-! Auto-generated pure-kernel incremental fixed-max-prime shard `139` (`P^+(N) = 103`, `P_2^+(N) >= 71`, 6 leaves).
+    Zero Mathlib imports; verified strictly by Lean 4 kernel `rfl` (zero `sorry`, zero `native_decide`). -/
+
+namespace UALBF.QPN.SmoothnessStraddle.Smoothness107Cert
+
+open UALBF.QPN.SmoothnessStraddle
+
+set_option maxRecDepth 4096
+set_option maxHeartbeats 4000000
+
+private abbrev m8 := ExpWitness.mod8
+private abbrev m3 := ExpWitness.mod3
+private abbrev cp := ExpWitness.coprime
+private abbrev pm := ExpWitness.primeMod8
+private abbrev st := StraddleTree.starve
+private abbrev ov := StraddleTree.overflow
+private abbrev sp := StraddleTree.split
+private abbrev bn := @BTree.node SubsetStraddleCert
+private abbrev be : BTree SubsetStraddleCert := BTree.empty
+
+def shard139State : ShardState :=
+  { restPrimes := [29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101],
+    chosen := [17, 7, 5, 103],
+    has3 := false,
+    has5 := true,
+    v3Fixed4 := false,
+    v7Fixed2 := true,
+    v7Fixed4 := false,
+    v17Fixed2 := true,
+    count := 4,
+    eNum := 61285,
+    eDen := 39168,
+    uNum := 9011985,
+    uDen := 5777688,
+    lNum := 3661413816897,
+    lDen := 2347407015625,
+    mask := 38,
+    bit := 256 }
+
+noncomputable def shard139Certs : BTree SubsetStraddleCert :=
+  (bn 439349868 ⟨[(30, []), (2, []), (4, []), (4, []), (12, []), (30, []), (10, [(cp 43), (cp 37)]), (4, []), (2, []), (30, []), (2, []), (22, []), (2, []), (2, []), (6, []), (2, [])], (sp 10 6 [(cp 5)] st (sp 8 16 [m8, m8, (pm 487), (pm 23), m8, m8] (sp 14 16 [(cp 31), m8, m8, (cp 31)] (sp 1 8 [m8, m8] (sp 15 4 [] st ov) ov) ov) ov))⟩
+  (bn 234599020 ⟨[(2, []), (2, []), (4, []), (2, []), (2, []), (4, []), (6, []), (12, []), (10, [(cp 43), (cp 61)]), (4, []), (2, []), (2, []), (22, []), (2, []), (2, []), (6, []), (2, [])], (sp 11 6 [(cp 5)] (sp 10 16 [m8, m8, (pm 487), (pm 23), m8, m8] (sp 15 16 [(cp 31), m8, m8, (cp 31)] st (sp 4 12 [(cp 5), (cp 7), (pm 37), (pm 23)] (sp 3 16 [m8, m8, (pm 181), (pm 23), m8, m8] (sp 1 16 [m8, m8, (cp 73), (cp 67), m8, m8] (sp 0 8 [m8, m8] (sp 16 4 [] st ov) ov) ov) ov) ov)) ov) ov)⟩
+  (bn 134115948 ⟨[(2, []), (4, []), (4, []), (2, []), (2, []), (4, []), (6, []), (12, []), (30, []), (6, []), (30, []), (2, []), (22, []), (2, []), (2, []), (6, []), (2, [])], (sp 11 6 [(cp 5)] (sp 15 16 [(cp 31), m8, m8, (cp 31)] st (sp 4 12 [(cp 5), (cp 7), (cp 37), (pm 23)] (sp 3 16 [m8, m8, (pm 181), (pm 23), m8, m8] st (sp 0 16 [m8, m8, (cp 73), (cp 67), m8, m8] (sp 16 4 [] st ov) ov)) ov)) ov)⟩ be be)
+  (bn 268362348 ⟨[(2, []), (2, []), (4, []), (4, []), (2, []), (2, []), (4, []), (6, []), (12, []), (30, []), (6, []), (2, []), (30, []), (2, []), (2, []), (2, []), (6, []), (2, [])], (sp 13 6 [(cp 5)] st (sp 11 16 [m8, m8, (pm 487), (pm 23), m8, m8] st (sp 16 16 [(cp 31), m8, m8, (cp 31)] st (sp 5 12 [(cp 5), (cp 7), (cp 37), (pm 23)] st (sp 4 16 [m8, m8, (pm 181), (pm 23), m8, m8] (sp 1 16 [m8, m8, (cp 73), (cp 67), m8, m8] st (sp 0 8 [m8, m8] st (sp 17 4 [] st ov))) (sp 1 16 [m8, m8, (cp 73), (cp 67), m8, m8] (sp 0 8 [m8, m8] (sp 17 4 [] st ov) ov) ov))))))⟩ be be))
+  (bn 523891308 ⟨[(30, []), (2, []), (2, []), (4, []), (4, []), (4, []), (6, []), (12, []), (4, []), (2, []), (30, []), (2, []), (22, []), (2, []), (2, []), (6, []), (2, [])], (sp 11 6 [(cp 5)] (sp 9 16 [m8, m8, (pm 487), (pm 23), m8, m8] st (sp 15 16 [(cp 31), m8, m8, (cp 31)] st ov)) ov)⟩
+  (bn 452440684 ⟨[(30, []), (2, []), (4, []), (2, []), (2, []), (4, []), (6, []), (30, []), (10, [(cp 43), (cp 61)]), (4, []), (2, []), (2, []), (22, []), (2, []), (2, []), (6, []), (2, [])], (sp 11 6 [(cp 5)] (sp 10 16 [m8, m8, (pm 487), (pm 23), m8, m8] st (sp 15 16 [(cp 31), m8, m8, (cp 31)] st ov)) ov)⟩ be be)
+  be))
+
+theorem shard139_ok : checkFixedMaxPrimeShard 103 71 13 shard139State shard139Certs true true = true :=
+  rfl
+
+end UALBF.QPN.SmoothnessStraddle.Smoothness107Cert

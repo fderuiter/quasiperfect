@@ -312,7 +312,8 @@ lemma checkSmoothnessDFS_sound
                 have h3_dvd : has3 = true → 3 ∣ N := fun h =>
                   Nat.dvd_of_mem_primeFactors (hv.chosen_pf 3 (hv.has3_iff.mp h))
                 obtain ⟨hv_ent, hmap⟩ := buildInitEntries_sound h_floor h_qpn h3_dvd hv.chosen_pf
-                  hv.chosen_nd hv.chosen_pf hv.v3_spec hv.v7_spec (fun h => by cases h) hbuild
+                  hv.chosen_nd hv.chosen_pf hv.v3_spec hv.v7_spec
+                  (fun h => by cases h) (fun h => by cases h) hbuild
                 have hfull : (entries.map (·.p)).toFinset = N.primeFactors := by
                   rw [hmap]
                   ext q
@@ -367,8 +368,8 @@ private lemma beqShardState_eq {a b : ShardState} (h : beqShardState a b = true)
   cases a; cases b
   unfold beqShardState at h
   simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at h
-  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩
-  rw [beqNatList_eq h1, beqNatList_eq h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16]
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩
+  rw [beqNatList_eq h1, beqNatList_eq h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17]
 
 lemma memShardSpec_sound {st : ShardState} {specs : List SmoothnessShardSpec}
     (h : memShardSpec st specs = true) :

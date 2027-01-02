@@ -91,6 +91,8 @@ def SIGMA_7_2 : Nat := 57
 def POW_7_2 : Nat := 49
 def SIGMA_7_4 : Nat := 2801
 def POW_7_4 : Nat := 2401
+def SIGMA_7_8 : Nat := 6725601
+def POW_7_8 : Nat := 5764801
 def SIGMA_17_2 : Nat := 307
 def POW_17_2 : Nat := 289
 def SIGMA_17_8 : Nat := 7411742281
@@ -183,7 +185,8 @@ deriving Repr
     certified valuation floor (`minExpFor`) or its internally straddled branch. -/
 def buildInitEntries (has3 v3Fixed4 v7Fixed2 : Bool) (primesInS : List Nat)
     (ps : List Nat) (initExps : List (Nat × List ExpWitness))
-    (split17 : Bool := false) (v17Fixed2 : Bool := false) : Option (List Entry) :=
+    (split17 : Bool := false) (v17Fixed2 : Bool := false)
+    (split7 : Bool := false) (v7Fixed4 : Bool := false) : Option (List Entry) :=
   match ps, initExps with
   | [], [] => some []
   | p :: ps, (e0, wits) :: ws =>
@@ -193,30 +196,40 @@ def buildInitEntries (has3 v3Fixed4 v7Fixed2 : Bool) (primesInS : List Nat)
           (cond (Nat.beq e0 4 && wits.isEmpty) (some { p := 3, e := 4, fixed := true }) none)
           (cond (Nat.ble 12 e0 && checkExpGap has3 primesInS 3 12 e0 wits)
             (some { p := 3, e := e0, fixed := false }) none))
-        (cond (Nat.beq p 7 && !has3)
-          (cond v7Fixed2
+        (cond (Nat.beq p 7 && split7)
+          (cond (!has3 && v7Fixed2)
             (cond (Nat.beq e0 2 && wits.isEmpty) (some { p := 7, e := 2, fixed := true }) none)
-            (cond (Nat.ble 4 e0 && checkExpGap has3 primesInS 7 4 e0 wits)
-              (some { p := 7, e := e0, fixed := false }) none))
-          (cond (Nat.beq p 17 && split17)
-            (cond v17Fixed2
-              (cond (Nat.beq e0 2 && wits.isEmpty) (some { p := 17, e := 2, fixed := true }) none)
-              (cond (Nat.ble 8 e0 && checkExpGap has3 primesInS 17 8 e0 wits)
-                (some { p := 17, e := e0, fixed := false }) none))
-            (let baseE := minExpFor has3 p
-             cond (Nat.ble baseE e0 && checkExpGap has3 primesInS p baseE e0 wits)
-               (some { p := p, e := e0, fixed := false }) none)))
+            (cond v7Fixed4
+              (cond (Nat.beq e0 4 && wits.isEmpty) (some { p := 7, e := 4, fixed := true }) none)
+              (cond (Nat.ble 8 e0 && checkExpGap has3 primesInS 7 8 e0 wits)
+                (some { p := 7, e := e0, fixed := false }) none)))
+          (cond (Nat.beq p 7 && !has3)
+            (cond v7Fixed2
+              (cond (Nat.beq e0 2 && wits.isEmpty) (some { p := 7, e := 2, fixed := true }) none)
+              (cond (Nat.ble 4 e0 && checkExpGap has3 primesInS 7 4 e0 wits)
+                (some { p := 7, e := e0, fixed := false }) none))
+            (cond (Nat.beq p 17 && split17)
+              (cond v17Fixed2
+                (cond (Nat.beq e0 2 && wits.isEmpty) (some { p := 17, e := 2, fixed := true }) none)
+                (cond (Nat.ble 8 e0 && checkExpGap has3 primesInS 17 8 e0 wits)
+                  (some { p := 17, e := e0, fixed := false }) none))
+              (let baseE := minExpFor has3 p
+               cond (Nat.ble baseE e0 && checkExpGap has3 primesInS p baseE e0 wits)
+                 (some { p := p, e := e0, fixed := false }) none))))
     match entryOpt with
     | none => none
     | some ent =>
-      match buildInitEntries has3 v3Fixed4 v7Fixed2 primesInS ps ws split17 v17Fixed2 with
+      match buildInitEntries has3 v3Fixed4 v7Fixed2 primesInS ps ws
+          split17 v17Fixed2 split7 v7Fixed4 with
       | none => none
       | some rest => some (ent :: rest)
   | _, _ => none
 
 def checkSubsetStraddle (has3 v3Fixed4 v7Fixed2 : Bool) (chosen : List Nat) (fuel : Nat)
-    (sc : SubsetStraddleCert) (split17 : Bool := false) (v17Fixed2 : Bool := false) : Bool :=
-  match buildInitEntries has3 v3Fixed4 v7Fixed2 chosen chosen sc.initExps split17 v17Fixed2 with
+    (sc : SubsetStraddleCert) (split17 : Bool := false) (v17Fixed2 : Bool := false)
+    (split7 : Bool := false) (v7Fixed4 : Bool := false) : Bool :=
+  match buildInitEntries has3 v3Fixed4 v7Fixed2 chosen chosen sc.initExps
+      split17 v17Fixed2 split7 v7Fixed4 with
   | none => false
   | some entries => checkStraddle has3 chosen entries fuel sc.tree
 
@@ -229,11 +242,13 @@ abbrev lookupBTree := @NumberTheory.ReflectivePrimitives.lookupBTree
 /-- Unique BTree key combining the prime subset bitmask with internal straddle modes
     (`v3Fixed4`, `v7Fixed2`, and optional `v17Fixed2` when `split17 = true`). -/
 def leafKey (mask : Nat) (v3Fixed4 v7Fixed2 : Bool)
-    (split17 : Bool := false) (v17Fixed2 : Bool := false) : Nat :=
+    (split17 : Bool := false) (v17Fixed2 : Bool := false)
+    (split7 : Bool := false) (v7Fixed4 : Bool := false) : Nat :=
   let base := cond v3Fixed4 1 (cond v7Fixed2 2 0)
-  cond split17
+  let k1 := cond split17
     (Nat.add (Nat.mul mask 8) (Nat.add base (cond v17Fixed2 4 0)))
     (Nat.add (Nat.mul mask 4) base)
+  cond split7 (Nat.add (Nat.mul k1 2) (cond v7Fixed4 1 0)) k1
 
 /-- Upgraded reflective DFS over all subsets of `rest`, dispatching surviving leaves
     to `checkSubsetStraddle` via `leafKey` lookup in `certs`. -/
@@ -337,6 +352,7 @@ structure ShardState where
   has5 : Bool
   v3Fixed4 : Bool
   v7Fixed2 : Bool
+  v7Fixed4 : Bool := false
   v17Fixed2 : Bool := false
   count : Nat
   eNum : Nat
@@ -355,22 +371,14 @@ def beqNatList : List Nat → List Nat → Bool
   | _, _ => false
 
 def beqShardState (a b : ShardState) : Bool :=
-  beqNatList a.restPrimes b.restPrimes &&
-  beqNatList a.chosen b.chosen &&
-  (a.has3 == b.has3) &&
-  (a.has5 == b.has5) &&
-  (a.v3Fixed4 == b.v3Fixed4) &&
-  (a.v7Fixed2 == b.v7Fixed2) &&
-  (a.v17Fixed2 == b.v17Fixed2) &&
-  Nat.beq a.count b.count &&
-  Nat.beq a.eNum b.eNum &&
-  Nat.beq a.eDen b.eDen &&
-  Nat.beq a.uNum b.uNum &&
-  Nat.beq a.uDen b.uDen &&
-  Nat.beq a.lNum b.lNum &&
-  Nat.beq a.lDen b.lDen &&
-  Nat.beq a.mask b.mask &&
-  Nat.beq a.bit b.bit
+  beqNatList a.restPrimes b.restPrimes && beqNatList a.chosen b.chosen &&
+  (a.has3 == b.has3) && (a.has5 == b.has5) &&
+  (a.v3Fixed4 == b.v3Fixed4) && (a.v7Fixed2 == b.v7Fixed2) &&
+  (a.v7Fixed4 == b.v7Fixed4) && (a.v17Fixed2 == b.v17Fixed2) &&
+  Nat.beq a.count b.count && Nat.beq a.eNum b.eNum && Nat.beq a.eDen b.eDen &&
+  Nat.beq a.uNum b.uNum && Nat.beq a.uDen b.uDen &&
+  Nat.beq a.lNum b.lNum && Nat.beq a.lDen b.lDen &&
+  Nat.beq a.mask b.mask && Nat.beq a.bit b.bit
 
 structure SmoothnessShardSpec where
   shardId : Nat
