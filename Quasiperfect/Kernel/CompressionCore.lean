@@ -104,6 +104,24 @@ def checkQPNFarkasCert (basis : List Nat) (rows : List QPNLinearRow)
     (multipliers : List QNum) : Bool :=
   checkFarkasCert (lowerQPNFarkasCert basis rows multipliers)
 
+/-- Sum of positive prefix coefficients `∑_{j < m} max(0, coeffs[j])` in exact rational arithmetic. -/
+def sumPosPrefixCoeffs (coeffs : List QNum) : Nat → QNum
+  | 0 => QNum.zero
+  | m + 1 =>
+    let prev := sumPosPrefixCoeffs coeffs m
+    let c := coeffAt coeffs m
+    if c.isNonneg then QNum.add prev c else prev
+
+/-- Pure-kernel reflective checker for `.dischargingCut coeffs rhs` over `qpnIndicator`:
+    verifies `coeffs.length ≤ basis.length + 1`, all coefficients and `rhs` are valid rationals,
+    the tail coefficient satisfies `c_tail ≤ 0`, and `∑_{j < m} max(0, c_j) ≤ rhs`. -/
+def checkDischargingCut (basis : List Nat) (coeffs : List QNum) (rhs : QNum) : Bool :=
+  decide (coeffs.length ≤ basis.length + 1) &&
+  allValidQ coeffs &&
+  rhs.valid &&
+  (QNum.neg (coeffAt coeffs basis.length)).isNonneg &&
+  (QNum.sub rhs (sumPosPrefixCoeffs coeffs basis.length)).isNonneg
+
 /-- Build the standard typed QPN rows (abundancy, cardinality, unit bounds) for `(basis, tailPrime, k)`. -/
 def buildOmegaQPNRows (basis : List Nat) (tailPrime k : Nat) : List QPNLinearRow :=
   .abundancy tailPrime :: .cardinality k :: (List.range basis.length).map QPNLinearRow.unitBound

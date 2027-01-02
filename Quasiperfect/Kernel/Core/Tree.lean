@@ -111,9 +111,25 @@ def sortShardSpecs (specs : List ShardSpec) : Array ShardSpec :=
 
 /-! ### Unified Parameterized RefutationTree Checker -/
 
+/-- Check whether `q` is already certified to divide `N` in `ctx` (`exactVals` or `higherDivs`). -/
+def ctxHasPrime (ctx : BranchCtx) (q : Nat) : Bool :=
+  ctx.hasExactPrime q || ctx.hasAnyHigherPrime q
+
+/-- Check that every unassigned odd prime in `[cur, cur + 2 * steps)` is present in `exceptions`. -/
+def allSweepPrimesInBTree {β : Type} (exceptions : NumberTheory.ReflectivePrimitives.BTree β)
+    (ctx : BranchCtx) : Nat → Nat → Bool
+  | 0, _ => true
+  | steps + 1, cur =>
+    let covered :=
+      !(isPrimeBool cur) ||
+      ctx.hasExactPrime cur ||
+      ctx.excluded.any (fun q => Nat.beq q cur) ||
+      (NumberTheory.ReflectivePrimitives.lookupBTree cur exceptions).isSome
+    covered && allSweepPrimesInBTree exceptions ctx steps (Nat.add cur 2)
+
 /-- Unified recursive proof-tree checker over `UALBF.Kernel.RefutationTree α`,
     parameterized by a leaf verifier `checkLeaf` and a shard-reference
-    verifier `checkShard`. -/
+    verifier `checkShard`, handling all 13 `RefutationTree` constructors. -/
 def checkRefutationTreeWith {α : Type}
     (checkLeaf : α → BranchCtx → Nat → Bool)
     (checkShard : String → BranchCtx → Bool)
@@ -155,7 +171,81 @@ def checkRefutationTreeWith {α : Type}
        Nat.blt (Nat.div bound ctx.prefixProd) (Nat.mul zm1 zm1) &&
        allAdmissiblePresent (children.map Prod.fst) ctx zMax &&
        checkChildren children ctx bound)
-  | _ => false
+  | UALBF.Kernel.RefutationTree.splitExp idx eNext wits cEq cGe =>
+    match ctx.higherDivs[idx]? with
+    | none => false
+    | some (p, k) =>
+      Nat.beq (Nat.mod k 2) 0 &&
+      Nat.ble 2 k &&
+      Nat.beq (Nat.mod eNext 2) 0 &&
+      Nat.blt k eNext &&
+      !ctx.hasExactPrime p &&
+      Nat.beq (Nat.mod p 2) 1 &&
+      UALBF.QPN.ReflectiveCertCore.checkEvenRange (ctxHasPrime ctx 3) (ctxHasPrime ctx)
+        p wits (Nat.sub (Nat.div (Nat.sub eNext k) 2) 1) (Nat.add k 2) &&
+      checkRefutationTreeWith checkLeaf checkShard cEq (ctx.withExact p (Nat.div k 2)) bound &&
+      checkRefutationTreeWith checkLeaf checkShard cGe
+        (ctx.withHigher p (Nat.sub (Nat.div eNext 2) 1)) bound
+  | UALBF.Kernel.RefutationTree.splitExpGap idx nextE gapWits loFixed hiGe =>
+    match ctx.higherDivs[idx]? with
+    | none => false
+    | some (p, k) =>
+      Nat.beq (Nat.mod k 2) 0 &&
+      Nat.ble 2 k &&
+      Nat.beq (Nat.mod nextE 2) 0 &&
+      Nat.blt k nextE &&
+      !ctx.hasExactPrime p &&
+      Nat.beq (Nat.mod p 2) 1 &&
+      UALBF.QPN.ReflectiveCertCore.checkExpGap (ctxHasPrime ctx 3) (ctxHasPrime ctx)
+        p (Nat.add k 2) nextE gapWits &&
+      checkRefutationTreeWith checkLeaf checkShard loFixed (ctx.withExact p (Nat.div k 2)) bound &&
+      checkRefutationTreeWith checkLeaf checkShard hiGe
+        (ctx.withHigher p (Nat.sub (Nat.div nextE 2) 1)) bound
+  | UALBF.Kernel.RefutationTree.liftExp idx eNext wits c =>
+    match ctx.higherDivs[idx]? with
+    | none => false
+    | some (p, k) =>
+      Nat.beq (Nat.mod k 2) 0 &&
+      Nat.ble 2 k &&
+      Nat.beq (Nat.mod eNext 2) 0 &&
+      Nat.ble k eNext &&
+      !ctx.hasExactPrime p &&
+      Nat.beq (Nat.mod p 2) 1 &&
+      UALBF.QPN.ReflectiveCertCore.checkEvenRange (ctxHasPrime ctx 3) (ctxHasPrime ctx)
+        p wits (Nat.div (Nat.sub eNext k) 2) k &&
+      checkRefutationTreeWith checkLeaf checkShard c
+        (ctx.withHigher p (Nat.sub (Nat.div eNext 2) 1)) bound
+  | UALBF.Kernel.RefutationTree.branchNext ps T cTail =>
+    let m := nextOdd ctx.minPrime
+    cond (!(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && Nat.blt 0 ctx.prefixProd &&
+        Nat.ble 3 m && !(Nat.beq ctx.sigmaPrefix (Nat.add (Nat.mul 2 ctx.prefixProd) 1)))) false
+      (allUnassignedPrimesPresent (ps.map Prod.fst) ctx m T &&
+       checkBranchNextChildren ps ctx bound m T &&
+       checkRefutationTreeWith checkLeaf checkShard cTail (ctx.withMinPrime (Nat.add T 1)) bound)
+  | UALBF.Kernel.RefutationTree.sweepRange _ _ _ _ lo hi _ exceptions =>
+    let m := nextOdd ctx.minPrime
+    let hi1 := Nat.add hi 1
+    cond (!(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && Nat.blt 0 ctx.prefixProd &&
+        Nat.ble 3 m && !(Nat.beq ctx.sigmaPrefix (Nat.add (Nat.mul 2 ctx.prefixProd) 1)) &&
+        Nat.ble lo m && Nat.blt bound (Nat.mul ctx.prefixProd (Nat.mul hi1 hi1)))) false
+      (let steps := cond (Nat.blt hi m) 0 (Nat.add (Nat.div (Nat.sub hi m) 2) 1)
+       allSweepPrimesInBTree exceptions ctx steps m &&
+       checkSweepExceptions exceptions ctx bound)
+  | UALBF.Kernel.RefutationTree.pInterval pCands =>
+    let m := nextOdd ctx.minPrime
+    let hi := Nat.add m (Nat.mul 2 pCands.length)
+    cond (!(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && Nat.blt 0 ctx.prefixProd &&
+        Nat.ble 3 m && !(Nat.beq ctx.sigmaPrefix (Nat.add (Nat.mul 2 ctx.prefixProd) 1)) &&
+        Nat.blt bound (Nat.mul ctx.prefixProd (Nat.mul hi hi)))) false
+      (checkPCands pCands ctx bound m)
+  | UALBF.Kernel.RefutationTree.p2Interval p2Hi p2Cands =>
+    let m := nextOdd ctx.minPrime
+    let hi := Nat.add m (Nat.mul 2 p2Cands.length)
+    let p2Hi1 := Nat.add p2Hi 1
+    cond (!(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && Nat.blt 0 ctx.prefixProd &&
+        Nat.ble 3 m && !(Nat.beq ctx.sigmaPrefix (Nat.add (Nat.mul 2 ctx.prefixProd) 1)) &&
+        Nat.blt p2Hi hi && Nat.blt bound (Nat.mul ctx.prefixProd (Nat.mul p2Hi1 p2Hi1)))) false
+      (checkPCands p2Cands ctx bound m)
 where
   checkMinPrimeChildren :
       List (Nat × UALBF.Kernel.RefutationTree α) → BranchCtx → Nat → Nat → Nat → Bool
@@ -174,6 +264,62 @@ where
     | (z, child) :: rest, ctx, bound =>
       checkRefutationTreeWith checkLeaf checkShard child (ctx.withFixedSuffix z) bound &&
       checkChildren rest ctx bound
+  checkBranchNextChildren :
+      List (Nat × Nat × List (Nat × UALBF.QPN.ReflectiveCertCore.ExpWitness) ×
+        UALBF.Kernel.RefutationTree α) → BranchCtx → Nat → Nat → Nat → Bool
+    | [], _, _, _, _ => true
+    | (p, eInit, wits, child) :: rest, ctx, bound, m, T =>
+      let ctxP := ctx.withMinPrimeChoice p
+      isPrimeBool p &&
+      Nat.beq (Nat.mod p 2) 1 &&
+      Nat.ble m p &&
+      Nat.ble p T &&
+      !ctx.hasExactPrime p &&
+      !(ctx.excluded.any (fun q => Nat.beq q p)) &&
+      Nat.beq (Nat.mod eInit 2) 0 &&
+      Nat.ble 2 eInit &&
+      UALBF.QPN.ReflectiveCertCore.checkEvenRange (ctxHasPrime ctxP 3) (ctxHasPrime ctxP)
+        p wits (Nat.div (Nat.sub eInit 2) 2) 2 &&
+      checkRefutationTreeWith checkLeaf checkShard child
+        (ctxP.withHigher p (Nat.sub (Nat.div eInit 2) 1)) bound &&
+      checkBranchNextChildren rest ctx bound m T
+  checkSweepExceptions :
+      NumberTheory.ReflectivePrimitives.BTree
+        (Nat × List (Nat × UALBF.QPN.ReflectiveCertCore.ExpWitness) ×
+          UALBF.Kernel.RefutationTree α) → BranchCtx → Nat → Bool
+    | .empty, _, _ => true
+    | .node p (eInit, wits, child) l r, ctx, bound =>
+      let ctxP := ctx.withMinPrimeChoice p
+      isPrimeBool p &&
+      Nat.beq (Nat.mod p 2) 1 &&
+      !ctx.hasExactPrime p &&
+      Nat.beq (Nat.mod eInit 2) 0 &&
+      Nat.ble 2 eInit &&
+      UALBF.QPN.ReflectiveCertCore.checkEvenRange (ctxHasPrime ctxP 3) (ctxHasPrime ctxP)
+        p wits (Nat.div (Nat.sub eInit 2) 2) 2 &&
+      checkRefutationTreeWith checkLeaf checkShard child
+        (ctxP.withHigher p (Nat.sub (Nat.div eInit 2) 1)) bound &&
+      checkSweepExceptions l ctx bound &&
+      checkSweepExceptions r ctx bound
+  checkPCands :
+      List (UALBF.Kernel.PCandidateNode (UALBF.Kernel.RefutationTree α)) →
+        BranchCtx → Nat → Nat → Bool
+    | [], _, _, _ => true
+    | .composite d :: rest, ctx, bound, cur =>
+      Nat.ble 2 d && Nat.blt d cur && Nat.beq (Nat.mod cur d) 0 &&
+      checkPCands rest ctx bound (Nat.add cur 2)
+    | .primeRefute eP wits child :: rest, ctx, bound, cur =>
+      let ctxP := ctx.withMinPrimeChoice cur
+      isPrimeBool cur &&
+      Nat.beq (Nat.mod cur 2) 1 &&
+      !ctx.hasExactPrime cur &&
+      Nat.beq (Nat.mod eP 2) 0 &&
+      Nat.ble 2 eP &&
+      UALBF.QPN.ReflectiveCertCore.checkExpGap (ctxHasPrime ctxP 3) (ctxHasPrime ctxP)
+        cur 2 eP wits &&
+      checkRefutationTreeWith checkLeaf checkShard child
+        (ctxP.withHigher cur (Nat.sub (Nat.div eP 2) 1)) bound &&
+      checkPCands rest ctx bound (Nat.add cur 2)
 
 /-- Monolithic `RefutationTree` checker parameterized by a leaf verifier. -/
 def checkRefutationTree {α : Type}

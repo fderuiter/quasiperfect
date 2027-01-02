@@ -1,4 +1,5 @@
 import Quasiperfect.Kernel.SmoothnessStraddleVerifier.Primitives
+import Quasiperfect.Kernel.CompressionLeafSoundness.Entries
 
 namespace UALBF.QPN.SmoothnessStraddle
 
@@ -191,6 +192,12 @@ lemma checkStraddle_sound {N fuel : ℕ} {has3 : Bool} {primesInS : List ℕ}
           rw [hfull, Finset.sdiff_self]; simp
         exact UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound
           h_qpn hv.toShared hrem hcheck
+      | compression _ =>
+        refine UALBF.Certificate.CompressionLeafSoundness.checkEntriesCompressionLeaf_sound
+          (by intro hf; cases hf) h_qpn
+          ⟨hv.toShared, ?_, ?_⟩ hcheck
+        · intro p hp hnot; exfalso; rw [← hfull, List.mem_toFinset] at hp; exact hnot hp
+        · intro r hr; cases hr; rw [hfull, Finset.sdiff_self]; simp
       | _ => simp [checkStraddle] at hcheck
     | splitExpGap idx nextE gapWits loFixed hiGe =>
       unfold checkStraddle at hcheck

@@ -1,4 +1,5 @@
 import Quasiperfect.Kernel.HagisCohenVerifier.Sweep
+import Quasiperfect.Kernel.CompressionLeafSoundness.Entries
 
 namespace UALBF.QPN.HagisCohen
 
@@ -394,6 +395,18 @@ lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
     | .leaf (.cofactorPowDvd idx) =>
       exact UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound
         h_qpn hs.entries_valid hs.rem_bound hcheck
+    | .leaf (.compression _) =>
+      refine UALBF.Certificate.CompressionLeafSoundness.checkEntriesCompressionLeaf_sound
+        (by intro hf; cases hf) h_qpn
+        ⟨hs.entries_valid, ?_, ?_⟩ hcheck
+      · intro p hp hnot
+        have hp_sdiff : p ∈ N.primeFactors \ (es.map (·.p)).toFinset :=
+          Finset.mem_sdiff.mpr ⟨hp, by simpa [List.mem_toFinset] using hnot⟩
+        have hgt := validState_tail_gt hs hp_sdiff
+        rw [nat_add_eq]; omega
+      · intro r hr
+        cases hr
+        exact hs.rem_bound
 
 
 lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :

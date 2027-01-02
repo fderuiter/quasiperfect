@@ -203,6 +203,9 @@ def checkTreeFuel (allowFermat : Bool) (specsOpt : Option (List ShardSpec)) :
         | none => false
     | UALBF.Kernel.RefutationTree.leaf .assumeNotFermatHighExp =>
       cond allowFermat (checkFermatHighExpState st) false
+    | UALBF.Kernel.RefutationTree.leaf (.compression leaf) =>
+      UALBF.Certificate.checkEntriesCompressionLeaf false st.entries (Nat.add st.lastP 1)
+        (some st.rem) leaf
     | UALBF.Kernel.RefutationTree.splitExp idx eNext wits cEq cGe =>
       match st.entries[idx]? with
       | none => false

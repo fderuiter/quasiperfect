@@ -74,6 +74,8 @@ def checkLeafDetailed (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) (pat
       Except.error s!"{path}: omega_ceiling failed (prime limit {primeLimit}, {components.length} component(s), forced_div={ctx.forcedDiv})"
     | .cofactorPowDvd p e _ =>
       Except.error s!"{path}: cofactor_pow_dvd(p={p}, e={e}) failed (N_L={ctx.prefixProd}, σ(N_L)={ctx.sigmaPrefix}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
+    | .compression _ =>
+      Except.error s!"{path}: compression leaf verification failed (N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound})"
     | .unsound r =>
       Except.error s!"{path}: rejected unsound or unproven prune rule '{r}'"
 

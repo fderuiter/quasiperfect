@@ -1,4 +1,4 @@
-import Quasiperfect.Kernel.Soundness.TreeShard
+import Quasiperfect.Kernel.Soundness.TreeExtendedCases
 /-!
 # Certificate Soundness: Unified RefutationTree Structural Induction
 
@@ -316,12 +316,30 @@ theorem checkRefutationTreeWith_sound_of {α : Type}
             exact hNz }
       exact checkRefutationTreeWith_sound_of checkPlugin onShard child (ctx.withFixedSuffix z')
         bound N hchild_ok hplugin href hctx_z hN_le h_qpn
-  | UALBF.Kernel.RefutationTree.splitExp ..
-  | UALBF.Kernel.RefutationTree.branchNext ..
-  | UALBF.Kernel.RefutationTree.liftExp ..
-  | UALBF.Kernel.RefutationTree.pInterval ..
-  | UALBF.Kernel.RefutationTree.p2Interval .. =>
-    simp [checkRefutationTreeWith] at hcheck
+  | UALBF.Kernel.RefutationTree.splitExp idx eNext wits cEq cGe =>
+    exact sound_splitExp hcheck hctx h_qpn
+      (fun ctx' hc hctx' => checkRefutationTreeWith_sound_of checkPlugin onShard cEq ctx' bound N hc hplugin href hctx' hN_le h_qpn)
+      (fun ctx' hc hctx' => checkRefutationTreeWith_sound_of checkPlugin onShard cGe ctx' bound N hc hplugin href hctx' hN_le h_qpn)
+  | UALBF.Kernel.RefutationTree.splitExpGap idx nextE gapWits loFixed hiGe =>
+    exact sound_splitExpGap hcheck hctx h_qpn
+      (fun ctx' hc hctx' => checkRefutationTreeWith_sound_of checkPlugin onShard loFixed ctx' bound N hc hplugin href hctx' hN_le h_qpn)
+      (fun ctx' hc hctx' => checkRefutationTreeWith_sound_of checkPlugin onShard hiGe ctx' bound N hc hplugin href hctx' hN_le h_qpn)
+  | UALBF.Kernel.RefutationTree.liftExp idx eNext wits c =>
+    exact sound_liftExp hcheck hctx h_qpn
+      (fun ctx' hc hctx' => checkRefutationTreeWith_sound_of checkPlugin onShard c ctx' bound N hc hplugin href hctx' hN_le h_qpn)
+  | UALBF.Kernel.RefutationTree.branchNext ps T cTail =>
+    exact sound_branchNext hcheck hctx h_qpn
+      (fun child ctx' hsz hc hctx' => checkRefutationTreeWith_sound_of checkPlugin onShard child ctx' bound N hc hplugin href hctx' hN_le h_qpn)
+      (fun ctx' hc hctx' => checkRefutationTreeWith_sound_of checkPlugin onShard cTail ctx' bound N hc hplugin href hctx' hN_le h_qpn)
+  | UALBF.Kernel.RefutationTree.sweepRange _ _ _ _ _ _ _ exceptions =>
+    exact sound_sweepRange hcheck hctx hN_le h_qpn
+      (fun child ctx' hsz hc hctx' => checkRefutationTreeWith_sound_of checkPlugin onShard child ctx' bound N hc hplugin href hctx' hN_le h_qpn)
+  | UALBF.Kernel.RefutationTree.pInterval pCands =>
+    exact sound_pInterval hcheck hctx hN_le h_qpn
+      (fun child ctx' hsz hc hctx' => checkRefutationTreeWith_sound_of checkPlugin onShard child ctx' bound N hc hplugin href hctx' hN_le h_qpn)
+  | UALBF.Kernel.RefutationTree.p2Interval p2Hi p2Cands =>
+    exact sound_p2Interval hcheck hctx hN_le h_qpn
+      (fun child ctx' hsz hc hctx' => checkRefutationTreeWith_sound_of checkPlugin onShard child ctx' bound N hc hplugin href hctx' hN_le h_qpn)
 termination_by sizeOf tree
 decreasing_by
   all_goals simp_wf

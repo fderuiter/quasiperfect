@@ -108,6 +108,7 @@ def renderLeafReason : UALBF.Certificate.LeafReason → String
   | .twoPrimeTerminal pMax => s!"(.twoPrimeTerminal {pMax})"
   | .omegaCeiling lim cs => s!"(.omegaCeiling {lim} {renderNatList cs})"
   | .cofactorPowDvd p e _ => s!"(.cofactorPowDvd {p} {e})"
+  | .compression _ => "(.compression (.farkas { basis := [], rows := [], multipliers := [] }))"
   | .unsound s => s!"(.unsound \"{s}\")"
 
 def renderBranchCtx (ctx : BranchCtx) : String :=

@@ -39,6 +39,7 @@ import QuasiperfectCerts.Div3Omega22Cert
 import QuasiperfectCerts.Div3Omega22CertAssembly
 import QuasiperfectCerts.Div3Omega8Cert
 import QuasiperfectCerts.Div3Omega8CertAssembly
+import QuasiperfectCerts.Div3Omega8CompressedPilot
 import QuasiperfectCerts.EllipticTailCert
 import QuasiperfectCerts.EllipticTailCertShard1125
 import QuasiperfectCerts.EllipticTailCertShard19125
@@ -56,6 +57,7 @@ import QuasiperfectCerts.EllipticTailCertShard91125B
 import QuasiperfectCerts.EllipticTailCertShard91125C
 import QuasiperfectCerts.EllipticTailCertShard91125D
 import QuasiperfectCerts.EllipticTailCertShard91125TwoPrime
+import QuasiperfectCerts.EllipticTailBranchPilot
 import QuasiperfectCerts.FarkasFrontierCert
 import QuasiperfectCerts.FourthLargest23Cert
 import QuasiperfectCerts.FourthLargest29Cert

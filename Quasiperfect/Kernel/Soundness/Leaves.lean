@@ -1,5 +1,6 @@
 import Quasiperfect.Kernel.Soundness.LeafModular
 import Quasiperfect.Kernel.Soundness.LeafAbundancy
+import Quasiperfect.Kernel.CompressionLeafSoundness.BranchCtx
 /-!
 # Certificate Soundness: Leaf Refutation Dispatcher
 
@@ -45,6 +46,9 @@ theorem checkLeaf_sound (h_omega : UALBF.QPN.PrasadSunitha.OmegaBoundsHyp)
   | twoPrimeTerminal _ => exact checkLeaf_twoPrimeTerminal_sound hleaf hctx hN_le h_qpn
   | omegaCeiling _ _ => exact checkLeaf_omegaCeiling_sound hleaf hctx hN_le h_qpn
   | cofactorPowDvd _ _ _ => exact checkLeaf_cofactorPowDvd_sound hleaf hctx hN_le h_qpn
+  | compression _ =>
+    exact UALBF.Certificate.CompressionLeafSoundness.checkCtxCompressionLeaf_sound
+      h_qpn hctx hN_le hleaf
   | unsound _ => simp [checkLeaf] at hleaf
 
 end UALBF.Certificate.Soundness

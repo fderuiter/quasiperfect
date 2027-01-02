@@ -60,7 +60,8 @@ theorem checkTwoPrimeQTree_sound {m0 D p rhs gap : ℕ}
       simp only [nat_ble_eq_decide, nat_mul_eq, decide_eq_false_iff_not, not_le]; exact hq_bound
     have hgcd_f : Nat.blt 1 (Nat.gcd m0 q) = false := by
       rw [hcop_q.gcd_eq_one]; decide
-    have hprime_t : isPrimeSmall q = true := isPrimeSmall_complete_of_lt hq (by omega)
+    have hprime_t : NumberTheory.ReflectivePrimitives.isPrimeSmall q = true :=
+      isPrimeSmall_complete_of_lt hq (by omega)
     rw [hble_f, hgcd_f, hprime_t] at h
     dsimp only [cond] at h
     exact checkTwoPrimePair_sound hm0_pos hD hp hq hpq hcop_p hcop_q h a b ha hb h_qpn
@@ -122,7 +123,8 @@ theorem checkTwoPrimePCand_sound
   unfold checkTwoPrimePCand at h
   have hgcd_f : Nat.blt 1 (Nat.gcd m0 p) = false := by
     rw [hcop_p.gcd_eq_one]; decide
-  have hp_t : isPrimeSmall p = true := isPrimeSmall_complete_of_lt hp (by omega)
+  have hp_t : NumberTheory.ReflectivePrimitives.isPrimeSmall p = true :=
+    isPrimeSmall_complete_of_lt hp (by omega)
   rw [hgcd_f, hp_t] at h
   dsimp only [cond] at h
   have hm0sq : m0 * m0 = m0 ^ 2 := (pow_two m0).symm

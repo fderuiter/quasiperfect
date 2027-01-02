@@ -65,7 +65,7 @@ lemma isPrimeSmall_complete_of_lt {p : ℕ} (hp : p.Prime) (hlt : p < 1052676) :
 
 /-! ### Super-Critical Valuation-Floor Soundness -/
 
-private lemma modPrimeFloor_le_factorization {N p : ℕ} (h_qpn : IsQuasiperfect N)
+lemma modPrimeFloor_le_factorization {N p : ℕ} (h_qpn : IsQuasiperfect N)
     (div3 : Bool) (hdiv3 : div3 = true → 3 ∣ N) (hp : p ∈ N.primeFactors) :
     modPrimeFloor div3 p ≤ N.factorization p := by
   have hp_prime := (Nat.mem_primeFactors.mp hp).1
@@ -180,8 +180,8 @@ theorem checkSuperCriticalFloor_sound
     set e := minPrimeFloor (Nat.beq (Nat.mod m0 3) 0) p
     have he : e ≤ (m0 ^ 2 * p ^ (2 * a) * q ^ (2 * b)).factorization p :=
       minPrimeFloor_le_factorization h_floor h_qpn _ hdiv3 hp_mem
-    have hsig_eq : sigma (m0 ^ 2 * p ^ e) = D * sigmaPrimePow p e := by
-      rw [← hD, sigmaPrimePow_eq_sigma hp e]
+    have hsig_eq : sigma (m0 ^ 2 * p ^ e) = D * sigmaPP p e := by
+      rw [← hD, NumberTheory.ReflectivePrimitives.sigmaPP_eq_sigma hp]
       unfold sigma
       exact Nat.Coprime.sum_divisors_mul ((hcop_p.pow_left 2).pow_right e)
     have hov : 2 * (m0 ^ 2 * p ^ e) ≤ sigma (m0 ^ 2 * p ^ e) := by

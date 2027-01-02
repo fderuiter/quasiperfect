@@ -22,7 +22,13 @@ import Quasiperfect.Fixed64
 import Quasiperfect.HagisCohen
 import Quasiperfect.Kernel.Checker
 import Quasiperfect.Kernel.CompressionCore
+import Quasiperfect.Kernel.CompressionLeafCore
+import Quasiperfect.Kernel.CompressionLeafSoundness
+import Quasiperfect.Kernel.CompressionLeafSoundness.BranchCtx
+import Quasiperfect.Kernel.CompressionLeafSoundness.Common
+import Quasiperfect.Kernel.CompressionLeafSoundness.Entries
 import Quasiperfect.Kernel.Core
+import Quasiperfect.Kernel.Core.CompressionLeaves
 import Quasiperfect.Kernel.Core.Context
 import Quasiperfect.Kernel.Core.Leaves
 import Quasiperfect.Kernel.Core.Tree
@@ -69,9 +75,11 @@ import Quasiperfect.Kernel.Div3Omega8Verifier.Leaves
 import Quasiperfect.Kernel.Div3Omega8Verifier.Primitives
 import Quasiperfect.Kernel.Div3Omega8Verifier.Sweep
 import Quasiperfect.Kernel.Div3Omega8Verifier.Tree
+import Quasiperfect.Kernel.EllipticTailCertCore
 import Quasiperfect.Kernel.EllipticTailCore
 import Quasiperfect.Kernel.EllipticTailVerifier
 import Quasiperfect.Kernel.EllipticTailVerifier.BranchBridge
+import Quasiperfect.Kernel.EllipticTailVerifier.ShardedSoundness
 import Quasiperfect.Kernel.EllipticTailVerifier.TwoPrime
 import Quasiperfect.Kernel.EllipticTailVerifier.TwoPrimeHelpers
 import Quasiperfect.Kernel.FarkasLP
@@ -142,6 +150,7 @@ import Quasiperfect.Kernel.SmoothnessStraddleVerifier.Straddle
 import Quasiperfect.Kernel.Soundness
 import Quasiperfect.Kernel.Soundness.Context
 import Quasiperfect.Kernel.Soundness.ContextBase
+import Quasiperfect.Kernel.Soundness.ForcedDivBound
 import Quasiperfect.Kernel.Soundness.LeafAbundancy
 import Quasiperfect.Kernel.Soundness.LeafAbundancy.Helpers
 import Quasiperfect.Kernel.Soundness.LeafAbundancy.Omega
@@ -154,6 +163,8 @@ import Quasiperfect.Kernel.Soundness.LeafModular.Parity
 import Quasiperfect.Kernel.Soundness.LeafModular.Touchard
 import Quasiperfect.Kernel.Soundness.Leaves
 import Quasiperfect.Kernel.Soundness.Tree
+import Quasiperfect.Kernel.Soundness.TreeExtended
+import Quasiperfect.Kernel.Soundness.TreeExtendedCases
 import Quasiperfect.Kernel.Soundness.TreeInduction
 import Quasiperfect.Kernel.Soundness.TreeShard
 import Quasiperfect.Kernel.SoundnessTests
