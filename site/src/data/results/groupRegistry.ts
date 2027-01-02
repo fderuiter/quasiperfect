@@ -72,11 +72,19 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
   'Quasiperfect/LargestPrimeFactor.lean':
     'Shared largest-prime-factor definitions represented via companion QuasiperfectCerts theorems (largestPrimeFactor_ge_107, secondLargestPrimeFactor_ge_71, thirdLargestPrimeFactor_ge_41, fourthLargestPrimeFactor_ge_29).',
   'Quasiperfect/SmoothnessBound.lean':
-    'Shared sigma(N) smoothness definitions represented via companion QuasiperfectCerts theorem qpn_sigma_largest_prime_factor_ge_331.',
+    'Shared sigma(N) smoothness definitions represented via companion QuasiperfectCerts theorem qpn_sigma_largest_prime_factor_ge_367.',
   'Quasiperfect/SmoothnessBHVLjunggren331Buckets.lean':
     'Internal B = 331 Ljunggren non-square Rankin bucket bounds feeding SmoothnessBHVLjunggren331.',
   'Quasiperfect/SmoothnessBHVLjunggren331Reduction.lean':
     'Internal B = 331 prime-minFac reduction helper feeding SmoothnessBHVLjunggren331.',
+  'Quasiperfect/SmoothnessBHVLjunggren331.lean':
+    'Superseded stepping-stone B = 331 BHV + Ljunggren theorem strictly strengthened by cited SmoothnessBHVLjunggren367.',
+  'Quasiperfect/SmoothnessBHVLjunggren367Buckets.lean':
+    'Internal B = 367 Ljunggren + chi_8 non-square Rankin bucket bounds feeding SmoothnessBHVLjunggren367.',
+  'Quasiperfect/SmoothnessBHVLjunggren367Chi8.lean':
+    'Internal B = 367 chi_8 character filter and exact v_3 = 4, v_17 = 2 exception valuation helpers feeding SmoothnessBHVLjunggren367.',
+  'Quasiperfect/SmoothnessBHVLjunggren367Reduction.lean':
+    'Internal B = 367 prime-minFac reduction helper feeding SmoothnessBHVLjunggren367.',
   'Quasiperfect/LagrangianMultiplicity.lean':
     'Internal exact-rational Lagrangian multiplicity framework feeding MultiplicityBounds.',
   'Quasiperfect/MultiplicityBounds.lean':
@@ -122,9 +130,11 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
   'QuasiperfectCerts/HagisCohenCert.lean':
     'Internal 3-divisible 7-factor assembly module feeding cited QuasiperfectCerts/PrasadSunithaCert.lean.',
   'QuasiperfectCerts/SigmaSmoothness281Cert.lean':
-    'Superseded stepping-stone certificate (P^+(sigma(N)) >= 281) strictly strengthened by cited QuasiperfectCerts/SigmaSmoothness331Cert.lean.',
+    'Superseded stepping-stone certificate (P^+(sigma(N)) >= 281) strictly strengthened by cited QuasiperfectCerts/SigmaSmoothness367Cert.lean.',
+  'QuasiperfectCerts/SigmaSmoothness331Cert.lean':
+    'Superseded stepping-stone certificate (P^+(sigma(N)) >= 331) strictly strengthened by cited QuasiperfectCerts/SigmaSmoothness367Cert.lean.',
   'QuasiperfectCerts/SigmaSmoothnessBHVCert.lean':
-    'Zero-Mathlib BHV filter sub-certificate feeding cited QuasiperfectCerts/SigmaSmoothness331Cert.lean.',
+    'Zero-Mathlib BHV filter sub-certificate feeding cited QuasiperfectCerts/SigmaSmoothness367Cert.lean.',
   'QuasiperfectCerts/ThirdLargest29Cert.lean':
     'Superseded stepping-stone certificate (P_3(N) >= 29) strictly strengthened by QuasiperfectCerts/ThirdLargest41Cert.lean and cited LargestPrimeFactorCert.lean.',
   'QuasiperfectCerts/ThirdLargest31Cert.lean':

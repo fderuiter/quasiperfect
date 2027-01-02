@@ -219,7 +219,7 @@ All numerical bounds below are synchronized with `manifest.json` (`lake exe expo
 | Modulo-8 obstruction | Odd primes $q \mid \sigma(N)$ satisfy $q \equiv 1, 3 \pmod 8$ | Proven in Lean 4 (`Quasiperfect/Obstruction.lean`) |
 | Unconditional analytical lower bound | $N \ge 5.8598e32$ ($N \ge 10^{32}$) | Proven in Lean 4 (`QuasiperfectCerts/AnalyticalLowerBoundCert.lean`, `qpn_lower_bound_unconditional`) |
 | Largest prime factors of $N$ | $P^+(N) \ge 107$, $P_2^+(N) \ge 71$, $P_3^+(N) \ge 41$, $P_4^+(N) \ge 29$ | Proven in Lean 4 (`QuasiperfectCerts/LargestPrimeFactorCert.lean`) |
-| Smoothness lower bound | $P^+(\sigma(N)) = P^+(2N+1) \ge 331$ | Proven in Lean 4 (`QuasiperfectCerts/SigmaSmoothness331Cert.lean`) |
+| Smoothness lower bound | $P^+(\sigma(N)) = P^+(2N+1) \ge 367$ | Proven in Lean 4 (`QuasiperfectCerts/SigmaSmoothness367Cert.lean`) |
 | Total prime multiplicity | $\Omega(N) \ge 24$ unconditionally | Proven in Lean 4 (`QuasiperfectCerts/MultiplicityBoundsCert.lean`) |
 | Divisor count lower bound | $\tau(N) \ge 25,515$ unconditionally | Proven in Lean 4 (`QuasiperfectCerts/MultiplicityBoundsCert.lean`) |
 | Hagis-Cohen factor bound | $\omega(N) \ge 7$ unconditionally for all QPNs | Proven in Lean 4 (`qpn_hagis1982_omega_bound`) |

@@ -1,8 +1,10 @@
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier.FactorBounds
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier.StripAndCheck
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier.StripAndCheck331
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier.StripAndCheck367
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier.RangeCert
 import Quasiperfect.Kernel.SigmaSmoothnessVerifier.RangeCert331
+import Quasiperfect.Kernel.SigmaSmoothnessVerifier.RangeCert367
 /-!
 # Soundness Verifier Facade for Pure-Kernel `P^+(σ(N))` Smoothness Exclusion
 

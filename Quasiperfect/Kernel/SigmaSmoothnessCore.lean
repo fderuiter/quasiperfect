@@ -440,4 +440,50 @@ abbrev SigmaSmoothness331Tree := UALBF.Kernel.RefutationTree SigmaSmoothness331L
 def checkSigmaSmoothness331Leaf (leaf : SigmaSmoothness331Leaf) : Bool :=
   checkWheelTree331 leaf.rs leaf.lo leaf.depth
 
+/-! ### Mod-8 Residue-Skipping Wheel-30 Tree & Span Checkers -/
+
+/-- Mod-8 residue-skipping wheel-30 block checker for block `30 * b`:
+    - `mode = 1` (`p ≡ 1, 7 mod 8`, e.g. `r ∈ {3, 11}`)
+    - `mode = 2` (`p ≡ 3, 7 mod 8`, e.g. `r = 5`)
+    - `mode = 3` (`p ≡ 5, 7 mod 8`, e.g. `r = 7`)
+    - `mode = 0` (default): all 8 wheel-30 residues `{1, 7, 11, 13, 17, 19, 23, 29}`. -/
+def checkBlock30Mod8 (cand : Nat → Bool) (mode b : Nat) : Bool :=
+  let base := Nat.mul 30 b
+  match mode with
+  | 1 =>
+    match Nat.mod b 4 with
+    | 0 => cand (Nat.add base 1) && cand (Nat.add base 7) && cand (Nat.add base 17) && cand (Nat.add base 23)
+    | 1 => cand (Nat.add base 1) && cand (Nat.add base 11) && cand (Nat.add base 17) && cand (Nat.add base 19)
+    | 2 => cand (Nat.add base 11) && cand (Nat.add base 13) && cand (Nat.add base 19) && cand (Nat.add base 29)
+    | _ => cand (Nat.add base 7) && cand (Nat.add base 13) && cand (Nat.add base 23) && cand (Nat.add base 29)
+  | 2 =>
+    match Nat.mod b 2 with
+    | 0 => cand (Nat.add base 7) && cand (Nat.add base 11) && cand (Nat.add base 19) && cand (Nat.add base 23)
+    | _ => cand (Nat.add base 1) && cand (Nat.add base 13) && cand (Nat.add base 17) && cand (Nat.add base 29)
+  | 3 =>
+    match Nat.mod b 4 with
+    | 0 => cand (Nat.add base 7) && cand (Nat.add base 13) && cand (Nat.add base 23) && cand (Nat.add base 29)
+    | 1 => cand (Nat.add base 1) && cand (Nat.add base 7) && cand (Nat.add base 17) && cand (Nat.add base 23)
+    | 2 => cand (Nat.add base 1) && cand (Nat.add base 11) && cand (Nat.add base 17) && cand (Nat.add base 19)
+    | _ => cand (Nat.add base 11) && cand (Nat.add base 13) && cand (Nat.add base 19) && cand (Nat.add base 29)
+  | _ =>
+    cand (Nat.add base 1) && cand (Nat.add base 7) && cand (Nat.add base 11) && cand (Nat.add base 13) &&
+    cand (Nat.add base 17) && cand (Nat.add base 19) && cand (Nat.add base 23) && cand (Nat.add base 29)
+
+/-- Binary-tree mod-8 wheel-30 range checker over `2^d` consecutive blocks `lo .. lo + 2^d - 1`. -/
+def checkWheelTreeMod8 (cand : Nat → Bool) (mode lo : Nat) : Nat → Bool
+  | 0 => checkBlock30Mod8 cand mode lo
+  | d + 1 =>
+    cond (checkWheelTreeMod8 cand mode lo d)
+      (checkWheelTreeMod8 cand mode (Nat.add lo (Nat.shiftLeft 1 d)) d)
+      false
+
+/-- Linear span of `n` consecutive mod-8 wheel-30 binary trees of depth `d` starting at `lo`. -/
+def checkWheelSpanMod8 (cand : Nat → Bool) (mode lo d : Nat) : Nat → Bool
+  | 0 => true
+  | n + 1 =>
+    cond (checkWheelTreeMod8 cand mode lo d)
+      (checkWheelSpanMod8 cand mode (Nat.add lo (Nat.shiftLeft 1 d)) d n)
+      false
+
 end UALBF.QPN.SigmaSmoothness281

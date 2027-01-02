@@ -69,4 +69,31 @@ theorem bhv331_even_max_rfl :
 theorem bhv331_filter_summary_rfl :
     bhv331FilterSummary = true := rfl
 
+/-! ### Pure-Kernel `rfl` Verification of `B = 367` Surviving Exponents -/
+
+/-- Pure-kernel `rfl` check: exactly 15 exponents with `v ≡ 2 (mod 4)` survive at `B = 367`. -/
+@[ualbf_core_theorem]
+theorem bhv367_mod4_eq2_count_rfl :
+    (bhvMod4Eq2Exponents 367).length = 15 := rfl
+
+/-- Pure-kernel `rfl` check: every surviving `v ≡ 2 (mod 4)` exponent at `B = 367` satisfies `v ≤ 58`. -/
+@[ualbf_core_theorem]
+theorem bhv367_mod4_eq2_max_rfl :
+    (bhvMod4Eq2Exponents 367).all (fun v => Nat.ble v 58) = true := rfl
+
+/-- Pure-kernel `rfl` check: exactly 60 total even exponents survive at `B = 367`. -/
+@[ualbf_core_theorem]
+theorem bhv367_even_count_rfl :
+    (bhvEvenExponents 367).length = 60 := rfl
+
+/-- Pure-kernel `rfl` check: every surviving even exponent at `B = 367` satisfies `v ≤ 180`. -/
+@[ualbf_core_theorem]
+theorem bhv367_even_max_rfl :
+    (bhvEvenExponents 367).all (fun v => Nat.ble v 180) = true := rfl
+
+/-- Combined pure-kernel `rfl` summary check for `B = 367`. -/
+@[ualbf_core_theorem]
+theorem bhv367_filter_summary_rfl :
+    bhv367FilterSummary = true := rfl
+
 end UALBF.QPN.SigmaSmoothnessBHVVerifier
