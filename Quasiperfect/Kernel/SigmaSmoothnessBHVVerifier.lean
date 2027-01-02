@@ -8,6 +8,7 @@ import Quasiperfect.Kernel.SigmaSmoothnessVerifier
 import Quasiperfect.Kernel.SigmaSmoothnessBHVCore
 import Quasiperfect.SmoothnessBHVLjunggren
 import Quasiperfect.SmoothnessBHVLjunggren331
+import Quasiperfect.SmoothnessBHVLjunggren367
 
 /-!
 # Soundness Verifier for BHV-Filtered Pure-Kernel `P^+(σ(N)) ≥ 281` Smoothness
@@ -154,6 +155,48 @@ theorem qpn_sigma_not_330_smooth_of_bhv_cert
   qpn_sigma_not_330_smooth_bhv_ljunggren
     (sigma_smoothness_331_bhv_small_primes_of_cert
       h_bhv h_t1_small h_t1_wheel h_t2_wheel h_t3_wheel h_t4_wheel h_t5_wheel)
+    h_qpn
+
+/-! ### `B = 367` BHV Certificate Entry Points -/
+
+/-- Pure-kernel `rfl` entry point compatible with `QuasiperfectCerts/SigmaSmoothness367Cert.lean`:
+    combines the mod-8 wheel-30 sharded range certificates with `bhv367FilterSummary = true`
+    to produce the exhaustive small-prime classification below `P_cut_367 r`. -/
+@[ualbf_core_theorem]
+theorem sigma_smoothness_367_bhv_small_primes_of_cert
+    (_h_bhv : bhv367FilterSummary = true)
+    (h_small : checkPrimeList367 R367 smallOddPrimes210 = true)
+    (h_t1 : checkWheelSpan367 R367_t1 0 7 8 17 = true)
+    (h_t2 : checkWheelSpan367 R367_t2 0 4359 8 17 = true)
+    (h_t3 : checkWheelSpan367 R367_t3 0 8711 9 18 = true)
+    (h_r7 : checkWheelSpan367 R367_r7 3 17927 12 48 = true)
+    (h_r3_11 : checkWheelSpan367 R367_r3_11 1 17927 12 84 = true)
+    (h_r5 : checkWheelSpan367 R367_r5 2 17927 13 49 = true)
+    {p r : ℕ} (hp : p.Prime) (hp_ge : 3 ≤ p) (hp_lt : p < P_cut_367 r)
+    (hr : r ∈ R367)
+    (h_smooth : ∀ q ∈ (sigma (p ^ (r - 1))).primeFactors, q ∈ DForR367 r) :
+    (p = 7 ∧ r = 3) ∨ (p = 17 ∧ r = 3) ∨ (p = 31 ∧ r = 3) ∨ (p = 3 ∧ r = 5) :=
+  sigma_smoothness_367_small_primes_of_cert
+    h_small h_t1 h_t2 h_t3 h_r7 h_r3_11 h_r5
+    hp hp_ge hp_lt hr h_smooth
+
+/-- End-to-end BHV + Ljunggren + Padé + χ_8 366-smoothness exclusion from the pure-kernel
+    sharded certificate (`3 ∣ N` abundancy `≤ 1999 / 1000`, `3 ∤ N` abundancy `≤ 170 / 100`). -/
+@[ualbf_core_theorem]
+theorem qpn_sigma_not_366_smooth_of_bhv_cert
+    (h_bhv : bhv367FilterSummary = true)
+    (h_small : checkPrimeList367 R367 smallOddPrimes210 = true)
+    (h_t1 : checkWheelSpan367 R367_t1 0 7 8 17 = true)
+    (h_t2 : checkWheelSpan367 R367_t2 0 4359 8 17 = true)
+    (h_t3 : checkWheelSpan367 R367_t3 0 8711 9 18 = true)
+    (h_r7 : checkWheelSpan367 R367_r7 3 17927 12 48 = true)
+    (h_r3_11 : checkWheelSpan367 R367_r3_11 1 17927 12 84 = true)
+    (h_r5 : checkWheelSpan367 R367_r5 2 17927 13 49 = true)
+    {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ¬ (∀ q ∈ (sigma N).primeFactors, q < 367) :=
+  qpn_sigma_not_366_smooth_bhv_ljunggren
+    (sigma_smoothness_367_bhv_small_primes_of_cert
+      h_bhv h_small h_t1 h_t2 h_t3 h_r7 h_r3_11 h_r5)
     h_qpn
 
 end UALBF.QPN.SigmaSmoothnessBHVVerifier

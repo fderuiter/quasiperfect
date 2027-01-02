@@ -196,7 +196,7 @@ def render_verified_bounds_block(manifest: dict[str, Any]) -> str:
 
     lpf_sigma = prime_factors["largest_prime_factor_sigma"]
     lpf_sigma_file = thm_files.get(
-        str(lpf_sigma["theorem"]), "QuasiperfectCerts/SigmaSmoothness331Cert.lean"
+        str(lpf_sigma["theorem"]), "QuasiperfectCerts/SigmaSmoothness367Cert.lean"
     )
 
     big_omega = multiplicity["big_omega_n"]

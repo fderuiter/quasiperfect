@@ -50,6 +50,51 @@ lemma prod_inv_one_sub_le (s : Finset ℕ) (x : ℕ → ℚ)
       nlinarith [mul_nonneg (le_of_lt _hxa_pos) _hS'_pos]
     linarith [h_step1, h_step2, h_step4]
 
+/-! ### Rational Padé Product Upper Bound -/
+
+/-- Monotonicity of the rational Padé bound `s ↦ (2 + s) / (2 - s)` for `s ≤ B < 2`. -/
+lemma pade_le_pade_of_le {s B : ℚ} (hsB : s ≤ B) (hB : B < 2) :
+    (2 + s) / (2 - s) ≤ (2 + B) / (2 - B) := by
+  have h1 : (0 : ℚ) < 2 - s := by linarith
+  have h2 : (0 : ℚ) < 2 - B := by linarith
+  rw [div_le_div_iff₀ h1 h2]
+  nlinarith
+
+/-- Pure-`ℚ` rational Padé product upper bound: for `x i ≥ 0` with `∑ i ∈ s, x i < 2`,
+    `∏ i ∈ s, (1 + x i) ≤ (2 + ∑ i ∈ s, x i) / (2 - ∑ i ∈ s, x i)`.
+    Proved by `Finset` induction using the exact algebraic identity
+    `(2 + x + y)(2 - y) - (1 + x)(2 + y)(2 - x - y) = x * (2 * x + x * y + y ^ 2) ≥ 0`. -/
+lemma prod_one_plus_le_pade (s : Finset ℕ) (x : ℕ → ℚ)
+    (hx_nn : ∀ i ∈ s, 0 ≤ x i) (h_sum : ∑ i ∈ s, x i < 2) :
+    ∏ i ∈ s, (1 + x i) ≤ (2 + ∑ i ∈ s, x i) / (2 - ∑ i ∈ s, x i) := by
+  induction s using Finset.induction_on with
+  | empty => norm_num
+  | insert a s' ha ih =>
+    rw [Finset.prod_insert ha, Finset.sum_insert ha]
+    have hxa : 0 ≤ x a := hx_nn a (Finset.mem_insert_self a s')
+    have hx' : ∀ i ∈ s', 0 ≤ x i := fun i hi => hx_nn i (Finset.mem_insert_of_mem hi)
+    have hS'_nn : 0 ≤ ∑ i ∈ s', x i := Finset.sum_nonneg hx'
+    have h_sum' : ∑ i ∈ s', x i < 2 := by
+      have : ∑ i ∈ insert a s', x i = x a + ∑ i ∈ s', x i := Finset.sum_insert ha
+      linarith
+    have hih := ih hx' h_sum'
+    set S' := ∑ i ∈ s', x i
+    have h2S' : 0 < 2 - S' := by linarith
+    have h2sum : 0 < 2 - (x a + S') := by
+      have : ∑ i ∈ insert a s', x i = x a + S' := Finset.sum_insert ha
+      linarith
+    have hstep1 : (1 + x a) * ∏ i ∈ s', (1 + x i) ≤ (1 + x a) * ((2 + S') / (2 - S')) :=
+      mul_le_mul_of_nonneg_left hih (by linarith)
+    have hstep2 : (1 + x a) * ((2 + S') / (2 - S')) ≤ (2 + (x a + S')) / (2 - (x a + S')) := by
+      rw [mul_div_assoc', div_le_div_iff₀ h2S' h2sum]
+      have hdiff :
+          (2 + (x a + S')) * (2 - S') - (1 + x a) * (2 + S') * (2 - (x a + S')) =
+            x a * (2 * x a + x a * S' + S' ^ 2) := by ring
+      have hnn : 0 ≤ x a * (2 * x a + x a * S' + S' ^ 2) :=
+        mul_nonneg hxa (by nlinarith [sq_nonneg S', mul_nonneg hxa hS'_nn])
+      linarith
+    exact le_trans hstep1 hstep2
+
 /-! ### Per-Element Bound: 1/n³ ≤ 1/(n(n-1)) -/
 
 /-- For n ≥ 2: 1/n^3 ≤ 1/(n*(n-1)).

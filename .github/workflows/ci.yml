@@ -527,6 +527,16 @@ jobs:
             targets: ""
           - lane: sigma-smoothness
             targets: "QuasiperfectCerts.SigmaSmoothness281Cert QuasiperfectCerts.SigmaSmoothness331Cert QuasiperfectCerts.SigmaSmoothnessBHVCert"
+          - lane: sigma-smoothness-367-a
+            targets: ""
+          - lane: sigma-smoothness-367-b
+            targets: ""
+          - lane: sigma-smoothness-367-c
+            targets: ""
+          - lane: sigma-smoothness-367-d
+            targets: ""
+          - lane: sigma-smoothness-367-e
+            targets: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -579,6 +589,15 @@ jobs:
               printf 'QuasiperfectCerts.Smoothness107CertShard%d\n' "${i}"
             done | xargs -r -n 1 -P 2 lake build
           }
+          build_sigma_smoothness367_range() {
+            local start_idx="$1"
+            local end_idx="$2"
+            local i
+            lake build Quasiperfect.Kernel.SigmaSmoothness367Core
+            for ((i = start_idx; i <= end_idx; i++)); do
+              printf 'QuasiperfectCerts.SigmaSmoothness367CertShard%d\n' "${i}"
+            done | xargs -r -n 1 -P 2 lake build
+          }
           if [ "${LANE}" = "div3-omega8-a" ]; then
             lake build QuasiperfectCerts.Div3Omega8CertShard{0..39}
           elif [ "${LANE}" = "div3-omega8-b" ]; then
@@ -595,6 +614,16 @@ jobs:
             build_smoothness107_range 199 228
           elif [ "${LANE}" = "smoothness-107-f" ]; then
             build_smoothness107_range 229 301
+          elif [ "${LANE}" = "sigma-smoothness-367-a" ]; then
+            build_sigma_smoothness367_range 0 51
+          elif [ "${LANE}" = "sigma-smoothness-367-b" ]; then
+            build_sigma_smoothness367_range 52 99
+          elif [ "${LANE}" = "sigma-smoothness-367-c" ]; then
+            build_sigma_smoothness367_range 100 141
+          elif [ "${LANE}" = "sigma-smoothness-367-d" ]; then
+            build_sigma_smoothness367_range 142 183
+          elif [ "${LANE}" = "sigma-smoothness-367-e" ]; then
+            build_sigma_smoothness367_range 184 232
           else
             read -r -a target_arr <<< "${TARGETS}"
             lake build "${target_arr[@]}"

@@ -88,11 +88,22 @@ def bhv331FilterSummary : Bool :=
   Nat.beq evens.length 53 &&
   evens.all (fun v => Nat.ble v 160)
 
+/-- Pure-kernel summary check at `B = 367`: confirms that exactly 15 `v ≡ 2 (mod 4)`
+    exponents (`v ≤ 58`) and 60 total even exponents (`v ≤ 180`) survive BHV filtering. -/
+def bhv367FilterSummary : Bool :=
+  let evens := bhvEvenExponents 367
+  let mod4eq2 := bhvMod4Eq2Exponents 367
+  Nat.beq mod4eq2.length 15 &&
+  mod4eq2.all (fun v => Nat.ble v 58) &&
+  Nat.beq evens.length 60 &&
+  evens.all (fun v => Nat.ble v 180)
+
 /-- Leaf check type for BHV-filtered smoothness, instantiating polymorphic `RefutationTree`. -/
 inductive SigmaSmoothnessBHVLeaf where
   | bhvExpAllowed (B v : Nat) : SigmaSmoothnessBHVLeaf
   | bhv281FilterSummary : SigmaSmoothnessBHVLeaf
   | bhv331FilterSummary : SigmaSmoothnessBHVLeaf
+  | bhv367FilterSummary : SigmaSmoothnessBHVLeaf
   | primeExp281 (B p v r : Nat) : SigmaSmoothnessBHVLeaf
   | primeExp331 (B p v r : Nat) : SigmaSmoothnessBHVLeaf
   deriving Repr, BEq
@@ -105,6 +116,7 @@ def checkSigmaSmoothnessBHVLeaf : SigmaSmoothnessBHVLeaf → Bool
   | .bhvExpAllowed B v => bhvExpAllowed B v
   | .bhv281FilterSummary => bhv281FilterSummary
   | .bhv331FilterSummary => bhv331FilterSummary
+  | .bhv367FilterSummary => bhv367FilterSummary
   | .primeExp281 B p v r => checkBHVPrimeExp B p v r
   | .primeExp331 B p v r => checkBHVPrimeExp331 B p v r
 

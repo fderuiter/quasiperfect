@@ -4,6 +4,7 @@ import NumberTheory.RationalBounds.Mod6Tail
 import NumberTheory.RationalBounds.GeometricRankin
 import NumberTheory.RationalBounds.GeometricRankinGen
 import NumberTheory.RationalBounds.GeometricRankinNonSquare
+import NumberTheory.RationalBounds.GeometricRankinChi8
 
 /-!
 # Pure Rational Bounds — Re-Export Module
