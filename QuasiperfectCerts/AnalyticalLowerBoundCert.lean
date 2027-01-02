@@ -14,13 +14,14 @@ Instantiates the parameterized branch theorems in
 `Quasiperfect/AnalyticalLowerBound.lean` with `Div3Omega8Cert`,
 `MultiplicityBoundsCert` (`τ(N) ≥ 25,515`, `Ω(N) ≥ 24`), `Coprime3Omega10Cert`
 (`ω(N) ≥ 10`), `Coprime1155Omega42Cert` (`ω(N) ≥ 42`), `LargestPrimeFactorCert`
-(`(67, 101)`, `103`), `PrasadSunithaCert` (`omegaBoundsHyp`), and `ValuationOrderCert`
+(`(71, 103)`, `103`), `PrasadSunithaCert` (`omegaBoundsHyp`), and `ValuationOrderCert`
 (`improvedPrimeFloorTable_valid`), deriving the unconditional analytical lower bounds
 `qpn_lower_bound_div_3_5_17`, `qpn_lower_bound_div_3_5_17_cert`,
 `qpn_lower_bound_div_15`, `qpn_lower_bound_div_3`, `qpn_lower_bound_div_5_coprime_3`,
 `qpn_lower_bound_coprime_15`, `qpn_lower_bound_coprime_3`,
 `qpn_lower_bound_coprime_21`, `qpn_lower_bound_coprime_105`,
-`qpn_lower_bound_coprime_1155`, `qpn_lower_bound_unconditional`, and the mod-9 / mod-27
+`qpn_lower_bound_coprime_1155`, `qpn_lower_bound_coprime_15015`,
+`qpn_lower_bound_unconditional`, and the mod-9 / mod-27
 branch bounds.
 
 Zero `sorry`, zero custom axioms, zero `native_decide`.
@@ -76,22 +77,23 @@ theorem qpn_lower_bound_div_15 {N : ℕ} (h_qpn : IsQuasiperfect N) (h15 : 15 �
         h_qpn h3 h5 h17 h23 h_tau h_bigOmega
 
 /-- Abundancy-coupled analytical lower bound for `3 ∣ N ∧ ¬(5 ∣ N)`:
-    `N ≥ 585979996533990387595850443660776` (`≈ 5.8598 × 10^32`), wiring
-    `qpn_div_3_not_div_5_omega_ge_8`, `qpn_tau_ge_30375_div_3_not_div_5`, and
-    `qpn_bigOmega_ge_24_div_3_not_div_5`. -/
+    `N ≥ 1002761148768862109645658188039841` (`> 1.0027 × 10^33`), wiring
+    `qpn_div_3_not_div_5_omega_ge_8`, `qpn_tau_ge_30375_div_3_not_div_5`,
+    `qpn_bigOmega_ge_24_div_3_not_div_5`, and `exists_prime_dvd_ge_103`. -/
 theorem qpn_lower_bound_div_3_not_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h5 : ¬(5 ∣ N)) :
-    585979996533990387595850443660776 ≤ N :=
+    1002761148768862109645658188039841 ≤ N :=
   qpn_lower_bound_div_3_not_div_5_of_omega improvedPrimeFloorTable_valid h_qpn h3 h5
     (qpn_div_3_not_div_5_omega_ge_8 h_qpn h3 h5)
     (qpn_tau_ge_30375_div_3_not_div_5 h_qpn h3 h5)
     (qpn_bigOmega_ge_24_div_3_not_div_5 h_qpn h3 h5)
+    (UALBF.QPN.LargestPrimeFactor.exists_prime_dvd_ge_103 h_qpn)
 
 /-- Abundancy-coupled analytical lower bound for any 3-divisible quasiperfect number `N`:
-    `N ≥ 585979996533990387595850443660776` (`≈ 5.8598 × 10^32`). -/
+    `N ≥ 1002761148768862109645658188039841` (`> 1.0027 × 10^33`). -/
 @[ualbf_core_theorem]
 theorem qpn_lower_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
-    585979996533990387595850443660776 ≤ N := by
+    1002761148768862109645658188039841 ≤ N := by
   by_cases h5 : 5 ∣ N
   · have h15 : 15 ∣ N := (by decide : Nat.Coprime 3 5).mul_dvd_of_dvd_of_dvd h3 h5
     exact le_trans (by decide) (qpn_lower_bound_div_15 h_qpn h15)
@@ -135,14 +137,14 @@ theorem qpn_lower_bound_div_5_coprime_3_mod_nine_one_or_seven {N : ℕ}
 /-- Abundancy-coupled analytical lower bound for any quasiperfect number with
     `gcd(N, 3) = 1` and `5 ∣ N`:
     `N ≥ 52793773194670210165164823551526804746745958` (`> 5.2793 × 10^43`), wiring
-    `qpn_coprime_3_omega_ge_10` and `exists_two_primes_dvd_ge_67_101`. -/
+    `qpn_coprime_3_omega_ge_10` and `exists_two_primes_dvd_ge_71_103`. -/
 @[ualbf_core_theorem, ualbf_manifest_bound]
 theorem qpn_lower_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_cop3 : N.gcd 3 = 1) (h5 : 5 ∣ N) :
     52793773194670210165164823551526804746745958 ≤ N :=
   qpn_lower_bound_div_5_coprime_3_of_two_primes improvedPrimeFloorTable_valid h_qpn h_cop3 h5
     (UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_10 h_qpn h_cop3)
-    (UALBF.QPN.LargestPrimeFactor.exists_two_primes_dvd_ge_67_101 h_qpn)
+    (UALBF.QPN.LargestPrimeFactor.exists_two_primes_dvd_ge_71_103 h_qpn)
 
 /-- Abundancy-coupled analytical lower bound for any quasiperfect number coprime to 3:
     `N ≥ 52793773194670210165164823551526804746745958` (`> 5.2793 × 10^43`,
@@ -188,16 +190,25 @@ theorem qpn_lower_bound_coprime_1155 {N : ℕ} (h_qpn : IsQuasiperfect N)
   qpn_lower_bound_coprime_1155_of_cert improvedPrimeFloorTable_valid h_qpn h_cop1155
     (UALBF.QPN.HagisCohen.qpn_coprime_1155_omega_ge_42 h_qpn h_cop1155)
 
+/-- Abundancy-coupled analytical lower bound for any quasiperfect number with
+    `gcd(N, 15015) = 1`: `N ≥ 2.2538 × 10^878`, using `improvedPrimeFloorTable_valid`. -/
+@[ualbf_core_theorem, ualbf_manifest_bound]
+theorem qpn_lower_bound_coprime_15015 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_cop15015 : N.gcd 15015 = 1) :
+    225384700300630864526378259884407516807658000415928471240117271155611154519030324098541590189327441604574105191177266655031883814279104909490704680188221206642491103631566854908806473488082199882327021474054593169797360812834175652500605746661133513860719914730384664509211889382453349465570221195152970795235434060330169569241323329993010015003707726353331897257937038006289474899298789897537221155625702621697123227566769827505963118349353567898508083427687244893779496688263161024800123883515259657195666117153700101462362925874329341692623071084857624849737190408870221692262519656331949403457290019620980425579956256284461433575277266625659793486839310561769661877847261916261772351385247044631259135391280609598088647208457717702922050766652461101733629676573328544985054139722809245660572766759025508087706670544672963825697658613292799856712276912440391550110691035791958 ≤ N :=
+  qpn_lower_bound_coprime_15015_of_cert improvedPrimeFloorTable_valid h_qpn h_cop15015
+
 /-- Unconditional abundancy-coupled analytical lower bound for every quasiperfect number `N`:
-    `N ≥ 585979996533990387595850443660776` (`≈ 5.8598 × 10^32`), combining all 70 certified
+    `N ≥ 1002761148768862109645658188039841` (`> 1.0027 × 10^33`), combining all 70 certified
     valuation floors, the `p ≡ 1 (mod 24)` (`v_p ≥ 8`) and `p ≡ 1 (mod 15)` (`v_p ≥ 6`)
     exponent floors, dual upper-Euler Lagrangian minimization, `v_3` (`val_3_mod_12`) and
     `v_5` (`val_5_mod_10`) splitting, Subcase 1b prime splitting (including 41-split),
     certified multiplicity bounds (`τ(N) ≥ 25,515`, `Ω(N) ≥ 24`), `ω(N) ≥ 10` for `3 ∤ N`,
-    LPF coupling (`exists_two_primes_dvd_ge_67_101`), and Euler-product abundancy (`E(N) > 2`). -/
+    LPF coupling (`exists_prime_dvd_ge_103` and `exists_two_primes_dvd_ge_71_103`), and
+    Euler-product abundancy (`E(N) > 2`). -/
 @[ualbf_core_theorem]
 theorem qpn_lower_bound_unconditional {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    585979996533990387595850443660776 ≤ N := by
+    1002761148768862109645658188039841 ≤ N := by
   by_cases h3 : 3 ∣ N
   · exact qpn_lower_bound_div_3 h_qpn h3
   · have h_cop3 : N.gcd 3 = 1 :=
