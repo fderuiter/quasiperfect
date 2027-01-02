@@ -139,7 +139,7 @@ def QPNRowJustified (N : ℕ) (basis : List ℕ) : QPNLinearRow → Prop
   | .pairExclusion a b =>
       a ≠ b ∧ ∃ pa pb, basis[a]? = some pa ∧ basis[b]? = some pb ∧ ¬ (pa ∣ N ∧ pb ∣ N)
   | .dischargingCut coeffs rhs =>
-      dotReal coeffs (qpnIndicator N basis) ≤ rhs.toReal
+      checkDischargingCut basis coeffs rhs = true
 
 /-- Cyclotomic bridge: if every occurrence of `pa ∣ N` forces an exact valuation `pa^(2e) ‖ N`
     with `pb ∣ σ(pa^(2e))`, then `pa` and `pb` cannot both divide `N`. -/
@@ -210,12 +210,113 @@ lemma row_sound_pairExclusion {N : ℕ} (basis : List ℕ) (a b : ℕ)
   · rw [if_neg hpa]
     split_ifs <;> norm_num
 
-/-- Row soundness for `.dischargingCut coeffs rhs` (Pace Nielsen discharging cuts). -/
+private lemma allValidQ_mem : ∀ {coeffs : List QNum}, allValidQ coeffs = true →
+    ∀ q ∈ coeffs, q.valid = true
+  | [], _, _, h => nomatch h
+  | q :: qs, hv, r, hr => by
+    simp only [allValidQ, Bool.and_eq_true] at hv
+    rcases List.mem_cons.mp hr with rfl | hmem
+    · exact hv.1
+    · exact allValidQ_mem hv.2 r hmem
+
+private lemma coeffAt_valid_of_allValidQ {coeffs : List QNum} (hv : allValidQ coeffs = true)
+    (j : ℕ) : (coeffAt coeffs j).valid = true := by
+  unfold coeffAt
+  cases hget : coeffs[j]? with
+  | none =>
+    simp [QNum.zero, QNum.valid]
+  | some q =>
+    exact allValidQ_mem hv q (List.mem_of_getElem? hget)
+
+private lemma sumPosPrefixCoeffs_valid {coeffs : List QNum} (hv : allValidQ coeffs = true) :
+    ∀ m : ℕ, (sumPosPrefixCoeffs coeffs m).valid = true
+  | 0 => by simp [sumPosPrefixCoeffs, QNum.zero, QNum.valid]
+  | m + 1 => by
+    simp only [sumPosPrefixCoeffs]
+    split_ifs
+    · exact QNum.add_valid (sumPosPrefixCoeffs_valid hv m) (coeffAt_valid_of_allValidQ hv m)
+    · exact sumPosPrefixCoeffs_valid hv m
+
+private lemma sumPosPrefixCoeffs_toReal {coeffs : List QNum} (hv : allValidQ coeffs = true) :
+    ∀ m : ℕ, (sumPosPrefixCoeffs coeffs m).toReal =
+      ∑ j ∈ Finset.range m,
+        if (coeffAt coeffs j).isNonneg then (coeffAt coeffs j).toReal else 0
+  | 0 => by simp [sumPosPrefixCoeffs, QNum.zero_toReal]
+  | m + 1 => by
+    rw [Finset.sum_range_succ]
+    simp only [sumPosPrefixCoeffs]
+    split_ifs with hnn
+    · rw [QNum.add_toReal (sumPosPrefixCoeffs_valid hv m) (coeffAt_valid_of_allValidQ hv m),
+        sumPosPrefixCoeffs_toReal hv m]
+    · rw [sumPosPrefixCoeffs_toReal hv m, add_zero]
+
+private lemma toReal_nonpos_of_isNonneg_false {q : QNum} (hv : q.valid = true)
+    (hnn : q.isNonneg = false) : q.toReal ≤ 0 := by
+  unfold QNum.toReal
+  have hden : (0 : ℝ) < (q.den : ℝ) := by
+    exact_mod_cast (QNum.valid_pos hv)
+  have hnum : q.num < 0 := by
+    unfold QNum.isNonneg at hnn
+    rw [hv, Bool.true_and] at hnn
+    have hnot : ¬ (0 ≤ q.num) := by
+      intro hle
+      have htrue : (decide (q.num ≥ 0)) = true := decide_eq_true hle
+      rw [htrue] at hnn
+      exact Bool.noConfusion hnn
+    omega
+  have hnumR : (q.num : ℝ) ≤ 0 := by exact_mod_cast (le_of_lt hnum)
+  exact div_nonpos_of_nonpos_of_nonneg hnumR (le_of_lt hden)
+
+/-- Row soundness for `.dischargingCut coeffs rhs` (Pace Nielsen discharging cuts):
+    verified reflectively via `checkDischargingCut` over `qpnIndicator`. -/
 lemma row_sound_dischargingCut {N : ℕ} (basis : List ℕ) (coeffs : List QNum) (rhs : QNum)
     (h : QPNRowJustified N basis (.dischargingCut coeffs rhs)) :
     ConstraintSatisfied (QPNLinearRow.toLinearConstraint basis (.dischargingCut coeffs rhs))
-      (qpnIndicator N basis) :=
-  h
+      (qpnIndicator N basis) := by
+  unfold QPNRowJustified checkDischargingCut at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨hlen, hcoeffs_v⟩, hrhs_v⟩, htail_neg⟩, hrhs_ge⟩ := h
+  unfold ConstraintSatisfied QPNLinearRow.toLinearConstraint
+  rw [dotReal_eq_sum coeffs (qpnIndicator N basis) (basis.length + 1) hlen, Finset.sum_range_succ]
+  have hprefix_le :
+      ∑ j ∈ Finset.range basis.length, (coeffAt coeffs j).toReal * qpnIndicator N basis j ≤
+        (sumPosPrefixCoeffs coeffs basis.length).toReal := by
+    rw [sumPosPrefixCoeffs_toReal hcoeffs_v basis.length]
+    apply Finset.sum_le_sum
+    intro j hj
+    have hj_lt : j < basis.length := Finset.mem_range.mp hj
+    have hx_nn : 0 ≤ qpnIndicator N basis j := qpnIndicator_nonneg N basis j
+    have hx_le1 : qpnIndicator N basis j ≤ 1 :=
+      qpnIndicator_le_one N basis (List.getElem?_eq_getElem hj_lt)
+    have hcj_v : (coeffAt coeffs j).valid = true := coeffAt_valid_of_allValidQ hcoeffs_v j
+    by_cases hnn : (coeffAt coeffs j).isNonneg = true
+    · rw [if_pos hnn]
+      have hcj_nn : 0 ≤ (coeffAt coeffs j).toReal := QNum.isNonneg_toReal hnn
+      nlinarith
+    · have hnn_f : (coeffAt coeffs j).isNonneg = false := Bool.eq_false_iff.mpr hnn
+      rw [if_neg hnn]
+      have hcj_np : (coeffAt coeffs j).toReal ≤ 0 := toReal_nonpos_of_isNonneg_false hcj_v hnn_f
+      nlinarith
+  have htail_le :
+      (coeffAt coeffs basis.length).toReal * qpnIndicator N basis basis.length ≤ 0 := by
+    have ht_neg_nn : 0 ≤ (QNum.neg (coeffAt coeffs basis.length)).toReal :=
+      QNum.isNonneg_toReal htail_neg
+    rw [QNum.neg_toReal] at ht_neg_nn
+    have hx_nn : 0 ≤ qpnIndicator N basis basis.length := qpnIndicator_nonneg N basis basis.length
+    nlinarith
+  have hsum_v : (sumPosPrefixCoeffs coeffs basis.length).valid = true :=
+    sumPosPrefixCoeffs_valid hcoeffs_v basis.length
+  have hneg_sum_v : (QNum.neg (sumPosPrefixCoeffs coeffs basis.length)).valid = true := by
+    simpa [QNum.neg, QNum.valid] using hsum_v
+  have hsub_nn : 0 ≤ (QNum.sub rhs (sumPosPrefixCoeffs coeffs basis.length)).toReal :=
+    QNum.isNonneg_toReal hrhs_ge
+  have hsub_eq : (QNum.sub rhs (sumPosPrefixCoeffs coeffs basis.length)).toReal =
+      rhs.toReal - (sumPosPrefixCoeffs coeffs basis.length).toReal := by
+    unfold QNum.sub
+    rw [QNum.add_toReal hrhs_v hneg_sum_v, QNum.neg_toReal]
+    ring
+  rw [hsub_eq] at hsub_nn
+  linarith
 
 /-- Dispatch row soundness for any `QPNLinearRow`. -/
 lemma qpn_row_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (basis : List ℕ) (r : QPNLinearRow)

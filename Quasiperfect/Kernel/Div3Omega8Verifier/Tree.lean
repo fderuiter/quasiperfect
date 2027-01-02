@@ -1,4 +1,5 @@
 import Quasiperfect.Kernel.Div3Omega8Verifier.Leaves
+import Quasiperfect.Kernel.CompressionLeafSoundness.Entries
 
 namespace UALBF.QPN.Div3Omega8
 
@@ -134,6 +135,18 @@ theorem checkTreeFuel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
           have hlo := (validEntries_bounds hs'.entries_valid).2.2.2.1
           have hpMin := validEntries_lDen_le_N h_qpn hs'.entries_valid
           exact qpn_abundant_contra h_qpn hsub hlo hpMin hgt hgap
+      | compression _ =>
+        refine UALBF.Certificate.CompressionLeafSoundness.checkEntriesCompressionLeaf_sound
+          (by intro hf; cases hf) h_qpn
+          ⟨hs.entries_valid, ?_, ?_⟩ hcheck
+        · intro p hp hnot
+          have hp_sdiff : p ∈ N.primeFactors \ (st.entries.map (·.p)).toFinset :=
+            Finset.mem_sdiff.mpr ⟨hp, by simpa [List.mem_toFinset] using hnot⟩
+          have hgt := validState_tail_gt hs hp_sdiff
+          rw [nat_add_eq]; omega
+        · intro r hr
+          cases hr
+          exact le_of_eq hs.rem_eq
     | shardRef shardId =>
       simp only [checkTreeFuel] at hcheck
       cases hopt : specsOpt with

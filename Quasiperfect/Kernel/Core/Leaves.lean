@@ -1,4 +1,5 @@
 import Quasiperfect.Kernel.Core.Context
+import Quasiperfect.Kernel.Core.CompressionLeaves
 import Quasiperfect.Kernel.ReflectiveCertCore
 /-!
 # UALBF Pure-Kernel Certificate Core — Leaf Refutation Verifier
@@ -276,6 +277,8 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
         UALBF.QPN.ReflectiveCertCore.checkCofactorSqExceeds p (Nat.mul 2 e) bound
     | none =>
       UALBF.QPN.ReflectiveCertCore.checkCofactorSqExceeds p (Nat.mul 2 e) bound
+  | .compression leaf =>
+    checkCtxCompressionLeaf ctx bound leaf
   | .unsound _ => false
 
 /-- Check that every admissible suffix root `z ≤ zMax` appears in `zs`. -/

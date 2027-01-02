@@ -3,6 +3,7 @@ import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.Kernel.RefutationTree.Core
+import Quasiperfect.Kernel.CompressionLeafCore
 /-!
 # Zero-Mathlib Pure-Kernel Smoothness-Straddle Reflective Core
 
@@ -139,6 +140,7 @@ inductive SmoothnessLeaf where
   | secondLargestOverflow : SmoothnessLeaf
   | omegaCeiling : SmoothnessLeaf
   | cofactorPowDvd (idx : Nat) : SmoothnessLeaf
+  | compression (leaf : UALBF.Certificate.CompressionLeaf) : SmoothnessLeaf
   deriving Repr, BEq
 
 /-- Unified `RefutationTree` alias for smoothness-straddle leaf refutation trees. -/
@@ -163,6 +165,8 @@ def checkStraddle (has3 : Bool) (primesInS : List Nat) (entries : List Entry) :
     UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries entries 0
   | _ + 1, .leaf (.cofactorPowDvd idx) =>
     UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries entries 0 idx
+  | _ + 1, .leaf (.compression leaf) =>
+    UALBF.Certificate.checkEntriesCompressionLeaf false entries 2 (some 0) leaf
   | fuel + 1, .splitExpGap idx nextE gapWits loFixed hiGe =>
     match getEntry? idx entries with
     | none => false

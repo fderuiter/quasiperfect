@@ -354,12 +354,111 @@ lemma checkRefutationTreeWith_mono {α : Type}
       have h1' : sizeOf zc.2 < sizeOf zc := by cases zc; simp
       have h2' : sizeOf zc < sizeOf children := List.sizeOf_lt_of_mem hmem
       omega
-  | UALBF.Kernel.RefutationTree.splitExp ..
-  | UALBF.Kernel.RefutationTree.branchNext ..
-  | UALBF.Kernel.RefutationTree.liftExp ..
-  | UALBF.Kernel.RefutationTree.pInterval ..
-  | UALBF.Kernel.RefutationTree.p2Interval .. =>
-    simp [checkRefutationTreeWith] at h
+  | UALBF.Kernel.RefutationTree.splitExp idx eNext wits cEq cGe =>
+    simp only [checkRefutationTreeWith] at h ⊢
+    cases hget : ctx.higherDivs[idx]? with
+    | none => rw [hget] at h; simp at h
+    | some pk =>
+      rcases pk with ⟨p, k⟩
+      rw [hget] at h
+      simp only [Bool.and_eq_true] at h ⊢
+      exact ⟨⟨h.1.1, checkRefutationTreeWith_mono hfg cEq _ bound h.1.2⟩,
+        checkRefutationTreeWith_mono hfg cGe _ bound h.2⟩
+  | UALBF.Kernel.RefutationTree.splitExpGap idx nextE gapWits loFixed hiGe =>
+    simp only [checkRefutationTreeWith] at h ⊢
+    cases hget : ctx.higherDivs[idx]? with
+    | none => rw [hget] at h; simp at h
+    | some pk =>
+      rcases pk with ⟨p, k⟩
+      rw [hget] at h
+      simp only [Bool.and_eq_true] at h ⊢
+      exact ⟨⟨h.1.1, checkRefutationTreeWith_mono hfg loFixed _ bound h.1.2⟩,
+        checkRefutationTreeWith_mono hfg hiGe _ bound h.2⟩
+  | UALBF.Kernel.RefutationTree.liftExp idx eNext wits c =>
+    simp only [checkRefutationTreeWith] at h ⊢
+    cases hget : ctx.higherDivs[idx]? with
+    | none => rw [hget] at h; simp at h
+    | some pk =>
+      rcases pk with ⟨p, k⟩
+      rw [hget] at h
+      simp only [Bool.and_eq_true] at h ⊢
+      exact ⟨h.1, checkRefutationTreeWith_mono hfg c _ bound h.2⟩
+  | UALBF.Kernel.RefutationTree.branchNext ps T cTail =>
+    simp only [checkRefutationTreeWith, cond_eq_ite] at h ⊢
+    split at h
+    · exact False.elim (Bool.false_ne_true h)
+    · rename_i h1
+      rw [if_neg h1]
+      simp only [Bool.and_eq_true] at h ⊢
+      rcases h with ⟨⟨hall, hch⟩, htl⟩
+      refine ⟨⟨hall, ?_⟩, checkRefutationTreeWith_mono hfg cTail _ bound htl⟩
+      have hloop : ∀ cs, (∀ pc ∈ cs, sizeOf pc.2.2.2 < sizeOf ps) →
+          checkRefutationTreeWith.checkBranchNextChildren checkLeaf f cs ctx bound (nextOdd ctx.minPrime) T = true →
+          checkRefutationTreeWith.checkBranchNextChildren checkLeaf g cs ctx bound (nextOdd ctx.minPrime) T = true := by
+        intro cs hsz hcs
+        induction cs with
+        | nil => rfl
+        | cons pc rest ih =>
+          rcases pc with ⟨p, eInit, wits, child⟩
+          simp only [checkRefutationTreeWith.checkBranchNextChildren, Bool.and_eq_true] at hcs ⊢
+          have hlt : sizeOf child < sizeOf ps := hsz (p, eInit, wits, child) (List.mem_cons_self ..)
+          exact ⟨⟨hcs.1.1, checkRefutationTreeWith_mono hfg child _ bound hcs.1.2⟩,
+            ih (fun x hx => hsz x (List.mem_cons_of_mem _ hx)) hcs.2⟩
+      refine hloop ps (fun pc hmem => ?_) hch
+      have h1' : sizeOf pc.2.2.2 < sizeOf pc := by rcases pc with ⟨_, _, _, _⟩; simp +arith
+      have h2' : sizeOf pc < sizeOf ps := List.sizeOf_lt_of_mem hmem
+      omega
+  | UALBF.Kernel.RefutationTree.sweepRange ln ld un ud lo hi depth exceptions =>
+    simp only [checkRefutationTreeWith, cond_eq_ite] at h ⊢
+    split at h
+    · exact False.elim (Bool.false_ne_true h)
+    · rename_i h1
+      rw [if_neg h1]
+      simp only [Bool.and_eq_true] at h ⊢
+      refine ⟨h.1, ?_⟩
+      have hloop : ∀ t, sizeOf t ≤ sizeOf exceptions →
+          checkRefutationTreeWith.checkSweepExceptions checkLeaf f t ctx bound = true →
+          checkRefutationTreeWith.checkSweepExceptions checkLeaf g t ctx bound = true := by
+        intro t
+        induction t with
+        | empty => intro _ _; rfl
+        | node p v l r ihl ihr =>
+          rcases v with ⟨eInit, wits, child⟩
+          intro hsz ht
+          simp only [checkRefutationTreeWith.checkSweepExceptions, Bool.and_eq_true] at ht ⊢
+          have hlt_c : sizeOf child < sizeOf (NumberTheory.ReflectivePrimitives.BTree.node p (eInit, wits, child) l r) := by simp +arith
+          have hlt_l : sizeOf l < sizeOf (NumberTheory.ReflectivePrimitives.BTree.node p (eInit, wits, child) l r) := by simp +arith
+          have hlt_r : sizeOf r < sizeOf (NumberTheory.ReflectivePrimitives.BTree.node p (eInit, wits, child) l r) := by simp +arith
+          exact ⟨⟨⟨ht.1.1.1, checkRefutationTreeWith_mono hfg child _ bound ht.1.1.2⟩,
+            ihl (by omega) ht.1.2⟩, ihr (by omega) ht.2⟩
+      exact hloop exceptions (le_refl _) h.2
+  | UALBF.Kernel.RefutationTree.pInterval pCands
+  | UALBF.Kernel.RefutationTree.p2Interval _ pCands =>
+    simp only [checkRefutationTreeWith, cond_eq_ite] at h ⊢
+    split at h
+    · exact False.elim (Bool.false_ne_true h)
+    · rename_i h1
+      rw [if_neg h1]
+      have hloop : ∀ cs cur, (∀ c ∈ cs, sizeOf c < sizeOf pCands) →
+          checkRefutationTreeWith.checkPCands checkLeaf f cs ctx bound cur = true →
+          checkRefutationTreeWith.checkPCands checkLeaf g cs ctx bound cur = true := by
+        intro cs
+        induction cs with
+        | nil => intro _ _ _; rfl
+        | cons c rest ih =>
+          intro cur hsz hcs
+          cases c with
+          | composite d =>
+            simp only [checkRefutationTreeWith.checkPCands, Bool.and_eq_true] at hcs ⊢
+            exact ⟨hcs.1, ih _ (fun x hx => hsz x (List.mem_cons_of_mem _ hx)) hcs.2⟩
+          | primeRefute eP wits child =>
+            simp only [checkRefutationTreeWith.checkPCands, Bool.and_eq_true] at hcs ⊢
+            have hlt1 : sizeOf child < sizeOf (UALBF.Kernel.PCandidateNode.primeRefute eP wits child) := by simp +arith
+            have hlt2 : sizeOf (UALBF.Kernel.PCandidateNode.primeRefute eP wits child) < sizeOf pCands :=
+              hsz _ (List.mem_cons_self ..)
+            exact ⟨⟨hcs.1.1, checkRefutationTreeWith_mono hfg child _ bound hcs.1.2⟩,
+              ih _ (fun x hx => hsz x (List.mem_cons_of_mem _ hx)) hcs.2⟩
+      exact hloop pCands _ (fun c hmem => List.sizeOf_lt_of_mem hmem) h
 termination_by sizeOf tree
 decreasing_by
   all_goals

@@ -2,6 +2,7 @@ import Quasiperfect.Constants
 import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.RefutationTree.Core
+import Quasiperfect.Kernel.CompressionLeafCore
 /-!
 # Pure-Kernel 7-Prime Reflective Verifier Core — State, Leaves, and Sweep Helpers
 
@@ -180,6 +181,7 @@ inductive Div3Leaf where
   | lastPrimeRange (lo hi : Nat) (wits : List (Nat × P7Witness)) : Div3Leaf
   | multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : Div3Leaf
   | assumeNotFermatHighExp : Div3Leaf
+  | compression (leaf : UALBF.Certificate.CompressionLeaf) : Div3Leaf
   deriving Repr
 
 /-- Unified `RefutationTree` alias for `3 ∣ N ∧ ω(N) = 7` certificates. -/
@@ -206,6 +208,8 @@ abbrev Div3Cert.multilinearResolve (lifts : List (Nat × Nat × List (Nat × Exp
   UALBF.Kernel.RefutationTree.leaf (.multilinearResolve lifts)
 abbrev Div3Cert.assumeNotFermatHighExp : Div3Cert :=
   UALBF.Kernel.RefutationTree.leaf .assumeNotFermatHighExp
+abbrev Div3Cert.compression (leaf : UALBF.Certificate.CompressionLeaf) : Div3Cert :=
+  UALBF.Kernel.RefutationTree.leaf (.compression leaf)
 
 structure ShardSpec where
   shardId : String

@@ -1,4 +1,5 @@
 import NumberTheory.PrimalityCert
+import Quasiperfect.Kernel.CompressionLeafCore
 /-!
 # UALBF Proof-Tree Certificate Schema
 
@@ -49,6 +50,7 @@ inductive LeafReason where
   | twoPrimeTerminal (pMax : Nat)
   | omegaCeiling (primeLimit : Nat) (components : List Nat)
   | cofactorPowDvd (p e : Nat) (zWitness : Option FactorCert := none)
+  | compression (leaf : CompressionLeaf)
   | unsound (reason : String)
   deriving Repr, BEq, Inhabited
 

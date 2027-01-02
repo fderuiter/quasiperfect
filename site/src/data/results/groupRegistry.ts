@@ -123,6 +123,10 @@ export const NARRATIVE_HELPER_MODULE_ALLOWLIST: Readonly<Record<string, string>>
     'Internal 15 | N, 8-prime Omega(N) = 22 refutation sub-certificate feeding cited QuasiperfectCerts/MultiplicityBoundsCert.lean.',
   'QuasiperfectCerts/Div3Omega22Cert.lean':
     'Internal 3 | N, 5 not dividing N, Omega(N) = 22 refutation sub-certificate feeding cited QuasiperfectCerts/MultiplicityBoundsCert.lean.',
+  'QuasiperfectCerts/Div3Omega8CompressedPilot.lean':
+    'End-to-end pure-kernel pilot certificate demonstrating FarkasLP discharging-cut and LRAT compression leaves inside Div3Omega8.',
+  'QuasiperfectCerts/EllipticTailBranchPilot.lean':
+    'End-to-end pure-kernel pilot certificate demonstrating sharded one-prime and two-prime EllipticTail branch closures with non-empty higherDivs.',
   'QuasiperfectCerts/FourthLargest23Cert.lean':
     'Superseded stepping-stone certificate (P_4(N) >= 23) strictly strengthened by QuasiperfectCerts/FourthLargest29Cert.lean and cited LargestPrimeFactorCert.lean.',
   'QuasiperfectCerts/FourthLargest29Cert.lean':

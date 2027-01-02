@@ -1,6 +1,7 @@
 import NumberTheory.ReflectivePrimitives
 import Quasiperfect.Kernel.ReflectiveCertCore
 import Quasiperfect.Kernel.RefutationTree.Core
+import Quasiperfect.Kernel.CompressionLeafCore
 /-!
 # Hagis & Cohen (1982) Pure-Kernel Certificate Core
 
@@ -69,6 +70,7 @@ inductive HagisLeaf where
   | eulerCeiling (ceilNum ceilDen : Nat) : HagisLeaf
   | omegaCeiling : HagisLeaf
   | cofactorPowDvd (idx : Nat) : HagisLeaf
+  | compression (leaf : UALBF.Certificate.CompressionLeaf) : HagisLeaf
   deriving Repr
 
 /-- Unified `RefutationTree` alias for Hagis-Cohen certificates. -/
@@ -330,6 +332,8 @@ def verifyCertWithCeiling (ceilNum ceilDen : Nat) : Nat → Cert → List Entry 
       UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
     | .leaf (.cofactorPowDvd idx) =>
       UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
+    | .leaf (.compression leaf) =>
+      UALBF.Certificate.checkEntriesCompressionLeaf false es (Nat.add lastP 1) (some rem) leaf
     | _ => false
 
 /-- Unconstrained verifier (rejects `.hagisEulerCeiling` since `ceilDen = 0`). -/
