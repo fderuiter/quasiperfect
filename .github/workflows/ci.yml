@@ -511,8 +511,12 @@ jobs:
             targets: "QuasiperfectCerts.Bound10Cert QuasiperfectCerts.Div15ConfigBCert QuasiperfectCerts.Div15ConfigCCert QuasiperfectCerts.Div15ConfigDECert QuasiperfectCerts.Div15ConfigFCert QuasiperfectCerts.Div15Omega20Cert QuasiperfectCerts.Div15Omega22Cert QuasiperfectCerts.Div3Omega22Cert QuasiperfectCerts.EllipticTailCert QuasiperfectCerts.FarkasFrontierCert QuasiperfectCerts.QuadFormNeg2BottleneckCert"
           - lane: hagis-and-omega
             targets: "QuasiperfectCerts.ValuationOrderCert QuasiperfectCerts.HagisCohenCert QuasiperfectCerts.Coprime3Omega8Cert QuasiperfectCerts.Coprime3Omega9Cert QuasiperfectCerts.Coprime3Omega10Cert QuasiperfectCerts.Coprime15Omega16Cert QuasiperfectCerts.Coprime21Omega12Cert QuasiperfectCerts.Coprime105Omega28Cert QuasiperfectCerts.Coprime1155Omega42Cert QuasiperfectCerts.PrasadSunithaCert"
-          - lane: smoothness-and-order
-            targets: "QuasiperfectCerts.Smoothness97CertAssembly QuasiperfectCerts.Smoothness101CertAssembly QuasiperfectCerts.Smoothness103CertAssembly QuasiperfectCerts.SecondLargest53CertAssembly QuasiperfectCerts.SecondLargest67CertAssembly QuasiperfectCerts.SecondLargest71CertAssembly QuasiperfectCerts.FourthLargest29Cert"
+          - lane: smoothness-97-101
+            targets: ""
+          - lane: smoothness-103
+            targets: ""
+          - lane: second-and-fourth-largest
+            targets: ""
           - lane: smoothness-107-a
             targets: ""
           - lane: smoothness-107-b
@@ -580,28 +584,49 @@ jobs:
           LIST_FILE="$(mktemp)"
           trap 'rm -f "${MARKER}" "${LIST_FILE}"' EXIT
           sleep 1
+          build_shard_range() {
+            local prefix="$1"
+            local start_idx="$2"
+            local end_idx="$3"
+            local procs="$4"
+            local i
+            for ((i = start_idx; i <= end_idx; i++)); do
+              printf '%s%d\n' "${prefix}" "${i}"
+            done | xargs -r -n 1 -P "${procs}" lake build
+          }
           build_smoothness107_range() {
             local start_idx="$1"
             local end_idx="$2"
-            local i
             lake build Quasiperfect.Kernel.SmoothnessIncrementalCore
-            for ((i = start_idx; i <= end_idx; i++)); do
-              printf 'QuasiperfectCerts.Smoothness107CertShard%d\n' "${i}"
-            done | xargs -r -n 1 -P 2 lake build
+            build_shard_range 'QuasiperfectCerts.Smoothness107CertShard' "${start_idx}" "${end_idx}" 2
           }
           build_sigma_smoothness367_range() {
             local start_idx="$1"
             local end_idx="$2"
-            local i
             lake build Quasiperfect.Kernel.SigmaSmoothness367Core
-            for ((i = start_idx; i <= end_idx; i++)); do
-              printf 'QuasiperfectCerts.SigmaSmoothness367CertShard%d\n' "${i}"
-            done | xargs -r -n 1 -P 2 lake build
+            build_shard_range 'QuasiperfectCerts.SigmaSmoothness367CertShard' "${start_idx}" "${end_idx}" 2
           }
           if [ "${LANE}" = "div3-omega8-a" ]; then
             lake build QuasiperfectCerts.Div3Omega8CertShard{0..39}
           elif [ "${LANE}" = "div3-omega8-b" ]; then
             lake build QuasiperfectCerts.Div3Omega8CertShard{40..78}
+          elif [ "${LANE}" = "smoothness-97-101" ]; then
+            lake build Quasiperfect.Kernel.SmoothnessStraddleCore Quasiperfect.Kernel.SmoothnessIncrementalCore
+            build_shard_range 'QuasiperfectCerts.Smoothness97CertShard' 0 50 2
+            build_shard_range 'QuasiperfectCerts.Smoothness101CertShard' 0 77 2
+            lake build QuasiperfectCerts.Smoothness97CertAssembly QuasiperfectCerts.Smoothness101CertAssembly
+          elif [ "${LANE}" = "smoothness-103" ]; then
+            lake build Quasiperfect.Kernel.SmoothnessIncrementalCore
+            build_shard_range 'QuasiperfectCerts.Smoothness103CertShard' 0 59 2
+            build_shard_range 'QuasiperfectCerts.Smoothness103CertShard' 60 117 1
+            lake build QuasiperfectCerts.Smoothness103CertAssembly
+          elif [ "${LANE}" = "second-and-fourth-largest" ]; then
+            lake build Quasiperfect.Kernel.SecondLargestCore Quasiperfect.Kernel.ThreePrimeCore
+            build_shard_range 'QuasiperfectCerts.SecondLargest53CertShard' 0 12 2
+            build_shard_range 'QuasiperfectCerts.SecondLargest67CertShard' 0 43 2
+            build_shard_range 'QuasiperfectCerts.SecondLargest71CertShard' 0 66 2
+            build_shard_range 'QuasiperfectCerts.FourthLargest29CertShard' 0 15 2
+            lake build QuasiperfectCerts.SecondLargest53CertAssembly QuasiperfectCerts.SecondLargest67CertAssembly QuasiperfectCerts.SecondLargest71CertAssembly QuasiperfectCerts.FourthLargest29Cert
           elif [ "${LANE}" = "smoothness-107-a" ]; then
             build_smoothness107_range 0 73
           elif [ "${LANE}" = "smoothness-107-b" ]; then
