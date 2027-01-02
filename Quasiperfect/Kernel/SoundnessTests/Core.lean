@@ -384,10 +384,19 @@ theorem negative_halved_m1_omegaCeiling_rejected :
         higherDivs := [(11, 2)], minPrime := 5 } 20000 = false := by
   decide
 
-/-- Positive kernel check: gap-preserving `m = 2` bound for `A = 3^4 * 5^6 = 1265625`
-    (`σ(A) = 2363251`, `g = 167999`, `C = 1`) is `< 10^61` (44 orders of magnitude below
-    the legacy `g = 1, C = 2` bound `> 10^104`), and `omegaUpperBoundCore` is uniformly
-    `2^(4^k)` for `k = 9, 10`. -/
+/-- Positive kernel check: direct `m = 2` bound for `A = 3^4 * 5^6 = 1265625`
+    (`σ(A) = 2363251`, `g = 167999`) is `≤ 2.39 × 10^41` (20 orders of magnitude below
+    the recursive `≈ 4.0 × 10^60` bound), so `7^42` closes `3^4 * 5^6`. -/
+theorem positive_direct_m2_bound_core :
+    UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore 2 1265625 2363251 ≤
+      239000000000000000000000000000000000000000 := by
+  decide
+
+theorem positive_direct_m2_bound_aux :
+    UALBF.QPN.UpperBoundByOmega.omegaUpperBoundAux 2 1265625 2363251 ≤
+      239000000000000000000000000000000000000000 := by
+  decide
+
 theorem positive_gapPreserving_m2_and_allK_core :
     UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore 2 1265625 2363251 < 10 ^ 61 := by
   decide

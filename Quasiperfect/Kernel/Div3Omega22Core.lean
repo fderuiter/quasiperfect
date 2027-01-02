@@ -152,6 +152,8 @@ inductive Div3Omega22Check where
   | pairs : Div3Omega22Check
   | p1UpperBound (hi : Nat) : Div3Omega22Check
   | quadNoRoot (N6 S6 : Nat) : Div3Omega22Check
+  | omegaCeiling (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem : Nat) : Div3Omega22Check
+  | cofactorPowDvd (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem idx : Nat) : Div3Omega22Check
   deriving Repr, BEq
 
 /-- Polymorphic `RefutationTree` instantiation for `Div3Omega22`. -/
@@ -172,5 +174,7 @@ def checkDiv3Omega22 : Div3Omega22Check → Bool
   | .pairs => checkPairsList allPairs
   | .p1UpperBound hi => checkP1UpperBound hi
   | .quadNoRoot N6 S6 => checkQuadNoRoot N6 S6
+  | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
+  | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
 
 end UALBF.QPN.Div3Omega22

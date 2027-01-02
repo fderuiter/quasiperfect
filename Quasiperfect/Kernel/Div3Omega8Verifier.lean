@@ -318,9 +318,18 @@ theorem test_partialPrefix_cofactorPowDvd_rejects_unfixed :
         rem := 1 } = false := by
   decide
 
+/-- Positive test: direct `m = 2` partial-prefix `cofactorPowDvd` closes `5^12 ‖ N, 3^4 ‖ N`
+    with `rem = 1` (`m' = 2`, `A' = 81`, `σ(A') = 121`, `g = 41`), strictly tighter
+    than the recursive `m = 2` bound which required `e ≥ 18`. -/
+theorem test_gapPreserving_partialPrefix_cofactorPowDvd_5_12_accepts :
+    checkLeaf (.cofactorPowDvd 0)
+      { entries := [{ p := 5, e := 12, fixed := true }, { p := 3, e := 4, fixed := true }]
+        lastP := 5
+        rem := 1 } = true := by
+  decide
+
 /-- Positive test: gap-preserving partial-prefix `cofactorPowDvd` closes `5^18 ‖ N, 3^4 ‖ N`
-    with `rem = 1` (`m' = 2`, `A' = 81`, `σ(A') = 121`, `g = 41`, `C = 1`), strictly tighter
-    than the legacy `g = 1, C = 2` bound which required `e ≥ 28`. -/
+    with `rem = 1`. -/
 theorem test_gapPreserving_partialPrefix_cofactorPowDvd_5_18_accepts :
     checkLeaf (.cofactorPowDvd 0)
       { entries := [{ p := 5, e := 18, fixed := true }, { p := 3, e := 4, fixed := true }]
@@ -328,33 +337,33 @@ theorem test_gapPreserving_partialPrefix_cofactorPowDvd_5_18_accepts :
         rem := 1 } = true := by
   decide
 
-/-- Negative test: gap-preserving partial-prefix `cofactorPowDvd` rejects `5^16 ‖ N, 3^4 ‖ N`
+/-- Negative test: direct `m = 2` partial-prefix `cofactorPowDvd` rejects `5^10 ‖ N, 3^4 ‖ N`
     with `rem = 1`. -/
-theorem test_gapPreserving_partialPrefix_cofactorPowDvd_5_16_rejects :
+theorem test_gapPreserving_partialPrefix_cofactorPowDvd_5_10_rejects :
     checkLeaf (.cofactorPowDvd 0)
-      { entries := [{ p := 5, e := 16, fixed := true }, { p := 3, e := 4, fixed := true }]
+      { entries := [{ p := 5, e := 10, fixed := true }, { p := 3, e := 4, fixed := true }]
         lastP := 5
         rem := 1 } = false := by
   decide
 
-/-- Positive test: gap-preserving `m = 2` `omegaCeiling` closes `3^4 * 5^6 ‖ N, 7^72 ∣ N`
-    with `rem = 1` (`lDen ≈ 1.07 × 10^67 ≥ omegaUpperBoundAuxCore 2 1265625 2363251 ≈ 4.0 × 10^60`,
-    vs legacy `> 7.2 × 10^104`). -/
+/-- Positive test: direct `m = 2` `omegaCeiling` closes `3^4 * 5^6 ‖ N, 7^42 ∣ N`
+    with `rem = 1` (`lDen ≈ 3.95 × 10^41 ≥ omegaUpperBoundAuxCore 2 1265625 2363251 ≈ 9.07 × 10^40`,
+    vs recursive `≈ 4.0 × 10^60` which required `7^72`). -/
 theorem test_gapPreserving_m2_omegaCeiling_3_4_5_6_accepts :
     checkLeaf .omegaCeiling
       { entries :=
-          [{ p := 7, e := 72, fixed := false }, { p := 5, e := 6, fixed := true },
+          [{ p := 7, e := 42, fixed := false }, { p := 5, e := 6, fixed := true },
            { p := 3, e := 4, fixed := true }]
         lastP := 7
         rem := 1 } = true := by
   decide
 
-/-- Negative test: gap-preserving `m = 2` `omegaCeiling` rejects `3^4 * 5^6 ‖ N, 7^60 ∣ N`
-    with `rem = 1` (`lDen ≈ 6.4 × 10^56 < 4.0 × 10^60`). -/
+/-- Negative test: direct `m = 2` `omegaCeiling` rejects `3^4 * 5^6 ‖ N, 7^40 ∣ N`
+    with `rem = 1` (`lDen ≈ 8.06 × 10^39 < 9.07 × 10^40`). -/
 theorem test_gapPreserving_m2_omegaCeiling_3_4_5_6_rejects :
     checkLeaf .omegaCeiling
       { entries :=
-          [{ p := 7, e := 60, fixed := false }, { p := 5, e := 6, fixed := true },
+          [{ p := 7, e := 40, fixed := false }, { p := 5, e := 6, fixed := true },
            { p := 3, e := 4, fixed := true }]
         lastP := 7
         rem := 1 } = false := by

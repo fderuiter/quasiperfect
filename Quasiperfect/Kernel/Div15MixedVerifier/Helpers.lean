@@ -4,12 +4,14 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Zify
+import NumberTheory.Attributes
 import NumberTheory.PrimalityCertSoundness
 import NumberTheory.ReflectivePrimitivesSoundness
 import Quasiperfect.Basic
 import Quasiperfect.BasicProperties
 import Quasiperfect.Obstruction
 import Quasiperfect.Valuation
+import Quasiperfect.Kernel.ReflectiveCertSoundness.OmegaCofactor
 import Quasiperfect.Kernel.ValuationOrderVerifier
 import Quasiperfect.Kernel.Div15ConfigBVerifier.Helpers
 import Quasiperfect.Kernel.Div15MixedCore
@@ -404,5 +406,27 @@ lemma checkSexticNoRoot_sound {N6 S6 q : ℕ}
             have hAk2 : S6 < A * (k + 2) := lt_of_lt_of_le hS6_lt (Nat.mul_le_mul_left A (by omega))
             obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hge2
             have := sextic_ge_strict hAk2 hchk d; omega
+
+/-- Soundness of `Div15MixedCheck.omegaCeiling` backed by `qpn_prefix_upper_bound_le`. -/
+@[ualbf_core_theorem]
+theorem checkDiv15Mixed_omegaCeiling_sound
+    {N rem : ℕ} {es : List UALBF.QPN.ReflectiveCertCore.Entry}
+    (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N es)
+    (hrem : (N.primeFactors \ (es.map (·.p)).toFinset).card ≤ rem)
+    (hcheck : checkDiv15Mixed (.omegaCeiling es rem) = true) :
+    False :=
+  UALBF.QPN.ReflectiveCertSoundness.checkOmegaCeilingEntries_sound h_qpn hv hrem hcheck
+
+/-- Soundness of `Div15MixedCheck.cofactorPowDvd` backed by `qpn_cofactor_pow_dvd`. -/
+@[ualbf_core_theorem]
+theorem checkDiv15Mixed_cofactorPowDvd_sound
+    {N rem idx : ℕ} {es : List UALBF.QPN.ReflectiveCertCore.Entry}
+    (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N es)
+    (hrem : (N.primeFactors \ (es.map (·.p)).toFinset).card ≤ rem)
+    (hcheck : checkDiv15Mixed (.cofactorPowDvd es rem idx) = true) :
+    False :=
+  UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound h_qpn hv hrem hcheck
 
 end UALBF.QPN.Div15Mixed

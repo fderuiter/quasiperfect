@@ -32,13 +32,21 @@ def omegaStepBound (C M : ℕ) : ℕ :=
     `sigA = σ(A)`, and `m` remaining distinct prime factors:
     - `m = 0 ↦ A`
     - `m = 1 ↦ 2 * A^2 + A * ((2 * A - 1) / g)` where `g = max 1 (2 * A - sigA)`
-    - `m ≥ 2 ↦ ⌈4 * C * A^2 / g⌉ ^ (2 ^ (2 * m - 1))` where `C = 1` when `m ≤ sigA + 1`
+    - `m = 2 ↦ 2 * M^2 + M * qMax` where `d = clamp(sigA, 1, 2 * A - 1)`,
+      `qMax = (2 * A * (d + 1) - 1) / g`, and `M = 2 * A * d * qMax` (`O(A^8 / g^2)`)
+    - `m ≥ 3 ↦ ⌈4 * C * A^2 / g⌉ ^ (2 ^ (2 * m - 1))` where `C = 1` when `m ≤ sigA + 1`
       and `C = m` otherwise. -/
 def omegaUpperBoundAux : ℕ → ℕ → ℕ → ℕ
   | 0, A, _ => A
   | 1, A, sigA =>
     let g := if sigA < 2 * A then 2 * A - sigA else 1
     2 * A ^ 2 + A * ((2 * A - 1) / g)
+  | 2, A, sigA =>
+    let g := if sigA < 2 * A then 2 * A - sigA else 1
+    let d := if sigA < 2 * A then (if sigA = 0 then 1 else sigA) else 2 * A - 1
+    let qMax := (2 * A * (d + 1) - 1) / g
+    let M := 2 * A * d * qMax
+    2 * M ^ 2 + M * qMax
   | m, A, sigA =>
     let g := if sigA < 2 * A then 2 * A - sigA else 1
     let C := if m ≤ sigA + 1 then 1 else m
@@ -73,17 +81,39 @@ lemma omegaUpperBoundAuxCore_eq (m A sigA : ℕ) :
         · exact absurd (Nat.blt_eq.mp h) hlt
       simp only [hblt, hlt, cond_false, ↓reduceIte, pow_two]
       rfl
-  | m' + 2 =>
+  | 2 =>
     unfold UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore omegaUpperBoundAux
     dsimp only
-    by_cases hlt : sigA < 2 * A <;> by_cases hle : m' + 2 ≤ sigA + 1
+    by_cases hlt : sigA < 2 * A
     · have hblt : Nat.blt sigA (Nat.mul 2 A) = true := Nat.blt_eq.mpr hlt
-      have hble : Nat.ble (m' + 2) (Nat.add sigA 1) = true := Nat.ble_eq.mpr hle
+      simp only [hblt, hlt, cond_true, ↓reduceIte]
+      by_cases h0 : sigA = 0
+      · subst h0
+        simp only [↓reduceIte, pow_two]
+        rfl
+      · have hb0 : Nat.beq sigA 0 = false := by
+          cases h : Nat.beq sigA 0
+          · rfl
+          · exact absurd (Nat.beq_eq.mp h) h0
+        simp only [hb0, h0, cond_false, ↓reduceIte, pow_two]
+        rfl
+    · have hblt : Nat.blt sigA (Nat.mul 2 A) = false := by
+        cases h : Nat.blt sigA (Nat.mul 2 A)
+        · rfl
+        · exact absurd (Nat.blt_eq.mp h) hlt
+      simp only [hblt, hlt, cond_false, ↓reduceIte, pow_two]
+      rfl
+  | m' + 3 =>
+    unfold UALBF.QPN.ReflectiveCertCore.omegaUpperBoundAuxCore omegaUpperBoundAux
+    dsimp only
+    by_cases hlt : sigA < 2 * A <;> by_cases hle : m' + 3 ≤ sigA + 1
+    · have hblt : Nat.blt sigA (Nat.mul 2 A) = true := Nat.blt_eq.mpr hlt
+      have hble : Nat.ble (m' + 3) (Nat.add sigA 1) = true := Nat.ble_eq.mpr hle
       simp only [hblt, hble, hlt, hle, cond_true, ↓reduceIte, pow_two]
       rfl
     · have hblt : Nat.blt sigA (Nat.mul 2 A) = true := Nat.blt_eq.mpr hlt
-      have hble : Nat.ble (m' + 2) (Nat.add sigA 1) = false := by
-        cases h : Nat.ble (m' + 2) (Nat.add sigA 1)
+      have hble : Nat.ble (m' + 3) (Nat.add sigA 1) = false := by
+        cases h : Nat.ble (m' + 3) (Nat.add sigA 1)
         · rfl
         · exact absurd (Nat.ble_eq.mp h) hle
       simp only [hblt, hble, hlt, hle, cond_true, cond_false, ↓reduceIte, pow_two]
@@ -92,15 +122,15 @@ lemma omegaUpperBoundAuxCore_eq (m A sigA : ℕ) :
         cases h : Nat.blt sigA (Nat.mul 2 A)
         · rfl
         · exact absurd (Nat.blt_eq.mp h) hlt
-      have hble : Nat.ble (m' + 2) (Nat.add sigA 1) = true := Nat.ble_eq.mpr hle
+      have hble : Nat.ble (m' + 3) (Nat.add sigA 1) = true := Nat.ble_eq.mpr hle
       simp only [hblt, hble, hlt, hle, cond_true, cond_false, ↓reduceIte, pow_two]
       rfl
     · have hblt : Nat.blt sigA (Nat.mul 2 A) = false := by
         cases h : Nat.blt sigA (Nat.mul 2 A)
         · rfl
         · exact absurd (Nat.blt_eq.mp h) hlt
-      have hble : Nat.ble (m' + 2) (Nat.add sigA 1) = false := by
-        cases h : Nat.ble (m' + 2) (Nat.add sigA 1)
+      have hble : Nat.ble (m' + 3) (Nat.add sigA 1) = false := by
+        cases h : Nat.ble (m' + 3) (Nat.add sigA 1)
         · rfl
         · exact absurd (Nat.ble_eq.mp h) hle
       simp only [hblt, hble, hlt, hle, cond_false, ↓reduceIte, pow_two]
@@ -114,9 +144,32 @@ lemma omegaUpperBoundAux_mono_m {m₁ m₂ A sigA : ℕ} (hm₁ : 1 ≤ m₁) (h
   match m₁, m₂ with
   | 0, _ => omega
   | 1, 1 => exact le_rfl
-  | 1, m' + 2 =>
+  | 1, 2 =>
     dsimp only [omegaUpperBoundAux]
-    set C := if m' + 2 ≤ sigA + 1 then 1 else m' + 2
+    set d := if sigA < 2 * A then (if sigA = 0 then 1 else sigA) else 2 * A - 1
+    have hd_pos : 1 ≤ d := by dsimp only [d]; split_ifs <;> omega
+    set qMax := (2 * A * (d + 1) - 1) / g
+    have hq_ge1 : 1 ≤ qMax := by
+      dsimp only [qMax]
+      rw [Nat.le_div_iff_mul_le (by omega : 0 < g)]
+      have : 4 * A ≤ 2 * A * (d + 1) := by nlinarith
+      omega
+    have hq_ge_div : (2 * A - 1) / g ≤ qMax := by
+      apply Nat.div_le_div_right
+      have : 2 * A ≤ 2 * A * (d + 1) := by nlinarith
+      omega
+    set M := 2 * A * d * qMax
+    have hM_ge_A : A ≤ M := by
+      dsimp only [M]
+      have h1 : 1 ≤ 2 * d * qMax := by nlinarith
+      nlinarith
+    have hsq : 2 * A ^ 2 ≤ 2 * M ^ 2 := by nlinarith
+    have hmul : A * ((2 * A - 1) / g) ≤ M * qMax := Nat.mul_le_mul hM_ge_A hq_ge_div
+    exact Nat.add_le_add hsq hmul
+  | 2, 2 => exact le_rfl
+  | 1, m' + 3 =>
+    dsimp only [omegaUpperBoundAux]
+    set C := if m' + 3 ≤ sigA + 1 then 1 else m' + 3
     have hC1 : 1 ≤ C := by dsimp only [C]; split_ifs <;> omega
     have hdiv_le : (2 * A - 1) / g ≤ 2 * A := le_trans (Nat.div_le_self _ g) (by omega)
     have hm1_le : 2 * A ^ 2 + A * ((2 * A - 1) / g) ≤ 4 * A ^ 2 := by
@@ -127,21 +180,70 @@ lemma omegaUpperBoundAux_mono_m {m₁ m₂ A sigA : ℕ} (hm₁ : 1 ≤ m₁) (h
       have h1 : 2 * A * g ≤ 4 * A ^ 2 := by nlinarith
       have h2 : 4 * A ^ 2 ≤ 4 * C * A ^ 2 := by nlinarith
       omega
-    have hexp_ge : 2 ≤ 2 ^ (2 * (m' + 2) - 1) := by
-      have h1 : 1 ≤ 2 * (m' + 2) - 1 := by omega
+    have hexp_ge : 2 ≤ 2 ^ (2 * (m' + 3) - 1) := by
+      have h1 : 1 ≤ 2 * (m' + 3) - 1 := by omega
       calc 2 = 2 ^ 1 := (pow_one 2).symm
-        _ ≤ 2 ^ (2 * (m' + 2) - 1) := Nat.pow_le_pow_right (by decide) h1
+        _ ≤ 2 ^ (2 * (m' + 3) - 1) := Nat.pow_le_pow_right (by decide) h1
     have hbase_pos : 1 ≤ (4 * C * A ^ 2 + (g - 1)) / g := by omega
     calc 2 * A ^ 2 + A * ((2 * A - 1) / g)
         ≤ 4 * A ^ 2 := hm1_le
       _ = (2 * A) ^ 2 := by ring
       _ ≤ ((4 * C * A ^ 2 + (g - 1)) / g) ^ 2 := Nat.pow_le_pow_left hbase_ge 2
-      _ ≤ ((4 * C * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m' + 2) - 1)) :=
+      _ ≤ ((4 * C * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m' + 3) - 1)) :=
           Nat.pow_le_pow_right hbase_pos hexp_ge
-  | m₁' + 2, m₂' + 2 =>
+  | 2, m' + 3 =>
     dsimp only [omegaUpperBoundAux]
-    set C₁ := if m₁' + 2 ≤ sigA + 1 then 1 else m₁' + 2
-    set C₂ := if m₂' + 2 ≤ sigA + 1 then 1 else m₂' + 2
+    set d := if sigA < 2 * A then (if sigA = 0 then 1 else sigA) else 2 * A - 1
+    have hd_pos : 1 ≤ d := by dsimp only [d]; split_ifs <;> omega
+    have hd_le : d + 1 ≤ 2 * A := by dsimp only [d]; split_ifs <;> omega
+    set C := if m' + 3 ≤ sigA + 1 then 1 else m' + 3
+    have hC1 : 1 ≤ C := by dsimp only [C]; split_ifs <;> omega
+    set B := (4 * C * A ^ 2 + (g - 1)) / g
+    have hB_ge_2A : 2 * A ≤ B := by
+      dsimp only [B]
+      rw [Nat.le_div_iff_mul_le (by omega : 0 < g)]
+      have h1 : 2 * A * g ≤ 4 * A ^ 2 := by nlinarith
+      have h2 : 4 * A ^ 2 ≤ 4 * C * A ^ 2 := by nlinarith
+      omega
+    have hB_ge2 : 2 ≤ B := by omega
+    set qMax := (2 * A * (d + 1) - 1) / g
+    have hq_le_B : qMax ≤ B := by
+      apply Nat.div_le_div_right
+      have h1 : 2 * A * (d + 1) ≤ 4 * A ^ 2 := by nlinarith
+      have h2 : 4 * A ^ 2 ≤ 4 * C * A ^ 2 := by nlinarith
+      omega
+    have h2Ad_le_B2 : 2 * A * d ≤ B ^ 2 := by
+      calc 2 * A * d ≤ 2 * A * (2 * A) := Nat.mul_le_mul_left (2 * A) (by omega)
+        _ = (2 * A) ^ 2 := by ring
+        _ ≤ B ^ 2 := Nat.pow_le_pow_left hB_ge_2A 2
+    set M := 2 * A * d * qMax
+    have hM_le_B3 : M ≤ B ^ 3 := by
+      calc M = (2 * A * d) * qMax := rfl
+        _ ≤ B ^ 2 * B := Nat.mul_le_mul h2Ad_le_B2 hq_le_B
+        _ = B ^ 3 := by ring
+    have hM2_le : M ^ 2 ≤ B ^ 6 := by
+      calc M ^ 2 ≤ (B ^ 3) ^ 2 := Nat.pow_le_pow_left hM_le_B3 2
+        _ = B ^ 6 := by ring
+    have hMq_le : M * qMax ≤ B ^ 4 := by
+      calc M * qMax ≤ B ^ 3 * B := Nat.mul_le_mul hM_le_B3 hq_le_B
+        _ = B ^ 4 := by ring
+    have hB4_le_B6 : B ^ 4 ≤ B ^ 6 := Nat.pow_le_pow_right (by omega) (by decide)
+    have h4_le_B2 : 4 ≤ B ^ 2 := by nlinarith
+    have hexp_ge8 : 8 ≤ 2 ^ (2 * (m' + 3) - 1) := by
+      have h1 : 3 ≤ 2 * (m' + 3) - 1 := by omega
+      calc 8 = 2 ^ 3 := by decide
+        _ ≤ 2 ^ (2 * (m' + 3) - 1) := Nat.pow_le_pow_right (by decide) h1
+    calc 2 * M ^ 2 + M * qMax
+        ≤ 2 * B ^ 6 + B ^ 4 := Nat.add_le_add (Nat.mul_le_mul_left 2 hM2_le) hMq_le
+      _ ≤ 2 * B ^ 6 + B ^ 6 := Nat.add_le_add_left hB4_le_B6 _
+      _ ≤ 4 * B ^ 6 := by omega
+      _ ≤ B ^ 2 * B ^ 6 := Nat.mul_le_mul_right (B ^ 6) h4_le_B2
+      _ = B ^ 8 := by ring
+      _ ≤ B ^ (2 ^ (2 * (m' + 3) - 1)) := Nat.pow_le_pow_right (by omega) hexp_ge8
+  | m₁' + 3, m₂' + 3 =>
+    dsimp only [omegaUpperBoundAux]
+    set C₁ := if m₁' + 3 ≤ sigA + 1 then 1 else m₁' + 3
+    set C₂ := if m₂' + 3 ≤ sigA + 1 then 1 else m₂' + 3
     have hC12 : C₁ ≤ C₂ := by dsimp only [C₁, C₂]; split_ifs <;> omega
     have hC1_pos : 1 ≤ C₁ := by dsimp only [C₁]; split_ifs <;> omega
     have hbase_le : (4 * C₁ * A ^ 2 + (g - 1)) / g ≤ (4 * C₂ * A ^ 2 + (g - 1)) / g := by
@@ -155,13 +257,16 @@ lemma omegaUpperBoundAux_mono_m {m₁ m₂ A sigA : ℕ} (hm₁ : 1 ≤ m₁) (h
       have hC2_pos : 1 ≤ C₂ := le_trans hC1_pos hC12
       have h4 : 4 ≤ 4 * C₂ * A ^ 2 := by nlinarith
       omega
-    have hexp : 2 ^ (2 * (m₁' + 2) - 1) ≤ 2 ^ (2 * (m₂' + 2) - 1) :=
+    have hexp : 2 ^ (2 * (m₁' + 3) - 1) ≤ 2 ^ (2 * (m₂' + 3) - 1) :=
       Nat.pow_le_pow_right (by decide) (by omega)
-    calc ((4 * C₁ * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m₁' + 2) - 1))
-        ≤ ((4 * C₂ * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m₁' + 2) - 1)) :=
+    calc ((4 * C₁ * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m₁' + 3) - 1))
+        ≤ ((4 * C₂ * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m₁' + 3) - 1)) :=
           Nat.pow_le_pow_left hbase_le _
-      _ ≤ ((4 * C₂ * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m₂' + 2) - 1)) :=
+      _ ≤ ((4 * C₂ * A ^ 2 + (g - 1)) / g) ^ (2 ^ (2 * (m₂' + 3) - 1)) :=
           Nat.pow_le_pow_right hbase2_pos hexp
+  | m₁' + 3, 1 => omega
+  | m₁' + 3, 2 => omega
+  | 2, 1 => omega
 
 /-- Uniform closed form of `omegaUpperBound`: `omegaUpperBound k = 2 ^ (4 ^ k)` for all `k ≥ 1`. -/
 lemma omegaUpperBound_eq {k : ℕ} (hk1 : 1 ≤ k) :

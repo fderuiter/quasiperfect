@@ -474,6 +474,8 @@ def checkPos3Full : Bool :=
 inductive Div15ConfigBCheck where
   | full | no17 | pos0 | pos1 | pos2 | pos3 : Div15ConfigBCheck
   | quadNoRoot (N6 S6 : Nat) | quarticNoRoot (N6 S6 : Nat) : Div15ConfigBCheck
+  | omegaCeiling (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem : Nat) : Div15ConfigBCheck
+  | cofactorPowDvd (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem idx : Nat) : Div15ConfigBCheck
   deriving Repr, BEq
 
 abbrev Div15ConfigBTree := UALBF.Kernel.RefutationTree Div15ConfigBCheck
@@ -487,5 +489,7 @@ def checkDiv15ConfigB : Div15ConfigBCheck → Bool
   | .pos3 => checkPos3Full
   | .quadNoRoot N6 S6 => checkQuadNoRoot N6 S6
   | .quarticNoRoot N6 S6 => checkQuarticNoRoot N6 S6
+  | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
+  | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
 
 end UALBF.QPN.Div15ConfigB

@@ -358,6 +358,8 @@ def no17Ge67SpecsF : List (Nat × Nat × List (Nat × Nat)) :=
 /-- Leaf check type for Config F, instantiating polymorphic `RefutationTree`. -/
 inductive Div15ConfigFCheck where
   | full : Div15ConfigFCheck
+  | omegaCeiling (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem : Nat) : Div15ConfigFCheck
+  | cofactorPowDvd (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem idx : Nat) : Div15ConfigFCheck
   deriving Repr, BEq
 
 /-- Polymorphic `RefutationTree` instantiation for Config F. -/
@@ -388,5 +390,7 @@ def checkDiv15ConfigF : Div15ConfigFCheck → Bool
     checkO3List p2SpecsF &&
     checkO4List p2SpecsF &&
     checkO5List p2SpecsF
+  | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
+  | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
 
 end UALBF.QPN.Div15ConfigF

@@ -27,4 +27,11 @@ theorem div15Omega20_full_ok : checkDiv15Omega20 .full = true := by
       pair_167_449_chunk8]
   rfl
 
+/-- Pure-kernel assembly of the sharded direct `m = 2` `omegaCeiling` and `cofactorPowDvd`
+    frontier pruning checks (`7^42` over `3^4 * 5^6` and `5^12` over `3^4`). -/
+theorem div15Omega20_frontier_pruning_ok :
+    checkDiv15Omega20 (.omegaCeiling frontier_m2_omegaCeiling_entries 1) = true ∧
+    checkDiv15Omega20 (.cofactorPowDvd frontier_cofactorPowDvd_entries 1 0) = true :=
+  ⟨frontier_m2_omegaCeiling_valid, frontier_cofactorPowDvd_valid⟩
+
 end UALBF.QPN.Div15Omega20

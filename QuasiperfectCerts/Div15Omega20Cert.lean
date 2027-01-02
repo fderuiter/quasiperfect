@@ -70,16 +70,16 @@ theorem qpn_div15_omega20_partial_cofactorPowDvd_refuted {N : ℕ} (h_qpn : IsQu
     False :=
   checkDiv15Omega20_cofactorPowDvd_sound h_qpn hv hrem div15Omega20_cofactorPowDvd_ok
 
-/-- Gap-preserving `m = 2` `omegaCeiling` certificate over the frontier prefix `3^4 * 5^6`:
-    `7^72 ∣ N` closes directly via `g = 2*A - σ(A) = 167999, C = 1` (44 orders of magnitude
-    tighter than legacy `g = 1, C = 2`). -/
+/-- Direct `m = 2` `omegaCeiling` certificate over the frontier prefix `3^4 * 5^6`:
+    `7^42 ∣ N` closes directly via `O(A^8 / g^2)` (`≤ 2.39 × 10^41`, 20 orders of magnitude
+    tighter than the recursive `m = 2` bound which required `7^72`). Backed by
+    `div15Omega20_frontier_pruning_ok` from `Div15Omega20CertShard0` / `Div15Omega20CertAssembly`. -/
 def div15Omega20_gapPreserving_m2_entries : List UALBF.QPN.ReflectiveCertCore.Entry :=
-  [{ p := 7, e := 72, fixed := false }, { p := 5, e := 6, fixed := true },
-   { p := 3, e := 4, fixed := true }]
+  frontier_m2_omegaCeiling_entries
 
 theorem div15Omega20_gapPreserving_m2_ok :
-    checkDiv15Omega20 (.omegaCeiling div15Omega20_gapPreserving_m2_entries 1) = true := by
-  decide
+    checkDiv15Omega20 (.omegaCeiling div15Omega20_gapPreserving_m2_entries 1) = true :=
+  div15Omega20_frontier_pruning_ok.1
 
 theorem qpn_div15_omega20_gapPreserving_m2_refuted {N : ℕ} (h_qpn : IsQuasiperfect N)
     (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N div15Omega20_gapPreserving_m2_entries)
@@ -87,14 +87,15 @@ theorem qpn_div15_omega20_gapPreserving_m2_refuted {N : ℕ} (h_qpn : IsQuasiper
     False :=
   checkDiv15Omega20_omegaCeiling_sound h_qpn hv hrem div15Omega20_gapPreserving_m2_ok
 
-/-- Gap-preserving partial-prefix `cofactorPowDvd` certificate (`rem = 1`, `5^22 ‖ N`, `3^4 ‖ N`),
-    strictly tighter than the legacy `5^28` threshold. -/
+/-- Direct `m = 2` partial-prefix `cofactorPowDvd` certificate (`rem = 1`, `5^12 ‖ N`, `3^4 ‖ N`),
+    strictly tighter than the recursive `5^18` threshold. Backed by
+    `div15Omega20_frontier_pruning_ok` from `Div15Omega20CertShard0` / `Div15Omega20CertAssembly`. -/
 def div15Omega20_gapPreserving_cofactor_entries : List UALBF.QPN.ReflectiveCertCore.Entry :=
-  [{ p := 5, e := 22, fixed := true }, { p := 3, e := 4, fixed := true }]
+  frontier_cofactorPowDvd_entries
 
 theorem div15Omega20_gapPreserving_cofactor_ok :
-    checkDiv15Omega20 (.cofactorPowDvd div15Omega20_gapPreserving_cofactor_entries 1 0) = true := by
-  decide
+    checkDiv15Omega20 (.cofactorPowDvd div15Omega20_gapPreserving_cofactor_entries 1 0) = true :=
+  div15Omega20_frontier_pruning_ok.2
 
 theorem qpn_div15_omega20_gapPreserving_cofactor_refuted {N : ℕ} (h_qpn : IsQuasiperfect N)
     (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N div15Omega20_gapPreserving_cofactor_entries)

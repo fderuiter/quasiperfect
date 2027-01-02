@@ -332,6 +332,8 @@ def checkDomUB3 : Bool := checkUB3 N5_dom S5_dom 161941
 /-- Leaf check type for `(4, 6, 2^6)`, instantiating polymorphic `RefutationTree`. -/
 inductive Div15Omega22Check where
   | full : Div15Omega22Check
+  | omegaCeiling (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem : Nat) : Div15Omega22Check
+  | cofactorPowDvd (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem idx : Nat) : Div15Omega22Check
   deriving Repr, BEq
 
 /-- Polymorphic `RefutationTree` instantiation for `(4, 6, 2^6)`. -/
@@ -367,5 +369,7 @@ def checkDiv15Omega22 : Div15Omega22Check → Bool
     checkDomRange 103529 114112 domWitsO22_19 &&
     checkDomRange 114113 130438 domWitsO22_20 &&
     checkDomRange 130439 161941 domWitsO22_21
+  | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
+  | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
 
 end UALBF.QPN.Div15Omega22

@@ -3,6 +3,7 @@ import NumberTheory.PrimalityCert
 import Quasiperfect.Kernel.ValuationOrderCore
 import Quasiperfect.Kernel.Div15Omega20Core
 import Quasiperfect.Kernel.Div15ConfigBCore
+import Quasiperfect.Kernel.RefutationTree.Core
 /-!
 # Shared Pure-Init Reflective Primitives for `15 ∣ N` Mixed-Exponent & 8-Prime Profiles
 
@@ -276,5 +277,19 @@ def targetsForS6 (S6 : Nat) : Nat × Nat × Nat × Nat :=
   | 9  => (22, 16, 46, 40)
   | 11 => (16, 46, 40, 22)
   | _  => (0, 0, 0, 0)
+
+/-- Leaf check type for `Div15Mixed`, instantiating polymorphic `RefutationTree`. -/
+inductive Div15MixedCheck where
+  | omegaCeiling (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem : Nat) : Div15MixedCheck
+  | cofactorPowDvd (es : List UALBF.QPN.ReflectiveCertCore.Entry) (rem idx : Nat) : Div15MixedCheck
+  deriving Repr, BEq
+
+/-- Polymorphic `RefutationTree` instantiation for `Div15Mixed`. -/
+abbrev Div15MixedTree := UALBF.Kernel.RefutationTree Div15MixedCheck
+
+/-- Pure-Init reflective dispatcher for `Div15MixedCheck` leaves. -/
+def checkDiv15Mixed : Div15MixedCheck → Bool
+  | .omegaCeiling es rem => UALBF.QPN.ReflectiveCertCore.checkOmegaCeilingEntries es rem
+  | .cofactorPowDvd es rem idx => UALBF.QPN.ReflectiveCertCore.checkCofactorPowDvdEntries es rem idx
 
 end UALBF.QPN.Div15Mixed

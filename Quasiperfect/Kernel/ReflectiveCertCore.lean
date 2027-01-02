@@ -22,7 +22,7 @@ structure Entry where
   p : Nat
   e : Nat
   fixed : Bool
-deriving Repr
+deriving Repr, BEq
 
 def lNumOf : List Entry → Nat
   | [] => 1
@@ -266,7 +266,9 @@ def omegaUpperBoundCore (k : Nat) : Nat :=
     matching `UALBF.QPN.UpperBoundByOmega.omegaUpperBoundAux`:
     - `m = 0 ↦ A`
     - `m = 1 ↦ 2 * A^2 + A * ((2 * A - 1) / g)` where `g = max 1 (2 * A - sigA)`
-    - `m ≥ 2 ↦ ⌈4 * C * A^2 / g⌉ ^ (2 ^ (2 * m - 1))` where `C = 1` when `m ≤ sigA + 1`
+    - `m = 2 ↦ 2 * M^2 + M * qMax` where `d = clamp(sigA, 1, 2 * A - 1)`,
+      `qMax = (2 * A * (d + 1) - 1) / g`, and `M = 2 * A * d * qMax` (`O(A^8 / g^2)`)
+    - `m ≥ 3 ↦ ⌈4 * C * A^2 / g⌉ ^ (2 ^ (2 * m - 1))` where `C = 1` when `m ≤ sigA + 1`
       and `C = m` otherwise. -/
 def omegaUpperBoundAuxCore : Nat → Nat → Nat → Nat
   | 0, A, _ => A
@@ -274,6 +276,14 @@ def omegaUpperBoundAuxCore : Nat → Nat → Nat → Nat
     let twoA := Nat.mul 2 A
     let g := cond (Nat.blt sigA twoA) (Nat.sub twoA sigA) 1
     Nat.add (Nat.mul 2 (Nat.mul A A)) (Nat.mul A (Nat.div (Nat.sub twoA 1) g))
+  | 2, A, sigA =>
+    let twoA := Nat.mul 2 A
+    let lt := Nat.blt sigA twoA
+    let g := cond lt (Nat.sub twoA sigA) 1
+    let d := cond lt (cond (Nat.beq sigA 0) 1 sigA) (Nat.sub twoA 1)
+    let qMax := Nat.div (Nat.sub (Nat.mul twoA (Nat.add d 1)) 1) g
+    let M := Nat.mul (Nat.mul twoA d) qMax
+    Nat.add (Nat.mul 2 (Nat.mul M M)) (Nat.mul M qMax)
   | m, A, sigA =>
     let twoA := Nat.mul 2 A
     let g := cond (Nat.blt sigA twoA) (Nat.sub twoA sigA) 1

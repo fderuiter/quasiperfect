@@ -1,6 +1,8 @@
 import Mathlib.Data.Finset.Sort
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
+import NumberTheory.Attributes
+import Quasiperfect.Kernel.ReflectiveCertSoundness.OmegaCofactor
 import Quasiperfect.Kernel.Div15ConfigFVerifier.No17
 import Quasiperfect.Kernel.Div15ConfigFVerifier.With17
 /-!
@@ -352,5 +354,27 @@ theorem qpn_div15_config_f_refuted_of_cert
       hvq1 hvq2 hv_rest
   · exact qpn_div15_config_f_refuted_ordered h_floor hcert h_qpn h3 h5 hcard hv3 hv5 hq2 hq1 hgt
       hvq2 hvq1 (fun p hp => hv_rest p (by rw [Finset.erase_right_comm] at hp; exact hp))
+
+/-- Soundness of `Div15ConfigFCheck.omegaCeiling` backed by `qpn_prefix_upper_bound_le`. -/
+@[ualbf_core_theorem]
+theorem checkDiv15ConfigF_omegaCeiling_sound
+    {N rem : ℕ} {es : List UALBF.QPN.ReflectiveCertCore.Entry}
+    (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N es)
+    (hrem : (N.primeFactors \ (es.map (·.p)).toFinset).card ≤ rem)
+    (hcheck : checkDiv15ConfigF (.omegaCeiling es rem) = true) :
+    False :=
+  UALBF.QPN.ReflectiveCertSoundness.checkOmegaCeilingEntries_sound h_qpn hv hrem hcheck
+
+/-- Soundness of `Div15ConfigFCheck.cofactorPowDvd` backed by `qpn_cofactor_pow_dvd`. -/
+@[ualbf_core_theorem]
+theorem checkDiv15ConfigF_cofactorPowDvd_sound
+    {N rem idx : ℕ} {es : List UALBF.QPN.ReflectiveCertCore.Entry}
+    (h_qpn : IsQuasiperfect N)
+    (hv : UALBF.QPN.ReflectiveCertSoundness.ValidEntries N es)
+    (hrem : (N.primeFactors \ (es.map (·.p)).toFinset).card ≤ rem)
+    (hcheck : checkDiv15ConfigF (.cofactorPowDvd es rem idx) = true) :
+    False :=
+  UALBF.QPN.ReflectiveCertSoundness.checkCofactorPowDvdEntries_sound h_qpn hv hrem hcheck
 
 end UALBF.QPN.Div15ConfigF
