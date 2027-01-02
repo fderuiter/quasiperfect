@@ -25,7 +25,7 @@ set_option linter.unusedSectionVars false
 variable [FloorTableValid]
 
 /-- Subcase 1b, Branch `3, 7, 17 ∣ N; 5, 23, 31, 43 ∤ N; v_3(N) = 4`:
-    reaches `585979996533990387595850443660776 ≤ N` (`≥ 5.8598 × 10^32`) by splitting on `41 ∣ N`,
+    reaches `1002761148768862109645658188039841 ≤ N` (`≥ 1.00276 × 10^33`) by splitting on `41 ∣ N`,
     `ω ≥ 9` vs `ω = 8`, and actively consuming `τ(N) ≥ 30375` and `Ω(N) ≥ 24`. -/
 lemma subcase_1b_7_17_rem_v3_4 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h3 : 3 ∣ N) (h23 : ¬(23 ∣ N)) (h31 : ¬(31 ∣ N)) (h43 : ¬(p43 ∣ N))
@@ -34,7 +34,7 @@ lemma subcase_1b_7_17_rem_v3_4 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_tau : 30375 ≤ N.divisors.card)
     (h_bigOmega : 24 ≤ N.factorization.sum (fun _ k => k))
     (hS17_prime19 : ∀ p ∈ ((N.primeFactors.erase 3).erase 7).erase 17, p.Prime ∧ 19 ≤ p) :
-    585979996533990387595850443660776 ≤ N := by
+    1002761148768862109645658188039841 ≤ N := by
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   set S := N.primeFactors.erase 3
   have h7_S : 7 ∈ S := Finset.mem_erase.mpr ⟨by decide, h7_mem⟩
@@ -133,7 +133,7 @@ lemma subcase_1b_7_17_rem_v3_4 {N : ℕ} (h_qpn : IsQuasiperfect N)
                     ⟨h17q, Finset.mem_erase.mpr ⟨hq7, Finset.mem_erase.mpr ⟨hq3, hq_mem⟩⟩⟩)).2
               exact le_trans (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left hq17 2))
                 (prod_minPrimePower_mul_sq_le h_qpn h3 hq_mem hq_bump)
-        calc 585979996533990387595850443660776
+        calc 1002761148768862109645658188039841
             ≤ 17 ^ 2 * 119713742078038346977614370919309 := by decide
           _ ≤ 17 ^ 2 * ∏ p ∈ N.primeFactors, minPrimePower true p := Nat.mul_le_mul_left _ h_floor
           _ ≤ N := h_17sq
@@ -196,7 +196,7 @@ lemma subcase_1b_7_17_rem_v3_4 {N : ℕ} (h_qpn : IsQuasiperfect N)
           have h_sub := prod_minPrimePower_ge_of_cutoff_excl (div3 := true) (M := 167 ^ 2)
             (P₀ := 168) (by decide) (by decide) (by decide) hcard
             (fun p hp => hprime41 p (Finset.mem_erase.mp hp).2) (by decide) (by decide)
-          calc 585979996533990387595850443660776
+          calc 1002761148768862109645658188039841
               ≤ (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
                   minPrimePower true 41) *
                   (47 ^ 6 * ∏ p ∈ W_3_71_list.toFinset, minPrimePower true p) := by decide
@@ -239,7 +239,7 @@ lemma subcase_1b_7_17_rem_v3_4 {N : ℕ} (h_qpn : IsQuasiperfect N)
             (P₀ := 90) (by decide) (by decide) (by decide) hcard
             (fun p hp => hprime41 p (Finset.mem_erase.mp (Finset.mem_erase.mp hp).2).2)
             (by decide) (by decide)
-          calc 585979996533990387595850443660776
+          calc 1002761148768862109645658188039841
               ≤ (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
                   minPrimePower true 41) *
                   (67 ^ 4 * (67 ^ 4 * ∏ p ∈ ([71, 89] : List ℕ).toFinset, minPrimePower true p)) := by

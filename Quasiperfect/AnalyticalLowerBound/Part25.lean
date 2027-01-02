@@ -23,21 +23,21 @@ open Finset
 /-- Abundancy-coupled analytical lower bound for quasiperfect numbers with
     `gcd(N, 3) = 1` and `5 ∣ N`:
     `N ≥ 52793773194670210165164823551526804746745958` (`> 5.2793 × 10^43`),
-    coupling `ω(N) ≥ 10`, `UALBF.QPN.LargestPrimeFactor.exists_two_primes_dvd_ge_67_101`
-    (`67 ≤ p < q`, `101 ≤ q`), all 70 certified floors in `improvedPrimeFloorTable`,
+    coupling `ω(N) ≥ 10`, `UALBF.QPN.LargestPrimeFactor.exists_two_primes_dvd_ge_71_103`
+    (`71 ≤ p < q`, `103 ≤ q`), all 70 certified floors in `improvedPrimeFloorTable`,
     and `qpn_two_lt_euler_prod` (`E(N) > 2`) at `a = 368`, `M = 27`. -/
 theorem qpn_lower_bound_div_5_coprime_3_of_two_primes
     (h_floor : checkFloorTable improvedPrimeFloorTable = true)
     {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_cop3 : N.gcd 3 = 1) (h5 : 5 ∣ N)
     (h_omega : 10 ≤ N.primeFactors.card)
-    (h_two : ∃ p q : ℕ, p.Prime ∧ q.Prime ∧ p < q ∧ p ∣ N ∧ q ∣ N ∧ 67 ≤ p ∧ 101 ≤ q) :
+    (h_two : ∃ p q : ℕ, p.Prime ∧ q.Prime ∧ p < q ∧ p ∣ N ∧ q ∣ N ∧ 71 ≤ p ∧ 103 ≤ q) :
     52793773194670210165164823551526804746745958 ≤ N := by
   haveI : FloorTableValid := ⟨h_floor⟩
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h5_mem : 5 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
-  obtain ⟨p2, q, hp2_pr, hq_pr, hp2_lt_q, hp2_dvd, hq_dvd, hp2_ge67, hq_ge101⟩ := h_two
+  obtain ⟨p2, q, hp2_pr, hq_pr, hp2_lt_q, hp2_dvd, hq_dvd, hp2_ge71, hq_ge103⟩ := h_two
   have hp2_mem : p2 ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨hp2_pr, hp2_dvd, hN_ne⟩
   have hq_mem : q ∈ N.primeFactors := Nat.mem_primeFactors.mpr ⟨hq_pr, hq_dvd, hN_ne⟩
   set S := N.primeFactors.erase 5
@@ -92,44 +92,29 @@ theorem qpn_lower_bound_div_5_coprime_3_of_two_primes
       simpa [g] using lagrangian_ge_of_cutoff (by decide) (by decide) cutoff_div5_sub1_lag
         small_div5_sub1_lag (hS_prime p hp_S).1 (hS_prime p hp_S).2 hpW
   have h_gq_ge : g 103 ≤ g q := by
-    by_cases hlt103 : q < 103
-    · have hq_cases : q = 101 ∨ q = 102 := by omega
-      rcases hq_cases with rfl | rfl
-      · exact le_trans (lagrangian_le_of_nat (by decide) q_103_le_293)
-          (lagrangian_ge_of_nat (by decide) q_101_ge_293)
-      · exact absurd hq_pr (by decide)
-    · have hge103 : 103 ≤ q := Nat.le_of_not_lt hlt103
-      have h103_eq : minPrimePower false 103 = 103 ^ 2 := by decide
-      have hfrac_nonneg : (0 : ℚ) ≤ (((q : ℚ) - 1) / (q : ℚ)) ^ 368 := by
-        have hq2 : (2 : ℚ) ≤ (q : ℚ) := by exact_mod_cast hq_pr.two_le
-        exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 368
-      have hsq_le : ((q ^ 2 : ℕ) : ℚ) ≤ (minPrimePower false q : ℚ) := by
-        exact_mod_cast sq_le_minPrimePower false hq_pr.one_le
-      calc g 103
-          = ((103 ^ 2 : ℕ) : ℚ) * (((103 : ℚ) - 1) / (103 : ℚ)) ^ 368 := by simp [g, h103_eq]
-        _ ≤ ((q ^ 2 : ℕ) : ℚ) * (((q : ℚ) - 1) / (q : ℚ)) ^ 368 :=
-            sq_mul_pred_div_pow_mono 368 (by decide) hge103
-        _ ≤ g q := mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
+    have h103_eq : minPrimePower false 103 = 103 ^ 2 := by decide
+    have hfrac_nonneg : (0 : ℚ) ≤ (((q : ℚ) - 1) / (q : ℚ)) ^ 368 := by
+      have hq2 : (2 : ℚ) ≤ (q : ℚ) := by exact_mod_cast hq_pr.two_le
+      exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 368
+    have hsq_le : ((q ^ 2 : ℕ) : ℚ) ≤ (minPrimePower false q : ℚ) := by
+      exact_mod_cast sq_le_minPrimePower false hq_pr.one_le
+    calc g 103
+        = ((103 ^ 2 : ℕ) : ℚ) * (((103 : ℚ) - 1) / (103 : ℚ)) ^ 368 := by simp [g, h103_eq]
+      _ ≤ ((q ^ 2 : ℕ) : ℚ) * (((q : ℚ) - 1) / (q : ℚ)) ^ 368 :=
+          sq_mul_pred_div_pow_mono 368 (by decide) hq_ge103
+      _ ≤ g q := mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
   have h_gp2_ge : g 71 ≤ g p2 := by
-    by_cases hlt71 : p2 < 71
-    · have h71_le : g 71 ≤ (28 : ℚ) := lagrangian_le_of_nat (by decide) p2_71_le_28
-      have hp2_ge : (28 : ℚ) ≤ g p2 :=
-        lagrangian_ge_of_nat hp2_pr.two_le
-          (checkLagrangianBelow_sound false 67 368 28 [] 71 small_p2_ge_28 p2 hlt71
-            (primeCand_of_prime hp2_pr (by omega)) hp2_ge67 (by simp))
-      exact le_trans h71_le hp2_ge
-    · have hge71 : 71 ≤ p2 := Nat.le_of_not_lt hlt71
-      have h71_eq : minPrimePower false 71 = 71 ^ 2 := by decide
-      have hfrac_nonneg : (0 : ℚ) ≤ (((p2 : ℚ) - 1) / (p2 : ℚ)) ^ 368 := by
-        have hp2_2 : (2 : ℚ) ≤ (p2 : ℚ) := by exact_mod_cast hp2_pr.two_le
-        exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 368
-      have hsq_le : ((p2 ^ 2 : ℕ) : ℚ) ≤ (minPrimePower false p2 : ℚ) := by
-        exact_mod_cast sq_le_minPrimePower false hp2_pr.one_le
-      calc g 71
-          = ((71 ^ 2 : ℕ) : ℚ) * (((71 : ℚ) - 1) / (71 : ℚ)) ^ 368 := by simp [g, h71_eq]
-        _ ≤ ((p2 ^ 2 : ℕ) : ℚ) * (((p2 : ℚ) - 1) / (p2 : ℚ)) ^ 368 :=
-            sq_mul_pred_div_pow_mono 368 (by decide) hge71
-        _ ≤ g p2 := mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
+    have h71_eq : minPrimePower false 71 = 71 ^ 2 := by decide
+    have hfrac_nonneg : (0 : ℚ) ≤ (((p2 : ℚ) - 1) / (p2 : ℚ)) ^ 368 := by
+      have hp2_2 : (2 : ℚ) ≤ (p2 : ℚ) := by exact_mod_cast hp2_pr.two_le
+      exact pow_nonneg (div_nonneg (by linarith) (by linarith)) 368
+    have hsq_le : ((p2 ^ 2 : ℕ) : ℚ) ≤ (minPrimePower false p2 : ℚ) := by
+      exact_mod_cast sq_le_minPrimePower false hp2_pr.one_le
+    calc g 71
+        = ((71 ^ 2 : ℕ) : ℚ) * (((71 : ℚ) - 1) / (71 : ℚ)) ^ 368 := by simp [g, h71_eq]
+      _ ≤ ((p2 ^ 2 : ℕ) : ℚ) * (((p2 : ℚ) - 1) / (p2 : ℚ)) ^ 368 :=
+          sq_mul_pred_div_pow_mono 368 (by decide) hp2_ge71
+      _ ≤ g p2 := mul_le_mul_of_nonneg_right hsq_le hfrac_nonneg
   have h_prod_W_eq :
       g 103 * (g 71 * ∏ p ∈ W_div5_sub1_list.toFinset, g p) =
         ∏ p ∈ W_div5_list.toFinset, g p := by

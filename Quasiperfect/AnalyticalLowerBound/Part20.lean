@@ -34,14 +34,14 @@ lemma small_1b_7_13_no41_upper :
 lemma cutoff_1b_7_13_no41_upper : 113621 * (312 - 1) ^ 50 ≤ 312 ^ 2 * 312 ^ 50 := by decide
 
 lemma bound_1b_7_13_no41_nat :
-    585979996533990387595850443660776 * 60276 ^ 50 *
+    1002761148768862109645658188039841 * 60276 ^ 50 *
       (([71, 89, 167, 239, 311] : List ℕ).map (fun p => (p - 1) ^ 50)).prod ≤
     (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 13) * 56875 ^ 50 *
       (([71, 89, 167, 239, 311] : List ℕ).map (fun p => minPrimePower true p * p ^ 50)).prod := by
   decide
 
 lemma bound_1b_7_13_41_v3_12_nat :
-    585979996533990387595850443660776 * 482208 ^ 270 *
+    1002761148768862109645658188039841 * 482208 ^ 270 *
       (W_1aii_list.map (fun p => (p - 1) ^ 270)).prod ≤
     ((3 ^ 12) * minPrimePower true 7 * minPrimePower true 13 * minPrimePower true 41) *
       466375 ^ 270 * (W_1aii_list.map (fun p => minPrimePower true p * p ^ 270)).prod := by
@@ -57,7 +57,7 @@ lemma small_1b_7_13_41_no71_lag :
 lemma cutoff_1b_7_13_41_no71_lag : 49480 * 301 ^ 180 ≤ 301 ^ 2 * (301 - 1) ^ 180 := by decide
 
 lemma bound_1b_7_13_41_no71_nat :
-    585979996533990387595850443660776 * 451451 ^ 180 *
+    1002761148768862109645658188039841 * 451451 ^ 180 *
       (([p43, 89, 167, 239] : List ℕ).map (fun p => p ^ 180)).prod ≤
     (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 13 * minPrimePower true 41) *
       466560 ^ 180 *
@@ -73,7 +73,7 @@ lemma small_1b_7_13_41_71_no89_lag :
 lemma cutoff_1b_7_13_41_71_no89_lag : 19958 * 303 ^ 460 ≤ 303 ^ 2 * (303 - 1) ^ 460 := by decide
 
 lemma bound_1b_7_13_41_71_no89_nat :
-    585979996533990387595850443660776 * 4579003 ^ 460 *
+    1002761148768862109645658188039841 * 4579003 ^ 460 *
       (([67, 167, 239] : List ℕ).map (fun p => p ^ 460)).prod ≤
     (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 13 *
       minPrimePower true 41 * minPrimePower true 71) * 4665600 ^ 460 *
@@ -96,7 +96,7 @@ lemma small_1b_7_no13_no17_lag :
 lemma cutoff_1b_7_no13_no17_lag : 4334 * 168 ^ 310 ≤ 168 ^ 2 * (168 - 1) ^ 310 := by decide
 
 lemma bound_1b_7_no13_no17_nat :
-    585979996533990387595850443660776 * 7 ^ 310 *
+    1002761148768862109645658188039841 * 7 ^ 310 *
       (W_1b_7_no13_no17_list.map (fun p => p ^ 310)).prod ≤
     (minPrimePower true 3 * minPrimePower true 7) * 8 ^ 310 *
       (W_1b_7_no13_no17_list.map (fun p => minPrimePower true p * (p - 1) ^ 310)).prod := by
@@ -156,7 +156,7 @@ lemma small_1b_7_17_23_om9 :
     checkSmallBelowExcl true 30 57121 W_1b_7_13_list [] 240 = true := by decide
 
 lemma prod_1b_7_17_23_om9 :
-    585979996533990387595850443660776 ≤
+    1002761148768862109645658188039841 ≤
       minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
         minPrimePower true 23 * ∏ p ∈ W_1b_7_13_list.toFinset, minPrimePower true p := by decide
 
@@ -192,7 +192,7 @@ lemma small_1b_7_17_43_om9 :
     checkSmallBelowExcl true 19 57121 W_1b_7_13_list [23, 31, p43] 240 = true := by decide
 
 lemma prod_1b_7_17_43_om9 :
-    585979996533990387595850443660776 ≤
+    1002761148768862109645658188039841 ≤
       minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
         minPrimePower true p43 * ∏ p ∈ W_1b_7_13_list.toFinset, minPrimePower true p := by decide
 
@@ -206,7 +206,7 @@ lemma small_1b_7_17_43_v3_12 :
     checkSmallBelowExcl true 19 27889 W_4_41_list [23, 31, p43] 168 = true := by decide
 
 lemma prod_1b_7_17_43_v3_12 :
-    585979996533990387595850443660776 ≤
+    1002761148768862109645658188039841 ≤
       (3 ^ 12) * minPrimePower true 7 * minPrimePower true 17 *
         minPrimePower true p43 * ∏ p ∈ W_4_41_list.toFinset, minPrimePower true p := by decide
 
@@ -214,7 +214,7 @@ lemma small_1b_7_17_43_case2 :
     checkSmallBelowExcl true 19 7921 W_3_41_list [23, 31, p43] 90 = true := by decide
 
 lemma prod_1b_7_17_43_no41 :
-    2590000000000000000000000000000 ≤
+    4075916842980852077841736847121 ≤
       minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
         minPrimePower true p43 *
         ∏ p ∈ W_4_no41_list.toFinset, minPrimePower true p := by decide
@@ -223,7 +223,7 @@ lemma small_1b_7_17_43_41_no71 :
     checkSmallBelowExcl true 19 57121 W_3_89_list [23, 31, 41, p43, 71] 240 = true := by decide
 
 lemma prod_1b_7_17_43_41_no71 :
-    2590000000000000000000000000000 ≤
+    4075916842980852077841736847121 ≤
       minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 *
         minPrimePower true p43 * minPrimePower true 41 *
         ∏ p ∈ W_3_89_list.toFinset, minPrimePower true p := by decide
@@ -258,14 +258,14 @@ lemma small_1b_rem_no41_lag :
 lemma cutoff_1b_rem_no41_lag : 10937 * 268 ^ 500 ≤ 268 ^ 2 * (268 - 1) ^ 500 := by decide
 
 lemma bound_1b_rem_no41_nat :
-    585979996533990387595850443660776 * 14399 ^ 500 *
+    1002761148768862109645658188039841 * 14399 ^ 500 *
       (W_1b_rem_no41_list.map (fun p => p ^ 500)).prod ≤
     (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17) * 15552 ^ 500 *
       (W_1b_rem_no41_list.map (fun p => minPrimePower true p * (p - 1) ^ 500)).prod := by
   decide
 
 lemma bound_1b_rem_41_om9_nat :
-    585979996533990387595850443660776 * 590359 ^ 500 *
+    1002761148768862109645658188039841 * 590359 ^ 500 *
       (W_1b_rem_no41_list.map (fun p => p ^ 500)).prod ≤
     (minPrimePower true 3 * minPrimePower true 7 * minPrimePower true 17 * minPrimePower true 41) *
       622080 ^ 500 *
@@ -311,7 +311,7 @@ lemma small_1b_7_17_rem_lag :
 lemma cutoff_1b_7_17_rem_lag : 11134 * 240 ^ 390 ≤ 240 ^ 2 * (240 - 1) ^ 390 := by decide
 
 lemma bound_1b_7_17_rem_v3_12_nat :
-    585979996533990387595850443660776 * 119 ^ 390 *
+    1002761148768862109645658188039841 * 119 ^ 390 *
       (W_exp2_list.map (fun p => p ^ 390)).prod ≤
     ((3 ^ 12) * minPrimePower true 7 * minPrimePower true 17) * 128 ^ 390 *
       (W_exp2_list.map (fun p => minPrimePower true p * (p - 1) ^ 390)).prod := by

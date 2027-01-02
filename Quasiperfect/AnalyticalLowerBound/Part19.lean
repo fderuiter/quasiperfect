@@ -471,7 +471,7 @@ lemma small_1b_no7_lag :
 lemma cutoff_1b_no7_lag : 152 * 90 ^ 350 ≤ 90 ^ 2 * (90 - 1) ^ 350 := by decide
 
 lemma bound_1b_no7_nat :
-    585979996533990387595850443660776 * 3 ^ 350 *
+    1002761148768862109645658188039841 * 3 ^ 350 *
       (W_1b_no7_list.map (fun p => p ^ 350)).prod ≤
     minPrimePower true 3 * 4 ^ 350 *
       (W_1b_no7_list.map (fun p => minPrimePower true p * (p - 1) ^ 350)).prod := by

@@ -22,17 +22,19 @@ import Quasiperfect.AnalyticalLowerBound.Part21
 import Quasiperfect.AnalyticalLowerBound.Part22
 import Quasiperfect.AnalyticalLowerBound.Part22b
 import Quasiperfect.AnalyticalLowerBound.Part22c
+import Quasiperfect.AnalyticalLowerBound.Part23b
 import Quasiperfect.AnalyticalLowerBound.Part23
 import Quasiperfect.AnalyticalLowerBound.Part24
 import Quasiperfect.AnalyticalLowerBound.Part25
 import Quasiperfect.AnalyticalLowerBound.Part26
 import Quasiperfect.AnalyticalLowerBound.Part27
 import Quasiperfect.AnalyticalLowerBound.Part28
+import Quasiperfect.AnalyticalLowerBound.Part28b
 
 /-!
 # Analytical Lower Bound on Quasiperfect Numbers — Re-Export Facade
 
 Re-exports the modularized analytical lower bound proofs in
 `Quasiperfect/AnalyticalLowerBound/Part01.lean` through
-`Quasiperfect/AnalyticalLowerBound/Part28.lean`.
+`Quasiperfect/AnalyticalLowerBound/Part28b.lean`.
 -/
